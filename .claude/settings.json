@@ -10,12 +10,22 @@
       "Bash(sort *)",
       "Edit(/.claude/skills/test-crafter/**)",
       "Bash(git grep *)",
-      "Bash(git push *)"
+      "Bash(git push *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree add *)",
+      "Bash(git worktree remove *)",
+      "Bash(git worktree prune)",
+      "Bash(git branch -d *)",
+      "Bash(git stash *)",
+      "Bash(scripts/worktree_venv.sh *)",
+      "Bash(*/scripts/worktree_venv.sh *)",
+      "Bash(*/.venv/bin/python *)",
+      "Bash(git rebase *)",
+      "Bash(gh stack rebase *)"
     ],
     "deny": [
       "Bash(gh pr merge *)",
       "Bash(gh stack merge *)",
-      "Bash(gh stack rebase *)",
       "Bash(gh stack sync *)",
       "Bash(gh repo delete *)",
       "Bash(git commit)",
@@ -30,7 +40,9 @@
       "Bash(rm -fr *)",
       "Bash(rm -r *)",
       "Bash(rm -R *)",
-      "Bash(rm --recursive *)"
+      "Bash(rm --recursive *)",
+      "Bash(git rebase -i *)",
+      "Bash(git rebase --interactive *)"
     ]
   },
   "attribution": {

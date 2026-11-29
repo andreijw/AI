@@ -36,6 +36,19 @@ Acrobot-v1) and
   mean (0.297 before), ratio to dead reckoning 0.852 (0.859), circles mapped 0.075 (0.094), 49 runs lost and 48
   aligned failures (both unchanged). Bridging is capped at 3°, and the 64-beam lidar's beams are 5.6° apart, so it
   bridges nothing there.
+- **Commit commands in single quotes** (`docs/commit-command-quotes`): the dev-loop hand-off prints the maintainer's
+  commit command with its message in single quotes, and checks with `git log -1` that the commit landed before
+  pushing. On 2026-11-20 `-m "chore!: ..."` failed in interactive bash with "unrecognized history modifier" (a `!`
+  in double quotes is history expansion) and committed nothing.
+- **Fewer permission prompts for approved work** (`docs/commit-command-quotes`; the maintainer's decision):
+  `.claude/settings.json` now allows `git fetch`, `git worktree add`, `remove` and `prune`, `git branch -d`,
+  `git stash`, `scripts/worktree_venv.sh` and a worktree's own `.venv/bin/python`. These were the commands a scan
+  of 200 recent sessions showed prompting most, and nearly every read-only command was already auto-allowed.
+  `git commit`, `git branch -D`, `rm -r` and the PR and stack merges stay denied. `git rebase` and `gh stack rebase`
+  are allowed too, and interactive rebase and `gh stack sync` stay denied. Once the maintainer has committed a
+  branch, the assistant keeps it current itself (dev-loop): it rebases and force-pushes with lease to the feature
+  branch only, re-signing through a shared ssh-agent that `~/.bashrc` starts. A rebase that hits a conflict stops
+  for the maintainer.
 
 ## 2026-11-22
 

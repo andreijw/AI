@@ -176,7 +176,10 @@ bullets are in the `pr-reviewer` skill's Report section), updated for the fixes 
 - what was verified and how, and what was not (see below)
 - which `TESTING.md` rows are worth running by hand, with the exact command and the number to look for
 - the exact commit command (conventional commit subject; no `Co-Authored-By` trailer, which
-  `.claude/settings.json` turns off); you push after they commit
+  `.claude/settings.json` turns off), with the message in single quotes: in interactive bash a `!` inside double
+  quotes is history expansion, so `-m "chore!: ..."` fails with "unrecognized history modifier" and commits nothing
+  (2026-11-20). A subject with an apostrophe goes in double quotes, and one with both an apostrophe and a `!` is
+  reworded. After they say it is committed, check with `git log -1` that it landed, then push
 
 Complete the roadmap item in the hand-off commit: remove it from `docs/roadmap.md` and add a condensed entry to
 `CHANGELOG.md` under today's date (`## <date>`, created if it is not already the newest section; `Added`, `Changed` or
@@ -195,6 +198,15 @@ ticked box true. Watch `gh pr checks` until it finishes, and fix a red check wit
 A PR stacked on another branch gets no unit tests: CI runs on pull requests into `develop` only. Before the
 maintainer merges a stacked PR, run CI on its branch (`gh workflow run CI --ref <branch>`) and wait for it; on
 2026-11-10 #205 merged untested and its x86 golden failure surfaced only in #206.
+
+Once the maintainer has committed a branch, keeping it current is yours (the maintainer's decision, 2026-11-29). When
+a PR below it merges, or `develop` moves under it, run `git rebase` (or `gh stack rebase` for a linked stack). Then
+push with `git push --force-with-lease` to that feature branch only, never to `develop`, and rerun its CI. A rebase
+re-signs the rewritten commits with the maintainer's key through the shared ssh-agent (`~/.ssh/agent.sock`, which
+`~/.bashrc` starts). If the agent holds no key (`ssh-add -l` exits 1), git cannot sign and the rebase stops. In that
+case run `git rebase --abort` and ask them to run `ssh-add ~/.ssh/id_ed25519`. A rebase carries over only content
+they committed; a conflict you resolve becomes content they have not seen, so stop and show it instead.
+`gh stack sync` and `git commit` stay theirs.
 
 When several PRs are open at once they share `CHANGELOG.md` and `docs/roadmap.md`. After each one merges,
 merge `develop` into every other open branch yourself, resolve the conflicts keeping both sides' entries, and
