@@ -271,7 +271,13 @@ pylint packages/*/src benchmark.py --disable=all --enable=duplicate-code --min-s
 - These CI checks must pass before a pull request can merge: `Checks` (Ruff, MyPy, Bandit, pylint duplicate-code,
   markdownlint, workflow list) and `Unit Tests`, both in `.github/workflows/ci.yml`. CodeQL scanning and a Copilot
   review also run on every pull request. A pull request that changes only documentation skips the Python steps
-  and still reports both checks.
+  and still reports both checks; `Checks` still runs Ruff there, and
+  `python scripts/check_doc_links.py --python-blocks` lints every `python`, `py` and `python3` block in the
+  Markdown (syntax errors and the rules that need no other code). A snippet is a fragment, so `F821`, `F401`, `I001`,
+  `B018` and `B007` are off (`BLOCK_IGNORES` in that script; add a code only with a block that needs it) and a
+  misspelt name goes unnoticed. Tag a block that cannot pass alone `text`, or put
+  `<!-- check-doc-python: skip -->` before its fence, with a blank line between (markdownlint's MD031). A fence
+  indented four or more spaces is not seen.
 - The maintainer owns every file ([.github/CODEOWNERS](.github/CODEOWNERS)), so a pull request from anyone else
   needs the maintainer's approval to merge. A new push dismisses an earlier approval.
 - Contributions from forks are welcome: open the pull request against `develop` and the maintainer will review it.
