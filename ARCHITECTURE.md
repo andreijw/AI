@@ -140,8 +140,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
      EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, a `RangeMap` that also gives
      `num_readings`, `bounds` and `expected_beam_ranges`.
-     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; an occupancy grid (Phase 8, step 3)
-     is meant to plug in the same way, so the filters never name the map's type. The encoders are a simulator object,
+     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
+     plug in the same way (the open item "Localise on a frozen SLAM-built map"), so the filters never name the map's
+     type. The encoders are a simulator object,
      `WheelOdometry`, which the filter also uses as its motion model; it draws from its own generator, so adding it
      changed no seeded trajectory of the environment (`tests/test_env_golden.py`).
    - `rl_navigation.mapping` is a peer of `estimation`, not a layer over it: a log-odds occupancy grid built from range
@@ -153,8 +154,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `evaluation`, seeded runs on `run_trial`'s trajectory (recorded by `estimation.runs.record_run`, which it
      re-exports) scored against the arena rasterised with `occupancy_grid`, is a desk tool the package's `__init__` does
      not import, and the only module of `mapping` that imports `estimation`;
-     neither `estimation` nor the challenge imports `mapping`. The grid is not yet a `RangeMap`: that arrives with the
-     first filter to localize on a built map (Phase 8, step 3, PR 3).
+     neither `estimation` nor the challenge imports `mapping`. The grid is not a `RangeMap`: a ray-cast one for the EKF
+     was probed and dropped (CHANGELOG.md, 2026-11-29), and localizing on a built map is the open roadmap item
+     "Localise on a frozen SLAM-built map", with a likelihood-field measurement instead of ray casting.
    - `rl_navigation.slam` is a layer above `estimation`: simultaneous localization and mapping. `features` cuts a
      lidar scan into segments (bridging up to 3° of dropped beams) and fits circles to them (an algebraic start, a
      geometric Gauss-Newton fit weighted by each beam's incidence, a residual test, a two-line test against box
