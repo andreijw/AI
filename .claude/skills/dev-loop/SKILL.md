@@ -199,6 +199,15 @@ A PR stacked on another branch gets no unit tests: CI runs on pull requests into
 maintainer merges a stacked PR, run CI on its branch (`gh workflow run CI --ref <branch>`) and wait for it; on
 2026-11-10 #205 merged untested and its x86 golden failure surfaced only in #206.
 
+Once the maintainer has committed a branch, keeping it current is yours (the maintainer's decision, 2026-11-29). When
+a PR below it merges, or `develop` moves under it, run `git rebase` (or `gh stack rebase` for a linked stack). Then
+push with `git push --force-with-lease` to that feature branch only, never to `develop`, and rerun its CI. A rebase
+re-signs the rewritten commits with the maintainer's key through the shared ssh-agent (`~/.ssh/agent.sock`, which
+`~/.bashrc` starts). If the agent holds no key (`ssh-add -l` exits 1), git cannot sign and the rebase stops. In that
+case run `git rebase --abort` and ask them to run `ssh-add ~/.ssh/id_ed25519`. A rebase carries over only content
+they committed; a conflict you resolve becomes content they have not seen, so stop and show it instead.
+`gh stack sync` and `git commit` stay theirs.
+
 When several PRs are open at once they share `CHANGELOG.md` and `docs/roadmap.md`. After each one merges,
 merge `develop` into every other open branch yourself, resolve the conflicts keeping both sides' entries, and
 check that each CHANGELOG entry and roadmap edit of both is still there before the maintainer merges it. On
