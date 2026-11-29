@@ -176,7 +176,10 @@ bullets are in the `pr-reviewer` skill's Report section), updated for the fixes 
 - what was verified and how, and what was not (see below)
 - which `TESTING.md` rows are worth running by hand, with the exact command and the number to look for
 - the exact commit command (conventional commit subject; no `Co-Authored-By` trailer, which
-  `.claude/settings.json` turns off); you push after they commit
+  `.claude/settings.json` turns off), with the message in single quotes: in interactive bash a `!` inside double
+  quotes is history expansion, so `-m "chore!: ..."` fails with "unrecognized history modifier" and commits nothing
+  (2026-11-20). A subject with an apostrophe goes in double quotes, and one with both an apostrophe and a `!` is
+  reworded. After they say it is committed, check with `git log -1` that it landed, then push
 
 Complete the roadmap item in the hand-off commit: remove it from `docs/roadmap.md` and add a condensed entry to
 `CHANGELOG.md` under today's date (`## <date>`, created if it is not already the newest section; `Added`, `Changed` or

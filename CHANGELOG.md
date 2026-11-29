@@ -36,6 +36,10 @@ Acrobot-v1) and
   mean (0.297 before), ratio to dead reckoning 0.852 (0.859), circles mapped 0.075 (0.094), 49 runs lost and 48
   aligned failures (both unchanged). Bridging is capped at 3°, and the 64-beam lidar's beams are 5.6° apart, so it
   bridges nothing there.
+- **Commit commands in single quotes** (`docs/commit-command-quotes`): the dev-loop hand-off prints the maintainer's
+  commit command with its message in single quotes, and checks with `git log -1` that the commit landed before
+  pushing. On 2026-11-20 `-m "chore!: ..."` failed in interactive bash with "unrecognized history modifier" (a `!`
+  in double quotes is history expansion) and committed nothing.
 
 ## 2026-11-22
 
