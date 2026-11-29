@@ -602,3 +602,82 @@ def test_required_checks_report_on_every_pull_request():
 
 def test_dependabot_is_weekly_and_grouped():
     assert rule_dependabot_weekly_and_grouped(_load(GITHUB / "dependabot.yml")[0]) == []
+
+
+# ---------------------------------------------------------------- docs-only wiring of the `checks` job
+
+
+def _checks_steps():
+    workflow, _ = _load(GITHUB / "workflows" / "ci.yml")
+    return workflow["jobs"]["checks"]["steps"]
+
+
+def _step(name):
+    found = [s for s in _checks_steps() if s.get("name") == name]
+    assert len(found) == 1, f"expected one `checks` step named {name!r}"
+    return found[0]
+
+
+def _index(name):
+    return _checks_steps().index(_step(name))
+
+
+DOCS_ONLY_GATE = "steps.docs.outputs.docs_only != 'true'"
+RUFF_STEPS = (
+    "Run Ruff linter",
+    "Run Ruff formatter check",
+    "Check Python code blocks in Markdown",
+)
+
+
+@pytest.mark.parametrize("name", RUFF_STEPS)
+def test_ruff_steps_also_run_on_a_docs_only_pull_request(name):
+    condition = _step(name)["if"]
+    assert "steps.ruff_only.outcome" in condition and "steps.install.outcome" in condition
+    assert DOCS_ONLY_GATE not in condition
+
+
+def test_ruff_is_installed_alone_only_on_a_docs_only_pull_request():
+    step = _step("Install Ruff only")
+    assert step["id"] == "ruff_only"
+    assert "steps.docs.outputs.docs_only == 'true'" in step["if"]
+    assert "ruff" in step["run"] and "-c requirements-lock.txt" in step["run"]
+
+
+def test_python_is_set_up_on_a_docs_only_pull_request_too():
+    assert "docs_only" not in _step("Set up Python").get("if", "")
+
+
+def test_the_expensive_checks_stay_skipped_on_a_docs_only_pull_request():
+    assert DOCS_ONLY_GATE in _step("Install the distributions with dev dependencies")["if"]
+    for name in ("Run MyPy", "Run Bandit security scanner"):
+        condition = _step(name)["if"]
+        assert "steps.install.outcome == 'success'" in condition
+        assert "ruff_only" not in condition
+    workflow, _ = _load(GITHUB / "workflows" / "ci.yml")
+    for job in ("tests", "packages"):
+        for step in workflow["jobs"][job]["steps"]:
+            if "uses" in step and step["uses"].startswith("actions/checkout"):
+                continue
+            if step.get("id") == "docs" or "docs-only" in step.get("uses", ""):
+                continue
+            condition = step.get("if", "")
+            # The coverage upload follows the gated pytest step: it is skipped with it.
+            gated = DOCS_ONLY_GATE in condition or "steps.pytest.outcome != 'skipped'" in condition
+            assert gated, f"{job}: {step.get('name')} not gated"
+
+
+def test_ruff_steps_run_in_order_install_lint_format_blocks():
+    order = [
+        _index("Install Ruff only"),
+        _index("Run Ruff linter"),
+        _index("Run Ruff formatter check"),
+        _index("Check Python code blocks in Markdown"),
+    ]
+    assert order == sorted(order)
+
+
+def test_the_block_check_runs_the_script_with_the_isolated_interpreter():
+    assert _step("Check Python code blocks in Markdown")["run"].strip() == (
+        "python3 -I scripts/check_doc_links.py --python-blocks"
+    )

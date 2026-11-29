@@ -11,19 +11,39 @@ that a fresh clone does not have. A typo in a link into one of them therefore pa
 
 CI runs this on every pull request, docs-only ones included, with the runner's own ``python3``, so
 keep it stdlib-only.
+
+``--python-blocks`` checks something else: it runs Ruff on every fenced ``python``, ``py`` and
+``python3`` block (``ruff`` on PATH or installed for this interpreter; exit 2 when it is neither). A
+snippet is a fragment, so the rules that need the rest of a program are off (``BLOCK_IGNORES``);
+a block that cannot pass alone is tagged ``text`` or follows ``<!-- check-doc-python: skip -->``
+(on the line before the fence, or before one blank line, which markdownlint's MD031 asks for).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKIPPED_DIRS = {".git", "node_modules", "__pycache__"}
 GENERATED_DIRS = {"plots", "logs", "checkpoints", "videos"}
+PYTHON_TAGS = {"python", "py", "python3"}
+SKIP_MARKER = "<!-- check-doc-python: skip -->"
+# Default-deny: a code is listed only with a block in the docs (or in the tests) that needs it.
+BLOCK_IGNORES = {
+    "F821": "a snippet uses names defined elsewhere",
+    "F401": "a snippet shows an import without using it",
+    "I001": "import order and layout are the formatter's job",
+    "B018": "a bare value stands for the output of the line before",
+    "B007": "a loop shows `for episode in ...` without using the counter",
+}
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1", re.DOTALL)
@@ -59,23 +79,60 @@ def _blank(match: re.Match[str]) -> str:
     return re.sub(r"[^\n]", " ", match.group(0))
 
 
+class Block(NamedTuple):
+    """A fenced code block: its info word, Markdown lines (1-based) and body text."""
+
+    info: str
+    first_line: int  # the line of the first body line
+    end_line: int  # the closing fence, or the last line when the fence never closes
+    body: str
+    skip: bool  # the line before the opening fence is SKIP_MARKER
+
+
+def fenced_blocks(text: str) -> list[Block]:
+    """Every fenced code block of ``text``; the one place that knows the fence rules."""
+    blocks: list[Block] = []
+    lines = text.split("\n")
+    fence: str | None = None
+    info, start, skip = "", 0, False
+    for number, line in enumerate(lines, start=1):
+        opener = FENCE.match(line)
+        if fence is None:
+            if opener:
+                fence = opener.group(1)[0] * len(opener.group(1))
+                rest = line[opener.end() :].split()
+                info = rest[0].lower() if rest else ""
+                start = number
+                skip = _marked_skip(lines, number)
+            continue
+        stripped = line.strip()
+        closes = opener and stripped == fence[0] * len(stripped) and len(stripped) >= len(fence)
+        if closes:
+            blocks.append(_block(lines, info, start, number, skip, closed=True))
+            fence = None
+    if fence is not None:
+        blocks.append(_block(lines, info, start, len(lines), skip, closed=False))
+    return blocks
+
+
+def _marked_skip(lines: list[str], fence_line: int) -> bool:
+    """True when SKIP_MARKER is the line before the fence, or before one blank line (MD031)."""
+    before = [line.strip() for line in lines[max(fence_line - 3, 0) : fence_line - 1]]
+    return SKIP_MARKER in before[-1:] or before[-2:] == [SKIP_MARKER, ""]
+
+
+def _block(lines: list[str], info: str, start: int, end: int, skip: bool, closed: bool) -> Block:
+    body = "\n".join(line.rstrip("\r") for line in lines[start : end - 1 if closed else end])
+    return Block(info, start + 1, end, body, skip)
+
+
 def outside_fences(text: str) -> str:
     """``text`` with fenced code blocks blanked out (line numbers kept)."""
-    kept: list[str] = []
-    fence: str | None = None
-    for line in text.split("\n"):
-        opener = FENCE.match(line)
-        if fence is None and opener:
-            fence = opener.group(1)[0] * len(opener.group(1))
-            kept.append("")
-        elif fence is not None:
-            closes = opener and line.strip() == opener.group(1)[0] * len(line.strip())
-            if closes and len(line.strip()) >= len(fence) and line.strip()[0] == fence[0]:
-                fence = None
-            kept.append("")
-        else:
-            kept.append(line)
-    return "\n".join(kept)
+    lines = text.split("\n")
+    for block in fenced_blocks(text):
+        for number in range(block.first_line - 1, block.end_line + 1):
+            lines[number - 1] = ""
+    return "\n".join(lines)
 
 
 def prose(text: str) -> str:
@@ -165,7 +222,70 @@ def check_links(root: Path) -> tuple[list[str], int]:
     return problems, checked
 
 
-def main() -> int:
+def find_ruff() -> list[str] | None:
+    """The command that starts Ruff: ``ruff`` on PATH, else the running interpreter's module."""
+    found = shutil.which("ruff")
+    if found:
+        return [found]
+    return [sys.executable, "-m", "ruff"] if importlib.util.find_spec("ruff") else None
+
+
+def python_block_findings(root: Path) -> list[str]:
+    """Ruff findings in the Python blocks of ``root``'s Markdown, as ``file:line: message``.
+
+    Ruff runs from ``root`` (its ``[tool.ruff]`` applies) on each block through stdin under the
+    name ``<file>.py``, which sits outside every ``per-file-ignores`` glob. A syntax error is a
+    finding. Raises ``FileNotFoundError`` when Ruff is not installed.
+    """
+    ruff = find_ruff()
+    if ruff is None:
+        raise FileNotFoundError("ruff")
+    findings: list[str] = []
+    for path in markdown_files(root):
+        where = path.relative_to(root).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for block in fenced_blocks(text):
+            if block.info not in PYTHON_TAGS or block.skip:
+                continue
+            done = subprocess.run(  # nosec B603
+                [
+                    *ruff,
+                    "check",
+                    "--no-cache",
+                    "--output-format=concise",
+                    "--extend-ignore",
+                    ",".join(BLOCK_IGNORES),
+                    "--stdin-filename",
+                    f"{where}.py",
+                    "-",
+                ],
+                cwd=root,
+                input=textwrap.dedent(block.body) + "\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for line in done.stdout.splitlines():
+                match = re.match(rf"{re.escape(where)}\.py:(\d+):(\d+): (.*)", line)
+                if match:
+                    number = block.first_line + int(match.group(1)) - 1
+                    findings.append(f"{where}:{number}: {match.group(3)}")
+            if done.returncode not in (0, 1):
+                findings.append(f"{where}:{block.first_line}: ruff failed: {done.stderr.strip()}")
+    return findings
+
+
+def main(argv: list[str] | None = None) -> int:
+    if "--python-blocks" in (sys.argv[1:] if argv is None else argv):
+        try:
+            findings = python_block_findings(REPO_ROOT)
+        except FileNotFoundError:
+            print("ruff is not installed: cannot check the Python blocks.", file=sys.stderr)
+            return 2
+        for finding in findings:
+            print(finding)
+        print(f"{len(findings)} findings in Python blocks.")
+        return 1 if findings else 0
     problems, checked = check_links(REPO_ROOT)
     for problem in problems:
         print(problem)

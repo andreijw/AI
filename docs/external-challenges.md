@@ -176,7 +176,8 @@ challenge with other bounds passes the environment's on, as `rl_pendulum/benchma
 ```python
 from rl_core.challenges import with_box_action_bounds
 
-    # inside the challenge class
+
+class MyChallenge:  # your challenge class
     def agent_config(self, agent_config, env):
         return with_box_action_bounds(agent_config, env, self.name)
 ```

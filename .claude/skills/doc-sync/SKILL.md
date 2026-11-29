@@ -133,8 +133,10 @@ python .claude/skills/doc-sync/scripts/check_md_width.py          # the virtual 
 
 Also run `python scripts/check_doc_links.py`: it fails on any relative link, cross-file anchor or file path in the
 Markdown that no longer resolves (a renamed heading, a moved file). CI runs it on every pull request, and
-`tests/test_doc_links.py` runs it too. Then run `python scripts/check_doc_sources.py`: in `docs/learn/` every dotted
-code name (`rl_core.agents.returns.discounted_returns`) must exist in `packages/*/src` (a name starting `rl_` that is
+`tests/test_doc_links.py` runs it too. With `--python-blocks` it runs Ruff on every `python` block instead (a
+fragment that cannot pass alone is tagged `text` or follows `<!-- check-doc-python: skip -->` and a blank line).
+Then run `python scripts/check_doc_sources.py`: in `docs/learn/` every dotted code name
+(`rl_core.agents.returns.discounted_returns`) must exist in `packages/*/src` (a name starting `rl_` that is
 no package is a typo), and every paragraph, list item or table row with a number must cite
 `(CHANGELOG.md, <date>)`, or the clickable form (a link to the CHANGELOG's `#<date>` heading whose text is
 `CHANGELOG.md, <date>`), with a real `## <date>` section; or cite a manual-test row as ``(TESTING.md `TR-31`)``

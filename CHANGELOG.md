@@ -14,6 +14,18 @@ Acrobot-v1) and
 
 ## 2026-11-29
 
+### Added
+
+- **Ruff on the Python code blocks in the Markdown, on every pull request** (`feature/docs-ci-ruff`; the
+  maintainer's decision, a change under `.github/`). `scripts/check_doc_links.py --python-blocks` runs Ruff with
+  the project's settings on every `python`, `py` and `python3` block, with F821, F401, I001, B018 and B007 off
+  because a snippet is a fragment; it catches syntax errors and the other rules, not undefined names. A block
+  after `<!-- check-doc-python: skip -->` (and at most one blank line, for markdownlint MD031) is skipped. CI's
+  `Checks` job now sets up Python on docs-only pull requests too, installs only Ruff there, and runs `ruff check`,
+  the formatter check and the block check; mypy, Bandit, pylint and the test and package jobs still skip. Ruff
+  0.17.4 formats Markdown blocks but does not lint them, and before this the formatter check skipped docs-only
+  pull requests. TESTING.md `CI-14`.
+
 ### Changed
 
 - **PR 3b of the mapping and SLAM item, the grid as a `RangeMap`, is dropped** (`docs/slam-3b-dropped`; the
@@ -49,6 +61,11 @@ Acrobot-v1) and
   branch, the assistant keeps it current itself (dev-loop): it rebases and force-pushes with lease to the feature
   branch only, re-signing through a shared ssh-agent that `~/.bashrc` starts. A rebase that hits a conflict stops
   for the maintainer.
+
+### Fixed
+
+- **Two Python blocks in the docs that did not parse or lint** (`feature/docs-ci-ruff`): an indented method with
+  no class in `docs/external-challenges.md`, and a redundant `"r"` mode in `docs/environment_setup_summary.md`.
 
 ## 2026-11-22
 

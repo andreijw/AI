@@ -150,8 +150,9 @@ To optimize token usage and context window limits:
   `docs/pytorch_jetson_timing.md` (`time_ddpg.py`; its `torch` mode needs a separate PyTorch environment),
   `planning_timing/` (the timing scripts behind `docs/benchmarks/planning_results.md`), `make_doc_media.py` with
   `doc_media.json` (writes the frames and clips under `docs/images/` and lists how each was made), and the two
-  documentation checks CI runs, `check_doc_links.py` (every Markdown link resolves) and `check_doc_sources.py`
-  (the teaching pages cite their numbers, resolve their code pointers and list their media).
+  documentation checks CI runs, `check_doc_links.py` (every Markdown link resolves; `--python-blocks` lints the
+  Python blocks) and `check_doc_sources.py` (the teaching pages cite their numbers, resolve their code pointers and
+  list their media).
 * **`docs/`** (located at [docs/](docs/)): Feature guides, setup documents, summaries,
   and roadmaps (`roadmap.md`, `agents.md` (the agent classes, replay buffer, PyTorch backend and policy export),
   `environment_setup_summary.md`, `pytorch_jetson_timing.md`).

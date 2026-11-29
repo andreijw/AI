@@ -60,8 +60,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx --yes "markdownlint-cli@$MARKDOWNLINT_CLI_VERSION" '**/*.md' --ignore node_modules
 
+      # Also on a docs-only pull request: Ruff there needs this interpreter, not the runner's system one.
       - name: Set up Python
-        if: ${{ !cancelled() && steps.docs.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
@@ -79,13 +80,24 @@ jobs:
           python -m pip install --upgrade pip -c requirements-lock.txt
           pip install -r requirements-dev.txt -c requirements-lock.txt
 
+      # A docs-only pull request skips the install above; Ruff alone (the version in the lock) checks the
+      # Markdown code blocks and, as no Python changed, passes `ruff check .` in seconds.
+      - name: Install Ruff only
+        id: ruff_only
+        if: ${{ !cancelled() && steps.docs.outputs.docs_only == 'true' }}
+        run: pip install -c requirements-lock.txt ruff
+
       - name: Run Ruff linter
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.install.outcome == 'success' || steps.ruff_only.outcome == 'success') }}
         run: ruff check .
 
       - name: Run Ruff formatter check
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.install.outcome == 'success' || steps.ruff_only.outcome == 'success') }}
         run: ruff format --check .
+
+      - name: Check Python code blocks in Markdown
+        if: ${{ !cancelled() && (steps.install.outcome == 'success' || steps.ruff_only.outcome == 'success') }}
+        run: python3 -I scripts/check_doc_links.py --python-blocks
 
       - name: Run MyPy
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

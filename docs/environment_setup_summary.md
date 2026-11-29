@@ -260,7 +260,7 @@ import yaml
 from rl_cartpole.environments import make_env_from_config
 
 # Load from YAML file
-with open("configs/env.yaml", "r") as f:
+with open("configs/env.yaml") as f:
     config = yaml.safe_load(f)
 
 env = make_env_from_config(config)
