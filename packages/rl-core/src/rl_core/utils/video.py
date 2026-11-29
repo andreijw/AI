@@ -1,8 +1,9 @@
-"""Training video recording and clip merging.
+"""Episode video recording and clip merging.
 
-``RecordVideo`` keeps every frame of a recording in memory until the recording ends, so a
-multi-episode video is not recorded continuously. Instead, each episode is written to its own
-clip, and :func:`merge_episode_clips` joins the clips on disk afterwards.
+:class:`EpisodeVideoRecorder` streams the frames of each selected episode to ffmpeg as they are
+rendered, so one frame is held in memory at a time however long the episode. Each episode is its
+own clip; :func:`merge_episode_clips` joins the clips on disk afterwards. Writing needs
+imageio-ffmpeg (rl-core's ``video`` extra), imported only when a clip is written.
 """
 
 import logging
@@ -10,13 +11,60 @@ import os
 import re
 import subprocess  # nosec B404
 import tempfile
+import warnings
+from collections.abc import Callable, Generator
+from types import ModuleType
 from typing import Any, Protocol
 
-from gymnasium.wrappers import RecordVideo
+import gymnasium as gym
+import numpy as np
 
 _logger = logging.getLogger(__name__)
 
 TRAINING_NAME_PREFIX = "cartpole-training"
+
+_VIDEO_EXTRA = "rl-core's video extra (imageio-ffmpeg)"
+_DEFAULT_FPS = 30.0
+
+
+def require_imageio_ffmpeg() -> ModuleType:
+    """The imageio_ffmpeg module, or an ImportError that names the extra to install."""
+    try:
+        import imageio_ffmpeg
+    except ImportError as error:
+        raise ImportError(
+            f"Recording video needs imageio-ffmpeg: install {_VIDEO_EXTRA}, "
+            "e.g. pip install -e './packages/rl-core[video]'."
+        ) from error
+    return imageio_ffmpeg
+
+
+def _pad_to_even(frame: np.ndarray) -> np.ndarray:
+    """``frame`` with its last row and column repeated where a side is odd (H.264 in yuv420p
+    needs even sides); ``frame`` itself when both are even."""
+    rows, cols = frame.shape[:2]
+    if rows % 2 == 0 and cols % 2 == 0:
+        return frame
+    return np.pad(frame, ((0, rows % 2), (0, cols % 2), (0, 0)), mode="edge")
+
+
+def _open_writer(path: str, size: tuple[int, int], fps: float) -> Generator[None, Any, None]:
+    """A started imageio-ffmpeg writer for RGB frames of ``size`` (width, height), even sides.
+
+    Same settings as ``write_video`` in ``rl_navigation.localization_video`` (two copies in two
+    distributions: rl-navigation must not import rl-core, so there is no lower package to share).
+    """
+    writer = require_imageio_ffmpeg().write_frames(
+        path,
+        size,
+        fps=fps,
+        macro_block_size=1,  # the frame is already even, so ffmpeg must not rescale it
+        pix_fmt_in="rgb24",
+        pix_fmt_out="yuv420p",
+        ffmpeg_log_level="error",
+    )
+    writer.send(None)  # start the generator
+    return writer
 
 
 class TrainingProgress(Protocol):
@@ -26,19 +74,127 @@ class TrainingProgress(Protocol):
     evaluating: bool
 
 
-class TrainingVideoRecorder(RecordVideo):
-    """``RecordVideo`` that records every Nth training episode, named by training episode.
+class EpisodeVideoRecorder(gym.Wrapper):
+    """Record the episodes ``should_record`` selects, one ``<name_prefix>-episode-<N>.mp4`` each.
 
-    ``RecordVideo`` counts every environment reset, including evaluation episodes run on the
-    same environment, so its own episode counter drifts away from the training episode
-    number. This recorder follows ``progress`` instead: it never records evaluation episodes
-    or resets before training starts, and writes ``cartpole-training-episode-<N>.mp4`` where N
-    is the 1-based training episode.
+    Frames stream to ffmpeg: one after ``reset()`` and one per ``step()`` (steps + 1 for an
+    episode), padded to even sides, at the environment's ``render_fps`` (30 when it has none).
+    ``should_record(count)`` is called after each reset with the 0-based reset count; N in the
+    file name is that count, or ``episode_number()`` when given.
+
+    A clip ends at ``terminated or truncated``: later steps, until the next reset, are not
+    recorded and do not reopen it. ``reset()`` and ``close()`` finish any open clip. A recorder
+    dropped mid-clip saves the partial clip too (closing the writer waits for ffmpeg), without a
+    warning. The folder is created here, after the arguments are checked, and a folder that
+    already exists is warned about, since earlier clips of the same names are overwritten.
     """
 
     def __init__(
         self,
-        env: Any,
+        env: gym.Env,
+        video_folder: str,
+        name_prefix: str,
+        should_record: Callable[[int], bool],
+        episode_number: Callable[[], int] | None = None,
+    ):
+        """
+        Args:
+            env: Gymnasium environment created with ``render_mode="rgb_array"``
+            video_folder: Directory the clips are written to (created here)
+            name_prefix: Clip file name prefix
+            should_record: Called after each reset with the 0-based reset count; True records
+            episode_number: Number used in the file name, called when a clip starts (default:
+                the reset count)
+
+        Raises:
+            ValueError: ``env`` does not render ``rgb_array`` frames
+        """
+        if env.render_mode in (None, "human", "ansi"):
+            raise ValueError(
+                f"EpisodeVideoRecorder needs render_mode='rgb_array' frames, got "
+                f"render_mode={env.render_mode!r}; create the environment with "
+                "render_mode='rgb_array'."
+            )
+        super().__init__(env)
+        self._video_folder = os.path.abspath(video_folder)
+        self._name_prefix = name_prefix
+        self._should_record = should_record
+        self._episode_number = episode_number
+        self._reset_count = 0
+        self._writer: Generator[None, Any, None] | None = None
+        if os.path.isdir(self._video_folder):
+            warnings.warn(
+                f"Overwriting existing videos at {self._video_folder} (clips with the same names "
+                "are replaced); pass a different video_folder if this is not desired.",
+                UserWarning,
+                stacklevel=2,
+            )
+        os.makedirs(self._video_folder, exist_ok=True)
+
+    @property
+    def video_folder(self) -> str:
+        """Absolute path of the directory the clips are written to."""
+        return self._video_folder
+
+    @property
+    def name_prefix(self) -> str:
+        """Clip file name prefix."""
+        return self._name_prefix
+
+    def _frame(self) -> np.ndarray:
+        """The environment's current frame, padded to even sides."""
+        return _pad_to_even(np.ascontiguousarray(self.env.render()))
+
+    def _start_clip(self, count: int) -> None:
+        number = self._episode_number() if self._episode_number is not None else count
+        path = os.path.join(self._video_folder, f"{self._name_prefix}-episode-{number}.mp4")
+        frame = self._frame()
+        fps = float(self.env.metadata.get("render_fps") or _DEFAULT_FPS)
+        self._writer = _open_writer(path, (frame.shape[1], frame.shape[0]), fps)
+        self._writer.send(frame)
+
+    def _finish_clip(self) -> None:
+        if self._writer is not None:
+            writer, self._writer = self._writer, None
+            writer.close()
+
+    def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None) -> Any:
+        """Reset, finishing any open clip first; start a new clip if ``should_record`` says so."""
+        self._finish_clip()
+        result = self.env.reset(seed=seed, options=options)
+        count = self._reset_count
+        self._reset_count += 1
+        if self._should_record(count):
+            self._start_clip(count)
+        return result
+
+    def step(self, action: Any) -> Any:
+        """Step, recording the new frame; the clip ends at ``terminated or truncated``."""
+        result = self.env.step(action)
+        if self._writer is not None:
+            self._writer.send(self._frame())
+            if result[2] or result[3]:
+                self._finish_clip()
+        return result
+
+    def close(self) -> None:
+        """Finish any open clip, then close the environment."""
+        self._finish_clip()
+        super().close()
+
+
+class TrainingVideoRecorder(EpisodeVideoRecorder):
+    """Record every Nth training episode, named by training episode.
+
+    The reset count includes the evaluation episodes run on the same environment, so it drifts
+    away from the training episode number. This recorder follows ``progress`` instead: it never
+    records evaluation episodes or resets before training starts, and writes
+    ``cartpole-training-episode-<N>.mp4`` where N is the 1-based training episode.
+    """
+
+    def __init__(
+        self,
+        env: gym.Env,
         video_folder: str,
         progress: TrainingProgress,
         every: int,
@@ -50,37 +206,20 @@ class TrainingVideoRecorder(RecordVideo):
             progress: Source of the current training episode and evaluation state
             every: Record every ``every``-th training episode (must be > 0)
         """
-        # Validate before RecordVideo.__init__ so a rejected recorder creates no video folder;
-        # __del__ below copes with the half-built object this leaves behind.
         if every <= 0:
             raise ValueError(f"every must be a positive integer, got {every!r}")
-        self._progress = progress
 
-        # A plain closure, not a bound method: RecordVideo deep-copies its constructor
-        # arguments, and copying a bound method would copy the trainer behind ``progress``.
-        def should_record(_env_episode: int) -> bool:
+        def should_record(_reset_count: int) -> bool:
             episode = progress.current_episode
             return not progress.evaluating and episode > 0 and episode % every == 0
 
         super().__init__(
             env,
-            video_folder=video_folder,
-            episode_trigger=should_record,
-            name_prefix=TRAINING_NAME_PREFIX,
-            disable_logger=True,
+            video_folder,
+            TRAINING_NAME_PREFIX,
+            should_record,
+            episode_number=lambda: progress.current_episode,
         )
-        self._initialised = True
-
-    def __del__(self) -> None:
-        # A recorder rejected in __init__ never ran RecordVideo.__init__, so it has none of the
-        # state RecordVideo.__del__ reads.
-        parent_del = getattr(super(), "__del__", None)
-        if parent_del is not None and getattr(self, "_initialised", False):
-            parent_del()
-
-    def start_recording(self, video_name: str) -> None:
-        """Start a recording named after the training episode instead of the reset count."""
-        super().start_recording(f"{self.name_prefix}-episode-{self._progress.current_episode}")
 
 
 def merge_episode_clips(video_dir: str, name_prefix: str) -> str | None:

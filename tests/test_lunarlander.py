@@ -27,6 +27,7 @@ from tests.helpers import (
     minimal_config,
     needs_box2d,
     needs_torch,
+    needs_video,
     run_main,
     torch_sac_agent,
     torch_td3_agent,
@@ -205,9 +206,9 @@ def test_the_continuous_agent_gets_the_environments_bounds_without_changing_the_
 
 @needs_box2d
 @pytest.mark.usefixtures("clear_sdl")
+@needs_video
 def test_record_renders_a_lunarlander_episode_to_video(tmp_path, monkeypatch):
     """rgb_array rendering goes through pygame-ce: a plain pygame installed over it breaks this."""
-    pytest.importorskip("moviepy")
     checkpoint = str(tmp_path / "agent.pt")
     RandomAgent(observation_dim=8, action_dim=4, config={"seed": 0}).save(checkpoint)
     config = minimal_config(

@@ -6,7 +6,7 @@
 # The only place a version is pinned (tests/test_versions.py). To bump one: change it here (Dependabot proposes
 # bumps weekly) and let CI run on it. Taken on 2026-11-11 from CI's last green run (run 43092816464), plus the local
 # environment's versions of what CI does not install (the video and box2d extras, the box2d build tools);
-# pillow is 11.3.0 because moviepy 2.2.1 requires pillow<12.
+# pillow is 13.0.0, the version that closes the Dependabot alerts of 11.3.0.
 #
 # Not here: PyTorch (the torch extra) and its dependencies, which ./setup.sh --profile gpu installs from PyTorch's
 # CUDA index (docs/pytorch_jetson_timing.md); and the build backend pip fetches for an isolated build
@@ -18,12 +18,11 @@ box2d-py==2.3.8
 build==1.6.1
 cfgv==3.5.0
 cloudpickle==3.1.2
-# Windows only (pytest, tqdm and build require it there).
+# Windows only (pytest and build require it there).
 colorama==0.4.6 ; sys_platform == "win32"
 contourpy==1.4.0
 coverage==7.17.2
 cycler==0.12.1
-decorator==5.3.1
 dill==0.4.1
 distlib==0.4.4
 farama-notifications==0.0.6
@@ -32,7 +31,6 @@ flatbuffers==25.12.19
 fonttools==4.68.0
 gymnasium==1.4.0
 identify==2.6.20
-ImageIO==2.38.1
 imageio-ffmpeg==0.6.0
 iniconfig==2.3.1
 isort==9.0.2
@@ -43,7 +41,6 @@ matplotlib==3.11.2
 mccabe==0.7.0
 mdurl==0.1.2
 ml_dtypes==0.6.0
-moviepy==2.2.1
 mypy==2.4.1
 mypy_extensions==1.2.0
 nodeenv==1.12.0
@@ -52,12 +49,11 @@ onnx==1.23.2
 onnxruntime==1.31.1
 packaging==26.3
 pathspec==1.1.1
-pillow==11.3.0
+pillow==13.0.0
 pip==26.3
 platformdirs==4.14.5
 pluggy==1.7.0
 pre-commit==4.7.0
-proglog==0.1.12
 protobuf==7.36.2
 pygame-ce==2.5.8
 pygments==2.21.0
@@ -68,7 +64,6 @@ pytest==9.2.0
 pytest-cov==7.1.0
 python-dateutil==4.0.0
 python-discovery==1.9.5
-python-dotenv==1.2.4
 pyyaml==6.0.3
 rich==15.0.0
 ruff==0.17.4
@@ -76,7 +71,6 @@ setuptools==84.2.1
 stevedore==5.9.1
 swig==4.5.1
 tomlkit==0.15.2
-tqdm==4.70.1
 types-PyYAML==6.0.12.20261111
 typing-extensions==4.16.0
 tzdata==2026.6

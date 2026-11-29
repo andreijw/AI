@@ -11,7 +11,7 @@ from rl_core.agents.base_agent import OBSERVATION_KEY_PREFIX
 from rl_core.environments import OBSERVATION_DEFAULTS
 from rl_core.training import Trainer
 from tests.agent_internals import with_extra_checkpoint_entry
-from tests.helpers import minimal_config, run_main
+from tests.helpers import minimal_config, needs_video, run_main
 from tests.test_agent_harness import (
     ALL_AGENTS,
     ARCHITECTURE_KEYS,
@@ -271,8 +271,8 @@ def test_resume_refuses_a_run_saved_with_other_settings(tmp_path):
 
 
 @pytest.mark.usefixtures("clear_sdl")
+@needs_video
 def test_record_refuses_a_checkpoint_trained_with_other_settings(tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
     agent = {"type": "reinforce", "config": {"seed": 1}}
     masked = minimal_config(
         tmp_path, environment={"mask_velocity": True}, training={"save_frequency": 2}, agent=agent

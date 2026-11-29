@@ -323,7 +323,7 @@ First, install the optional video dependencies:
 
 ```bash
 pip install -e "./packages/rl-core[video]"
-# or: pip install moviepy "gymnasium[classic-control]"
+# or: pip install imageio-ffmpeg "gymnasium[classic-control]"
 ```
 
 Then run training with video recording:

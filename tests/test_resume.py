@@ -14,6 +14,7 @@ from rl_core.environments import ResumableEnv
 from rl_core.training import Trainer
 from rl_mountaincar.environments import MountainCarEnv
 from rl_pendulum.environments import PendulumEnv
+from tests.helpers import needs_video
 from tests.test_agent_harness import ALL_AGENTS, CONTINUOUS_AGENTS, agent_id
 
 EPISODE_STEPS = 15
@@ -191,11 +192,11 @@ def _recorded_run(agent_cls, config, directory, video_dir, num_episodes, resume_
         trainer.eval_env.close()
 
 
+@needs_video
 def test_a_resumed_run_records_the_same_clips_under_the_same_numbers(tmp_path):
-    pytest.importorskip("moviepy")
     cls, config = _named("PPOAgent")
     _recorded_run(cls, config, tmp_path / "full", tmp_path / "full_videos", 10)
-    # A second folder for the resumed half: RecordVideo warns about any existing folder.
+    # A second folder for the resumed half: the recorder warns about any existing folder.
     _recorded_run(cls, config, tmp_path / "split", tmp_path / "videos_1", 5)
     _recorded_run(cls, config, tmp_path / "split", tmp_path / "videos_2", 10,
                   resume_from=tmp_path / "split" / "agent_episode_5.pt")  # fmt: skip

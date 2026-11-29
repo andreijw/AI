@@ -23,6 +23,7 @@ from tests.helpers import (
     minimal_config,
     needs_box2d,
     needs_torch,
+    needs_video,
     run_main,
     torch_sac_agent,
     torch_td3_agent,
@@ -212,10 +213,10 @@ SMALL_SAC = {"seed": 0, "hidden_sizes": [8]}
         ("sac", lambda: SACAgent(observation_dim=24, action_dim=4, config=dict(SMALL_SAC))),
     ],
 )
+@needs_video
 def test_record_renders_a_bipedalwalker_episode_to_video(tmp_path, monkeypatch, agent_type, agent):
     """rgb_array rendering goes through pygame-ce, as LunarLander's does; a SAC checkpoint loads
     and plays its deterministic action."""
-    pytest.importorskip("moviepy")
     checkpoint = str(tmp_path / "agent.pt")
     agent().save(checkpoint)
     config = minimal_config(

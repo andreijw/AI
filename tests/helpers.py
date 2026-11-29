@@ -405,8 +405,9 @@ WITHOUT_MATPLOTLIB = "import sys; sys.modules['matplotlib'] = None; "
 
 # Writing an MP4 needs imageio-ffmpeg, from the video extra (pip install -e "./packages/rl-core[video]"); CI does not
 # install it.
+VIDEO_INSTALLED = importlib.util.find_spec("imageio_ffmpeg") is not None
 needs_video = pytest.mark.skipif(
-    importlib.util.find_spec("imageio_ffmpeg") is None,
+    not VIDEO_INSTALLED,
     reason='the video extra is not installed (pip install -e "./packages/rl-core[video]")',
 )
 

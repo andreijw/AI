@@ -6,6 +6,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [0.3.0]
 
+### Changed
+
+- **Breaking:** `rl_core.utils.video.TrainingVideoRecorder` no longer derives from Gymnasium's `RecordVideo`; it
+  subclasses the new `EpisodeVideoRecorder`, which streams frames to ffmpeg through imageio-ffmpeg. The inherited
+  `RecordVideo` API (`start_recording`, `stop_recording`, `recording`, `episode_trigger`, `recorded_frames`,
+  `step_trigger`, `video_length`, `gc_trigger`) is gone; file names, the every-Nth-episode rule, the `render_mode`
+  check and the overwrite warning are unchanged. A clip ends when its episode terminates or truncates.
+  `require_imageio_ffmpeg()` names the extra to install.
+- The `video` extra no longer installs moviepy.
+
+### Security
+
+- No dependency caps Pillow below 12 any more (moviepy was the one), so the repository's lock pins Pillow 13.0.0.
+
 ### Removed
 
 - `rl_core.training.robustness`, deprecated since 0.2.0: import the nine names from `rl_core.robustness`.

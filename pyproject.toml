@@ -26,7 +26,7 @@ python_functions = ["test_*"]
 addopts = "-v --cov=packages/rl-core/src --cov=packages/rl-navigation/src --cov=packages/rl-challenges/src --cov=benchmark --cov-report=term-missing"
 filterwarnings = [
     "error::pytest.PytestUnraisableExceptionWarning",
-    # RecordVideo warns, in colour, when its folder already exists: a test or train.py made it.
+    # EpisodeVideoRecorder warns when its folder already exists: a test or train.py made it.
     "error:.*Overwriting existing videos:UserWarning",
     # Our deprecations (rl_core.utils.deprecation's wording): a test that uses one says so with
     # pytest.deprecated_call, so nothing in the repository keeps calling a deprecated name.

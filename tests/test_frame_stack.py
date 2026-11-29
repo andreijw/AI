@@ -25,7 +25,14 @@ from rl_mountaincar.environments import (
 )
 from rl_mountaincar.environments import make_env_from_config as mountaincar_from_config
 from rl_pendulum.environments import make_env_from_config as pendulum_from_config
-from tests.helpers import challenge_env_factories, env_marks, minimal_config, run_main, vector_env
+from tests.helpers import (
+    challenge_env_factories,
+    env_marks,
+    minimal_config,
+    needs_video,
+    run_main,
+    vector_env,
+)
 
 
 def _obs(*values: float) -> np.ndarray:
@@ -579,10 +586,10 @@ def test_vector_envs_take_frame_deltas_and_an_auto_reset_zeroes_the_differences(
 
 @pytest.mark.usefixtures("clear_sdl")
 @pytest.mark.parametrize("deltas", [False, True], ids=["stack", "stack-deltas"])
+@needs_video
 def test_train_and_record_run_with_a_stacked_masked_observation(deltas, tmp_path, monkeypatch):
     """train.py sizes the agent for the stack and checkpoints it; record.py plays that checkpoint
     back with the same environment section."""
-    pytest.importorskip("moviepy")
     config_path = minimal_config(
         tmp_path,
         environment={"frame_stack": 4, "mask_velocity": True, "frame_deltas": deltas},

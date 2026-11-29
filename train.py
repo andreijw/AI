@@ -17,7 +17,7 @@ from rl_core.training.budget import apply_budget_override
 from rl_core.training.curriculum import curriculum_from_config
 from rl_core.training.parallel import num_envs_of
 from rl_core.utils import load_config, plot_training_metrics, setup_logger
-from rl_core.utils.video import TrainingVideoRecorder
+from rl_core.utils.video import TrainingVideoRecorder, require_imageio_ffmpeg
 from rl_core.utils.visualization import MISSING_PLOT_EXTRA, plotting_available
 
 
@@ -105,18 +105,6 @@ def agent_output_dir(base_dir, agent_type, challenge=None):
     if challenge:
         return os.path.join(base_dir, challenge, agent_type)
     return os.path.join(base_dir, agent_type)
-
-
-def require_moviepy():
-    """Raise ImportError with install instructions if moviepy (needed to write videos) is missing."""
-    try:
-        import moviepy  # noqa: F401
-    except ImportError as exc:
-        raise ImportError(
-            "The 'moviepy' package is required for --record-video. "
-            "Install it with: pip install moviepy  "
-            "or: pip install -e './packages/rl-core[video]'"
-        ) from exc
 
 
 @contextmanager
@@ -277,7 +265,7 @@ def attach_video_recorder(env, trainer, video_every, video_dir, logger):
     headless machines where no display is available. It follows the trainer's episode counter, so
     it must be created after the trainer, and wraps only the training environment, never the
     evaluation one. env.wrap_env() injects it through the wrapper's interface rather than by
-    direct attribute assignment. RecordVideo creates video_dir itself and warns that it overwrites
+    direct attribute assignment. The recorder creates video_dir itself and warns that it overwrites
     videos when the folder already exists, so the folder is not created here.
     """
     video_every = video_every if video_every is not None else trainer.eval_frequency
@@ -339,7 +327,7 @@ def main():
             eval_seed = eval_seed_for(config["environment"].get("seed"))
             curriculum = curriculum_from_config(config["environment"], env)
             if args.record_video:
-                require_moviepy()
+                require_imageio_ffmpeg()
             logger.info(f"Environments created (evaluation start states from seed {eval_seed})")
 
             agent = run_challenge.make_agent(agent_type, config["agent"]["config"], env)

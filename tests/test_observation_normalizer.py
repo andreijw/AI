@@ -25,7 +25,7 @@ from tests.agent_internals import (
     log_prob,
     spy_on_ppo_minibatches,
 )
-from tests.helpers import minimal_config, run_main
+from tests.helpers import minimal_config, needs_video, run_main
 from tests.test_agent_harness import (
     ALL_AGENTS,
     ARCHITECTURE_KEYS,
@@ -606,8 +606,8 @@ def test_a_resumed_normalising_run_ends_exactly_like_one_that_never_stopped(tmp_
 
 
 @pytest.mark.usefixtures("clear_sdl")
+@needs_video
 def test_train_and_record_run_with_normalised_stacked_masked_observations(tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
     config_path = minimal_config(
         tmp_path,
         environment={"frame_stack": 4, "mask_velocity": True},
