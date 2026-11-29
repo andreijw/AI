@@ -12,6 +12,31 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-11-29
+
+### Changed
+
+- **PR 3b of the mapping and SLAM item, the grid as a `RangeMap`, is dropped** (`docs/slam-3b-dropped`; the
+  maintainer's decision on the architect review's advice). It was planned and probed on tuning seeds 1 to 50 only
+  (`~/rl-experiments/plans/slam-3b-plan.md`). An exact grid ray caster is feasible: jumping by the distance field's
+  bound and walking cell by cell near surfaces, it matched `traverse_cells` on every ray and took 10.5 to 14.5 ms for
+  an EKF batch of 13 × 360 rays (74 ms with `traverse_cells`, 2.7 to 4 ms on the true map). The EKF localizing on a
+  map from a run's first 300 scans, scored on steps 300 to 599, was not: position RMSE 0.39 to 0.50 m against 0.9 mm
+  on the true map, 4 of 50 runs lost, median NEES 840 to 1,080, about 1 to 4 cm of error while it claimed 2 mm; the 3a
+  matcher on the same frozen half-map lost 9 to 14 of 50 runs to its inlier-share lockout. The review traced much of
+  it to the setup rather than to grids: the ranges read about 5 cm short, mostly because the unpadded grid puts the
+  outer walls on cell borders (the review's probe, `~/rl-experiments/slam-pr3/3b-probe/architect-bias.md`: on seeds 1
+  to 5 the walls read 5.6 cm short and obstacles 3.7 cm; with the grid shifted half a cell the walls read 2.8 cm
+  short), so one offset leaves an error shared by every beam on a surface; the axis-aligned staircase flips Jacobians
+  within the ±3 cm linearity window, whose tolerance defaults to the noise the probes raised; unknown cells were
+  treated as transparent. The roadmap gains "Localise on a frozen SLAM-built map with a likelihood-field measurement
+  model" (MCL first) after PR 4, with these as its edge cases.
+- **SLAM-1 row (d), the 64-beam lidar, rerun after bridging** (report only; the follow-up of 2026-11-12, now
+  closed). On seeds 101 to 150 from develop `2956a7f` (TESTING.md `SLAM-1`, run 2026-11-22): aligned error 0.292 m
+  mean (0.297 before), ratio to dead reckoning 0.852 (0.859), circles mapped 0.075 (0.094), 49 runs lost and 48
+  aligned failures (both unchanged). Bridging is capped at 3°, and the 64-beam lidar's beams are 5.6° apart, so it
+  bridges nothing there.
+
 ## 2026-11-22
 
 ### Added

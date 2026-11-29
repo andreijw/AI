@@ -152,8 +152,8 @@ steps 3 to 5 are sketches to turn into full items when picked.
   - **Out of scope**: SLAM and unknown maps (step 3), odometry calibration (step 5).
 
 - [~] **Occupancy-grid mapping and SLAM** (picked 2026-11-09; PR 1 mapping with known poses; PR 2 landmark EKF-SLAM;
-  PR 3 split into 3-0 the evaluation seam, 3a lidar scan matching and 3b the grid as a `RangeMap` (`GridMap`) (the
-  maintainer's approval, 2026-11-20); PR 4 grid FastSLAM; possibly PR 5 a report and CLI)
+  PR 3 split into 3-0 the evaluation seam and 3a lidar scan matching (the maintainer's approval, 2026-11-20; 3b, the
+  grid as a `RangeMap`, dropped 2026-11-29); PR 4 grid FastSLAM; possibly PR 5 a report and CLI)
   - **Progress (PR 1, 2026-11-09)**: `rl_navigation.mapping` builds a log-odds occupancy grid from range scans at
     known poses (5 cm cells, an exact vectorised beam traversal, presets for both sensors), as a peer of
     `estimation`. On fresh seeds 101 to 150 the lidar maps pass every gate (accuracy 0.9996, precision 1.0000, recall
@@ -184,7 +184,19 @@ steps 3 to 5 are sketches to turn into full items when picked.
     median error (`SCAN-1`); the front end on the 360-beam lidar has an aligned trajectory error of 10.0 mm mean, no
     run above 10 cm, 0.028 of dead reckoning's, and maps of precision 0.9997, also at 30 % dropout (`SLAM-4`); an
     update takes 9.5 to 9.7 ms (`SLAM-5`) (CHANGELOG.md, 2026-11-22). `pose_nees` is shared (the follow-up is done).
-    Left: 3b, the grid as a `RangeMap` (`GridMap`), with an out-of-sample EKF gate.
+  - **3b dropped (2026-11-29)**: the grid as a `RangeMap` for the existing EKF was planned and probed on tuning seeds
+    1 to 50, then dropped for PR 4 (the maintainer's decision, on the architect review's advice). An exact caster
+    (jump by the distance field's bound, walk cell by cell near surfaces) matched `traverse_cells` on every ray and
+    took 10.5 to 14.5 ms for an EKF batch of 13 × 360 rays, but the EKF on a map from a run's first 300 scans,
+    scored on steps 300 to 599, had a position RMSE of 0.39 to 0.50 m against 0.9 mm on the true map, lost 4 of 50
+    runs, and claimed 2 mm while erring 1 to 4 cm; the 3a matcher on the same frozen half-map lost 9 to 14 of 50 to
+    its inlier-share lockout. The review found that this shows "this caster with this EKF fails", not that a grid
+    cannot localize: the grid's ranges read about 5 cm short, mostly an alignment artefact (the unpadded grid puts the
+    outer walls on cell borders; shifted half a cell the walls' bias falls from 5.6 to 2.8 cm while obstacles stay
+    at 3.7 cm, so one offset leaves error shared by every beam on a surface); the staircase of axis-aligned faces
+    gives Jacobians that flip within the ±3 cm linearity window, and the window's tolerance defaults to the noise
+    the probe raised, which confounded the noise sweep; and the prototype treated unknown cells as transparent. Its
+    successor is the open item "Localise on a frozen SLAM-built map" below (CHANGELOG.md, 2026-11-29).
   - **Follow-ups**:
     - **`warmup_scans` for the 64-beam lidar**: with 64 beams, in some runs the front end's first map, one sparse
       scan, explains no later scan: every later match is rejected and the map never grows (`SLAM-4` row c on seeds
@@ -197,14 +209,32 @@ steps 3 to 5 are sketches to turn into full items when picked.
       term (today association projects per pose-and-landmark block and the update over the scan's block: trace ratio
       median 1.06, max 35 on random covariances; the per-feature fallback reuses the stacked term from the prior). It
       would also cut the 1.3 ms the term costs against `SLAM-2`'s 0.23 ms margin (CHANGELOG.md, 2026-11-12).
-    - **SLAM-1 on the 64-beam lidar after bridging**: not verified. Bridging is capped by angle, so on the 64-beam
-      lidar it bridges nothing, but SLAM-1 was not rerun there (CHANGELOG.md, 2026-11-12).
-    - Left for later PRs: the grid as a `RangeMap` (PR 3b), grid FastSLAM (PR 4), which inherits the scan matcher's
-      covariance as its proposal's.
+    - Left for later PRs: grid FastSLAM (PR 4), which inherits the scan matcher's covariance as its proposal's.
   - **Description**: Occupancy-grid mapping from range readings with known poses (log-odds, an inverse sensor
     model for both presets), then SLAM without them: landmark EKF-SLAM, then a particle-filter grid SLAM
     (FastSLAM-style) with scan matching for the lidar preset. Judged by map and pose error against ground truth,
     and loop closure on layouts that revisit a place.
+
+- [ ] **Localise on a frozen SLAM-built map with a likelihood-field measurement model** (added 2026-11-29, when 3b
+  of "Occupancy-grid mapping and SLAM" was dropped; after its PR 4; not picked)
+  - **Description**: let the robot map once (the 3a front end or PR 4's FastSLAM) and then localize on that frozen
+    grid. MCL first, weighting each particle by the likelihood field of the grid (`rl_navigation.mapping.fields
+    .DistanceField`, the weighting PR 4 builds for its particles) rather than by ray casting; an EKF variant on the
+    same measurement is optional. It replaces 3b's ray-cast `GridMap`, whose probe evidence is in that item's "3b
+    dropped" note (CHANGELOG.md, 2026-11-29).
+  - **Acceptance criteria**: judged on fresh seeds against gates registered after tuning, on a map the SLAM front
+    end built from estimated poses, on a padded grid (not a true-pose half map): position error and NEES against the
+    same filter on the true map, the share of runs lost, and an update time on one Jetson core. The map and the
+    localization run must use different scans (the map from one pass, the scores from another).
+  - **Edge cases** (from the 3b probes and review, 2026-11-23): surfaces on cell borders (the walls of an unpadded
+    grid at the origin) read half a cell differently from surfaces inside cells, so the end of a ray, if a ray is
+    cast, is the cell centre's depth, as `fields` already measures; unknown space stops a ray (or counts as
+    unexplained), never passes it; a pose is free only if the field minus res·√2 exceeds the margin; a walk across
+    cells must not leave a gap between its nudge past a border and `TRAVERSE_TOLERANCE`; correlated errors along one
+    surface must not make the filter overconfident; a partly mapped arena must not lock the filter out, as the 3a
+    matcher's inlier share did.
+  - **Out of scope**: building the map (PR 1, 3a, PR 4), a ray-cast `RangeMap` for the existing EKF, the HC-SR04,
+    and changing the robot's arena.
 
 - [ ] **Planning follow-ups** (left open when Planning and control closed, 2026-11-19; CHANGELOG.md, 2026-11-19;
   `docs/benchmarks/planning_results.md`). Not picked.
