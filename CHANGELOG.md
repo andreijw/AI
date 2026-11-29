@@ -61,11 +61,30 @@ Acrobot-v1) and
   branch, the assistant keeps it current itself (dev-loop): it rebases and force-pushes with lease to the feature
   branch only, re-signing through a shared ssh-agent that `~/.bashrc` starts. A rebase that hits a conflict stops
   for the maintainer.
+- **Training videos no longer use moviepy** (`fix/drop-moviepy-pillow-13`; breaking for outside users of the
+  video classes; rl-core 0.2.0 is released). `rl_core.utils.video.TrainingVideoRecorder` no longer derives from
+  Gymnasium's `RecordVideo`: it subclasses a new `EpisodeVideoRecorder`, which streams each frame to ffmpeg through
+  imageio-ffmpeg, holding one frame at a time; `record.py` uses it directly, and `require_imageio_ffmpeg()` replaces
+  `require_moviepy`. The `video` extra no longer installs moviepy. File names, the every-Nth-training-episode rule,
+  the `render_mode` check and the "Overwriting existing videos" warning are unchanged. The inherited `RecordVideo`
+  API is gone (`start_recording`, `stop_recording`, `recording`, `episode_trigger`, `recorded_frames`,
+  `step_trigger`, `video_length` and `gc_trigger`); `video_folder` and `name_prefix` stay as read-only
+  attributes. A clip now ends when its episode terminates or truncates, not at the next reset or close, and a
+  recorder dropped mid-clip saves the partial clip without a warning. The tests that skipped without moviepy now
+  use the `needs_video` mark. `packages/rl-core/CHANGELOG.md` [0.3.0] has the release note.
 
 ### Fixed
 
 - **Two Python blocks in the docs that did not parse or lint** (`feature/docs-ci-ruff`): an indented method with
   no class in `docs/external-challenges.md`, and a redundant `"r"` mode in `docs/environment_setup_summary.md`.
+
+### Security
+
+- **Pillow 13.0.0, closing the 60 open Dependabot alerts** (5 critical, 36 high, 19 medium; all on Pillow 11.3.0,
+  `fix/drop-moviepy-pillow-13`). moviepy 2.2.1 capped Pillow below 12, so the lock could not move while it was
+  there; with moviepy gone, moviepy, decorator, proglog, python-dotenv, ImageIO and tqdm leave
+  `requirements-lock.txt`, and the `pillow>=12` ignore leaves `.github/dependabot.yml` (the maintainer's decision).
+  A fresh install from the lock passes `pip check`.
 
 ## 2026-11-22
 

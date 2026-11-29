@@ -5,7 +5,7 @@ import os
 import pytest
 
 from rl_core.agents import DQNAgent, ReinforceAgent
-from tests.helpers import minimal_config, run_main
+from tests.helpers import minimal_config, needs_video, run_main
 
 pytestmark = pytest.mark.usefixtures("clear_sdl")
 
@@ -30,8 +30,8 @@ def _record(args, tmp_path, monkeypatch):
     return sorted(os.listdir(video_dir))
 
 
+@needs_video
 def test_record_writes_single_playback_video(tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
 
     names = _record(
         ["--checkpoint", _checkpoint(tmp_path), "--episodes", "2"], tmp_path, monkeypatch
@@ -40,9 +40,9 @@ def test_record_writes_single_playback_video(tmp_path, monkeypatch):
     assert names == ["cartpole-playback-full.mp4"]
 
 
+@needs_video
 def test_record_loads_checkpoint_and_records_each_episode(tmp_path, monkeypatch):
     """The checkpoint is loaded into the agent and every requested episode is merged."""
-    pytest.importorskip("moviepy")
     import rl_core.utils.video as video_mod
 
     loaded = []
@@ -71,8 +71,8 @@ def test_record_loads_checkpoint_and_records_each_episode(tmp_path, monkeypatch)
     assert all(name.startswith("cartpole-playback-episode-") for name in merged[0])
 
 
+@needs_video
 def test_record_missing_checkpoint_raises(tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
     with pytest.raises(FileNotFoundError):
         _record(["--checkpoint", str(tmp_path / "missing.pt")], tmp_path, monkeypatch)
 
@@ -90,9 +90,9 @@ def test_record_episodes_must_be_positive(tmp_path, monkeypatch, capsys, value):
     assert "--episodes must be a positive integer" in capsys.readouterr().err
 
 
+@needs_video
 def test_record_with_dqn_agent(tmp_path, monkeypatch):
     """Verify record.py works with a DQN agent checkpoint."""
-    pytest.importorskip("moviepy")
     ckpt_path = str(tmp_path / "dqn_agent.pt")
     DQNAgent(observation_dim=4, action_dim=2, config={}).save(ckpt_path)
 
@@ -116,9 +116,9 @@ def test_record_with_dqn_agent(tmp_path, monkeypatch):
     assert os.path.exists(video_dir / "cartpole-playback-full.mp4")
 
 
+@needs_video
 def test_playback_uses_the_runs_fixed_evaluation_start_states(tmp_path, monkeypatch):
     """record.py evaluates on its playback env with eval_seed_for(seed): the training run's evaluation set."""
-    pytest.importorskip("moviepy")
     import rl_core.training as training_mod
     from rl_core.seeding import eval_seed_for
 
@@ -136,10 +136,10 @@ def test_playback_uses_the_runs_fixed_evaluation_start_states(tmp_path, monkeypa
     assert kwargs["eval_seed"] == eval_seed_for(42)  # minimal_config's environment seed
 
 
+@needs_video
 def test_record_plays_a_torch_backend_run_through_the_numpy_agent(tmp_path, monkeypatch):
     """A ``backend: torch`` run records where PyTorch is not installed: its checkpoint (NumPy
     arrays either way) loads into the NumPy agent, as export.py and robustness.py do."""
-    pytest.importorskip("moviepy")
     import gymnasium as gym
 
     from rl_core.agents import DDPGAgent

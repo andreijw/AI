@@ -2,13 +2,15 @@
 
 import argparse
 
-from gymnasium.wrappers import RecordVideo
-
 from rl_core.seeding import eval_seed_for
 from rl_core.training import Trainer
 from rl_core.training.parallel import single_env_training
 from rl_core.utils import setup_logger
-from rl_core.utils.video import merge_episode_clips
+from rl_core.utils.video import (
+    EpisodeVideoRecorder,
+    merge_episode_clips,
+    require_imageio_ffmpeg,
+)
 from train import (
     add_challenge_arguments,
     add_checkpoint_arguments,
@@ -17,7 +19,6 @@ from train import (
     headless_rendering,
     load_run_config,
     numpy_agent_config,
-    require_moviepy,
     select_run_challenge,
 )
 
@@ -43,7 +44,7 @@ def main():
     if args.episodes <= 0:
         parser.error("--episodes must be a positive integer.")
 
-    require_moviepy()
+    require_imageio_ffmpeg()
     config, agent_type = load_run_config(args.config, args.agent_type)
     run_challenge = select_run_challenge(config, agent_type, args.challenge)
     challenge = run_challenge.key
@@ -58,15 +59,7 @@ def main():
             agent.load(args.checkpoint)
             logger.info(f"Loaded {agent_type} agent from '{args.checkpoint}'")
 
-            env.wrap_env(
-                RecordVideo(
-                    env.env,
-                    video_folder=video_dir,
-                    episode_trigger=lambda _: True,
-                    name_prefix=playback_prefix,
-                    disable_logger=True,
-                )
-            )
+            env.wrap_env(EpisodeVideoRecorder(env.env, video_dir, playback_prefix, lambda _: True))
             # The same fixed start states as the training run's evaluations (for the same seed).
             trainer = Trainer(
                 env=env,

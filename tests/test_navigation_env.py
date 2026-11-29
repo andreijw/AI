@@ -31,7 +31,7 @@ from rl_navigation.environments.navigation_env import obstacle_count
 from rl_navigation.gym_env import NavigationGymEnv
 from rl_navigation.sim import Arena, Layout
 from rl_navigation.sim import render as nav_render
-from tests.helpers import minimal_config, run_main
+from tests.helpers import minimal_config, needs_video, run_main
 
 DISCRETE_ID, CONTINUOUS_ID = "Navigation-v0", "NavigationContinuous-v0"
 IDS = (DISCRETE_ID, CONTINUOUS_ID)
@@ -727,8 +727,8 @@ def test_train_py_runs_a_random_agent_for_two_episodes(env_id, tmp_path, monkeyp
 
 
 @pytest.mark.usefixtures("clear_sdl")
+@needs_video
 def test_record_py_writes_a_navigation_video(tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
     challenge = NavigationContinuousChallenge()
     with contextlib.closing(challenge.make_env({"seed": 0}, render_mode=None)) as env:
         agent = challenge.make_agent("random", {"seed": 0}, env)

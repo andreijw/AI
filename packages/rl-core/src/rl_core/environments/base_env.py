@@ -466,7 +466,7 @@ class BaseEnvWrapper:
     def wrap_env(self, wrapper: Any) -> None:
         """Inject a Gymnasium wrapper around the inner environment.
 
-        This is the intended way to apply wrappers (e.g. RecordVideo) without breaking the
+        This is the intended way to apply wrappers (e.g. EpisodeVideoRecorder) without breaking the
         wrapper's interface. The wrapper must accept the current ``self.env`` as its first
         constructor argument and has already been fully constructed before being passed here. It
         must wrap the current ``self.env``: the constructor seed is applied on the first reset
@@ -477,8 +477,8 @@ class BaseEnvWrapper:
 
         Example::
 
-            from gymnasium.wrappers import RecordVideo
-            record_wrapper = RecordVideo(env.env, video_folder="./videos", ...)
+            from rl_core.utils.video import EpisodeVideoRecorder
+            record_wrapper = EpisodeVideoRecorder(env.env, "./videos", "run", lambda _: True)
             env.wrap_env(record_wrapper)
         """
         self.env = wrapper

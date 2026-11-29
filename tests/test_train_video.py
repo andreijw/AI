@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rl_cartpole.environments import CartPoleEnv
-from tests.helpers import minimal_config, run_main
+from tests.helpers import minimal_config, needs_video, run_main
 
 # ---------------------------------------------------------------------------
 # CartPoleEnv.wrap_env
@@ -28,17 +28,17 @@ def test_wrap_env_replaces_inner_env():
     env.close()
 
 
-def test_wrap_env_with_record_video(tmp_path):
-    """wrap_env() should work correctly with the RecordVideo gymnasium wrapper."""
-    pytest.importorskip("moviepy")
-    from gymnasium.wrappers import RecordVideo
+@needs_video
+def test_wrap_env_with_episode_video_recorder(tmp_path):
+    """wrap_env() should work correctly with the video recorder."""
+    from rl_core.utils.video import EpisodeVideoRecorder
 
     env = CartPoleEnv(render_mode="rgb_array", seed=42)
-    wrapper = RecordVideo(
+    wrapper = EpisodeVideoRecorder(
         env.env,
-        video_folder=str(tmp_path / "videos"),
-        episode_trigger=lambda ep: False,  # never record, just test wrapping
-        disable_logger=True,
+        str(tmp_path / "videos"),
+        "run",
+        lambda count: False,  # never record, just test wrapping
     )
     env.wrap_env(wrapper)
     assert env.env is wrapper
@@ -57,12 +57,15 @@ def test_mutual_exclusion_render_and_record_video(tmp_path, monkeypatch):
         run_main(["--render", "--record-video", "--config", config_path], monkeypatch)
 
 
-def test_record_video_missing_moviepy_raises_import_error(tmp_path, monkeypatch):
-    """--record-video should raise ImportError with install instructions when moviepy is absent."""
+def test_record_video_missing_imageio_ffmpeg_raises_import_error(tmp_path, monkeypatch):
+    """--record-video should raise ImportError naming rl-core's video extra when ffmpeg is absent."""
     config_path = minimal_config(tmp_path)
 
-    # Make moviepy unimportable
-    with patch.dict(sys.modules, {"moviepy": None}), pytest.raises(ImportError, match="moviepy"):
+    # Make imageio_ffmpeg unimportable
+    with (
+        patch.dict(sys.modules, {"imageio_ffmpeg": None}),
+        pytest.raises(ImportError, match=r"rl-core's video extra"),
+    ):
         run_main(["--record-video", "--config", config_path], monkeypatch)
 
 
@@ -90,10 +93,13 @@ def test_sdl_env_vars_set_for_headless(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_ce_mod.CartPoleEnv, "__init__", patched_init)
 
-    # moviepy must appear importable so we get past the import check
-    fake_moviepy = types.ModuleType("moviepy")
+    # imageio_ffmpeg must appear importable so we get past the import check
+    fake_ffmpeg = types.ModuleType("imageio_ffmpeg")
 
-    with patch.dict(sys.modules, {"moviepy": fake_moviepy}), pytest.raises(_StopAfterCaptureError):
+    with (
+        patch.dict(sys.modules, {"imageio_ffmpeg": fake_ffmpeg}),
+        pytest.raises(_StopAfterCaptureError),
+    ):
         run_main(
             ["--record-video", "--video-dir", video_dir, "--config", config_path],
             monkeypatch,
@@ -134,9 +140,12 @@ def test_sdl_env_vars_restored_for_headless_when_preexisting(tmp_path, monkeypat
 
     monkeypatch.setattr(_ce_mod.CartPoleEnv, "__init__", patched_init)
 
-    fake_moviepy = types.ModuleType("moviepy")
+    fake_ffmpeg = types.ModuleType("imageio_ffmpeg")
 
-    with patch.dict(sys.modules, {"moviepy": fake_moviepy}), pytest.raises(_StopAfterCaptureError):
+    with (
+        patch.dict(sys.modules, {"imageio_ffmpeg": fake_ffmpeg}),
+        pytest.raises(_StopAfterCaptureError),
+    ):
         run_main(
             ["--record-video", "--video-dir", video_dir, "--config", config_path],
             monkeypatch,
@@ -148,9 +157,9 @@ def test_sdl_env_vars_restored_for_headless_when_preexisting(tmp_path, monkeypat
     assert os.environ.get("SDL_AUDIODRIVER") == original_audio_driver
 
 
+@needs_video
 def test_record_video_creates_videos(tmp_path, monkeypatch):
     """--record-video should produce MP4 files in the specified directory."""
-    pytest.importorskip("moviepy")
 
     config_path = minimal_config(tmp_path)
     video_dir = str(tmp_path / "videos")
@@ -169,8 +178,6 @@ def test_record_video_creates_videos(tmp_path, monkeypatch):
 
 def _record_with_args(extra_args, tmp_path, monkeypatch):
     """Run train.py with --record-video plus extra_args; return the sorted MP4 names produced."""
-    pytest.importorskip("moviepy")
-
     config_path = minimal_config(tmp_path)
     video_dir = tmp_path / "videos"
 
@@ -184,6 +191,7 @@ def _record_with_args(extra_args, tmp_path, monkeypatch):
     return sorted(f for f in os.listdir(video_dir) if f.endswith(".mp4"))
 
 
+@needs_video
 def test_record_video_default_interval_matches_training_episodes(tmp_path, monkeypatch):
     """Default interval is eval_frequency (2): only training episodes 2 and 4 are recorded.
 
@@ -196,6 +204,7 @@ def test_record_video_default_interval_matches_training_episodes(tmp_path, monke
     ]
 
 
+@needs_video
 def test_video_every_sets_recording_interval(tmp_path, monkeypatch):
     """--video-every 1 records each of the 4 training episodes."""
     assert _record_with_args(["--video-every", "1"], tmp_path, monkeypatch) == [

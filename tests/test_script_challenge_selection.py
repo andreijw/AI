@@ -10,7 +10,14 @@ import yaml
 
 from rl_core.agents import RandomAgent
 from rl_core.challenges import discover_challenges
-from tests.helpers import minimal_config, run_main, unique_name, write_package
+from tests.helpers import (
+    VIDEO_INSTALLED,
+    minimal_config,
+    needs_video,
+    run_main,
+    unique_name,
+    write_package,
+)
 from tests.test_challenge_selection import EXPECTED_AGENTS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -94,8 +101,8 @@ def test_train_picks_the_challenge_from_the_environment_name(fake_challenge, tmp
     assert ("agent", "scripted") in module.CALLS
 
 
+@needs_video
 def test_record_plays_back_a_challenge_it_does_not_name(fake_challenge, tmp_path, monkeypatch):
-    pytest.importorskip("moviepy")
     module, env_name, key = fake_challenge
     checkpoint = str(tmp_path / "agent.pt")
     RandomAgent(observation_dim=4, action_dim=2, config={}).save(checkpoint)
@@ -118,7 +125,8 @@ def test_unknown_environment_name_is_an_error(tmp_path, monkeypatch, module):
     """The bug fixed then: an unknown id (Acrobot-v1 at the time) silently trained CartPole."""
     args = ["--config", _config(tmp_path, name="Taxi-v3")]
     if module == "record":
-        pytest.importorskip("moviepy")
+        if not VIDEO_INSTALLED:
+            pytest.skip("the video extra is not installed")
         args += ["--checkpoint", str(tmp_path / "missing.pt")]
     if module == "export":
         args += ["--checkpoint", str(tmp_path / "missing.pt"), "--output", str(tmp_path / "p.h")]
