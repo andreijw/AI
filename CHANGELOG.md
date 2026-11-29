@@ -40,6 +40,11 @@ Acrobot-v1) and
   commit command with its message in single quotes, and checks with `git log -1` that the commit landed before
   pushing. On 2026-11-20 `-m "chore!: ..."` failed in interactive bash with "unrecognized history modifier" (a `!`
   in double quotes is history expansion) and committed nothing.
+- **Fewer permission prompts for approved work** (`docs/commit-command-quotes`; the maintainer's decision):
+  `.claude/settings.json` now allows `git fetch`, `git worktree add`, `remove` and `prune`, `git branch -d`,
+  `git stash`, `scripts/worktree_venv.sh` and a worktree's own `.venv/bin/python`. These were the commands a scan
+  of 200 recent sessions showed prompting most, and nearly every read-only command was already auto-allowed.
+  `git commit`, `git branch -D`, `rm -r` and the PR and stack merges stay denied.
 
 ## 2026-11-22
 

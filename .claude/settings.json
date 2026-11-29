@@ -10,7 +10,16 @@
       "Bash(sort *)",
       "Edit(/.claude/skills/test-crafter/**)",
       "Bash(git grep *)",
-      "Bash(git push *)"
+      "Bash(git push *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree add *)",
+      "Bash(git worktree remove *)",
+      "Bash(git worktree prune)",
+      "Bash(git branch -d *)",
+      "Bash(git stash *)",
+      "Bash(scripts/worktree_venv.sh *)",
+      "Bash(*/scripts/worktree_venv.sh *)",
+      "Bash(*/.venv/bin/python *)"
     ],
     "deny": [
       "Bash(gh pr merge *)",
