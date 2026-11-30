@@ -25,7 +25,8 @@ near-singular when the scan dominates.
 
 **The front end** (:class:`ScanMatchingSlam`) is one pose and a grid: predict with the encoders
 (:func:`~rl_navigation.estimation.ekf.predict_pose`, plus a pose-noise floor), match the scan
-against the grid's field, and map the scan at the matched pose when the match is accepted. It has
+against the grid's field, and map the scan at the matched pose when the match is accepted (and,
+with ``ScanMatchSettings.map_rejected``, the default, at the predicted pose when it is not). It has
 no loop closure and no map uncertainty: its covariance is the pose's relative to the map, which
 drifts unseen. The optional pose-noise floor keeps ``Pbar`` wide enough for the gate and the
 prior after many scans of one map, whose information is not independent; it models no physical
@@ -54,6 +55,18 @@ from rl_navigation.slam.ekf_slam import positive_definite
 
 Termination = Literal["converged", "capped", "stalled"]
 
+# ScanMatch.reason for a rejected match, in the order the checks run; the front end adds the last.
+REJECTION_REASONS = (
+    "prior",
+    "no_beams",
+    "not_finite",
+    "few_inliers",
+    "inlier_share",
+    "residual_rms",
+    "gate",
+    "off_bounds",
+)
+
 
 @dataclass(frozen=True)
 class ScanMatchSettings:
@@ -74,6 +87,13 @@ class ScanMatchSettings:
         pose_noise_floor: ``(3,)`` standard deviations in metres and radians added to the
             predicted covariance each step (see the module docstring).
         model: The grid's log-odds model.
+        map_rejected: Whether the front end maps a scan whose match was rejected, at the
+            predicted pose, whatever the reason (``bool`` or ``numpy.bool_``). True ends the
+            64-beam lockout: a sparse first map that explains no later scan grows from the
+            rejected scans until a match is accepted (``SLAM-4`` row c). The trade-off: after
+            a gross odometry error (a slip, a kidnap) the scan is written at a wrong pose and
+            corrupts the map, where False stays lost with a clean map. False is the front end
+            judged in 2026-11 before the switch existed.
 
     Raises:
         ValueError: A setting out of range.
@@ -101,8 +121,13 @@ class ScanMatchSettings:
     # 13.8 and 14.1 mm with floors of 1, 2 and 5 mm or mrad).
     pose_noise_floor: tuple[float, float, float] = (0.0, 0.0, 0.0)
     model: LogOddsModel = field(default=LIDAR_LOG_ODDS)
+    map_rejected: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.map_rejected, bool | np.bool_):
+            raise ValueError(
+                f"ScanMatchSettings map_rejected must be a bool, got {self.map_rejected!r}."
+            )
         positive = {
             "resolution": self.resolution,
             "max_distance": self.max_distance,
@@ -495,7 +520,9 @@ class ScanMatchingSlam:
         """Match one scan, and map it at the matched pose when the match is accepted.
 
         The first scan with a usable reading is mapped at the current estimate. A scan without
-        one, or a rejected match, keeps the prediction and leaves the map unchanged.
+        one keeps the prediction and leaves the map unchanged. A rejected match (off the bounds
+        included) keeps the prediction; with ``settings.map_rejected`` it maps the scan there,
+        and otherwise leaves the map unchanged.
 
         Raises:
             ValueError: A scan of the wrong length (never on its content).
@@ -514,7 +541,9 @@ class ScanMatchingSlam:
         if match.accepted and not self._inside(match.pose):
             match = replace(match, accepted=False, reason="off_bounds")
         if not match.accepted:
-            return ScanMatchUpdate(used, match, False)
+            if self.settings.map_rejected:
+                self._grid.update(self._pose, readings)
+            return ScanMatchUpdate(used, match, bool(self.settings.map_rejected))
         self._pose, self._covariance = match.pose.copy(), match.covariance.copy()
         self._grid.update(self._pose, readings)
         used[beams[match.inliers]] = True

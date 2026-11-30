@@ -16,6 +16,12 @@ Acrobot-v1) and
 
 ### Added
 
+- **Tools for paired SLAM comparisons** (`feature/slam-map-rejected`): SLAM-4 rows `big64` and `big360` on a 10 m arena
+  (`BIG_ARENA`, 24 obstacles, `BIG_STEPS` 1200), for robustness to drift, not loop closure; `slam4_runs`, `run_ates` and
+  `paired_failures` (refusing unequal seeds); `lockouts` and the rejected-and-mapped share per rejection reason in the
+  SLAM-4 summary; `ScanSlamRun.grid`; `Row.layout_params` and `Row.steps`; and
+  `rl_navigation.estimation.averages.sign_test_p`, an exact one-sided sign test (`planning_comparison.metrics.mcnemar`
+  keeps its own two-sided tail, a known duplicate).
 - **Ruff on the Python code blocks in the Markdown, on every pull request** (`feature/docs-ci-ruff`; the
   maintainer's decision, a change under `.github/`). `scripts/check_doc_links.py --python-blocks` runs Ruff with
   the project's settings on every `python`, `py` and `python3` block, with F821, F401, I001, B018 and B007 off
@@ -28,6 +34,25 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Scan-matching SLAM maps every scan, ending the 64-beam lockout; the mapping and SLAM item closes**
+  (`feature/slam-map-rejected`; PR 4 of "Occupancy-grid mapping and SLAM", which this completes). A judged default
+  changes: `ScanMatchingSlam` now maps a scan whose match was rejected (off the bounds included) at the predicted pose
+  (`ScanMatchSettings.map_rejected`, default True), so a sparse first map no longer explains no later scan and never
+  grows. `map_rejected=False` is the front end judged on 2026-11-22, pinned by `tests/test_scan_slam_golden.py` (bit for
+  bit on the recording machine, to a relative 1e-12 elsewhere). The trade-off, in the docstring and
+  `docs/learn/navigation/slam.md`: after a gross odometry error a scan is written at a wrong pose. Gates registered on
+  2026-11-29 after tuning on seeds 1 to 50 (each passes with probability at least 0.95 at the tuning rate), checked on
+  51 to 100, then judged once on fresh seeds 301 to 350 from one frozen snapshot (TESTING.md `SLAM-4`, `SLAM-5`): every
+  gate passes, 23 of 23. Row c (64 beams): no failure or lockout, 9.7 mm mean aligned error (the old front end on 251 to
+  300: 4 failures, 40 mm). Rows a and b: 9.6 and 9.1 mm. New 10 m arena rows: with 64 beams 3 failures of 50 against 25
+  with the switch off on the same seeds (22 seeds fail only without it, 0 only with it; one-sided sign test p 2.4e-7),
+  map precision 0.963; with 360 beams no failure, 23.1 mm mean, precision 0.999. An update takes 9.5 ms median, 12.7 ms
+  at the 99th percentile on one core (`SLAM-5`). Scans rejected because they fit elsewhere (`gate`, `residual_rms`) and
+  mapped anyway are at most 0.15 % of matches on any row, so the switch stays a plain bool (the maintainer's decision).
+  Grid FastSLAM (PR 4b) was dropped before it was built: on the tuning probes it tied the fix on the 10 m arena (21.7
+  against 24.4 mm on seeds 1 to 10, no failures for either) at about 11 times the cost, and its registered gate, fewer
+  failures than the fix, could not pass while the fix failed 2 of 50. Loop closure, the gauge-projection and `deep`
+  false-free follow-ups move to the new item "Loop closure and SLAM follow-ups"; the `warmup_scans` follow-up is closed.
 - **PR 3b of the mapping and SLAM item, the grid as a `RangeMap`, is dropped** (`docs/slam-3b-dropped`; the
   maintainer's decision on the architect review's advice). It was planned and probed on tuning seeds 1 to 50 only
   (`~/rl-experiments/plans/slam-3b-plan.md`). An exact grid ray caster is feasible: jumping by the distance field's

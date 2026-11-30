@@ -142,7 +142,8 @@ flowchart LR
     Field --> Match
     Match -->|"accepted"| Pose["pose and covariance"]
     Match -->|"accepted"| Grid
-    Match -->|"rejected"| Keep["keep the prediction, map nothing"]
+    Match -->|"rejected"| Keep["keep the prediction"]
+    Keep -.->|"map_rejected: map the scan there"| Grid
     Pose --> Predict
     Keep --> Predict
 ```
@@ -167,7 +168,8 @@ A beam farther than the cap from every occupied cell is an outlier with a fixed 
 cannot pull the pose. Each Gauss-Newton step uses the field's gradient, and a step that would raise the cost is halved.
 The covariance of the result is the inverse of the cost's curvature there. A match is accepted when enough of its beams
 fit the map closely and it did not move further from the prediction than a chi-square gate allows; then the scan is
-mapped at the matched pose. A rejected scan keeps the prediction and leaves the map alone.
+mapped at the matched pose. A rejected scan keeps the prediction and, by default, is mapped there (`map_rejected`,
+below).
 
 **How well does it work?** On a map built from the true poses, the matcher alone lands within 8.4 mm of the true pose
 in the median, 1.7 cm at the 95th percentile, from priors 3 cm and 0.03 rad off, and its covariance is consistent (mean
@@ -180,9 +182,15 @@ encoders, with no run above 10 cm, maps whose occupied cells are 99.97 % right, 
 **Known limits.** The front end has no loop closure and no map uncertainty: its covariance is the pose's relative to a
 map that drifts unseen, so it is overconfident against the truth (aligned NEES 168 where 3 is consistent). A surface on
 a cell border is mapped half a cell (2.5 cm) behind itself, the same way along the whole surface, which is why each end
-point's noise is set to 3.3 cm against the lidar's 1 cm. With the 64-beam lidar, in some runs the first map, one sparse
-scan, cannot explain the next scans: every later match is rejected and the map never grows. At least one of the 50
-judged runs locked out and 4 failed, not all of them by locking out (the `warmup_scans` follow-up in the roadmap)
-(CHANGELOG.md, 2026-11-22).
+point's noise is set to 3.3 cm against the lidar's 1 cm (CHANGELOG.md, 2026-11-22).
+
+**Mapping rejected scans.** With the 64-beam lidar, the first map is one sparse scan. In some runs it could not explain
+the next scans: every later match was rejected and the map never grew (a lockout; 4 of the 50 judged runs failed,
+2026-11-22). Since then a rejected scan is still mapped, at the predicted pose (`ScanMatchSettings.map_rejected`, on
+by default), so the map grows until a match is accepted again. On fresh seeds 301 to 350 no 64-beam run failed or
+locked out, and on a 10 × 10 m arena over 1200 steps 3 of 50 runs failed against 25 without it (TESTING.md
+`SLAM-4`, 2026-11-29). The trade-off: after a gross odometry error (a wheel
+slip, a kidnap) the scan is written at a wrong pose and corrupts the map, where the old front end stayed lost with a
+clean map. `map_rejected=False` is the old front end (TESTING.md `SLAM-4`).
 
 Continue with [Planning and control](planning.md), which turns a map and a pose into motion.
