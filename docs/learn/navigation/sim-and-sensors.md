@@ -82,6 +82,31 @@ and the sensor stays the single source of truth. Every estimator and the mapper 
 by one rule, `rl_navigation.sim.usable_readings`: `min_range < z < max_range`. A dropout, a driver's NaN, "nothing
 within range" and a reading clipped at `min_range` are all unusable, and NaN is never usable (CHANGELOG.md, 2026-11-09).
 
+**How a sonar really sees.** The cone model above is what the estimators assume. A physical model of the HC-SR04
+(`rl_navigation.sim.ultrasound` and `rl_navigation.sim.echoes`) shows how a real sonar differs, and it is what a driver
+and a calibration are tested against before a sensor is wired (CHANGELOG.md, 2026-11-30). It is not used by
+`hc_sr04()` or any environment.
+
+- *Timing.* The module reports the echo's round trip, so range is `c t / 2` with the speed of sound `c` from the air's
+  temperature and humidity (`rl_navigation.sim.ultrasound.speed_of_sound`). A 1 °C error in the assumed temperature is
+  about 5.5 mm at 3 m, and the datasheet's own two conversions, 340 m/s and "µs / 58 = cm", disagree by 1.4 %
+  (CHANGELOG.md, 2026-11-30).
+- *Specular echoes.* A smooth surface returns sound only from the point where its normal faces the sensor. A wall seen
+  at an angle echoes from the foot of the perpendicular, so it reads its perpendicular distance, not the distance along
+  the axis; past the beam's edge it is silent, and a corner further away may answer instead
+  (`rl_navigation.sim.echoes.echoes`; Kuc and Siegel 1987, Leonard and Durrant-Whyte 1992) (CHANGELOG.md, 2026-11-30).
+- *A cone that narrows with range.* The echo weakens with distance (spreading, and absorption of about 1.3 dB/m at
+  40 kHz) and off the axis (a piston's directivity), and a reading needs it above a threshold, so the angle at which a
+  wall still answers shrinks as it gets farther: in the model, about ±29° at 1 m, ±17° at 3 m and ±8° at 4 m
+  (CHANGELOG.md, 2026-11-30).
+- *A bias in whole cycles.* The receiver fires when the echo's envelope crosses the threshold, on a peak of the 40 kHz
+  carrier. A weak echo crosses a few cycles late, and each cycle adds half a wavelength, about 4.3 mm, to the reading,
+  at most 7 cycles, about 30 mm, once a calibration removes the first cycle every echo takes
+  (`rl_navigation.sim.echoes.ping`) (CHANGELOG.md, 2026-11-30).
+
+Several of the model's constants (the piston's size, the threshold, the corner and edge strengths) are placeholders;
+the module docstring of `rl_navigation.sim.ultrasound` lists each with its source.
+
 ```python
 import numpy as np
 

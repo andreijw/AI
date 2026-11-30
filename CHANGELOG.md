@@ -12,6 +12,32 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-11-30
+
+### Added
+
+- **HC-SR04 simulation, PR 1 of 6: the physical sonar model** (`feature/hc-sr04-sim`; the item stays in progress).
+  Two NumPy-only modules in `rl_navigation.sim`, used by nothing existing: `hc_sr04()`, `RangeSensor`, the
+  environments, every golden test and every published number are unchanged.
+  - `sim.ultrasound`: `speed_of_sound(temperature, humidity, pressure)` from an ideal-gas mixture of dry air and water
+    vapour (343.2 m/s dry at 20 °C, ISO 9613-1's reference; within 0.1 % of Cramer 1993 from 0 to 30 °C and 0 to
+    100 % RH); `absorption_db_per_m`, ISO 9613-1 eq. (5) (1.32 dB/m at 40 kHz, 20 °C, 50 % RH); `bessel_j1`
+    (Abramowitz and Stegun 9.4.4 and 9.4.6, no SciPy) and `piston_directivity` (a 16 mm piston at 40 kHz is 6 dB
+    down two-way at 16.0°); `TransducerModel` and `HC_SR04_MODEL`; `detection`, the burst envelope crossing the
+    threshold on a whole cycle (one cycle late is λ/2 = 4.30 mm of range, at most 7 cycles, about 30 mm, in `ping`,
+    which removes the first cycle).
+  - `sim.echoes`: `echoes`, the monostatic specular echoes in an `Arena` (perpendicular feet on segments, the near
+    point of circles with `sqrt(R / (R + r))` divergence, the arena's corners as retro-reflectors, box corners as
+    weak edges), each kept only if `cast_rays` reaches it; `ping`, the earliest echo over the threshold plus its
+    cycle delay. An oblique wall reads its perpendicular distance or nothing; the angle at which a wall still
+    answers narrows with range (about ±29° at 1 m, ±17° at 3 m and ±8° at 4 m with the placeholders).
+  - Numbers walked for the plan: a 1 °C error is 5.5 mm at 3 m; the datasheet's 340 m/s and "µs / 58 = cm"
+    disagree by 1.4 % (42 mm at 3 m); a 50-point humidity error is 5.6 mm at 3 m and 20 °C. Placeholders (each
+    marked in the module docstring): the piston radius and law, Q, the detection range R0, the amplitude jitter, the
+    corner gain and the edge strength.
+  - Tests: `tests/test_sonar_physics.py` and `tests/test_sonar_echoes.py` (70 tests: Cramer and ISO cross-checks,
+    J1 against its integral, hand-computed echoes, property tests); 16 mutations, all killed.
+
 ## 2026-11-29
 
 ### Added

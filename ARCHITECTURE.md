@@ -119,8 +119,11 @@ tags are in [docs/releasing.md](docs/releasing.md).
      place a mount's position and its rays' directions are worked out, `hc_sr04`, `lidar`, and `usable_readings`, the
      one rule for a reading that carries a range, which the estimators and the mapper share; `odometry`:
      `WheelOdometry`; `layouts`; `world`: `World`; `render`: the arena as an RGB array, `RangeSensor.beams` drawn over
-     it, and overlay painters for points, paths and pose markers) imports only NumPy and the standard library, never
-     Gymnasium or `rl_core`.
+     it, and overlay painters for points, paths and pose markers; `ultrasound`: the speed of sound, ISO 9613-1
+     absorption, a piston's directivity, `TransducerModel` and `HC_SR04_MODEL`, and threshold `detection` of a burst;
+     `echoes`: a pulse-echo sensor's specular echoes in an `Arena`, found from its surfaces with `cast_rays` for
+     occlusion, and `ping`, one reading with its whole-cycle bias; neither is used by `RangeSensor` or the environments)
+     imports only NumPy and the standard library, never Gymnasium or `rl_core`.
    - `rl_navigation.estimation` is the robot's own code beside the Gymnasium layer, not under it: pose estimation on a
      known map (`ekf`: `EkfLocalizer`, and `predict_pose`, the one-reading predict (`PosePrediction`: pose, Jacobian
      `F`, noise) that `EkfSlam` shares; `kalman`: `kalman_update` in Joseph form; `mcl`: `MclLocalizer`, augmented Monte

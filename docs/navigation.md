@@ -15,7 +15,7 @@ robot's installer needs: the install, the module map and the environment's stand
 
 | Step | Page | Module | Imports |
 | :--- | :--- | :--- | :--- |
-| The simulator, sensors and encoders | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.sim` | NumPy |
+| The simulator, sensors (with a physical sonar model) and encoders | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.sim` | NumPy |
 | The Gymnasium environments and their agents | [the challenge page](learn/challenges/navigation.md) | `rl_navigation.gym_env`, `rl_navigation.environments` | Gymnasium; the second also `rl_core` |
 | State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim` |
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |

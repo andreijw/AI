@@ -172,6 +172,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.sim.world",
         "rl_navigation.sim.render",
         "rl_navigation.sim.odometry",
+        "rl_navigation.sim.ultrasound",
+        "rl_navigation.sim.echoes",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",
         "rl_navigation.estimation.kalman",
