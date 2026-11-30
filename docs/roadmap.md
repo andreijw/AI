@@ -7,7 +7,7 @@ an item that is done moves there, condensed, in the hand-off commit that complet
 
 ## Robotics ladder (the direction)
 
-The repo is the foundation for robotics work. Each rung below is a view over the items in this file; where it stands
+The framework is built out toward robotics. Each rung below is a view over the items in this file; where it stands
 is in the item itself and on the [README](../README.md). A rung marked "proposed" is an item sketch below, to be
 turned into a full item when the maintainer picks it. The ladder uses no numbers, so it does not collide with Phase
 7's tiers.
@@ -21,7 +21,8 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth", then "Frontier exploration" and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
 | Learning from pixels | Phase 7 "Learning from Pixels (Tier 4)" |
@@ -30,7 +31,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 
 ## Upcoming Milestones
 
-Order (the maintainer's decision, 2026-11-04): the repo is the foundation for robotics work, so Phase 8 (Robot
+Order (the maintainer's decision, 2026-11-04): robotics comes first, so Phase 8 (Robot
 Navigation) leads. Its first item, the range-sensor navigation environment (done; CHANGELOG.md, 2026-11-07), ran in
 parallel with Phase 7's SAC and BipedalWalker item (done; CHANGELOG.md, 2026-11-05), and Phase 8 continues in order. The
 Training and Code Health items are picked as they become useful. Phase 9 (game AI) runs alongside, each item as it
@@ -124,17 +125,17 @@ when picked.
 
 ### Phase 8 — Robot Navigation
 
-This repo prepares for robotics work (the maintainer, 2026-11-04). Phase 8 builds a navigation stack on the RL
-foundation, one robotics skill per step: sensing, state estimation, mapping and SLAM, planning and control, then real
-hardware. The maintainer has an HC-SR04 ultrasonic sensor, a wheeled robot base and a lidar or depth camera. The core
-stays plain Python with no ROS dependency; ROS 2 comes as thin nodes at the hardware step, after the drivers of "Robot
-Components". Each simulated piece is tested against the simulator's ground truth, so the real robot later meets code
-that is known to be right in simulation. The goal is a navigation library other projects import (the maintainer,
-2026-11-04: a Jetson robot built on it): `rl_navigation.sim` and the later estimation, mapping and planning modules
-import neither Gymnasium nor `rl_core`, and a trained policy reaches the robot through the ONNX or C export, so the
-robot needs neither the trainer nor the agents. Step 1, the navigation environment, is done (CHANGELOG.md, 2026-11-04 to
-2026-11-07), and so is step 2, state estimation (2026-11-06 to 2026-11-09); steps 3 to 5 are sketches to turn into full
-items when picked.
+Phase 8 builds a navigation stack on the RL foundation, one robotics skill per step: sensing, state estimation, mapping
+and SLAM, planning and control, then real hardware. The target hardware is a wheeled base with an HC-SR04 ultrasonic
+sensor and a lidar or depth camera. The core stays plain Python with no ROS dependency; ROS 2 comes as thin nodes at the
+hardware step, after the drivers of "Robot Components". Each simulated piece is tested against the simulator's ground
+truth, so the real robot later meets code that is known to be right in simulation. The goal is a navigation library
+other projects import (the maintainer, 2026-11-04), for example on a robot built around a Jetson: `rl_navigation.sim`
+and the later estimation, mapping and planning modules import neither Gymnasium nor `rl_core`, and a trained policy
+reaches the robot through the ONNX or C export, so the robot needs neither the trainer nor the agents. Step 1, the
+navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so are step 2, state estimation
+(2026-11-06 to 2026-11-09), step 3, mapping and SLAM (2026-11-09 to 2026-11-29), and step 4, planning and control
+(2026-11-19); step 5, real hardware, is open below.
 
 - [ ] **State estimation follow-ups** (left open when the State estimation item closed, 2026-11-09; CHANGELOG.md,
   2026-11-06 to 2026-11-09)
@@ -201,11 +202,62 @@ items when picked.
     CHANGELOG.md, 2026-11-29); cause not investigated. The cell-inflation gap of tuning layout 10042 stays a known limit
     (docs/learn/navigation/planning.md); if it is taken up, inflate by the distance to the surface the hits measured
     rather than the cell square, or use a finer grid near narrow gaps.
-  - **The EKF pose in the loop**: every planner row uses the true pose, as the policies do; the robot will not have
-    one.
   - **Lidar rows**: the comparison plays the HC-SR04 sensor only.
   - **A faster search for bigger arenas**: a pathological serpentine makes the fill 106 ms, and a 400 × 400 grid is
     about 16 times slower; a vectorised wavefront if bigger arenas come.
+
+- [ ] **Navigation without ground truth (proposed)**: the whole stack in one loop in simulation
+  - **Description**: today each layer is judged with the others given the truth: the planner rows use the true pose
+    (`Navigator` with `TrueMap` or `OnlineMap`), and SLAM is scored while a wanderer drives on the simulator's state,
+    never with the planner steering on SLAM's own estimate. Here the scan-matching SLAM front end gives both the pose
+    and the map (a `PlanningMap` over its grid), the `Navigator` plans on them, and `PurePursuit` drives from the
+    estimated pose. Nothing in the loop reads the simulator's state.
+  - **Acceptance criteria**: judged on fresh layouts against gates registered after tuning: the share of goals reached,
+    collisions and time to goal, each against the same navigator on the true pose and map (needs the lidar rows of
+    "Planning follow-ups" as its baseline); the pose error while driving; the time one loop step takes on one Jetson
+    core.
+  - **Edge cases**: a SLAM pose that jumps after a scan match moves the robot along its path in one step; a wall the map
+    has not seen yet; a goal in space no scan has reached; a lost SLAM run (detected, for example, by N consecutive
+    rejected matches: `ScanMatch.accepted` in each `ScanMatchUpdate`) must stop the robot, not drive it on a wrong pose.
+  - **Techniques**: closing the estimation and control loop, separation of estimation and control in practice.
+  - **Out of scope**: the HC-SR04 (the front end is lidar only), exploration (the next item), real hardware.
+  - **Replaces** the planning follow-up "The EKF pose in the loop".
+
+- [ ] **Frontier exploration (proposed; after "Navigation without ground truth")**
+  - **Description**: the robot starts in an unknown arena with no goal and maps it by itself. The frontiers are the
+    free cells of the SLAM grid next to unknown ones; the explorer picks one (by distance and the unknown area it
+    may reveal), drives there through the `Navigator`, and stops when no reachable frontier is left.
+  - **Acceptance criteria**: judged on fresh layouts: the share of the reachable free space mapped, the map's
+    precision and recall against the arena, the distance driven and the time taken, against an upper bound such as
+    a run on the true map's frontiers; no collisions.
+  - **Edge cases**: a frontier behind a gap narrower than the robot; a frontier that never closes (a gap in the
+    sensor's view, sensor dropout); oscillating between two frontiers of equal value; doors and corridors.
+  - **Techniques**: frontier-based exploration, information gain, exploration as a planning problem.
+  - **Out of scope**: learning an exploration policy with RL (a possible follow-up that compares against this
+    baseline), several robots.
+
+- [ ] **Behaviour layer (proposed)**
+  - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
+    explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
+    and stop. Named places are saved poses on the map. Commands come from a plain interface, so the voice module, a
+    keyboard or ROS 2 can drive it.
+  - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
+    reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
+    localization) ends in a defined safe state, not a crash.
+  - **Edge cases**: a new command while a task runs (it replaces the task, except that stop always wins); a named
+    place outside the current map; a task that never ends (a timeout).
+  - **Techniques**: behaviour trees, task-level control, safety priorities.
+  - **Out of scope**: speech (the "Voice commands" item), learning behaviours.
+
+- [ ] **Camera perception (proposed)**
+  - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow
+    (a pretrained detector on the GPU), and fiducial markers (AprilTag or ArUco) as known landmarks for docking and for
+    relocalizing. The output is plain data (a bearing, a range, a pose) for the behaviour layer and the filters.
+  - **Feasibility**: plausible on the Orin's GPU through ONNX Runtime or TensorRT; not prototyped.
+  - **Needs**: the maintainer's choice of camera and of the new dependencies (a detector model, OpenCV or a marker
+    library).
+  - **Techniques**: object detection and tracking, camera calibration, fiducial pose estimation, running models on
+    an embedded GPU.
 
 - [ ] **Hardware and ROS 2**
   - **Description**: The modules of "Robot Components" (below) put together on the robot: the sonar readings into
@@ -242,9 +294,9 @@ items when picked.
 
 ### Robot Components (added 2026-11-29; not picked)
 
-The parts of the maintainer's droid, built one module at a time, each one a robotics skill worth having for a robotics
-job (the maintainer, 2026-11-29). In build order: the pins come first, since the sonar, the lights and the motors all
-run through them, and voice comes last, since it commands the others. Shared by all four:
+Drivers for a small robot's parts, built one module at a time (the maintainer, 2026-11-29). In build order: the pins
+come first, since the sonar, the lights and the motors all run through them, and voice comes last, since it commands the
+others. Shared by all four:
 
 - **Placement** is the architect's question at the first item's plan: a new hardware distribution beside
   `rl-navigation`, or a `hardware` package inside it. Like `rl_navigation.sim`, the modules import neither Gymnasium
@@ -256,11 +308,12 @@ run through them, and voice comes last, since it commands the others. Shared by 
   part to buy.
 
 - [ ] **GPIO pins and LED lights**
-  - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output,
-    read and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on,
-    off, blink patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and
-    `/dev/gpiochip1` but no `Jetson.GPIO` (checked 2026-11-29); the candidates are libgpiod's Python binding
-    (`gpiod`) and `Jetson.GPIO`.
+  - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output, read
+    and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on, off, blink
+    patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and `/dev/gpiochip1`, the
+    libgpiod 1.6.3 tools and `python3-jetson-gpio` 2.1.13 in the system Python, neither binding in `.venv` (checked
+    2026-11-30); the candidates are libgpiod's Python binding (`gpiod`, with kernel timestamps on edges) and
+    `Jetson.GPIO` (edges polled from a Python thread).
   - **Acceptance criteria**: the fake backend records every write and edge, so the tests check the pin logic and the
     blink timing without hardware; on the robot, an LED blinks at the set rate (a `TESTING.md` row); no pin is left
     driven after an exception or Ctrl-C.
@@ -268,7 +321,7 @@ run through them, and voice comes last, since it commands the others. Shared by 
     the chip's line offsets and the board's pin names are three different numberings; PWM on the header needs the
     pinmux configured (`jetson-io`); a pin another process already holds; a timing loop in Python jitters by
     milliseconds, so blinking uses timers or the PWM hardware.
-  - **Robotics skills**: embedded Linux GPIO (the character device that replaced sysfs), pin multiplexing, current
+  - **Techniques**: embedded Linux GPIO (the character device that replaced sysfs), pin multiplexing, current
     limits and resistors for LEDs, cleaning up hardware state safely.
   - **Out of scope**: addressable RGB strips (NeoPixels need their own timing or SPI; a follow-up if wanted).
 
@@ -287,7 +340,7 @@ run through them, and voice comes last, since it commands the others. Shared by 
     jitter of tens of microseconds is several millimetres of range, so timing uses kernel edge timestamps, not a
     Python busy loop; several sonars fired together hear each other's echoes, so they fire in turn with a gap;
     soft or angled surfaces give no echo; the simulator models five sonars and the maintainer has one.
-  - **Robotics skills**: sensor drivers and timing, calibration against ground truth, fitting a noise model, the
+  - **Techniques**: sensor drivers and timing, calibration against ground truth, fitting a noise model, the
     sim-to-real gap for a range sensor.
   - **Out of scope**: the lidar driver, and running the filters on real readings (both in "Hardware and ROS 2").
 
@@ -305,7 +358,7 @@ run through them, and voice comes last, since it commands the others. Shared by 
   - **Edge cases**: the motors need their own supply, never the Jetson's, with a common ground; a direction change at
     full speed draws a current spike, so speed ramps through zero; a dead zone below which a wheel does not turn;
     left and right motors are mirrored and never quite match; the process can crash with the motors running.
-  - **Robotics skills**: PWM motor control, H-bridges, differential-drive kinematics, odometry, watchdogs and
+  - **Techniques**: PWM motor control, H-bridges, differential-drive kinematics, odometry, watchdogs and
     fail-safe design.
   - **Needs**: the maintainer's motor driver board and whether the motors have encoders.
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
@@ -321,10 +374,10 @@ run through them, and voice comes last, since it commands the others. Shared by 
   - **Edge cases**: "stop" must work at once and must never depend on the network or on recognition confidence
     alone, so a physical stop stays; motor noise reaches the microphone; a command misheard as a drive command;
     the model's memory beside the rest of the stack on the Orin.
-  - **Robotics skills**: audio capture, on-device speech models, intent parsing, human-robot interaction, keeping a
+  - **Techniques**: audio capture, on-device speech models, intent parsing, human-robot interaction, keeping a
     safety path independent of a model.
   - **Needs**: a USB microphone, and the maintainer's choice of speech model (a new dependency).
-  - **Out of scope**: speaking back; droid sounds through a speaker would be a small follow-up.
+  - **Out of scope**: speaking back; sounds through a speaker would be a small follow-up.
 
 ### Phase 9 — Game AI: learned enemies for a game
 
