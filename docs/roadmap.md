@@ -218,7 +218,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     core.
   - **Edge cases**: a SLAM pose that jumps after a scan match moves the robot along its path in one step; a wall the map
     has not seen yet; a goal in space no scan has reached; a lost SLAM run (detected, for example, by N consecutive
-    rejected matches: `ScanMatch.accepted` in each `ScanMatchUpdate`) must stop the robot, not drive it on a wrong pose.
+    updates without an accepted match: `ScanMatchUpdate.match` None or not `accepted`) must stop the robot, not drive it
+    on a wrong pose.
   - **Techniques**: closing the estimation and control loop, separation of estimation and control in practice.
   - **Out of scope**: the HC-SR04 (the front end is lidar only), exploration (the next item), real hardware.
   - **Replaces** the planning follow-up "The EKF pose in the loop".
@@ -313,7 +314,7 @@ others. Shared by all four:
     patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and `/dev/gpiochip1`, the
     libgpiod 1.6.3 tools and `python3-jetson-gpio` 2.1.13 in the system Python, neither binding in `.venv` (checked
     2026-11-30); the candidates are libgpiod's Python binding (`gpiod`, with kernel timestamps on edges) and
-    `Jetson.GPIO` (edges polled from a Python thread).
+    `Jetson.GPIO` (edges waited on with epoll in a Python thread, with no kernel timestamp).
   - **Acceptance criteria**: the fake backend records every write and edge, so the tests check the pin logic and the
     blink timing without hardware; on the robot, an LED blinks at the set rate (a `TESTING.md` row); no pin is left
     driven after an exception or Ctrl-C.
