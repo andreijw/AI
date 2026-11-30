@@ -8,7 +8,10 @@ wrapped to 120 columns; every number is as generated.
 **History.** The `P-online-c` and `P-online-d` rows here predate the online map's false-wall fix (CHANGELOG.md,
 2026-11-22), which made readings beyond the map range clear the cells they cross. That fix was judged on fresh layouts
 40000 to 40499 instead of a rerun of this report (TESTING.md `PLAN-4`); the true-map rows and the policies' rows are
-unaffected by it.
+unaffected by it. They also predate the edge-cell fix (CHANGELOG.md, 2026-11-29), which frees the cell the map range
+falls in when a far reading's rays leave it a cell before the reading; that fix was judged on fresh layouts 50000 to
+50499 (TESTING.md `PLAN-5`), where `P-online-d` missed its 99 % nominal gate (494 of 500, the same layouts as its
+baseline), and again leaves the true-map and policy rows unaffected.
 
 - **Seeds**: 30000 to 30499 (500 layouts)
 - **Commit**: 4515bfcb6e0597981bc74ef2e66b9e7d71f6f45f

@@ -30,6 +30,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- `OnlineMap` also frees the cell its `map_range` falls in when a far reading's rays leave that cell at least a cell
+  before the reading, so a false wall there is cleared (tuning layout 10116 reaches the goal). Judged on 500 fresh
+  layouts (TESTING.md `PLAN-5`), the discrete online planner reached the goal on 494 (98.8 %), below its 99 % gate,
+  failing the same six layouts as before the change; the continuous one on 498 (99.6 %).
 - `OnlineMap` no longer drops readings beyond its `map_range`: they clear the cells their rays leave by it, without a
   hit, so the false walls a sonar cone writes are cleared. `OccupancyGrid.update` takes a keyword-only `hit_range`
   for this; without it the map is unchanged. The online planner's success at range noise 0.4 rose from 59.4 % and

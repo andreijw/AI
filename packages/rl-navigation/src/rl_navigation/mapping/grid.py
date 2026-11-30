@@ -16,9 +16,10 @@ changes nothing: a dropout reads ``max_range`` too, so free space is never carve
 
 An optional ``hit_range`` (``OccupancyGrid.update``) splits the reach of hits from that of misses,
 as ROS ``costmap_2d``'s obstacle and raytrace ranges do: a usable reading beyond it marks no hit,
-and its rays are free only in the cells they leave by ``hit_range``. Without it every usable
-reading is a hit. The online planner's map (:class:`rl_navigation.planning.OnlineMap`) uses it:
-a sonar cone's far reading still clears the false walls its near readings wrote.
+and its rays are free in the cells they leave by ``hit_range``, and in the cell ``hit_range`` falls
+in when they leave it a cell (one resolution) before the reading. Without it every usable reading
+is a hit. The online planner's map (:class:`rl_navigation.planning.OnlineMap`) uses it: a sonar
+cone's far reading still clears the false walls its near readings wrote, up to the map's edge.
 
 Imports NumPy and ``rl_navigation.sim`` only, so it runs on the robot.
 """
@@ -225,9 +226,12 @@ class OccupancyGrid:
             pose: ``(3,)`` the robot's pose ``(x, y, theta)`` when the scan was read.
             readings: ``(N,)`` the scan, in the sensor's mount order (NaN allowed: unusable).
             hit_range: Farthest reading that marks a hit, in metres; a usable reading beyond it
-                marks no hit and its rays are free only where they end by ``hit_range`` (the cell
-                ``hit_range`` falls in is left alone). None, as ``max_range`` or ``inf``, makes
-                every usable reading a hit.
+                marks no hit and its rays are free where they end by ``hit_range``. The cell
+                ``hit_range`` falls in (the one a reading there would mark, so the cell behind a
+                border) is free too when the ray leaves it at least one resolution before the
+                reading: a margin preferred on tuning over none, so a surface in that cell is not
+                cleared by its own noisy reading. Cells beyond it are left alone. None, as
+                ``max_range`` or ``inf``, makes every usable reading a hit.
 
         Raises:
             ValueError: A pose that is not three finite numbers, a scan of the wrong length, or a
@@ -252,22 +256,27 @@ class OccupancyGrid:
         if not usable.any():
             return
         origins, angles = sensor_rays(self._sensor, poses[None])
-        z = z[usable]
+        reading = z[usable]
         # A reading beyond hit_range is followed as if it ended there, then its end is no hit.
-        far = np.zeros(len(z), dtype=bool)
+        far = np.zeros(len(reading), dtype=bool)
+        z = reading
         if hit_range is not None:
-            far = z > hit_range
-            z = np.minimum(z, hit_range)
-        # Follow each ray a cell past its reading, so a hit on a border reaches the cell behind.
+            far = reading > hit_range
+            z = np.minimum(reading, hit_range)
+        # Follow each ray a cell past its reading, so a hit on a border reaches the cell behind,
+        # and a far ray a cell more, so the visit hit_range falls in is traced to its end.
         visits = traverse_cells(
             origins[usable],
             angles[usable],
-            z + self._resolution,
+            z + self._resolution * (1.0 + far),
             self._resolution,
             self._shape,
             self._origin,
         )
         occupied_visits, free_visits = endpoint_visits(visits, z)
+        # A far ray's edge visit (where hit_range falls) is free once it is left a cell short.
+        edge = occupied_visits & far[:, None]
+        free_visits |= edge & (visits.t_out <= reading[:, None] - self._resolution)
         occupied_visits[far] = False
         occupied = np.zeros(self._shape, dtype=bool)
         occupied[visits.rows[occupied_visits], visits.cols[occupied_visits]] = True

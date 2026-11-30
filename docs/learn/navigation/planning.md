@@ -99,8 +99,11 @@ beyond its 1 m map range to the grid as unusable, and an unusable reading clears
 readings in open space are farther than 1 m. Now a reading beyond the map range marks no hit but clears the cells its
 rays cross before 1 m (`rl_navigation.mapping.grid.OccupancyGrid.update`'s `hit_range`, the split ROS's costmap makes
 between obstacle and raytrace range), and on the same tuning layouts the online planner reached the goal in 198 and
-198 of 200 (CHANGELOG.md, 2026-11-22). The cost shows under heavy range noise: a reading that comes back too long can
-now clear a real wall too.
+198 of 200 (CHANGELOG.md, 2026-11-22). That fix left alone the cell the map range falls in, so a false wall there was
+never cleared from that pose, and tuning layout 10116 still stalled. Now a far reading also frees that edge cell when
+its rays leave it at least a cell (5 cm) before the reading, and the online planner reached the goal in 199 and 199 of
+200, only layout 10042 failing (CHANGELOG.md, 2026-11-29). The cost shows under heavy range noise: a reading that comes
+back too long can now clear a real wall too.
 
 ## Planner against trained policies
 
@@ -120,7 +123,12 @@ collisions where the policies have a few. Under range noise the order reversed: 
 the planner while TD3 held its success rate. Dropout leaves the planners unhurt. That report's online rows predate the
 false-wall fix. Judged again on fresh layouts after it, the online planner reached the goal on 99.8 and 99.6 % at
 nominal sensors and on 94.8 and 95.2 % at range noise 0.4, as often as TD3 there, and collided about as often as TD3
-(continuous) and less often than DQN (discrete) (CHANGELOG.md, 2026-11-22; TESTING.md `PLAN-4`).
+(continuous) and less often than DQN (discrete) (CHANGELOG.md, 2026-11-22; TESTING.md `PLAN-4`). The edge-cell fix
+was judged against its baseline on fresh layouts again: at nominal sensors the online planner reached the goal on 99.6
+and 98.8 %, so the discrete one missed its registered 99 % gate by one layout, failing the same six layouts as the
+baseline; at range noise 0.4 it reached 96.0 and 94.8 %, 3 and 4 layouts fewer than before, which is not
+significant, with 7 and 2 more collisions, inside the registered margin of 12 (CHANGELOG.md, 2026-11-29; TESTING.md
+`PLAN-5`).
 
 What the comparison suggests (the author's reading, not a measured claim):
 
@@ -132,10 +140,13 @@ What the comparison suggests (the author's reading, not a measured claim):
 - The planner is a pipeline of parts that can each be tested and debugged on their own; the policy is one network, which
   is judged only by what it does.
 
-**Known limits.** The comparison is open-ended work, listed in the "Planning follow-ups" item of
-[docs/roadmap.md](../../roadmap.md): a gap can close on any cell map, since each occupied cell is inflated as a whole
-square (one tuning layout of 200); every planner row uses the true pose, as the policies do, where the robot will have
-the EKF's; the lidar rows are not played; and a bigger arena needs a faster search (CHANGELOG.md, 2026-11-19 and
-2026-11-22, and the roadmap item).
+**Known limits.** A gap within about a cell of the layout generator's guarantee can close on any cell map, since each
+occupied cell is inflated as a whole square: tuning layout 10042, 1 of 200 tuning layouts and 0 of 500 judged, kept as
+a limit rather than fixed (CHANGELOG.md, 2026-11-29). The clearing trusts that a far reading means its rays are free up
+to it, which holds in the simulator, where a cone reads its nearest range; a real sonar's specular misses at slanted
+walls are not modelled and would erode the edge cell as they already erode the nearer ones. The rest is open work,
+listed in the "Planning follow-ups" item of [docs/roadmap.md](../../roadmap.md): every planner row uses the true pose,
+as the policies do, where the robot will have the EKF's; the lidar rows are not played; and a bigger arena needs a
+faster search (CHANGELOG.md, 2026-11-19 and 2026-11-22, and the roadmap item).
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.
