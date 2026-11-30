@@ -17,7 +17,9 @@ before any gate is registered; a change after registration is the maintainer's d
   to the truth (Umeyama without scale, as ``SLAM-1``), and the map is scored by rebuilding it
   from the aligned estimates (:func:`~rl_navigation.mapping.evaluation.map_from_poses`) and
   scoring it as ``MAP-1`` does. The pose NEES is reported, aligned and not; it is not a gate:
-  the covariance is the pose's relative to the map, whose drift is not in the state.
+  the covariance is the pose's relative to the map, whose drift is not in the state. Rows run on
+  the 5 m rooms for :data:`RUN_STEPS` steps, or on :data:`BIG_ARENA` for :data:`BIG_STEPS`.
+  :func:`paired_failures` pairs two filters' failures by seed for a sign test.
 - **``SLAM-5``, the speed** (:func:`slam5_timing`): each update's wall time (field, match and
   mapping) over the runs of :data:`SLAM5_SEEDS`, one process, alone on the machine.
 
@@ -29,7 +31,8 @@ before any gate is registered; a change after registration is the maintainer's d
 
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import NamedTuple
@@ -37,7 +40,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from rl_navigation.estimation.averages import mean_or_nan, median_or_nan
+from rl_navigation.estimation.averages import mean_or_nan, median_or_nan, sign_test_p
 from rl_navigation.estimation.evaluation import (
     NEES_UPPER_95,
     FactoryContext,
@@ -64,6 +67,7 @@ from rl_navigation.slam.evaluation import (
     arena_bounds,
 )
 from rl_navigation.slam.scan_matching import (
+    REJECTION_REASONS,
     ScanMatchingSlam,
     ScanMatchSettings,
     ScanMatchUpdate,
@@ -78,6 +82,16 @@ SCAN1_PERTURBATION = (0.03, 0.03, 0.03)
 SCAN1_PRIOR_VARIANCE = 100.0
 SCAN1_CORRECT = 0.05
 SCAN1_STREAM = 0x5CA1
+
+# A run's steps unless a row says otherwise.
+RUN_STEPS = 600
+
+# SLAM-4's 10 m rows: the 5 m rooms' obstacle density on four times the area, over twice the steps.
+BIG_ARENA = LayoutParams(width=10.0, height=10.0, num_obstacles=24)
+BIG_STEPS = 1200
+
+# A run whose matches are accepted less often than this is locked out (SLAM-4's ``lockouts``).
+LOCKOUT_SHARE = 0.5
 
 # SLAM-5: the runs timed (tuning seeds: timing reads no learning result).
 SLAM5_SEEDS = (1, 2, 3)
@@ -94,13 +108,15 @@ MAP_FIGURES = (
 
 class Row(NamedTuple):
     """One row of ``SCAN-1`` or ``SLAM-4``: the sensor, the dropout (None: the sensor's own), the
-    prior's perturbation (``SCAN-1``) and a pose-noise floor replacing the settings' (``SLAM-4``;
-    None keeps it)."""
+    prior's perturbation (``SCAN-1``), a pose-noise floor replacing the settings' (None keeps
+    it), the layouts (None: ``run_trial``'s 5 m rooms) and the steps of each run."""
 
     sensor: Callable[[], RangeSensor]
     dropout_prob: float | None = None
     perturbation: tuple[float, float, float] = SCAN1_PERTURBATION
     pose_noise_floor: tuple[float, float, float] | None = None
+    layout_params: LayoutParams | None = None
+    steps: int = RUN_STEPS
 
 
 _LIDAR_360 = partial(lidar, num_beams=360)
@@ -116,6 +132,8 @@ SLAM4_ROWS: dict[str, Row] = {
     "c": Row(lidar),
     "d": Row(partial(lidar, num_beams=360, noise_std=0.02)),
     "floor_5mm": Row(_LIDAR_360, pose_noise_floor=(0.005, 0.005, 0.005)),
+    "big64": Row(lidar, layout_params=BIG_ARENA, steps=BIG_STEPS),
+    "big360": Row(_LIDAR_360, layout_params=BIG_ARENA, steps=BIG_STEPS),
 }
 
 
@@ -181,7 +199,7 @@ def scan1_trials(
     sensor: RangeSensor,
     *,
     settings: ScanMatchSettings | None = None,
-    steps: int = 600,
+    steps: int = RUN_STEPS,
     dropout_prob: float | None = None,
     perturbation: tuple[float, float, float] = SCAN1_PERTURBATION,
     layout_params: LayoutParams | None = None,
@@ -355,6 +373,7 @@ class ScanSlamRun:
         readings: ``(T, N)`` each step's scan.
         updates: Each step's :class:`ScanMatchUpdate`.
         update_seconds: ``(T,)`` each update's wall time (field, match and mapping).
+        grid: The filter's own map at the end of the run (None for a run built by hand).
     """
 
     seed: int
@@ -364,6 +383,7 @@ class ScanSlamRun:
     readings: FloatArray
     updates: list[ScanMatchUpdate]
     update_seconds: FloatArray
+    grid: OccupancyGrid | None = None
 
 
 def scan_slam_trial(
@@ -371,7 +391,7 @@ def scan_slam_trial(
     sensor: RangeSensor,
     *,
     settings: ScanMatchSettings | None = None,
-    steps: int = 600,
+    steps: int = RUN_STEPS,
     dropout_prob: float | None = None,
     layout_params: LayoutParams | None = None,
 ) -> ScanSlamRun:
@@ -403,6 +423,7 @@ def scan_slam_trial(
         readings=np.array(made.scans, dtype=np.float64),
         updates=made.updates,
         update_seconds=np.array(made.seconds, dtype=np.float64),
+        grid=made.slam.grid,
     )
 
 
@@ -429,7 +450,12 @@ def score_scan_slam(
         ``stalled_share``, ``inlier_share_median`` and ``residual_rms_median`` (over the matches
         that have one: a match without inliers has no RMS); over the steps,
         ``mapped_share``; ``nees_mean`` (absolute), ``aligned_nees_mean`` and
-        ``aligned_nees_below_upper_95``.
+        ``aligned_nees_below_upper_95``; ``matches``, and for each reason of
+        :data:`~rl_navigation.slam.scan_matching.REJECTION_REASONS`,
+        ``rejected_mapped_<reason>``: the scans rejected for it and mapped all the same.
+
+    Raises:
+        ValueError: A match rejected for a reason not in ``REJECTION_REASONS``.
     """
     settings = ScanMatchSettings() if settings is None else settings
     trial = run.trial
@@ -441,6 +467,14 @@ def score_scan_slam(
     aligned_nees = pose_nees(replace(trial, estimates=aligned, covariances=covariances))
     matches = [update.match for update in run.updates if update.match is not None]
     terminations = np.array([match.termination for match in matches])
+    rejected_mapped = Counter(
+        update.match.reason
+        for update in run.updates
+        if update.match is not None and not update.match.accepted and update.mapped
+    )
+    unknown = set(rejected_mapped) - set(REJECTION_REASONS)
+    if unknown:
+        raise ValueError(f"score_scan_slam: unknown rejection reasons {sorted(unknown)}.")
     return {
         "ate": aligned_trajectory_error(trial.estimates[:, :2], true[:, :2]),
         "dead_reckoning_ate": aligned_trajectory_error(trial.dead_reckoning[:, :2], true[:, :2]),
@@ -456,6 +490,11 @@ def score_scan_slam(
         "nees_mean": float(pose_nees(trial).mean()),
         "aligned_nees_mean": float(aligned_nees.mean()),
         "aligned_nees_below_upper_95": float(np.mean(aligned_nees <= NEES_UPPER_95)),
+        "matches": float(len(matches)),
+        **{
+            f"rejected_mapped_{reason}": float(rejected_mapped[reason])
+            for reason in REJECTION_REASONS
+        },
     }
 
 
@@ -472,10 +511,12 @@ def summarize_scan_slam(
         ``failure_ate``), ``dead_reckoning_ate_mean`` and ``ate_ratio_to_dead_reckoning`` (the
         two means' ratio); the mean over runs of each ``map_`` figure of :data:`MAP_FIGURES`;
         the mean over runs of ``accepted_share``, ``capped_share``, ``stalled_share`` and
-        ``mapped_share``, and ``accepted_share_min``; the medians over runs of
-        ``inlier_share_median`` and ``residual_rms_median`` (runs with one); ``nees_mean_runs`` (absolute),
-        ``aligned_nees_mean`` and ``aligned_nees_below_upper_95`` (means over runs);
-        ``update_ms_median`` and ``_p99``; ``runs``.
+        ``mapped_share``, and ``accepted_share_min``; ``lockouts`` (runs whose accepted share
+        is below :data:`LOCKOUT_SHARE`); the medians over runs of ``inlier_share_median`` and
+        ``residual_rms_median`` (runs with one); ``nees_mean_runs`` (absolute),
+        ``aligned_nees_mean`` and ``aligned_nees_below_upper_95`` (means over runs); for each
+        rejection reason, ``rejected_mapped_share_<reason>``: the scans rejected for it and
+        mapped, over every match of every run; ``update_ms_median`` and ``_p99``; ``runs``.
 
     Raises:
         ValueError: No runs.
@@ -488,6 +529,7 @@ def summarize_scan_slam(
         return np.array([score[key] for score in scores], dtype=np.float64)
 
     ates, dead = each("ate"), each("dead_reckoning_ate")
+    matches = each("matches").sum()
     seconds = np.concatenate([run.update_seconds for run in runs])
     return {
         **summarize([run.trial for run in runs]),
@@ -505,11 +547,20 @@ def summarize_scan_slam(
         "accepted_share_min": float(np.nanmin(each("accepted_share")))
         if np.isfinite(each("accepted_share")).any()
         else math.nan,
+        "lockouts": float((each("accepted_share") < LOCKOUT_SHARE).sum()),
         "inlier_share_median": _finite_median(each("inlier_share_median")),
         "residual_rms_median": _finite_median(each("residual_rms_median")),
         "nees_mean_runs": mean_or_nan(each("nees_mean")),
         "aligned_nees_mean": mean_or_nan(each("aligned_nees_mean")),
         "aligned_nees_below_upper_95": mean_or_nan(each("aligned_nees_below_upper_95")),
+        **{
+            f"rejected_mapped_share_{reason}": float(
+                each(f"rejected_mapped_{reason}").sum() / matches
+            )
+            if matches
+            else math.nan
+            for reason in REJECTION_REASONS
+        },
         "update_ms_median": float(np.median(seconds) * 1e3) if len(seconds) else math.nan,
         "update_ms_p99": float(np.quantile(seconds, 0.99) * 1e3) if len(seconds) else math.nan,
         "runs": float(len(runs)),
@@ -538,33 +589,101 @@ def scan1_row(
                 seed,
                 sensor,
                 settings=_row_settings(row, settings),
+                steps=row.steps,
                 dropout_prob=row.dropout_prob,
                 perturbation=row.perturbation,
+                layout_params=row.layout_params,
             )
             for seed in seeds
         ]
     )
 
 
+def slam4_runs(
+    name: str, seeds: Sequence[int], settings: ScanMatchSettings | None = None
+) -> list[ScanSlamRun]:
+    """``SLAM-4`` row ``name``'s (:data:`SLAM4_ROWS`) runs, one per seed of ``seeds``."""
+    row = SLAM4_ROWS[name]
+    sensor = row.sensor()
+    row_settings = _row_settings(row, settings)
+    return [
+        scan_slam_trial(
+            seed,
+            sensor,
+            settings=row_settings,
+            steps=row.steps,
+            dropout_prob=row.dropout_prob,
+            layout_params=row.layout_params,
+        )
+        for seed in seeds
+    ]
+
+
 def slam4_row(
     name: str, seeds: Sequence[int], settings: ScanMatchSettings | None = None
 ) -> dict[str, float]:
     """``SLAM-4`` row ``name`` (:data:`SLAM4_ROWS`) over ``seeds``, summarised."""
-    row = SLAM4_ROWS[name]
-    sensor = row.sensor()
-    row_settings = _row_settings(row, settings)
-    runs = [
-        scan_slam_trial(seed, sensor, settings=row_settings, dropout_prob=row.dropout_prob)
-        for seed in seeds
-    ]
-    return summarize_scan_slam(runs, row_settings)
+    row_settings = _row_settings(SLAM4_ROWS[name], settings)
+    return summarize_scan_slam(slam4_runs(name, seeds, settings), row_settings)
+
+
+def run_ates(runs: Sequence[ScanSlamRun]) -> dict[int, float]:
+    """Each run's aligned ATE in metres, by seed, in the runs' order.
+
+    Raises:
+        ValueError: Two runs of one seed.
+    """
+    seeds = [run.seed for run in runs]
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"run_ates needs one run per seed, got seeds {seeds}.")
+    return {
+        run.seed: aligned_trajectory_error(run.trial.estimates[:, :2], run.trial.true_poses[:, :2])
+        for run in runs
+    }
+
+
+class PairedFailures(NamedTuple):
+    """Seeds where exactly one of two filters failed, and the one-sided sign test that the
+    baseline fails more often (:func:`~rl_navigation.estimation.averages.sign_test_p`)."""
+
+    baseline_only: int
+    candidate_only: int
+    p_value: float
+
+
+def paired_failures(
+    baseline: Mapping[int, float],
+    candidate: Mapping[int, float],
+    failure_ate: float = ALIGNED_FAILURE_ATE,
+) -> PairedFailures:
+    """Two filters' failures (ATE above ``failure_ate``) paired by seed (:func:`run_ates`).
+
+    ``run_trial``'s wanderer and streams do not depend on the estimate, so both filters drive
+    the same true trajectory on a seed.
+
+    Raises:
+        ValueError: The two were not run on the same seeds, on no seed, or an error is not
+            finite (a NaN compares False with the threshold, so it would pass as no failure).
+    """
+    if set(baseline) != set(candidate):
+        raise ValueError("paired_failures needs two filters run on the same seeds.")
+    if not baseline:
+        raise ValueError("paired_failures needs runs on at least one seed.")
+    if not all(math.isfinite(ate) for ates in (baseline, candidate) for ate in ates.values()):
+        raise ValueError("paired_failures needs a finite aligned error for every run.")
+    failed = {
+        seed: (baseline[seed] > failure_ate, candidate[seed] > failure_ate) for seed in baseline
+    }
+    b = sum(first and not second for first, second in failed.values())
+    c = sum(second and not first for first, second in failed.values())
+    return PairedFailures(b, c, sign_test_p(b, c))
 
 
 def slam5_timing(
     seeds: Sequence[int] = SLAM5_SEEDS, settings: ScanMatchSettings | None = None
 ) -> dict[str, float]:
     """``SLAM-5``: the median and p99 update time in milliseconds of the 360-beam front end over
-    the runs of ``seeds`` (600 steps each), and the number of updates timed."""
+    the runs of ``seeds`` (:data:`RUN_STEPS` each), and the number of updates timed."""
     seconds = np.concatenate(
         [scan_slam_trial(seed, _LIDAR_360(), settings=settings).update_seconds for seed in seeds]
     )

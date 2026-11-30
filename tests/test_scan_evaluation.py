@@ -9,26 +9,38 @@ import pytest
 
 from rl_navigation.estimation.evaluation import Trial
 from rl_navigation.estimation.runs import record_run
-from rl_navigation.mapping import LIDAR_LOG_ODDS
+from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.mapping.evaluation import build_map, score_map
-from rl_navigation.sim import Arena, lidar
+from rl_navigation.sim import Arena, LayoutParams, lidar
 from rl_navigation.slam import scan_evaluation
 from rl_navigation.slam.scan_evaluation import (
+    BIG_ARENA,
+    BIG_STEPS,
+    LOCKOUT_SHARE,
+    RUN_STEPS,
     SCAN1_CORRECT,
     SCAN1_EVERY,
     SCAN1_PERTURBATION,
     SCAN1_PRIOR_VARIANCE,
     SCAN1_START,
     SCAN1_STREAM,
+    SLAM4_ROWS,
+    PairedFailures,
+    Row,
     Scan1Trials,
     ScanSlamRun,
     arena_frame,
+    paired_failures,
+    run_ates,
+    scan1_row,
     scan1_trials,
     scan_slam_trial,
     score_scan_slam,
+    slam4_runs,
     summarize_scan1,
     summarize_scan_slam,
 )
+from rl_navigation.slam.scan_matching import REJECTION_REASONS, ScanMatchSettings, ScanMatchUpdate
 
 SENSOR = lidar(num_beams=360)
 
@@ -41,7 +53,7 @@ def test_the_scan1_definitions_are_frozen():
     assert SCAN1_CORRECT == 0.05
     assert SCAN1_STREAM == 0x5CA1
     assert set(scan_evaluation.SCAN1_ROWS) == {"a", "basin", "64"}
-    assert set(scan_evaluation.SLAM4_ROWS) == {"a", "b", "c", "d", "floor_5mm"}
+    assert set(scan_evaluation.SLAM4_ROWS) == {"a", "b", "c", "d", "floor_5mm", "big64", "big360"}
 
 
 def _sensor_figures(sensor):
@@ -250,3 +262,174 @@ def test_summarize_scan_slam_reports_the_gated_figures(short_run):
 def test_summarize_scan_slam_refuses_no_runs():
     with pytest.raises(ValueError, match="runs"):
         summarize_scan_slam([])
+
+
+# The 10 m rows, the lockout count, the rejected-and-mapped counts and the pairing ----------------
+
+
+def test_the_big_rows_are_the_frozen_10_m_arena_over_1200_steps():
+    """Registered gates read these; changing one after registration needs the maintainer."""
+    assert LayoutParams(width=10.0, height=10.0, num_obstacles=24) == BIG_ARENA
+    assert BIG_STEPS == 1200 and RUN_STEPS == 600 and LOCKOUT_SHARE == 0.5
+    for name, beams in (("big64", 64), ("big360", 360)):
+        row = SLAM4_ROWS[name]
+        assert _sensor_figures(row.sensor()) == (beams, 0.01, 0.0)
+        assert (row.layout_params, row.steps) == (BIG_ARENA, BIG_STEPS)
+        assert row.dropout_prob is None and row.pose_noise_floor is None
+    for table in (scan_evaluation.SCAN1_ROWS, SLAM4_ROWS):
+        for name, row in table.items():
+            if not name.startswith("big"):
+                assert (row.layout_params, row.steps) == (None, RUN_STEPS), name
+
+
+def test_the_rows_pass_their_layout_and_steps_to_the_runners(monkeypatch):
+    calls = []
+
+    def record(seed, sensor, **kwargs):
+        calls.append(kwargs)
+        return seed
+
+    layout = LayoutParams(width=7.0, height=6.0, num_obstacles=3)
+    row = Row(lidar, layout_params=layout, steps=7)
+    monkeypatch.setitem(SLAM4_ROWS, "probe", row)
+    monkeypatch.setitem(scan_evaluation.SCAN1_ROWS, "probe", row)
+    monkeypatch.setattr(scan_evaluation, "scan_slam_trial", record)
+    monkeypatch.setattr(scan_evaluation, "scan1_trials", record)
+    monkeypatch.setattr(scan_evaluation, "summarize_scan1", lambda trials: trials)
+    assert slam4_runs("probe", [3, 4]) == [3, 4]
+    assert scan1_row("probe", [5]) == [5]
+    assert len(calls) == 3
+    for kwargs in calls:
+        assert (kwargs["layout_params"], kwargs["steps"]) == (layout, 7), kwargs
+
+
+def _with_matches(run, outcomes):
+    """``run`` with its updates replaced: one per ``(accepted, reason, mapped)``, built from the
+    run's first match."""
+    match = next(u.match for u in run.updates if u.match is not None)
+    used = np.zeros(run.sensor.num_readings, dtype=bool)
+    updates = [
+        ScanMatchUpdate(used, dataclasses.replace(match, accepted=ok, reason=reason), mapped)
+        for ok, reason, mapped in outcomes
+    ]
+    return dataclasses.replace(run, updates=updates)
+
+
+def test_a_lockout_is_a_run_that_accepts_fewer_than_half_its_matches(short_run):
+    half = [(True, "accepted", True), (False, "gate", True)]
+    third = [(True, "accepted", True), (False, "gate", True), (False, "gate", False)]
+    runs = [_with_matches(short_run, half), _with_matches(short_run, third)]
+    summary = summarize_scan_slam(runs)
+    assert summary["lockouts"] == 1.0, "only the run below a 0.5 accepted share is locked out"
+
+
+def test_rejected_and_mapped_scans_are_counted_by_reason(short_run):
+    outcomes = [
+        (True, "accepted", True),
+        (False, "gate", True),
+        (False, "gate", True),
+        (False, "inlier_share", True),
+        (False, "residual_rms", False),  # rejected but not mapped (3a): not counted
+    ]
+    run = _with_matches(short_run, outcomes)
+    score = score_scan_slam(run)
+    expected = {"gate": 2, "inlier_share": 1}
+    for reason in REJECTION_REASONS:
+        assert score[f"rejected_mapped_{reason}"] == expected.get(reason, 0), reason
+    summary = summarize_scan_slam([run, run])
+    for reason in REJECTION_REASONS:
+        assert summary[f"rejected_mapped_share_{reason}"] == pytest.approx(
+            expected.get(reason, 0) / len(outcomes)
+        ), reason
+
+
+@pytest.fixture(scope="module")
+def lockout_runs():
+    """Seed 26 on the 64-beam lidar rejects every match from its first under 3a."""
+    return {
+        map_rejected: scan_slam_trial(
+            26, lidar(), settings=ScanMatchSettings(map_rejected=map_rejected), steps=40
+        )
+        for map_rejected in (False, True)
+    }
+
+
+def test_a_locked_out_run_maps_its_rejected_scans_only_with_the_switch(lockout_runs):
+    off, on = (score_scan_slam(lockout_runs[flag]) for flag in (False, True))
+    assert sum(off[f"rejected_mapped_{reason}"] for reason in REJECTION_REASONS) == 0
+    assert sum(on[f"rejected_mapped_{reason}"] for reason in REJECTION_REASONS) > 0
+    assert on["accepted_share"] > off["accepted_share"], "mapping should end the lockout"
+
+
+@pytest.mark.parametrize("seed", [26, 1])
+def test_the_filters_grid_is_every_mapped_scan_at_its_recorded_estimate(seed, lockout_runs):
+    """Each step's estimate is recorded after its update, so a scan mapped anywhere but at that
+    pose (the rejected match's pose, say) breaks the replay."""
+    run = (
+        lockout_runs[True]
+        if seed == 26
+        else scan_slam_trial(seed, lidar(), settings=ScanMatchSettings(), steps=40)
+    )
+    settings = ScanMatchSettings()
+    shape, origin = arena_frame(run.arena, settings.resolution)
+    replay = OccupancyGrid(run.sensor, shape, settings.resolution, settings.model, origin)
+    for estimate, readings, update in zip(
+        run.trial.estimates, run.readings, run.updates, strict=True
+    ):
+        if update.mapped:
+            replay.update(estimate, readings)
+    assert run.grid is not None
+    np.testing.assert_array_equal(
+        run.grid.log_odds,
+        replay.log_odds,
+        err_msg="the filter's grid should be its mapped scans at the recorded estimates",
+    )
+
+
+@pytest.mark.parametrize(
+    "baseline, candidate, expected",
+    [
+        # ATE above 0.10 m fails; exactly 0.10 m does not.
+        ({1: 0.2, 2: 0.3, 3: 0.05, 4: 0.10}, {1: 0.01, 2: 0.3, 3: 0.11, 4: 0.02}, (1, 1)),
+        ({1: 0.2, 2: 0.3, 3: 0.4}, {1: 0.01, 2: 0.02, 3: 0.03}, (3, 0)),
+        ({1: 0.01}, {1: 0.02}, (0, 0)),
+    ],
+)
+def test_paired_failures_counts_the_discordant_seeds(baseline, candidate, expected):
+    result = paired_failures(baseline, candidate)
+    assert isinstance(result, PairedFailures)
+    assert (result.baseline_only, result.candidate_only) == expected
+    b, c = expected
+    assert result.p_value == pytest.approx(
+        sum(math.comb(b + c, k) for k in range(b, b + c + 1)) / 2 ** (b + c)
+    )
+
+
+def test_paired_failures_refuses_runs_on_other_seeds():
+    with pytest.raises(ValueError, match="same seeds"):
+        paired_failures({1: 0.1, 2: 0.1}, {1: 0.1, 3: 0.1})
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf])
+@pytest.mark.parametrize("side", ["baseline", "candidate"])
+def test_paired_failures_refuses_an_error_that_is_not_finite(bad, side):
+    """A NaN compares False against the threshold, so it would count silently as no failure."""
+    ates = {"baseline": {1: 0.01, 2: 0.01}, "candidate": {1: 0.01, 2: 0.01}}
+    ates[side][2] = bad
+    with pytest.raises(ValueError, match="finite"):
+        paired_failures(ates["baseline"], ates["candidate"])
+
+
+def test_paired_failures_refuses_no_runs():
+    with pytest.raises(ValueError, match="at least one seed"):
+        paired_failures({}, {})
+
+
+def test_run_ates_are_each_runs_aligned_error_by_seed(short_run, lockout_runs):
+    runs = [short_run, lockout_runs[True]]
+    ates = run_ates(runs)
+    assert list(ates) == [1, 26]
+    for run in runs:
+        assert ates[run.seed] == score_scan_slam(run)["ate"]
+    with pytest.raises(ValueError, match="seed"):
+        run_ates([short_run, short_run])

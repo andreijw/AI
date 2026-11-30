@@ -6,9 +6,9 @@ https://github.com/andreijw/AI/actions/workflows/ci.yml)
 A pure-NumPy reinforcement-learning framework and a NumPy robot navigation library, built toward a Jetson robot.
 
 **Works:** ten benchmark challenges with agents from REINFORCE to SAC, and localization (EKF and Monte Carlo) in
-simulation. **Not yet:** nothing has run on a real robot; SLAM is in progress (landmark EKF-SLAM runs in simulation
-and failed 2 of its 9 judged gates), A\* planning with a path follower passed its judged gates in simulation, and the
-hardware is open.
+simulation, and SLAM on a lidar in simulation (scan matching passes its judged gates, about 1 cm aligned error in 5 m
+rooms and 2 to 4 cm on a 10 m arena; landmark EKF-SLAM failed 2 of its 9). **Not yet:** nothing has run on a real robot;
+loop closure is open, A\* planning with a path follower passed its judged gates in simulation, and the hardware is open.
 
 New to reinforcement learning or to robot navigation? Start with the
 [learning track](docs/learn/README.md): foundations, a page for each challenge and each algorithm, and the
@@ -69,8 +69,9 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
 
 - **Learning in simulation: done.** Classic control, Box2D and navigation challenges, REINFORCE to SAC.
 - **Knowing where it is: current.** Odometry, EKF and MCL work in simulation, and so does mapping with known poses;
-  landmark EKF-SLAM on a 360-beam lidar runs in simulation, 6.4 cm aligned error on fresh seeds, but
-  failed 2 of its 9 judged gates.
+  lidar scan-matching SLAM passes its judged gates on fresh seeds (about 1 cm aligned error in 5 m rooms, 2 to 4 cm on a
+  10 m arena; CHANGELOG.md, 2026-11-29), and landmark EKF-SLAM runs at 6.4 cm but failed 2 of its 9 judged gates; loop
+  closure is open.
 - **Planning and driving: done in simulation.** A\* on an occupancy grid, path smoothing and a pure-pursuit follower,
   judged on held-out layouts against TD3 and DQN (the 2026-11-19 [report](docs/benchmarks/planning_results.md)).
   Since the online map's false-wall fix (CHANGELOG.md, 2026-11-22) and edge-cell fix it reaches the goal on 98.8 to

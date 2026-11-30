@@ -2,6 +2,7 @@
 Jacobian against finite differences, recovery of known poses, the prior's role, the acceptance
 rules, and the filter's predict, mapping and never-raise contract."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -399,11 +400,19 @@ def test_match_scan_is_match_points_on_the_scans_end_points(room_field):
         {"gate_quantile": 1.0},
         {"pose_noise_floor": (0.0, -0.01, 0.0)},
         {"pose_noise_floor": (0.0, 0.0)},
+        {"map_rejected": 1},
+        {"map_rejected": "yes"},
+        {"map_rejected": None},
     ],
 )
 def test_bad_settings_are_refused(change):
     with pytest.raises(ValueError):
         ScanMatchSettings(**change)
+
+
+def test_rejected_scans_are_mapped_by_default_and_a_numpy_bool_is_accepted():
+    assert ScanMatchSettings().map_rejected is True
+    assert not ScanMatchSettings(map_rejected=np.False_).map_rejected
 
 
 # The front end ----------------------------------------------------------------------------------
@@ -445,8 +454,9 @@ def test_the_first_usable_scan_is_mapped_at_the_start():
         np.where(np.arange(360) % 2 == 0, np.nan, SENSOR.max_range),
     ],
 )
-def test_a_scan_without_ranges_only_predicts(readings):
-    slam = _slam()
+@pytest.mark.parametrize("map_rejected", [False, True])
+def test_a_scan_without_ranges_only_predicts(readings, map_rejected):
+    slam = _slam(dataclasses.replace(SLAM_SETTINGS, map_rejected=map_rejected))
     slam.update(_scan())
     before = slam.grid.log_odds.copy()
     pose, covariance = slam.pose, slam.covariance
@@ -499,13 +509,33 @@ def _first_scan_occupied():
     return grid.occupied()
 
 
+# A scan read 6 cm from the prediction, under a 2 mm prior: the match moves more than a cell
+# towards the scan and fails the gate.
+GATE_OFFSET = np.array([0.06, 0.0, 0.0])
+TIGHT = np.diag([0.002, 0.002, 0.002]) ** 2
+
+
+def _mapped_at(*poses_and_scans):
+    """The grid a front end should hold after mapping each ``(pose, scan)`` in turn."""
+    grid = OccupancyGrid(SENSOR, SHAPE, SETTINGS.resolution, LIDAR_LOG_ODDS, ORIGIN)
+    for pose, readings in poses_and_scans:
+        grid.update(pose, readings)
+    return grid.log_odds
+
+
+def _moved_more_than_a_cell(match, prediction):
+    error = pose_difference(match.pose, prediction)
+    return math.hypot(error[0], error[1]) > SETTINGS.resolution
+
+
 def test_a_rejected_match_leaves_the_map_and_keeps_the_prediction():
-    slam = _slam(covariance=np.diag([0.002, 0.002, 0.002]) ** 2)
+    """3a's front end (``map_rejected=False``): a rejected scan is not mapped."""
+    slam = _slam(dataclasses.replace(SLAM_SETTINGS, map_rejected=False), covariance=TIGHT)
     slam.update(_scan())
     before = slam.grid.log_odds.copy()
     slam.predict(np.zeros(2))
     pose, covariance = slam.pose, slam.covariance
-    result = slam.update(_scan(TRUE_POSE + np.array([0.06, 0.0, 0.0])))
+    result = slam.update(_scan(TRUE_POSE + GATE_OFFSET))
     assert result.match is not None and not result.match.accepted
     assert not result.mapped
     np.testing.assert_array_equal(slam.grid.log_odds, before)
@@ -513,21 +543,84 @@ def test_a_rejected_match_leaves_the_map_and_keeps_the_prediction():
     np.testing.assert_array_equal(slam.covariance, covariance)
 
 
-def test_a_match_off_the_bounds_is_rejected():
-    slam = ScanMatchingSlam(
+def test_a_rejected_match_maps_the_scan_at_the_prediction():
+    slam = _slam(covariance=TIGHT)
+    slam.update(_scan())
+    slam.predict(np.zeros(2))
+    pose, covariance = slam.pose, slam.covariance
+    readings = _scan(TRUE_POSE + GATE_OFFSET)
+    result = slam.update(readings)
+    assert result.match is not None and result.match.reason == "gate"
+    assert _moved_more_than_a_cell(result.match, pose), (
+        "the rejected match should land more than a cell from the prediction, so the test can "
+        "tell mapping at the prediction from mapping at the match"
+    )
+    assert result.mapped and not result.used.any(), "a rejected scan is mapped, no beam used"
+    np.testing.assert_array_equal(
+        slam.grid.log_odds,
+        _mapped_at((TRUE_POSE, _scan()), (pose, readings)),
+        err_msg="the rejected scan should be mapped at the predicted pose",
+    )
+    np.testing.assert_array_equal(slam.pose, pose)
+    np.testing.assert_array_equal(slam.covariance, covariance)
+
+
+def test_mapping_rejected_scans_ends_a_lockout():
+    """A first map of 12 beams explains no full scan, so every match fails the inlier share.
+    3a never grows that map; with ``map_rejected`` the rejected scan fills it and the next
+    match is accepted."""
+    sparse = np.full(SENSOR.num_readings, np.nan)
+    sparse[::30] = _scan()[::30]
+    results = {}
+    for map_rejected in (False, True):
+        slam = _slam(dataclasses.replace(SLAM_SETTINGS, map_rejected=map_rejected))
+        slam.update(sparse)
+        updates = []
+        for _ in range(3):
+            slam.predict(np.zeros(2))
+            updates.append(slam.update(_scan()))
+        results[map_rejected] = updates
+    assert [u.match.reason for u in results[False]] == ["inlier_share"] * 3, (
+        "3a's front end should stay locked out on the sparse first map"
+    )
+    assert results[True][0].match.reason == "inlier_share"
+    assert all(u.match.accepted for u in results[True][1:]), (
+        "after the rejected scan is mapped, the next matches should be accepted"
+    )
+
+
+def _bounded(settings):
+    return ScanMatchingSlam(
         SENSOR,
         ODOMETRY,
         TRUE_POSE,
-        0.02**2 * np.eye(3),
+        0.05**2 * np.eye(3),
         SHAPE,
         ORIGIN,
-        SLAM_SETTINGS,
+        settings,
         bounds=(0.0, 0.0, 2.401, 5.0),
     )
+
+
+@pytest.mark.parametrize("map_rejected", [False, True])
+def test_a_match_off_the_bounds_is_rejected(map_rejected):
+    """The match moves 8 cm, past x = 2.401: rejected, the prediction kept, and the scan mapped
+    at the prediction only with ``map_rejected``."""
+    slam = _bounded(dataclasses.replace(SLAM_SETTINGS, map_rejected=map_rejected))
     slam.update(_scan())
-    result = slam.update(_scan(TRUE_POSE + np.array([0.04, 0.0, 0.0])))
+    before = slam.grid.log_odds.copy()
+    readings = _scan(TRUE_POSE + np.array([0.08, 0.0, 0.0]))
+    result = slam.update(readings)
     assert result.match is not None and result.match.reason == "off_bounds"
+    assert _moved_more_than_a_cell(result.match, TRUE_POSE)
     assert slam.pose[0] == TRUE_POSE[0]
+    assert result.mapped == map_rejected
+    expected = _mapped_at((TRUE_POSE, _scan()), (TRUE_POSE, readings)) if map_rejected else before
+    np.testing.assert_array_equal(
+        slam.grid.log_odds,
+        expected,
+        err_msg="an off-bounds scan should be mapped at the prediction only with map_rejected",
+    )
 
 
 def test_the_front_end_is_deterministic():

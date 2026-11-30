@@ -8,6 +8,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `estimation.averages.sign_test_p`; `slam.scan_evaluation`'s `slam4_runs`, `run_ates`, `paired_failures`, the 10 m
+  `big64` and `big360` rows, `lockouts` and per-reason rejected-and-mapped shares; `ScanSlamRun.grid`;
+  `Row.layout_params` and `Row.steps`.
 - `rl_navigation.estimation.predict_pose` and `PosePrediction`: one encoder reading's predict of a pose (the arc, its
   Jacobian `F` and the reading's noise), shared by `EkfLocalizer.predict` and `EkfSlam.predict` (results unchanged bit
   for bit).
@@ -22,6 +25,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `ScanMatchingSlam` maps a scan whose match was rejected at the predicted pose: `ScanMatchSettings.map_rejected`,
+  default True (`False` keeps the front end judged on 2026-11-22; bit for bit on the recording machine). On judged seeds
+  the 64-beam front end no longer locks out (TESTING.md `SLAM-4`).
 - **Breaking:** requires `rl-core~=0.3.0`.
 - **Breaking:** a `run_trial` filter factory (`LocalizerFactory`, and the ones `ekf()` and `mcl()` return) now takes
   one `rl_navigation.estimation.evaluation.FactoryContext` (`range_map`, `odometry`, `start`, `covariance`, `rng`,
