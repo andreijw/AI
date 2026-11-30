@@ -180,12 +180,15 @@ def test_the_online_map_hits_only_within_its_range_and_clears_beyond_it():
     assert online.version == 1 and online.grid(0.2) is first
 
 
-def test_far_readings_clear_a_false_wall_that_closed_the_route():
-    """The bug fixed on 2026-11-22 (CHANGELOG.md): one scan reading 0.6 m on
-    every sonar, in a corridor 1.2 m wide, puts the five cones' arcs across it; their cells hold
-    no obstacle, and nothing cleared them, because readings beyond ``map_range`` were dropped.
-    Far readings from the same pose cross every arc cell: ``ceil(l_occ / -l_free)`` of them
-    (3 for the HC-SR04 model) free the cells and reopen the corridor, one fewer does not."""
+@pytest.mark.parametrize("near", [0.6, 1.0], ids=["inside-the-map-range", "at-the-map-range-edge"])
+def test_far_readings_clear_a_false_wall_that_closed_the_route(near):
+    """One scan reading ``near`` on every sonar, in a corridor 1.2 m wide, puts the five cones'
+    arcs across it; their cells hold no obstacle. Far readings from the same pose clear them:
+    ``ceil(l_occ / -l_free)`` of them (3 for the HC-SR04 model) reopen the corridor, one fewer
+    does not. At 0.6 m this is the bug fixed on 2026-11-22 (CHANGELOG.md): readings beyond
+    ``map_range`` were dropped and nothing cleared the arcs. At 1.0 m, exactly ``map_range``, the
+    arcs lie in the cells a far reading's ``map_range`` falls in, which that fix left alone, so no
+    number of far scans reopened it: the stall of tuning layout 10116 (CHANGELOG.md, 2026-11-29)."""
     sensor = hc_sr04()
     occupancy = OccupancyGrid(sensor, (100, 24), RES, HC_SR04_LOG_ODDS)
     online = OnlineMap(occupancy, map_range=1.0)
@@ -197,7 +200,7 @@ def test_far_readings_clear_a_false_wall_that_closed_the_route():
         return reachable(grid, grid.cell_of(pose[:2]), grid.cell_of(goal))
 
     assert is_open()
-    online.update(pose, np.full(sensor.num_readings, 0.6))
+    online.update(pose, np.full(sensor.num_readings, near))
     assert not is_open(), "the arcs close the corridor"
     model = HC_SR04_LOG_ODDS
     misses = math.ceil(model.l_occ / -model.l_free)

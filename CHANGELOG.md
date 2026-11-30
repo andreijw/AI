@@ -75,8 +75,22 @@ Acrobot-v1) and
 
 ### Fixed
 
-- **Two Python blocks in the docs that did not parse or lint** (`feature/docs-ci-ruff`): an indented method with
-  no class in `docs/external-challenges.md`, and a redundant `"r"` mode in `docs/environment_setup_summary.md`.
+- **Online map: freeing the map-range edge cell** (`fix/online-map-edge-cell`; Planning follow-ups). The false-wall fix
+  (2026-11-22) left alone the cell a far reading's map range falls in, so a false wall there was never cleared and
+  tuning layout 10116 stalled. Now a far reading also frees that edge cell when its rays leave it at least a cell (5 cm)
+  before the reading. On the tuning layouts 10000 to 10199 both online planners reached the goal on 199 of 200 at
+  nominal sensors, layout 10116 included; this setting was preferred over no margin. Judged once against develop bb8a743
+  on fresh layouts 50000 to 50499, with gates registered beforehand (TESTING.md `PLAN-5`): **E1 failed for `P-online-d`,
+  494 of 500 (98.8 %) against the 99.0 % gate.** The baseline fails the same six layouts (0 discordant), so the fix
+  neither caused nor cured the miss. The threshold was not changed and nothing was retuned. Every other gate passed:
+  `P-online-c` 498 of 500 (99.6 %), with no collision for either; not significantly worse than the baseline at nominal
+  sensors or at noise 0.2 and 0.4 (at 0.4: 96.0 and 94.8 %, 3 and 4 layouts fewer, p for "worse" 0.34 and 0.24); no
+  collision at nominal sensors, any dropout value or noise up to 0.1; net new collisions +7 and +2 of 500 at noise 0.4
+  (19 against 12 and 20 against 18), inside the margin of 12; step timing within G4 (sliding 99th percentile at most
+  11.08 ms, worst step 57.8 ms); the true-map rows identical. The cell-inflation gaps (layout 10042; 1 of 200 tuning
+  layouts, 0 of 500 judged) are kept as a known limit, not fixed. - **Two Python blocks in the docs that did not parse
+  or lint** (`feature/docs-ci-ruff`): an indented method with no class in `docs/external-challenges.md`, and a redundant
+  `"r"` mode in `docs/environment_setup_summary.md`.
 
 ### Security
 

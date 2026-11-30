@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pytest
 
+from rl_navigation.mapping import grid as grid_module
 from rl_navigation.mapping.beams import endpoint_visits, traverse_cells
 from rl_navigation.mapping.grid import (
     HC_SR04_LOG_ODDS,
@@ -332,19 +333,105 @@ def test_the_default_update_builds_the_recorded_map(name):
     assert found == GOLDEN_MAPS[name]
 
 
-# hit_range: a reading beyond it is a miss up to it, never a hit (the online planner's map).
+# hit_range: a reading beyond it is a miss up to it, never a hit (the online planner's map), and
+# it frees the cell hit_range falls in when its ray leaves that cell a cell before the reading.
 
 
-def test_a_reading_beyond_the_hit_range_frees_the_cells_before_it_and_marks_none():
-    """The ray from x = 0.5 reads 4.25 but hits only to 2.5: cells 0 to 2 end by then and are
-    free; cell 3, where 2.5 lands, and everything past it are left alone."""
+def edge_visit(origin, angle, hit_range, length, shape):
+    """The visit a far ray's ``hit_range`` falls in (``endpoint_visits``' occupied one): its cell
+    and the distance where the ray leaves it."""
+    visits = traverse_cells(np.array([origin]), np.array([angle]), np.array([length]), 1.0, shape)
+    occupied, _ = endpoint_visits(visits, np.array([hit_range]))
+    i = int(np.flatnonzero(occupied[0])[0])
+    return (int(visits.rows[0, i]), int(visits.cols[0, i])), float(visits.t_out[0, i])
+
+
+@pytest.mark.parametrize(
+    ("hit_range", "reading", "expected"),
+    [
+        # 2.5 is the cell 2/3 border, so the edge cell is cell 3 (behind it), left at 3.5:
+        # 3.5 > 4.25 - 1, so it is untouched; 3.5 <= 4.75 - 1, so it is free.
+        (2.5, 4.25, [B, B, B, 0.0, 0.0]),
+        (2.5, 4.75, [B, B, B, B, 0.0]),
+        # 2.25 lies in cell 2, left at 2.5 <= 4.25 - 1: free (before the fix it was untouched).
+        (2.25, 4.25, [B, B, B, 0.0, 0.0]),
+        # 2.4 is under a cell past 2.25: cells 0 and 1 are still free, cell 2 is untouched.
+        (2.25, 2.4, [B, B, 0.0, 0.0, 0.0]),
+    ],
+)
+def test_a_reading_beyond_the_hit_range_marks_no_hit_and_frees_its_edge_cell_a_cell_short_of_it(
+    hit_range, reading, expected
+):
+    """A far reading frees the cells its rays leave by ``hit_range``, as before, and also the
+    cell ``hit_range`` falls in when the ray leaves that cell at least a cell before the reading:
+    the false hit a nearer reading wrote there is cleared from the same pose."""
     grid = row_grid(5)
-    grid.update(CENTRE_OF_CELL_0, [4.25], hit_range=2.5)
-    np.testing.assert_allclose(grid.log_odds, [[B, B, B, 0.0, 0.0]], rtol=1e-15)
-    np.testing.assert_array_equal(grid.observed, [[True, True, True, False, False]])
-    inside = row_grid(5)
-    inside.update(CENTRE_OF_CELL_0, [4.25], hit_range=2.25)
-    np.testing.assert_allclose(inside.log_odds, [[B, B, 0.0, 0.0, 0.0]], rtol=1e-15)
+    grid.update(CENTRE_OF_CELL_0, [reading], hit_range=hit_range)
+    np.testing.assert_allclose(grid.log_odds, [expected], rtol=1e-15)
+    np.testing.assert_array_equal(grid.observed, [np.asarray(expected) != 0.0])
+
+
+@pytest.mark.parametrize(("past", "freed"), [(-0.05, False), (0.0, True), (0.05, True)])
+def test_the_edge_cell_is_freed_only_by_a_reading_a_cell_past_where_the_ray_leaves_it(past, freed):
+    """hit_range 2.25: the edge cell is cell 2; a reading must reach a resolution (1 m) past the
+    ray's exit from it, give or take 5 cm; exactly a cell past it frees it (2.5 and 3.5 are exact
+    floats, so the boundary is the rule's ``<=``, not rounding)."""
+    (_, col), t_out = edge_visit([0.5, 0.5], 0.0, 2.25, 9.0, (1, 5))
+    assert col == 2 and t_out == pytest.approx(2.5)
+    grid = row_grid(5)
+    grid.update(CENTRE_OF_CELL_0, [t_out + 1.0 + past], hit_range=2.25)
+    assert grid.log_odds[0, 2] == (B if freed else 0.0), (
+        f"a reading {past:+} m from a cell past the exit should {'' if freed else 'not '}free it"
+    )
+
+
+def test_a_hit_range_on_a_border_makes_the_cell_behind_it_the_edge_and_leaves_the_rest():
+    """hit_range 2.5 is where cell 3 is entered: cell 3 is the edge cell and is freed by a 9 m
+    reading; cells 4 and 5, entered after it, are untouched."""
+    grid = row_grid(6)
+    grid.update(CENTRE_OF_CELL_0, [9.0], hit_range=2.5)
+    np.testing.assert_allclose(grid.log_odds, [[B, B, B, B, 0.0, 0.0]], rtol=1e-15)
+
+
+def test_a_diagonal_edge_cell_is_judged_by_where_the_ray_really_leaves_it():
+    """From (0.5, 0.45) at 45 degrees, hit_range 2.2 lands in cell (2, 2), entered at 2.192 and
+    left at 3.536, more than a cell (1 m) past hit_range: a trace of hit_range + 1 m would cut
+    the visit at 3.2. A 4.4 m reading does not reach a cell past the true exit; 4.7 m does."""
+    pose = np.array([0.5, 0.45, math.pi / 4])
+    cell, t_out = edge_visit(pose[:2], pose[2], 2.2, 9.0, (6, 6))
+    assert cell == (2, 2) and t_out == pytest.approx(5.0 / math.sqrt(2.0))
+    for reading, freed in ((4.4, False), (4.7, True)):
+        assert (t_out <= reading - 1.0) == freed
+        grid = OccupancyGrid(BEAM, (6, 6), 1.0, LIDAR_LOG_ODDS)
+        grid.update(pose, [reading], hit_range=2.2)
+        expected = np.zeros((6, 6))
+        expected[[0, 0, 1, 1], [0, 1, 1, 2]] = B
+        expected[2, 2] = B if freed else 0.0
+        np.testing.assert_allclose(grid.log_odds, expected, rtol=1e-15, err_msg=f"z = {reading}")
+
+
+@pytest.mark.parametrize(
+    ("hit_range", "added"),
+    [(None, [1.0, 1.0, 1.0]), (1.5, [1.0, 1.0, 2.0])],
+    ids=["none", "far-only"],
+)
+def test_only_a_far_ray_is_traced_a_cell_further(monkeypatch, hit_range, added):
+    """Each ray is followed a cell past its reading; a far one a cell more, so its edge visit is
+    whole. Callers without ``hit_range`` (mapping evaluation, SLAM) trace exactly as before."""
+    traced = []
+
+    def recording(origins, angles, lengths, *args):
+        traced.append(np.array(lengths))
+        return traverse_cells(origins, angles, lengths, *args)
+
+    monkeypatch.setattr(grid_module, "traverse_cells", recording)
+    sensor = RangeSensor(mount_angles=[0.0, 0.1, 0.2], min_range=0.05, max_range=10.0)
+    readings = np.array([0.75, 1.25, 4.25])
+    OccupancyGrid(sensor, (5, 5), 1.0, LIDAR_LOG_ODDS).update(
+        CENTRE_OF_CELL_0, readings, hit_range=hit_range
+    )
+    ends = np.minimum(readings, np.inf if hit_range is None else hit_range)
+    np.testing.assert_array_equal(traced[0], ends + np.array(added))
 
 
 def test_a_reading_at_the_hit_range_is_still_a_hit():
@@ -367,6 +454,15 @@ def test_a_hit_wins_over_a_far_reading_in_the_same_scan():
     grid = OccupancyGrid(sensor, (1, 5), 1.0, LIDAR_LOG_ODDS)
     grid.update(CENTRE_OF_CELL_0, [2.25, 4.25], hit_range=3.5)
     np.testing.assert_allclose(grid.log_odds, [[B, B, A, B, 0.0]], rtol=1e-15)
+
+
+def test_a_hit_wins_over_the_edge_clearing_in_the_same_scan():
+    """One mount hits cell 2 at 2.25, where hit_range lands; the other reads 4.25, which frees
+    that edge cell on its own (left at 2.5 <= 3.25). The hit wins."""
+    sensor = RangeSensor(mount_angles=[0.0, 0.0], min_range=0.05, max_range=10.0)
+    grid = OccupancyGrid(sensor, (1, 5), 1.0, LIDAR_LOG_ODDS)
+    grid.update(CENTRE_OF_CELL_0, [2.25, 4.25], hit_range=2.25)
+    np.testing.assert_allclose(grid.log_odds, [[B, B, A, 0.0, 0.0]], rtol=1e-15)
 
 
 @pytest.mark.parametrize("make", [lidar, hc_sr04])

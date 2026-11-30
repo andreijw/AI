@@ -73,9 +73,10 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   failed 2 of its 9 judged gates.
 - **Planning and driving: done in simulation.** A\* on an occupancy grid, path smoothing and a pure-pursuit follower,
   judged on held-out layouts against TD3 and DQN (the 2026-11-19 [report](docs/benchmarks/planning_results.md)).
-  Since the online map's false-wall fix it reaches the goal on 99.6 to 99.8 % of fresh layouts at nominal sensors
-  with no collision, and on about 95 % at heavy range noise, where it now collides about as often as TD3
-  (CHANGELOG.md, 2026-11-22).
+  Since the online map's false-wall fix (CHANGELOG.md, 2026-11-22) and edge-cell fix it reaches the goal on 98.8 to
+  99.6 % of fresh layouts at nominal sensors with no collision (the discrete planner one layout below its 99 % gate,
+  failing the same layouts as before the edge-cell fix), and on about 95 % at heavy range noise, where it collides about
+  as often as TD3 (CHANGELOG.md, 2026-11-29).
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
   Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.

@@ -335,6 +335,19 @@ def test_an_episode_record_is_what_a_plain_run_of_its_actions_gives(map_source, 
     assert record.plan_ms_max == max(record.step_ms)
 
 
+def test_the_online_planner_is_not_stalled_by_a_false_wall_at_the_map_range_edge():
+    """Tuning layout 10116, continuous actions: a near reading wrote a false hit into the cell
+    where the 1.0 m map range falls, across the route, and far readings left that cell alone, so
+    the robot turned in place until the 400-step limit. With the edge cell cleared it reaches the
+    goal (260 steps when the fix was probed)."""
+    env = NavigationGymEnv(continuous=True)
+    try:
+        record = play(env, PlannerController("online"), 10116)
+    finally:
+        env.close()
+    assert record.success, f"10116 should reach the goal, got {record.steps} steps, no success"
+
+
 def test_shortest_length_is_the_smoothed_plan_at_no_margin_and_at_least_the_straight_line():
     env = NavigationGymEnv()
     try:
