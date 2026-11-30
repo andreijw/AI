@@ -95,6 +95,10 @@ To optimize token usage and context window limits:
     right wheel travel), `layouts.py` (random layouts with a reachable goal), `world.py` (`World`: pose, motion
     with wheel slip, collision, goal, sensors) and `render.py` (the arena as an RGB array, and the overlay painters
     `paint_points`, `paint_path` and `paint_pose`).
+  * `rl_navigation/hardware/`: code against a robot's pins, tested on a fake chip (standard library; the device also
+    NumPy and `sim`; nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports it): `gpio.py` (the
+    protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`) and `hcsr04_device.py`
+    (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`).
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy and
     `rl_navigation.sim` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and `ParticleMap`
     protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`, iterated

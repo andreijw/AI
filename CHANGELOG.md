@@ -16,6 +16,32 @@ Acrobot-v1) and
 
 ### Added
 
+- **HC-SR04 simulation, PR 2 of 6: a GPIO interface, a fake backend and the module at its pins**
+  (`feature/hc-sr04-gpio`; the item stays in progress). A new package, `rl_navigation.hardware`, used by nothing
+  existing: no default, golden test or published number changes.
+  - `hardware.gpio`: the interface a driver is written against. `Clock`, `OutputLine`, `InputLine` and `GpioChip`
+    protocols; `Edge` and `EdgeEvent(edge, timestamp_ns, sequence)`; `GpioError` and `LineBusyError`. A chip's edge
+    timestamps and its clock share one domain (`clock_id`); lines are held from request until `release()` or the
+    chip's `close()`, also after an exception; `read_edges(timeout_ns)` returns a batch, which fits libgpiod 1.6 and
+    2.x alike; `drain()` and `overflowed()` handle stale edges and a full queue.
+  - `hardware.fake_gpio`: `VirtualClock` (virtual nanoseconds and scheduled actions, so no test sleeps) and
+    `FakeChip` (writes recorded with their times, every request recorded, a bounded queue per input line, 16 deep
+    by default, that flags the overflow, drops the new edge as Linux's v1 uAPI does or, with `drop_oldest`, the
+    oldest as v2 does, and leaves a gap in the sequence). `TimestampModel`: exact, `kernel(sigma)` (Gaussian) or
+    `userspace(mean latency)` (exponential, readable only once stamped), both spreads placeholders; a line's
+    stamps never go backwards, so its edges are read in order.
+  - `hardware.hcsr04_device`: `HcSr04Device`, the module at its trigger and echo pins: a trigger of at least 10 µs
+    starts a ping as it falls, and one during a ping is ignored; the echo rises 450 µs later (a placeholder that
+    cancels in the width), stays high for the round trip 2r / c and falls, or falls at 38 ms with no echo (a
+    placeholder from forum reports), or never, with `stuck_high`, until `reset()`. What it hears comes from
+    `ScriptedEcho` (a set range, temperature and humidity) or `EchoScene` (`sim.echoes.ping` in an arena from a
+    pose at the trigger's fall, with one amplitude jitter drawn per ping).
+  - `gpio` and `fake_gpio` import the standard library and each other only, so they can move to a distribution of
+    their own by a rename (an AST scan); nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports
+    `hardware`; no hardware module loads Gymnasium or `rl_core`.
+  - Tests: `tests/test_gpio_fake.py` and `tests/test_hcsr04_device.py` (71 tests), two AST scans in
+    `tests/test_source_conventions.py` and the hardware modules in `tests/test_import_footprint.py`; 30 mutations,
+    all killed.
 - **HC-SR04 simulation, PR 1 of 6: the physical sonar model** (`feature/hc-sr04-sim`; the item stays in progress).
   Two NumPy-only modules in `rl_navigation.sim`, used by nothing existing: `hc_sr04()`, `RangeSensor`, the
   environments, every golden test and every published number are unchanged.

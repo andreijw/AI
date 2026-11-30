@@ -2,6 +2,7 @@
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 from tests.helpers import FIRST_PARTY_DISCOVERY, package_of, resolved_imports
@@ -201,6 +202,48 @@ def test_environment_packages_do_not_import_the_agents_package():
     ]
     assert files, "The scan found no environment modules to check."
     assert offenders == [], f"Environments must not import the agents package: {offenders}"
+
+
+NAVIGATION_SRC = REPO_ROOT / "packages" / "rl-navigation" / "src" / "rl_navigation"
+# The GPIO interface and its fake depend on nothing of rl_navigation, so they move to a distribution
+# of their own by a rename (ARCHITECTURE.md, the move trigger).
+PORTABLE_HARDWARE_MODULES = ("gpio.py", "fake_gpio.py")
+PORTABLE_HARDWARE_IMPORTS = tuple(
+    f"rl_navigation.hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
+)
+
+
+def test_the_gpio_interface_and_its_fake_import_only_the_standard_library_and_each_other():
+    files = [NAVIGATION_SRC / "hardware" / name for name in PORTABLE_HARDWARE_MODULES]
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in files
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.split(".")[0] not in sys.stdlib_module_names
+        and module.split(".")[:3] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
+    ]
+    assert offenders == [], (
+        "rl_navigation.hardware.gpio and fake_gpio may import the standard library and each other "
+        f"only: {offenders}"
+    )
+
+
+def test_the_library_below_hardware_does_not_import_it():
+    """The simulator, estimation, mapping, SLAM and planning run without any device code; hardware
+    builds on them, never the reverse."""
+    files = [
+        path
+        for package in ("sim", "estimation", "mapping", "slam", "planning")
+        for path in sorted((NAVIGATION_SRC / package).glob("**/*.py"))
+    ]
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in files
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.startswith("rl_navigation.hardware")
+    ]
+    assert files, "The scan found no navigation modules to check."
+    assert offenders == [], f"Only code above rl_navigation.hardware may import it: {offenders}"
 
 
 def test_resolved_imports_see_every_way_of_naming_the_agents_package():

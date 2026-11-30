@@ -362,6 +362,13 @@ them:
     of λ/2 = 4.3 mm, at most 7, about 30 mm; an on-axis plane is lost beyond 4.34 m; a wall still answers out to
     about ±29° at 1 m, ±17° at 3 m and ±8° at 4 m, with the placeholders). 70 tests, 16 mutations killed
     (CHANGELOG.md, 2026-11-30).
+  - **Progress (PR 2, 2026-11-30)**: `rl_navigation.hardware`: the GPIO interface (`hardware.gpio`; one clock
+    domain, lines held until released or the chip closes, edges read in batches, `drain` and `overflowed`), the fake
+    backend on a virtual clock (`hardware.fake_gpio`; bounded queues with overflow, exact, kernel or userspace
+    timestamps) and the module at its pins (`hardware.hcsr04_device`; 10 µs trigger, busy while pinging, echo
+    width 2r / c, 38 ms timeout or a clone stuck high, from a scripted range or `sim.echoes.ping` in an arena).
+    `gpio` and `fake_gpio` import the standard library only. 71 tests, 30 mutations killed (CHANGELOG.md,
+    2026-11-30).
   - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
     calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
     calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from

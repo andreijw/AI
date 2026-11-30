@@ -8,6 +8,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.hardware`: a GPIO interface (`hardware.gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
+  `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`hardware.fake_gpio`:
+  `VirtualClock`, `FakeChip`, `TimestampModel`) and an HC-SR04 simulated at its pins (`hardware.hcsr04_device`:
+  `HcSr04Device`, `ScriptedEcho`, `EchoScene`). `gpio` and `fake_gpio` use the standard library only.
 - `rl_navigation.sim.ultrasound` (speed of sound, ISO 9613-1 absorption, piston directivity, `TransducerModel`,
   `HC_SR04_MODEL`, threshold `detection`) and `rl_navigation.sim.echoes` (`Echo`, `EchoKind`, `echoes`, `ping`): a
   physical model of a pulse-echo ultrasonic range sensor. NumPy only; existing sensors are unchanged.

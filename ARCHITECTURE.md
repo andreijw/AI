@@ -186,6 +186,21 @@ tags are in [docs/releasing.md](docs/releasing.md).
      shared module (`sim` for the motion model). Done: `record_run` moved to `estimation.runs` when `slam` became its
      second user, and the filter factories take one `FactoryContext` instead of six keywords when `SlamFactory` became
      the fourth (CHANGELOG.md, 2026-11-20).
+   - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
+     against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
+     `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
+     lines held from request until `release()` or the chip's `close()`, and `read_edges(timeout_ns)` returning a batch,
+     which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test double: `VirtualClock` (virtual nanoseconds, no
+     sleeping), `FakeChip` (records writes, bounded per-line edge queues with an overflow flag and sequence gaps) and
+     `TimestampModel` (exact, kernel or userspace jitter; placeholders). `hcsr04_device` simulates the module at its
+     pins (`HcSr04Device`, echo from `ScriptedEcho` or from `EchoScene`, which calls `sim.echoes.ping`). `gpio` and
+     `fake_gpio` import the standard library and each other only, so they can move to their own distribution by a
+     rename; `hcsr04_device` imports NumPy and `rl_navigation.sim`. The dependency runs one way: `hardware` imports
+     `sim`, and `sim`, `estimation`, `mapping`, `slam` and `planning` never import `hardware`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing in the package uses it yet. **Move
+     trigger:** `hardware` leaves `rl-navigation` for its own distribution when its first module that is not a range
+     sensor lands (LEDs, motors, voice), or when its first binding extra (`gpio`) would otherwise be an extra of
+     `rl-navigation`.
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.
@@ -283,6 +298,7 @@ flowchart TD
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid and its DistanceField (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + estimation and mapping cores)"]
+        NavHw["rl_navigation.hardware: gpio protocols, fake chip, simulated HC-SR04 at its pins (stdlib; the device also NumPy + sim)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]
@@ -342,6 +358,7 @@ flowchart TD
     NavCmp --> NavEst
     NavCmp --> NavSim
     NavMap --> NavSim
+    NavHw --> NavSim
     NavSlam --> NavEst
     NavSlam --> NavMap
     NavSlam --> NavSim

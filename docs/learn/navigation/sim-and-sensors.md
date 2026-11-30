@@ -85,7 +85,8 @@ within range" and a reading clipped at `min_range` are all unusable, and NaN is 
 **How a sonar really sees.** The cone model above is what the estimators assume. A physical model of the HC-SR04
 (`rl_navigation.sim.ultrasound` and `rl_navigation.sim.echoes`) shows how a real sonar differs, and it is what a driver
 and a calibration are tested against before a sensor is wired (CHANGELOG.md, 2026-11-30). It is not used by
-`hc_sr04()` or any environment.
+`hc_sr04()` or any environment. A simulated module at its pins, `rl_navigation.hardware.hcsr04_device.HcSr04Device`,
+puts that model behind the same trigger and echo lines a driver sees (see below).
 
 - *Timing.* The module reports the echo's round trip, so range is `c t / 2` with the speed of sound `c` from the air's
   temperature and humidity (`rl_navigation.sim.ultrasound.speed_of_sound`). A 1 °C error in the assumed temperature is
@@ -106,6 +107,19 @@ and a calibration are tested against before a sensor is wired (CHANGELOG.md, 202
 
 Several of the model's constants (the piston's size, the threshold, the corner and edge strengths) are placeholders;
 the module docstring of `rl_navigation.sim.ultrasound` lists each with its source.
+
+**The module at its pins.** A driver does not call the model; it pulses a trigger line and times an echo line. The
+package `rl_navigation.hardware` lets that code run, and be tested, with no board attached. `gpio` defines what a
+driver is written against: a chip that hands out output and input lines, edge events with a timestamp in one clock
+domain, and `read_edges(timeout_ns)`, which returns the batch of edges seen. `fake_gpio` implements it on a virtual
+clock that never sleeps, with a bounded edge queue that can overflow and a timestamp model that adds the kernel's or a
+userspace program's jitter. `HcSr04Device` listens on the trigger line (a pulse of at least the datasheet's minimum
+starts a ping when it falls; a trigger during a ping is ignored), raises the echo line a latency later, holds it for
+the round trip `2 r / c` and lowers it, or lowers it at a timeout when nothing answers; a clone that sticks high stays
+high until `reset()`. The range comes from a fixed `ScriptedEcho` for a unit test, or from `EchoScene`, which runs
+`rl_navigation.sim.echoes.ping` in an arena from the sensor's pose at the moment the trigger falls. The echo latency
+and the timeout are placeholders, and so are the timestamp models' jitter. The dependency runs one way, from `hardware`
+to `sim`, and nothing the simulator, estimators or planner import depends on it.
 
 ```python
 import numpy as np
