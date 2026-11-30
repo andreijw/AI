@@ -79,9 +79,10 @@ nothing of the repository at all.
 ## What has not been done
 
 No policy or planner of this repository has driven a real robot yet. The sensor noise, the dropout and the encoder
-parameters in the simulator are placeholders until they are calibrated on the robot, and the sim-to-real step, a report
-of what transferred and what did not, is the open item "Hardware and `ROS 2`" in [docs/roadmap.md](../../roadmap.md):
-the HC-SR04 and a lidar on the Jetson, a wheeled base, and `ROS 2` nodes for the sensor, the estimator, the mapper, the
-planner and the policy over this plain-Python core. Training in a faster simulator and deploying through ONNX is a
-proposed item there too. Until then, read the exported file as a checked copy of the simulated policy, not as evidence
-that it works on a robot.
+parameters in the simulator are placeholders until they are calibrated on the robot: the HC-SR04's noise and dropout in
+the open item "Sonar sensor library" and the encoder parameters in "Motor driving", both under "Robot Components" in
+[docs/roadmap.md](../../roadmap.md). The sim-to-real step, a report of what transferred and what did not, is the open
+item "Hardware and `ROS 2`" there: those components and a lidar on the robot, and `ROS 2` nodes for the sensor, the
+estimator, the mapper, the planner and the policy over this plain-Python core. Training in a faster simulator and
+deploying through ONNX is a proposed item there too. Until then, read the exported file as a checked copy of the
+simulated policy, not as evidence that it works on a robot.

@@ -76,9 +76,9 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   Since the online map's false-wall fix it reaches the goal on 99.6 to 99.8 % of fresh layouts at nominal sensors
   with no collision, and on about 95 % at heavy range noise, where it now collides about as often as TD3
   (CHANGELOG.md, 2026-11-22).
-- **The real robot: planned, nothing run yet.** HC-SR04 and lidar on the Jetson, ROS 2 nodes, fitting the simulated
-  noise to real readings. Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab,
-  multi-agent navigation.
+- **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
+  motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
+  Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.
 
 ## Quick start
 
