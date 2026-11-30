@@ -21,7 +21,7 @@ robot's installer needs: the install, the module map and the environment's stand
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
 | Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, the `estimation` and `mapping` cores |
 | A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
-| A GPIO interface, a fake chip and a simulated HC-SR04 at its pins, for testing a driver before wiring | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.hardware` | the standard library; the device also NumPy and `sim` |
+| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins and a driver for it, for testing before wiring | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device and driver `sim` |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 
 The desk tools are not imported by the libraries: `rl_navigation.estimation.comparison`,

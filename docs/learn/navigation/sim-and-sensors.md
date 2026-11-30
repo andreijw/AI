@@ -118,8 +118,63 @@ starts a ping when it falls; a trigger during a ping is ignored), raises the ech
 the round trip `2 r / c` and lowers it, or lowers it at a timeout when nothing answers; a clone that sticks high stays
 high until `reset()`. The range comes from a fixed `ScriptedEcho` for a unit test, or from `EchoScene`, which runs
 `rl_navigation.sim.echoes.ping` in an arena from the sensor's pose at the moment the trigger falls. The echo latency
-and the timeout are placeholders, and so are the timestamp models' jitter. The dependency runs one way, from `hardware`
-to `sim`, and nothing the simulator, estimators or planner import depends on it.
+and the timeout are placeholders, and so are the timestamp models' jitter values. The dependency runs one way, from
+`hardware` to `sim`, and nothing the simulator, estimators or planner import depends on it.
+
+**The interface and its fake.** Code that uses ranges to navigate (a control loop, a mapper) takes a
+`rl_navigation.hardware.range_finder.RangeFinder`: `min_range`, `max_range`, `measure()`, which returns a `Reading`,
+and `close()`. `range_finder` also holds `Reading`, `Status` and `classify`, the one rule that turns a range into a
+reading, so every implementation follows the same contract. `FakeRangeFinder` (`fake_range_finder`) reads a script of
+ranges (`None` or `inf` for no echo) through `classify`, so a consumer can be tested with no chip and no simulated
+module, and a scripted `Reading` is returned as it is, to test how a consumer handles a fault. Swapping happens at two
+levels: a consumer takes any `RangeFinder`, and the driver takes any `GpioChip` and its clock, the fake chip or a
+real backend. Both modules use the standard library only. A calibration is not a consumer of this kind: it needs each
+ping's echo width and the driver's air and calibration settings, so it logs from the driver itself.
+
+**How the driver reads the module.** `rl_navigation.hardware.hcsr04.HcSr04` is the driver for one module and a
+`RangeFinder`, written against `gpio` only, so the same code runs on the fake chip and on a real backend. It requests
+the trigger and echo lines once, holds them across measurements and releases them on `close()` or on leaving a `with`
+block. A ping goes as in the diagram: the driver waits out the 60 ms the datasheet asks for between measurements,
+checks that the echo line is low (still high is `BUSY`, and `STUCK` after 100 ms, with no trigger sent), drains the
+edges queued since the last ping (which clears an overflow they caused), holds the trigger high for 10 µs and lowers
+it. It then reads edges, ignoring any stamped before the trigger fell and any fall before this ping's rise, and times
+the pulse from rise to fall (CHANGELOG.md, 2026-11-30).
+
+```mermaid
+sequenceDiagram
+    participant D as HcSr04 (driver)
+    participant C as GpioChip
+    participant M as HcSr04Device (module)
+    D->>C: drain stale edges
+    D->>C: trigger high, 10 us, trigger low
+    C->>M: trigger falls
+    M-->>C: echo rises after the latency
+    M-->>C: echo falls after the round trip 2 r / c
+    D->>C: read_edges(timeout)
+    C-->>D: rise and fall, with timestamps
+    D->>D: range = scale * c * width / 2 + offset_m
+```
+
+The range is `scale * c * width / 2 + offset_m`, with `c` from `rl_navigation.sim.ultrasound.speed_of_sound` at the
+settings' temperature and humidity, never the datasheet's 340 m/s or "µs / 58"; `scale` and `offset_m` are where a
+calibration goes. On the fake chip with the simulated module the driver reads within 1 mm from -10 to 40 °C when it
+is told the true temperature; a 1 °C error reads 5.5 mm off at 3 m, and a 10 µs timestamp jitter (a test value, not a
+measurement of any kernel) spreads readings by about 2.43 mm (CHANGELOG.md, 2026-11-30). The driver is meant for a
+backend that stamps edges in the kernel: stamps made in user space add a delay to each edge, which spreads the width
+(a 100 µs mean delay is about 24 mm), and a glitch on the echo line within that delay before the trigger can be read
+as the echo.
+
+A ping can fail, and `measure()` says how in `Reading.status` instead of raising: `NO_RESPONSE` (no rise within 50 ms:
+no module, or a dead one), `NO_ECHO` (no fall in 50 ms, or a width beyond `max_range`), `TOO_CLOSE`, `BUSY`, `STUCK`
+and `OVERFLOW` (the edge queue overflowed during the ping, so the edges read may not be this ping's). The reading
+keeps the simulator's contract from the top of this page: `max_range` for every status but `OK` and `TOO_CLOSE`, which
+reads `min_range`, so `rl_navigation.sim.sensors.usable_readings` treats driver readings as simulated ones: a range
+reads `OK` only strictly between the two limits, so one exactly at `min_range` is `TOO_CLOSE`. The driver judges
+deadlines by the edges' timestamps and always reads the edges queued, so a late reader misses nothing; a look at a
+`BUSY` or `STUCK` line counts as an attempt for the 60 ms cycle, so a loop polling a stuck line does not spin. With
+`median_of = k` (odd) a reading is the median of `k` pings by range, a lost ping counting as `max_range`; a median
+lost reports the most serious lost status (`STUCK`, `OVERFLOW`, `NO_RESPONSE`, `BUSY`, then `NO_ECHO`)
+(CHANGELOG.md, 2026-11-30).
 
 ```python
 import numpy as np

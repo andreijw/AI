@@ -16,6 +16,35 @@ Acrobot-v1) and
 
 ### Added
 
+- **HC-SR04 simulation, PR 3 of 6: a range-finder interface and the driver for one sensor**
+  (`feature/hc-sr04-driver`; the item stays in progress). Used by nothing existing.
+  - `rl_navigation.hardware.range_finder` (standard library only): `RangeFinder`, the interface code that uses
+    ranges to navigate depends on (`min_range`, `max_range`, `measure() -> Reading`, `close()`, a context manager),
+    so a real sensor and a fake swap (a calibration, which needs each ping's width and the driver's settings, logs
+    from the driver itself); `Reading(range_m, width_ns, status, timestamp_ns, clock_id)` and `Status` (`OK`,
+    `TOO_CLOSE`, `NO_ECHO`, `NO_RESPONSE`, `BUSY`, `STUCK`, `OVERFLOW`); and `classify`, the one reading-contract
+    rule: a range only for `min_range < r < max_range`, as `usable_readings` decides, else `min_range` or `max_range`.
+  - `rl_navigation.hardware.fake_range_finder.FakeRangeFinder`: a scripted `RangeFinder` through `classify` (or
+    scripted `Reading`s as they are, for a consumer's fault handling), for testing consumers without a chip.
+  - `rl_navigation.hardware.hcsr04`: `HcSr04`, a `RangeFinder` written against `hardware.gpio`, so it runs on the
+    fake chip with the simulated module and, unchanged, on a real GPIO backend. `HcSr04Settings`: the trigger and
+    echo offsets, `hc_sr04()`'s limits (0.02 to 4.0 m), a 50 ms echo timeout (past the module's 38 ms), 100 ms
+    before a line high is "stuck", the datasheet's 60 ms between attempts, the air's temperature and humidity, a
+    calibration `scale` and `offset_m`, and `median_of` pings per reading; non-finite values are refused.
+  - `HcSr04` holds its lines from construction to `close()` (also on an exception) and refuses a clock other than
+    the chip's timestamp clock. Each ping drains stale edges, drops the trigger even if interrupted, ignores edges
+    stamped before the trigger and a fall before the rise, and judges its deadlines by the edges' timestamps, so a
+    reader that runs late still reads them. A busy or stuck line is not triggered and counts as an attempt. Range is
+    `scale · c(T, RH) · width / 2 + offset`, never the datasheet's 340 m/s or "µs / 58". A median counts a lost ping
+    as `max_range` and, when lost, reports the most serious status among its pings (`STUCK`, `OVERFLOW`,
+    `NO_RESPONSE`, `NO_ECHO`, then `BUSY`). An overflow keeps no width; measuring after `close()` raises.
+  - On the fake: a target from 0.03 to 3.95 m reads within 1 mm from −10 to 40 °C; a driver 1 °C off reads 5.5 mm
+    off at 3 m; kernel timestamps with σ = 10 µs (a test value) spread readings by √2 σ c / 2 = 2.43 mm (400
+    readings). With timestamps taken in user space, a glitch within the stamping delay before a trigger can be read
+    as the echo: the driver is meant for kernel timestamps.
+  - Tests: `tests/test_hcsr04_driver.py` (75 tests) and `tests/test_range_finder.py` (17); 47 mutations, all killed.
+    Reviewed twice: the first review's six Warnings (a late reader losing echoes, unpaced busy readings, the
+    userspace-timestamp claim, non-finite settings, untested rules, a placeholder stated as fact) are fixed.
 - **HC-SR04 simulation, PR 2 of 6: a GPIO interface, a fake backend and the module at its pins**
   (`feature/hc-sr04-gpio`; the item stays in progress). A new package, `rl_navigation.hardware`, used by nothing
   existing: no default, golden test or published number changes.

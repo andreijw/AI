@@ -369,6 +369,14 @@ them:
     width 2r / c, 38 ms timeout or a clone stuck high, from a scripted range or `sim.echoes.ping` in an arena).
     `gpio` and `fake_gpio` import the standard library only. 71 tests, 30 mutations killed (CHANGELOG.md,
     2026-11-30).
+  - **Progress (PR 3, 2026-11-30)**: `rl_navigation.hardware.range_finder`, the `RangeFinder` interface that code
+    using ranges to navigate depends on (with the reading contract in `classify` and a scripted `FakeRangeFinder`), and
+    `rl_navigation.hardware.hcsr04`, the driver for one sensor behind it: lines held until closed, the clock domain
+    checked, stale edges drained, edges before the trigger and a fall before the rise ignored, deadlines judged by
+    timestamp, a status and `max_range` for no echo, an echo past range, no response, a busy or stuck line and an
+    overflow, temperature-corrected range with a calibration scale and offset, an optional median. On the fake it
+    reads a scripted target within 1 mm from −10 to 40 °C. 92 tests, 47 mutations killed (CHANGELOG.md,
+    2026-11-30).
   - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
     calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
     calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from

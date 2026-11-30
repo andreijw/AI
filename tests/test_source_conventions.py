@@ -205,15 +205,15 @@ def test_environment_packages_do_not_import_the_agents_package():
 
 
 NAVIGATION_SRC = REPO_ROOT / "packages" / "rl-navigation" / "src" / "rl_navigation"
-# The GPIO interface and its fake depend on nothing of rl_navigation, so they move to a distribution
-# of their own by a rename (ARCHITECTURE.md, the move trigger).
-PORTABLE_HARDWARE_MODULES = ("gpio.py", "fake_gpio.py")
+# The hardware interfaces (GPIO, range finder) and their fakes depend on nothing of rl_navigation, so
+# they move to a distribution of their own by a rename (ARCHITECTURE.md, the move trigger).
+PORTABLE_HARDWARE_MODULES = ("gpio.py", "fake_gpio.py", "range_finder.py", "fake_range_finder.py")
 PORTABLE_HARDWARE_IMPORTS = tuple(
     f"rl_navigation.hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
 )
 
 
-def test_the_gpio_interface_and_its_fake_import_only_the_standard_library_and_each_other():
+def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_library_and_each_other():
     files = [NAVIGATION_SRC / "hardware" / name for name in PORTABLE_HARDWARE_MODULES]
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
@@ -223,7 +223,7 @@ def test_the_gpio_interface_and_its_fake_import_only_the_standard_library_and_ea
         and module.split(".")[:3] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
     ]
     assert offenders == [], (
-        "rl_navigation.hardware.gpio and fake_gpio may import the standard library and each other "
+        f"{', '.join(PORTABLE_HARDWARE_MODULES)} may import the standard library and each other "
         f"only: {offenders}"
     )
 
