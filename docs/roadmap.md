@@ -19,9 +19,10 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Further arms | Phase 7 "Gymnasium-Robotics arms" (proposed): Fetch and Franka Kitchen; a new dependency |
 | GPU-parallel simulation | Phase 8 "GPU-parallel navigation simulation" (proposed): the simulator as PyTorch tensors on the Orin's GPU; builds on `training.num_envs` (CHANGELOG.md, 2026-11-10) |
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
+| Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
 | Autonomous navigation | Phase 8 "Occupancy-grid mapping and SLAM" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
-| Sim-to-real | Phase 8 "Hardware and ROS 2" (fitting the sensor noise model to real readings) |
+| Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
 | Learning from pixels | Phase 7 "Learning from Pixels (Tier 4)" |
 
@@ -33,7 +34,8 @@ Order (the maintainer's decision, 2026-11-04): the repo is the foundation for ro
 Navigation) leads. Its first item, the range-sensor navigation environment (done; CHANGELOG.md, 2026-11-07), ran in
 parallel with Phase 7's SAC and BipedalWalker item (done; CHANGELOG.md, 2026-11-05), and Phase 8 continues in order. The
 Training and Code Health items are picked as they become useful. Phase 9 (game AI) runs alongside, each item as it
-unblocks (the maintainer's decision, 2026-11-19).
+unblocks (the maintainer's decision, 2026-11-19). Robot Components (added 2026-11-29) runs alongside Phase 8's
+simulation work, in its own order, and feeds its "Hardware and ROS 2" item.
 
 ### Workflow Tooling
 
@@ -123,16 +125,16 @@ when picked.
 ### Phase 8 — Robot Navigation
 
 This repo prepares for robotics work (the maintainer, 2026-11-04). Phase 8 builds a navigation stack on the RL
-foundation, one robotics skill per step: sensing, state estimation, mapping and SLAM, planning and control, then
-real hardware. The maintainer has an HC-SR04 ultrasonic sensor, a wheeled robot base and a lidar or depth camera.
-The core stays plain Python with no ROS dependency; ROS 2 comes as thin nodes at the hardware step. Each simulated
-piece is tested against the simulator's ground truth, so the real robot later meets code that is known to be
-right in simulation. The goal is a navigation library other projects import (the maintainer, 2026-11-04: a
-Jetson robot built on it): `rl_navigation.sim` and the later estimation, mapping and planning modules import
-neither Gymnasium nor `rl_core`, and a trained policy reaches the robot through the ONNX or C export, so the
-robot needs neither the trainer nor the agents. Step 1, the navigation environment, is done (CHANGELOG.md,
-2026-11-04 to 2026-11-07), and so is step 2, state estimation (2026-11-06 to 2026-11-09);
-steps 3 to 5 are sketches to turn into full items when picked.
+foundation, one robotics skill per step: sensing, state estimation, mapping and SLAM, planning and control, then real
+hardware. The maintainer has an HC-SR04 ultrasonic sensor, a wheeled robot base and a lidar or depth camera. The core
+stays plain Python with no ROS dependency; ROS 2 comes as thin nodes at the hardware step, after the drivers of "Robot
+Components". Each simulated piece is tested against the simulator's ground truth, so the real robot later meets code
+that is known to be right in simulation. The goal is a navigation library other projects import (the maintainer,
+2026-11-04: a Jetson robot built on it): `rl_navigation.sim` and the later estimation, mapping and planning modules
+import neither Gymnasium nor `rl_core`, and a trained policy reaches the robot through the ONNX or C export, so the
+robot needs neither the trainer nor the agents. Step 1, the navigation environment, is done (CHANGELOG.md, 2026-11-04 to
+2026-11-07), and so is step 2, state estimation (2026-11-06 to 2026-11-09); steps 3 to 5 are sketches to turn into full
+items when picked.
 
 - [ ] **State estimation follow-ups** (left open when the State estimation item closed, 2026-11-09; CHANGELOG.md,
   2026-11-06 to 2026-11-09)
@@ -255,12 +257,11 @@ steps 3 to 5 are sketches to turn into full items when picked.
     about 16 times slower; a vectorised wavefront if bigger arenas come.
 
 - [ ] **Hardware and ROS 2**
-  - **Description**: The HC-SR04 on the Jetson's GPIO (a 5 V echo needs a level shifter or divider for the
-    3.3 V pins): a driver, timing and calibration that fit the step 1 noise model to real readings. Then the
-    wheeled base (motor driver, wheel odometry) and the lidar, and ROS 2 nodes (sensor publisher, estimator,
-    mapper, planner, policy) over the plain-Python core. Ends with the simulated policy and planner run on the
-    robot, and a report of what transferred and what did not. New dependencies (`Jetson.GPIO`, ROS 2, a lidar
-    driver) are the maintainer's decision when the item is planned.
+  - **Description**: The modules of "Robot Components" (below) put together on the robot: the sonar readings into
+    the step 2 filters and the online map, the motors and odometry under the planner's follower, then the lidar, and
+    ROS 2 nodes (sensor publisher, estimator, mapper, planner, policy) over the plain-Python core. Ends with the
+    simulated policy and planner run on the robot, and a report of what transferred and what did not. New
+    dependencies (ROS 2, a lidar driver) are the maintainer's decision when the item is planned.
 
 - [ ] **GPU-parallel navigation simulation (proposed)**
   - **Description**: The navigation simulator's ray casting and motion as PyTorch tensors on the Orin's GPU, stepping
@@ -287,6 +288,92 @@ steps 3 to 5 are sketches to turn into full items when picked.
     Orin on JetPack 7.2 (Isaac ROS documentation, read 2026-11-09).
   - **Needs**: the maintainer's hardware decision (an x86 RTX machine or cloud) and the new dependencies, which do
     not belong in this repository's NumPy-only core.
+
+### Robot Components (added 2026-11-29; not picked)
+
+The parts of the maintainer's droid, built one module at a time, each one a robotics skill worth having for a robotics
+job (the maintainer, 2026-11-29). In build order: the pins come first, since the sonar, the lights and the motors all
+run through them, and voice comes last, since it commands the others. Shared by all four:
+
+- **Placement** is the architect's question at the first item's plan: a new hardware distribution beside
+  `rl-navigation`, or a `hardware` package inside it. Like `rl_navigation.sim`, the modules import neither Gymnasium
+  nor `rl_core`, so the robot can import them without the trainer.
+- **Every driver sits behind a small interface with a fake backend**, so the tests and CI run without the board,
+  and code written against the fake runs unchanged on the Jetson. Tests that need the real board are marked and
+  skip elsewhere, as the `needs_*` marks do (`tests/helpers.py`), with a `TESTING.md` row each for the maintainer.
+- **New dependencies are the maintainer's decision** when each item is planned (CLAUDE.md), and so is any wiring or
+  part to buy.
+
+- [ ] **GPIO pins and LED lights**
+  - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output,
+    read and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on,
+    off, blink patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and
+    `/dev/gpiochip1` but no `Jetson.GPIO` (checked 2026-11-29); the candidates are libgpiod's Python binding
+    (`gpiod`) and `Jetson.GPIO`.
+  - **Acceptance criteria**: the fake backend records every write and edge, so the tests check the pin logic and the
+    blink timing without hardware; on the robot, an LED blinks at the set rate (a `TESTING.md` row); no pin is left
+    driven after an exception or Ctrl-C.
+  - **Edge cases**: the header's pins are 3.3 V, and a 5 V signal into one can damage the board; header pin numbers,
+    the chip's line offsets and the board's pin names are three different numberings; PWM on the header needs the
+    pinmux configured (`jetson-io`); a pin another process already holds; a timing loop in Python jitters by
+    milliseconds, so blinking uses timers or the PWM hardware.
+  - **Robotics skills**: embedded Linux GPIO (the character device that replaced sysfs), pin multiplexing, current
+    limits and resistors for LEDs, cleaning up hardware state safely.
+  - **Out of scope**: addressable RGB strips (NeoPixels need their own timing or SPI; a follow-up if wanted).
+
+- [ ] **Sonar sensor library (HC-SR04)**
+  - **Description**: a driver for the maintainer's HC-SR04 on the GPIO module: a 10 µs trigger pulse, the echo's
+    width timed from edge timestamps, converted to a range at the speed of sound (corrected for temperature),
+    with a timeout for a missing echo and an optional median filter. A calibration script records readings at
+    known distances and fits the simulator's `noise_std` and `dropout_prob`, which are placeholders in
+    `rl_navigation.sim.sensors.hc_sr04` until then. Later, the readings feed the existing estimation, mapping and
+    SLAM code in place of the simulated `RangeSensor` (in "Hardware and ROS 2").
+  - **Acceptance criteria**: on the fake backend, an echo of a given width gives the expected range, and a missing
+    or too-long echo gives the dropout value the simulator uses (`max_range`); on the robot, readings at measured
+    distances from 0.1 to 3 m are within the datasheet's accuracy, and the fitted noise and dropout are reported
+    with the number of readings behind them.
+  - **Edge cases**: the echo pin is 5 V and needs a level shifter or divider for the 3.3 V header; Linux scheduling
+    jitter of tens of microseconds is several millimetres of range, so timing uses kernel edge timestamps, not a
+    Python busy loop; several sonars fired together hear each other's echoes, so they fire in turn with a gap;
+    soft or angled surfaces give no echo; the simulator models five sonars and the maintainer has one.
+  - **Robotics skills**: sensor drivers and timing, calibration against ground truth, fitting a noise model, the
+    sim-to-real gap for a range sensor.
+  - **Out of scope**: the lidar driver, and running the filters on real readings (both in "Hardware and ROS 2").
+
+- [ ] **Motor driving**
+  - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
+    (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
+    and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from
+    encoders if the motors have them. Safety first: a watchdog stops the motors if commands stop arriving, and a
+    stop always wins over a drive command.
+  - **Acceptance criteria**: on the fake backend, the kinematics match the simulator's motion model, a command
+    beyond the limits is clamped, and the watchdog stops the motors within its timeout; on the robot, with the
+    wheels lifted first, then on the floor, the base drives a set distance and turns a set angle, and the error is
+    reported (a `TESTING.md` row); the same runs fit `WheelOdometry`'s `wheel_base` and its placeholder
+    `noise_per_metre` (`rl_navigation.sim.odometry`), as the sonar item fits the sensor's.
+  - **Edge cases**: the motors need their own supply, never the Jetson's, with a common ground; a direction change at
+    full speed draws a current spike, so speed ramps through zero; a dead zone below which a wheel does not turn;
+    left and right motors are mirrored and never quite match; the process can crash with the motors running.
+  - **Robotics skills**: PWM motor control, H-bridges, differential-drive kinematics, odometry, watchdogs and
+    fail-safe design.
+  - **Needs**: the maintainer's motor driver board and whether the motors have encoders.
+  - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
+
+- [ ] **Voice commands**
+  - **Description**: a module that listens on a microphone and turns a spoken command ("forward", "turn left",
+    "stop", "lights on") into an intent that drives the motors and LED modules through their interfaces. Speech
+    recognition runs offline on the Jetson, behind a wake word; the candidates are Vosk (small, on the CPU) and a
+    Whisper model on the GPU (`whisper.cpp` first; `faster-whisper`'s CUDA build on aarch64 is to be checked).
+  - **Acceptance criteria**: on recorded audio clips (no microphone needed in CI), each command maps to its intent and
+    unknown speech to none; the intent parsing is tested on text alone; on the robot, the share of commands
+    recognised and the time from the end of speech to the action are reported (a `TESTING.md` row).
+  - **Edge cases**: "stop" must work at once and must never depend on the network or on recognition confidence
+    alone, so a physical stop stays; motor noise reaches the microphone; a command misheard as a drive command;
+    the model's memory beside the rest of the stack on the Orin.
+  - **Robotics skills**: audio capture, on-device speech models, intent parsing, human-robot interaction, keeping a
+    safety path independent of a model.
+  - **Needs**: a USB microphone, and the maintainer's choice of speech model (a new dependency).
+  - **Out of scope**: speaking back; droid sounds through a speaker would be a small follow-up.
 
 ### Phase 9 — Game AI: learned enemies for a game
 
