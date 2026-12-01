@@ -129,7 +129,8 @@ ranges (`None` or `inf` for no echo) through `classify`, so a consumer can be te
 module, and a scripted `Reading` is returned as it is, to test how a consumer handles a fault. Swapping happens at two
 levels: a consumer takes any `RangeFinder`, and the driver takes any `GpioChip` and its clock, the fake chip or a
 real backend. Both modules use the standard library only. A calibration is not a consumer of this kind: it needs each
-ping's echo width and the driver's air and calibration settings, so it logs from the driver itself.
+ping's echo width and the driver's air and calibration settings, so it logs from the driver itself (see
+"Calibrating" below).
 
 **How the driver reads the module.** `rl_navigation.hardware.hcsr04.HcSr04` is the driver for one module and a
 `RangeFinder`, written against `gpio` only, so the same code runs on the fake chip and on a real backend. It requests
@@ -175,6 +176,21 @@ deadlines by the edges' timestamps and always reads the edges queued, so a late 
 `median_of = k` (odd) a reading is the median of `k` pings by range, a lost ping counting as `max_range`; a median
 lost reports the most serious lost status (`STUCK`, `OVERFLOW`, `NO_RESPONSE`, `BUSY`, then `NO_ECHO`)
 (CHANGELOG.md, 2026-11-30).
+
+**Calibrating.** `rl_navigation.hardware.calibration` is a desk tool, not imported by the package. `log_pings`
+takes one row per ping from an `HcSr04` (raw pings only: it refuses a driver set to take a median, scale or offset),
+and `write_log` writes the rows as a CSV: the measured true distance, the target's incidence angle, the air's
+temperature and humidity, the echo's width and the status. Then `python -m rl_navigation.hardware.calibration --log
+pings.csv --report calibration.md` fits the rows at normal incidence, with each range recomputed from its width and air
+so the driver's settings do not matter. It fits the dropout (the share of `NO_ECHO`, per distance and pooled, with a
+Wilson interval; faults such as `NO_RESPONSE` or `STUCK` are counted apart), the scale and offset of `measured = scale *
+d + offset` by least squares, and the noise as the fit's residual spread and the spread at each distance, each with a
+confidence interval and its reading count, and says whether the noise varies with distance. A log at one distance is
+refused (the command stops with a message), since it cannot tell scale from offset. The report suggests
+`HcSr04Settings.scale = 1 / scale`, `offset_m = -offset / scale`, and `hc_sr04()`'s `noise_std` and `dropout_prob`. They
+are suggestions: the tool edits nothing, and a real sensor's values come from a real log (a test recovers the true
+values within their intervals on the fake chip with the simulated module, which says the method works, not what a sensor
+does).
 
 ```python
 import numpy as np

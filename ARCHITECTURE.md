@@ -200,14 +200,18 @@ tags are in [docs/releasing.md](docs/releasing.md).
      a range into a reading (OK only for `min_range < r < max_range`, as `usable_readings`; `min_range` and `TOO_CLOSE`
      at or below, `max_range` and `NO_ECHO` at or beyond). `fake_range_finder` is `FakeRangeFinder`, a scripted
      `RangeFinder` (`None` or `inf` for no echo) for testing consumers with no chip. `hcsr04` is the driver for one
-     module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written against `gpio` only. Swapping works at two levels:
-     code that consumes ranges takes a `RangeFinder`, so the driver or a `FakeRangeFinder` stands in; the driver takes
-     a `GpioChip` and its clock, so the fake chip with the simulated module or a real backend stands in. The driver
-     judges deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the
-     kernel (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
+     module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written against `gpio` only. `calibration` is a desk tool
+     that nothing imports (`hardware/__init__` does not): it fits a log of pings at measured distances (taken by
+     `log_pings` from an `HcSr04` and written by `write_log`) for dropout, scale and offset, and range noise, each with
+     a 95 % interval, and suggests values for `HcSr04Settings` and `hc_sr04()` without editing them. It takes the
+     driver, not a `RangeFinder`, since it needs each ping's width and air. Swapping works at two levels: code that
+     consumes ranges takes a `RangeFinder`, so the driver or a `FakeRangeFinder` stands in; the driver takes a
+     `GpioChip` and its clock, so the fake chip with the simulated module or a real backend stands in. The driver judges
+     deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the kernel
+     (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
      standard library and each other only, so they can move to their own distribution by a rename; `hcsr04_device`
-     imports NumPy and `rl_navigation.sim`, and `hcsr04` imports `sim` (for `hc_sr04()`'s limits and
-     `speed_of_sound`). The dependency runs one way: `hardware` imports
+     imports NumPy and `rl_navigation.sim`, and `hcsr04` imports `sim` (for `hc_sr04()`'s limits and `speed_of_sound`);
+     `calibration` imports `hcsr04`, `sim` and `rl_navigation.stats`. The dependency runs one way: `hardware` imports
      `sim`, and `sim`, `estimation`, `mapping`, `slam` and `planning` never import `hardware`
      (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing in the package uses it yet. **Move
      trigger:** `hardware` leaves `rl-navigation` for its own distribution when its first module that is not a range
@@ -311,7 +315,7 @@ flowchart TD
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid and its DistanceField (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
-        NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim)"]
+        NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

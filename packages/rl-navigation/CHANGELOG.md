@@ -16,6 +16,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_navigation.hardware.fake_range_finder.FakeRangeFinder`: the interface a range sensor's users depend on, and a
   scripted stand-in. `rl_navigation.hardware.hcsr04`: `HcSr04` and `HcSr04Settings`, a `RangeFinder` driver for one
   HC-SR04 whose readings follow `RangeSensor`'s contract (`max_range` when lost, `min_range` when too close).
+- `rl_navigation.hardware.calibration`: a desk tool and `python -m rl_navigation.hardware.calibration` that fit an
+  HC-SR04's scale, offset, noise and dropout from a log of pings with 95 % intervals (`log_pings`, `write_log`,
+  `read_log`, `calibrate`, `render_report`).
 - `rl_navigation.sim.ultrasound` (speed of sound, ISO 9613-1 absorption, piston directivity, `TransducerModel`,
   `HC_SR04_MODEL`, threshold `detection`) and `rl_navigation.sim.echoes` (`Echo`, `EchoKind`, `echoes`, `ping`): a
   physical model of a pulse-echo ultrasonic range sensor. NumPy only; existing sensors are unchanged.

@@ -102,7 +102,9 @@ To optimize token usage and context window limits:
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
     `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`) and
-    `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`).
+    `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`) and
+    `calibration.py` (a desk tool, run with `python -m rl_navigation.hardware.calibration`, that fits a log of
+    pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`

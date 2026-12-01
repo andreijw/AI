@@ -181,6 +181,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.hardware.hcsr04",
         "rl_navigation.hardware.range_finder",
         "rl_navigation.hardware.fake_range_finder",
+        "rl_navigation.hardware.calibration",
         "rl_navigation.stats",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",

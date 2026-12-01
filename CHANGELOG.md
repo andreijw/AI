@@ -16,6 +16,33 @@ Acrobot-v1) and
 
 ### Added
 
+- **HC-SR04 simulation, PR 5 of 6: the calibration** (`feature/hc-sr04-calibration`; the item stays in progress).
+  `rl_navigation.hardware.calibration`, a desk tool the package does not import:
+  `python -m rl_navigation.hardware.calibration --log pings.csv --report calibration.md`.
+  - The log has one row per ping: the measured distance, the incidence, the air's temperature and humidity, the echo's
+    width and the status. `log_pings` takes the rows from an `HcSr04` and `write_log` writes them; it takes raw pings
+    (it refuses a median, scale or offset), on the fake chip with the simulated module or on a real backend; the
+    calibration takes the driver, not a `RangeFinder`, since it needs each ping's width and air.
+  - `calibrate` fits, at normal incidence and from ranges recomputed from each row's width and air, so the driver's
+    settings do not matter:
+    - dropout: the no-echo share, per distance and pooled, with Wilson 95 % intervals; no response, busy, stuck,
+      overflow and too close are faults counted apart;
+    - scale and offset of the response `measured = scale · d + offset`, by least squares with t intervals on n − 2
+      degrees of freedom (a log at one distance is refused);
+    - noise: the fit's residual sd and each distance's sd, with χ² intervals from 10 degrees of freedom, and whether
+      the noise varies with distance, which one `noise_std` cannot represent.
+  - The report suggests `HcSr04Settings.scale = 1 / scale` and `offset_m = −offset / scale`, and `hc_sr04()`'s
+    `noise_std` and `dropout_prob`, each with its interval and readings; it edits none of them.
+  - Through the real driver on the fake chip with a simulated target of known response (scale 1.012, offset −6 mm,
+    noise 4 mm, dropout 5 %, three distances): with the test's seed every true value lies in its 95 % interval at 200
+    and 1,000 pings a distance, and over 200 seeds (the review's check) each interval covered its true value 92.5 to
+    96 % of the time; the intervals narrow as 1/√N within 20 % from 50 to 200 to 1,000; driver settings from the fit
+    read a 2 m target within 2 mm.
+  - The intervals assume the same noise at every distance; when the noise varies (as the report then says) the scale
+    and offset intervals are too narrow, so the report warns. The scale is relative to the logged air, which the
+    report shows. Malformed logs are refused with the file and line.
+  - Tests: `tests/test_hcsr04_calibration.py` (37 tests; the 1/√N check passes on seeds 0 to 99); 26 mutations, all
+    killed.
 - **HC-SR04 simulation, PR 4 of 6: the shared statistics in `rl_navigation.stats`** (`feature/rl-navigation-stats`;
   the item stays in progress). A refactor ahead of the calibration: `chi2_quantile` (from `estimation.ekf`) and
   `wilson_interval` with `Z95` (from `planning_comparison.metrics`, and no longer re-exported by

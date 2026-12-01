@@ -382,6 +382,11 @@ them:
     `t_quantile` (Cornish–Fisher: at 0.975 within 0.74 % of the table from 3 degrees of freedom, at 0.995 3.3 % low
     at 3). `chi2_quantile`'s low-dof
     limit is stated and pinned (CHANGELOG.md, 2026-11-30).
+  - **Progress (PR 5, 2026-11-30)**: `rl_navigation.hardware.calibration` and its command: from a log of pings at
+    measured distances it fits dropout (Wilson), scale and offset (t) and noise (χ²) with 95 % intervals and the
+    readings behind each, and suggests the driver's `scale` and `offset_m` and `hc_sr04()`'s `noise_std` and
+    `dropout_prob`. Through the driver on the simulated module it recovers known parameters inside their intervals,
+    which narrow as 1/√N. 37 tests, 26 mutations killed (CHANGELOG.md, 2026-11-30).
   - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
     calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
     calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from
