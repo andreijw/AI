@@ -763,6 +763,116 @@
         "pygame_ce": "2.5.8",
         "render_fps": 50
       }
+    },
+    {
+      "path": "docs/images/sonar_cone.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/sonar_cone.png",
+      "recipe": {
+        "kind": "sonar",
+        "figure": "cone",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a51c473bcfa81eb8a42a1fccc0858791bcc38230ca783d2fa01e1d68bff2d601",
+        "commit": "19d623ed667677067d370b503e5ffbc310388580",
+        "tree": "clean",
+        "script_sha256": "5544ae014dfb20b22a5e016473c8548aab3896a0a22a6282206d64962f081c3d",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/sonar_sweep.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/sonar_sweep.png",
+      "recipe": {
+        "kind": "sonar",
+        "figure": "sweep",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a51c473bcfa81eb8a42a1fccc0858791bcc38230ca783d2fa01e1d68bff2d601",
+        "commit": "19d623ed667677067d370b503e5ffbc310388580",
+        "tree": "clean",
+        "script_sha256": "5544ae014dfb20b22a5e016473c8548aab3896a0a22a6282206d64962f081c3d",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/sonar_echoes.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/sonar_echoes.png",
+      "recipe": {
+        "kind": "sonar",
+        "figure": "echoes",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a51c473bcfa81eb8a42a1fccc0858791bcc38230ca783d2fa01e1d68bff2d601",
+        "commit": "19d623ed667677067d370b503e5ffbc310388580",
+        "tree": "clean",
+        "script_sha256": "5544ae014dfb20b22a5e016473c8548aab3896a0a22a6282206d64962f081c3d",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/sonar_timing.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/sonar_timing.png",
+      "recipe": {
+        "kind": "sonar",
+        "figure": "timing",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a51c473bcfa81eb8a42a1fccc0858791bcc38230ca783d2fa01e1d68bff2d601",
+        "commit": "19d623ed667677067d370b503e5ffbc310388580",
+        "tree": "clean",
+        "script_sha256": "5544ae014dfb20b22a5e016473c8548aab3896a0a22a6282206d64962f081c3d",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/sonar_calibration.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/sonar_calibration.png",
+      "recipe": {
+        "kind": "sonar",
+        "figure": "calibration",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a51c473bcfa81eb8a42a1fccc0858791bcc38230ca783d2fa01e1d68bff2d601",
+        "commit": "19d623ed667677067d370b503e5ffbc310388580",
+        "tree": "clean",
+        "script_sha256": "5544ae014dfb20b22a5e016473c8548aab3896a0a22a6282206d64962f081c3d",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
     }
   ]
 }

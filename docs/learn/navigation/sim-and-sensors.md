@@ -105,6 +105,29 @@ puts that model behind the same trigger and echo lines a driver sees (see below)
   at most 7 cycles, about 30 mm, once a calibration removes the first cycle every echo takes
   (`rl_navigation.sim.echoes.ping`) (CHANGELOG.md, 2026-11-30).
 
+![The two-way beam pattern, and the tilts at which a flat wall answers by distance](../../images/sonar_cone.png)
+
+*The cone that narrows with range.* Left, the two-way beam pattern, 6 dB down at 16° and silent at the first null
+near 41°. Right, shaded, the tilts at which a flat wall still answers: the main lobe's edge falls from about ±29° at
+1 m to ±17° at 3 m and ±8° at 4 m, and closer than about 0.3 m a side lobe past the null answers too (CHANGELOG.md,
+2026-12-01).
+
+![A sonar turned through 360 degrees in a room, beside a lidar along its axis](../../images/sonar_sweep.png)
+
+*One sonar turned through 360° in a 4 × 3 m room with a cylinder and a box.* Left, each reading drawn along the
+sensor's axis and coloured by what returned it; right, the reading and the lidar range along the same axis. A wall
+reads its perpendicular distance over much of the beam, so it is drawn as an arc at one range rather than as the
+wall; corners answer from well off the axis, and are drawn outside the room; the cylinder, which covers 16° of axes,
+is heard on 36 of them; and 67 of the 360 axes hear nothing (CHANGELOG.md, 2026-12-01).
+
+![Every candidate echo of one ping, by range and strength over the detection threshold](../../images/sonar_echoes.png)
+
+*One ping of that sonar, its axis at 35°, and every candidate echo, labelled with its angle off the axis.* The lidar
+along the axis meets the top wall 2.79 m away, but that wall echoes only from the foot of its perpendicular, 1.6 m
+away and 55° off the axis, about 20 dB under the threshold. Two echoes cross it: the cylinder's, 16° off the axis, and a
+corner's, 3.2 m away. The reading is the earlier one, 1.570 m: the cylinder's 1.553 m plus four half-wavelengths of
+detection delay (CHANGELOG.md, 2026-12-01).
+
 Several of the model's constants (the piston's size, the threshold, the corner and edge strengths) are placeholders;
 the module docstring of `rl_navigation.sim.ultrasound` lists each with its source.
 
@@ -156,6 +179,13 @@ sequenceDiagram
     D->>D: range = scale * c * width / 2 + offset_m
 ```
 
+![The trigger and echo lines over four pings on the fake chip's virtual clock](../../images/sonar_timing.png)
+
+*The driver and the simulated module on the fake chip, four pings 60 ms apart at scripted targets of 0.5 m, 1.5 m,
+nothing and 3.0 m.* Each echo pulse lasts the round trip `2 r / c` and reads its target to within a micrometre; with
+nothing to hear, the module lowers the line at its 38 ms timeout (a placeholder) and the driver reports `NO_ECHO` at
+`max_range` (CHANGELOG.md, 2026-12-01).
+
 The range is `scale * c * width / 2 + offset_m`, with `c` from `rl_navigation.sim.ultrasound.speed_of_sound` at the
 settings' temperature and humidity, never the datasheet's 340 m/s or "µs / 58"; `scale` and `offset_m` are where a
 calibration goes. On the fake chip with the simulated module the driver reads within 1 mm from -10 to 40 °C when it
@@ -191,6 +221,14 @@ refused (the command stops with a message), since it cannot tell scale from offs
 are suggestions: the tool edits nothing, and a real sensor's values come from a real log (a test recovers the true
 values within their intervals on the fake chip with the simulated module, which says the method works, not what a sensor
 does).
+
+![Calibrating a simulated sensor with a known error](../../images/sonar_calibration.png)
+
+*A calibration of a simulated sensor with a known error*: scale 1.03, offset 12 mm, noise 4 mm and 5 % dropout,
+illustrative values rather than a real sensor's. Forty pings at each of eight distances are logged through the driver
+and fitted: left, the pings and the fitted line; middle, the residuals; right, the dropout at each distance with its
+Wilson interval. The fit gives scale 1.0303 [1.0299, 1.0307], offset 11.6 mm [10.7, 12.4], noise 3.92 mm [3.64, 4.26]
+and dropout 4.1 % [2.4, 6.8], each with its 95 % interval (CHANGELOG.md, 2026-12-01).
 
 ```python
 import numpy as np

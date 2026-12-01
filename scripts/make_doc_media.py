@@ -9,6 +9,9 @@ command's output) says in ``made_by`` how it was made, and is left alone. A reci
   every ``frame_step``-th rendered frame.
 - ``mapping``: occupancy grids of one wandering robot's scans (``mapping.evaluation``'s
   ``record_run`` and ``build_map``), from the true poses (left) and from dead reckoning (right).
+- ``sonar``: one of the HC-SR04 figures drawn by ``scripts/sonar_figures.py`` (``figure``: ``cone``,
+  ``sweep``, ``echoes``, ``timing`` or ``calibration``), with matplotlib, quantized to 64 colours. Only
+  ``calibration`` uses the ``seed``.
 
 A still or clip builds the environment and agent from ``config`` as ``record.py`` does (with the
 recipe's ``environment`` settings over the config's, and the agent loaded from ``checkpoint`` when
@@ -19,7 +22,8 @@ and only within the manifest's budget. Each entry made gets ``made_by`` (the com
 it) and ``made_with``: the config's SHA-256, the checkpoint's, the commit, the platform and the
 versions of Python, NumPy, Gymnasium, Pillow and pygame-ce.
 
-Run from the repository's own environment (``.venv/bin/python``; Box2D items need ``./setup.sh``):
+Run from the repository's own environment (``.venv/bin/python``; Box2D items need ``./setup.sh``, sonar
+items rl-core's ``plot`` extra, which ``requirements-dev.txt`` installs):
 
     python scripts/make_doc_media.py --all
     python scripts/make_doc_media.py docs/images/cartpole_random_still.png
@@ -28,6 +32,8 @@ Run from the repository's own environment (``.venv/bin/python``; Box2D items nee
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib.util
 import io
 import json
 import platform
@@ -56,7 +62,7 @@ from train import (  # noqa: E402
 
 IMAGES_DIR = Path("docs/images")
 MANIFEST = Path("scripts/doc_media.json")
-SUFFIX = {"still": ".png", "mapping": ".png", "clip": ".gif"}
+SUFFIX = {"still": ".png", "mapping": ".png", "sonar": ".png", "clip": ".gif"}
 BUDGET_KEY = {".png": "png_kib", ".gif": "gif_kib"}
 CLIP_WIDTH = 300
 CLIP_FPS = (15, 25)
@@ -65,6 +71,9 @@ CLIP_SECONDS = 10
 PALETTE_SAMPLES = 16  # frames a clip's one palette is fitted to
 MAP_GAP = 8  # px of white between the two maps
 SENSORS = ("lidar", "hc_sr04")
+SONAR_FIGURES = Path(__file__).resolve().parent / "sonar_figures.py"
+SONAR_COLOURS = 64
+PLOT_EXTRA = 'rl-core[plot] (pip install -e "./packages/rl-core[plot]")'
 # What the tree check leaves out: the script's outputs, its own code (``script_sha256`` records it)
 # and the tests and Markdown, which no image is made from. Anything else changed since the commit
 # makes ``made_with.tree`` "modified".
@@ -72,6 +81,7 @@ NOT_INPUTS = (
     f":!{IMAGES_DIR.as_posix()}",
     f":!{MANIFEST.as_posix()}",
     ":!scripts/make_doc_media.py",
+    ":!scripts/sonar_figures.py",  # only sonar items are drawn by it, and they record its hash
     ":!tests",
     ":!*.md",
 )
@@ -128,6 +138,11 @@ def check_recipe(path: str, recipe: Mapping[str, Any]) -> None:
             raise MediaError(f"{path}: 'sensor' must be one of {SENSORS}")
         _int_in(recipe, "steps", 1, float("inf"), path)
         _int_in(recipe, "scale", 1, 16, path)
+        return
+    if kind == "sonar":
+        figures = _sonar_figures().FIGURES
+        if recipe.get("figure") not in figures:
+            raise MediaError(f"{path}: 'figure' must be one of {figures}")
         return
     if not isinstance(recipe.get("config"), str):
         raise MediaError(f"{path}: a {kind} needs the 'config' it is played from")
@@ -301,6 +316,30 @@ def _mapping(recipe: Mapping[str, Any]) -> bytes:
     return _png(Image.fromarray(np.hstack([tiles[0], gap, tiles[1]])))
 
 
+@functools.cache
+def _sonar_figures() -> Any:
+    """``scripts/sonar_figures.py``, loaded by path once, and only when a sonar item is checked or made."""
+    spec = importlib.util.spec_from_file_location("sonar_figures", SONAR_FIGURES)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _sonar(path: str, recipe: Mapping[str, Any]) -> bytes:
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError as error:
+        raise MediaError(
+            f"{path}: a sonar figure is drawn with matplotlib: install {PLOT_EXTRA}"
+        ) from error
+    image = _sonar_figures().render(recipe["figure"], recipe["seed"])
+    # Maximum coverage, not benchmark.py's median cut: median cut drops a colour few pixels carry, such
+    # as one orange marker among blue ones.
+    palette = image.convert("RGB").quantize(colors=SONAR_COLOURS, method=Image.Quantize.MAXCOVERAGE)
+    return _png(palette)
+
+
 # --- provenance ----------------------------------------------------------------------------------
 
 
@@ -331,6 +370,9 @@ def made_with(root: Path, recipe: Mapping[str, Any]) -> dict[str, Any]:
     if "config" in recipe:
         made["config"] = recipe["config"]
         made["config_sha256"] = file_sha256(str(root / recipe["config"]))
+    if recipe.get("kind") == "sonar":
+        made["matplotlib"] = _version("matplotlib")
+        made["figures_sha256"] = file_sha256(str(SONAR_FIGURES))
     if recipe.get("checkpoint") is not None:
         made["checkpoint_sha256"] = file_sha256(str(root / recipe["checkpoint"]))
         made["release_asset"] = recipe["release_asset"]
@@ -357,6 +399,8 @@ def render_item(root: Path, path: str, recipe: Mapping[str, Any]) -> tuple[bytes
     extra: dict[str, Any] = {}
     if recipe["kind"] == "mapping":
         data = _mapping(recipe)
+    elif recipe["kind"] == "sonar":
+        data = _sonar(path, recipe)
     elif recipe["kind"] == "still":
         data, extra = _still(root, path, recipe)
     else:

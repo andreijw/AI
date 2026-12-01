@@ -387,6 +387,9 @@ them:
     readings behind each, and suggests the driver's `scale` and `offset_m` and `hc_sr04()`'s `noise_std` and
     `dropout_prob`. Through the driver on the simulated module it recovers known parameters inside their intervals,
     which narrow as 1/√N. 37 tests, 26 mutations killed (CHANGELOG.md, 2026-11-30).
+  - **Progress (figures, 2026-12-01)**: five figures of the model, the pins, the driver and the calibration in
+    `docs/learn/navigation/sim-and-sensors.md`, made by `scripts/make_doc_media.py`'s new `sonar` kind from
+    `scripts/sonar_figures.py`; each caption's claim is pinned by a test (CHANGELOG.md, 2026-12-01).
   - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
     calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
     calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from

@@ -12,6 +12,30 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-01
+
+### Added
+
+- **HC-SR04 simulation: figures in the teaching docs** (`feature/hc-sr04-doc-figures`; the item stays in progress).
+  Five figures in `docs/learn/navigation/sim-and-sensors.md`, drawn from the real code by
+  `python scripts/make_doc_media.py docs/images/sonar_<figure>.png`, a new `sonar` kind whose drawing is in
+  `scripts/sonar_figures.py` (matplotlib, rl-core's `plot` extra; quantized to 64 colours by maximum coverage, since
+  median cut lost the colour of a single marker). Each caption's numbers are pinned by `tests/test_sonar_figures.py`;
+  21 tests, 11 mutations killed.
+  - `sonar_cone.png`: the two-way beam pattern (6 dB down at 16°, first null at 40.9°) and the tilts at which a flat
+    wall answers: the main lobe's edge at 28.7° at 1 m, 16.9° at 3 m and 8.4° at 4 m; at 0.1 and 0.2 m a side lobe
+    past the null answers too.
+  - `sonar_sweep.png`: a sonar at (1.2, 1.4) in a 4 × 3 m room turned through 360° in 1° steps: the cylinder covers
+    15.9° of axes and is heard on 36; corners on 78; 67 axes hear nothing.
+  - `sonar_echoes.png`: one ping at 35°: the lidar along the axis meets the top wall at 2.79 m, whose echo is 1.6 m
+    away, 55° off the axis and 19.7 dB under the threshold; the cylinder (15.6° off the axis, 2.8 dB over) and a corner
+    (3.225 m, 5.3° off, 5.6 dB over) cross it; the reading is 1.570 m, the cylinder's 1.553 m plus 4 half-wavelengths.
+  - `sonar_timing.png`: the trigger and echo lines over four pings at 0.5 m, 1.5 m, nothing and 3.0 m; each pulse is
+    the width the driver measured, the silent one the module's 38 ms timeout.
+  - `sonar_calibration.png`: a simulated sensor with scale 1.03, offset 12 mm, noise 4 mm and 5 % dropout (seed 1;
+    illustrative values), 40 pings at each of 8 distances: fitted scale 1.0303 [1.0299, 1.0307], offset 11.6 mm
+    [10.7, 12.4], noise 3.92 mm [3.64, 4.26], dropout 4.1 % [2.4, 6.8].
+
 ## 2026-11-30
 
 ### Added
