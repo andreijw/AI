@@ -16,6 +16,23 @@ Acrobot-v1) and
 
 ### Added
 
+- **HC-SR04 simulation, PR 4 of 6: the shared statistics in `rl_navigation.stats`** (`feature/rl-navigation-stats`;
+  the item stays in progress). A refactor ahead of the calibration: `chi2_quantile` (from `estimation.ekf`) and
+  `wilson_interval` with `Z95` (from `planning_comparison.metrics`, and no longer re-exported by
+  `planning_comparison`) move to `rl_navigation.stats`, standard library only, and every importer in `estimation`,
+  `slam`, `planning_comparison` and the tests follows; values are unchanged, and the EKF, SLAM and planner-comparison
+  suites pass as they were.
+  - New: `t_quantile(q, dof)`, Student's t by the Cornish–Fisher expansion (Abramowitz and Stegun 26.7.5, to
+    `1/dof³`): at 0.975 it is 0.74 % low at 3 degrees of freedom, 0.11 % at 5 and within 0.01 % from 10, and further
+    into the tail worse at few degrees of freedom (at 0.995, 3.3 % low at 3); it refuses fewer than 3.
+  - `chi2_quantile`'s range of validity is now stated and pinned against tables: upper quantiles hold from one degree
+    of freedom (within 2 % at 0.975), lower ones only from about ten (at 0.025: −48 % at 2, negative at 1). The
+    filters use only upper quantiles.
+  - Why only these two move: `predict_pose` and `kalman_update` still have two users (`estimation`, `slam`), so their
+    move trigger has not fired (ARCHITECTURE.md).
+  - Tests: `tests/test_stats.py` (the moved tests, the tables, golden values of the expansion, a scan that every user
+    imports the statistics from `rl_navigation.stats`, and a fresh-process check that it loads only the standard
+    library); 12 mutations, all killed.
 - **HC-SR04 simulation, PR 3 of 6: a range-finder interface and the driver for one sensor**
   (`feature/hc-sr04-driver`; the item stays in progress). Used by nothing existing.
   - `rl_navigation.hardware.range_finder` (standard library only): `RangeFinder`, the interface code that uses

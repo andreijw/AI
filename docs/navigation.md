@@ -17,9 +17,9 @@ robot's installer needs: the install, the module map and the environment's stand
 | :--- | :--- | :--- | :--- |
 | The simulator, sensors (with a physical sonar model) and encoders | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.sim` | NumPy |
 | The Gymnasium environments and their agents | [the challenge page](learn/challenges/navigation.md) | `rl_navigation.gym_env`, `rl_navigation.environments` | Gymnasium; the second also `rl_core` |
-| State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim` |
+| State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim`, `stats` |
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
-| Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, the `estimation` and `mapping` cores |
+| Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
 | A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
 | A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins and a driver for it, for testing before wiring | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device and driver `sim` |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |

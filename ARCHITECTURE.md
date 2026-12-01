@@ -174,18 +174,19 @@ tags are in [docs/releasing.md](docs/releasing.md).
      residual RMS and a chi-square gate before a match is accepted) and `ScanMatchingSlam` keeps one pose and the grid
      by it: predict with `predict_pose`, match, map the scan at the matched pose when the match is accepted (no loop
      closure, no map uncertainty). `EkfSlam` and `ScanMatchingSlam` keep the `Localizer` protocol, so `run_trial` drives
-     them like the localizers. Its core imports NumPy, `rl_navigation.sim`, the `estimation` core (`kalman_update`,
-     `symmetrized`, `predict_pose`, `chi2_quantile`, the pose checks) and the `mapping` core (`OccupancyGrid`,
-     `DistanceField`), never `estimation`'s or `mapping`'s desk tools (`tests/test_import_footprint.py`).
-     `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle, the aligned scoring, `arena_bounds`)
-     and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`, `scan_slam_trial`, `ScanSlamFactory`, the
-     frozen rows) are desk tools the package's `__init__` does not import; they take their scans and true poses from
-     `estimation.runs.record_run`, and `scan_evaluation` scores maps with `mapping.evaluation` (`map_from_poses`,
-     `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium layer, the challenge) imports it.
-     **Move triggers:** when a third package needs `predict_pose`, `kalman_update` and `chi2_quantile`, they move to a
-     shared module (`sim` for the motion model). Done: `record_run` moved to `estimation.runs` when `slam` became its
-     second user, and the filter factories take one `FactoryContext` instead of six keywords when `SlamFactory` became
-     the fourth (CHANGELOG.md, 2026-11-20).
+     them like the localizers. Its core imports NumPy, `rl_navigation.sim`, `rl_navigation.stats` (`chi2_quantile`), the
+     `estimation` core (`kalman_update`, `symmetrized`, `predict_pose`, the pose checks) and the `mapping` core
+     (`OccupancyGrid`, `DistanceField`), never `estimation`'s or `mapping`'s desk tools
+     (`tests/test_import_footprint.py`). `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle,
+     the aligned scoring, `arena_bounds`) and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`,
+     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) are desk tools the package's `__init__` does not import;
+     they take their scans and true poses from `estimation.runs.record_run`, and `scan_evaluation` scores maps with
+     `mapping.evaluation` (`map_from_poses`, `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium
+     layer, the challenge) imports it. **Move triggers:** when a third package needs `predict_pose` and `kalman_update`,
+     they move to a shared module (`sim` for the motion model). Done: `chi2_quantile` and `wilson_interval` moved to
+     `rl_navigation.stats`, with a new `t_quantile`, ahead of the sensor calibration, their next user (CHANGELOG.md,
+     2026-11-30); `record_run` moved to `estimation.runs` when `slam` became its second user, and the filter factories
+     take one `FactoryContext` instead of six keywords when `SlamFactory` became the fourth (CHANGELOG.md, 2026-11-20).
    - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
      against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
      `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
@@ -303,12 +304,13 @@ flowchart TD
     subgraph Libraries ["Libraries in rl-navigation (no rl_core)"]
         NavGym["rl_navigation.gym_env: Navigation-v0, NavigationContinuous-v0 (Gymnasium + sim only)"]
         NavSim["rl_navigation.sim: NumPy simulator (arena, ray casting, sensors, odometry, layouts, World, render)"]
-        NavEst["rl_navigation.estimation: EkfLocalizer and MclLocalizer over a RangeMap (NumPy + sim only)"]
+        NavEst["rl_navigation.estimation: EkfLocalizer and MclLocalizer over a RangeMap (NumPy + sim + stats)"]
         NavAvg["rl_navigation.estimation.averages: NaN-on-empty mean and median (NumPy only)"]
         NavCmp["rl_navigation.estimation.comparison: EKF against MCL, report and CLI (desk tool)"]
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid and its DistanceField (core: NumPy + sim)"]
-        NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + estimation and mapping cores)"]
+        NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
+        NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim)"]
     end
 
@@ -366,6 +368,7 @@ flowchart TD
     NavGym --> NavSim
     NavEst --> NavSim
     NavEst --> NavAvg
+    NavEst --> NavStats
     NavCmp --> NavEst
     NavCmp --> NavSim
     NavMap --> NavSim
@@ -373,6 +376,7 @@ flowchart TD
     NavSlam --> NavEst
     NavSlam --> NavMap
     NavSlam --> NavSim
+    NavSlam --> NavStats
     NavSlam -. evaluation .-> NavRuns
     NavMap -. evaluation .-> NavRuns
     NavRuns --> NavEst

@@ -7,9 +7,9 @@ sensors see the walls and obstacles, whose positions the robot knows from its ma
 Combining a motion model with such measurements is *state estimation*.
 
 `rl_navigation.estimation` estimates the robot's pose `(x, y, θ)` (metres and radians, in the map's frame) from its
-wheel encoders and range readings on a known map. It is a library for the robot's own program: it imports only NumPy
-and `rl_navigation.sim`, never Gymnasium or `rl_core` (`tests/test_import_footprint.py`), and nothing in training or the
-benchmark calls it. It holds two filters with the same calls:
+wheel encoders and range readings on a known map. It is a library for the robot's own program: it imports only NumPy,
+`rl_navigation.sim` and `rl_navigation.stats`, never Gymnasium or `rl_core` (`tests/test_import_footprint.py`), and
+nothing in training or the benchmark calls it. It holds two filters with the same calls:
 
 - an extended Kalman filter, `rl_navigation.estimation.EkfLocalizer`, which tracks a pose it is given at the start;
 - a particle filter, `rl_navigation.estimation.MclLocalizer` (Monte Carlo localization), which can also start from

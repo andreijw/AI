@@ -42,7 +42,7 @@ from typing import Literal, NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from rl_navigation.estimation.ekf import chi2_quantile, predict_pose
+from rl_navigation.estimation.ekf import predict_pose
 from rl_navigation.estimation.kalman import symmetrized
 from rl_navigation.estimation.poses import checked_start, checked_wheel_travel, pose_difference
 from rl_navigation.mapping.fields import DistanceField
@@ -52,6 +52,7 @@ from rl_navigation.sim.kinematics import rotation, wrap_angle
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor, usable_readings
 from rl_navigation.slam.ekf_slam import positive_definite
+from rl_navigation.stats import chi2_quantile
 
 Termination = Literal["converged", "capped", "stalled"]
 

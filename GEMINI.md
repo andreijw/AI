@@ -103,13 +103,15 @@ To optimize token usage and context window limits:
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
     `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`) and
     `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`).
-  * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy and
-    `rl_navigation.sim` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and `ParticleMap`
-    protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`, iterated
-    EKF localization, `predict_pose`), `mcl.py` (`MclLocalizer`, augmented Monte Carlo localization), `evaluation.py`
-    (`run_trial`, `summarize` and `summarize_localization`: seeded trials of either filter against the true pose,
-    with an optional kidnapping), `averages.py` (`mean_or_nan` and `median_or_nan`, the NaN-on-empty mean and median
-    of the evaluation tools), the `comparison/` package (the EKF against MCL on the same seeds:
+  * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
+    `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
+  * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
+    and `rl_navigation.stats` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and
+    `ParticleMap` protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`,
+    iterated EKF localization, `predict_pose`), `mcl.py` (`MclLocalizer`, augmented Monte Carlo localization),
+    `evaluation.py` (`run_trial`, `summarize` and `summarize_localization`: seeded trials of either filter against the
+    true pose, with an optional kidnapping), `averages.py` (`mean_or_nan` and `median_or_nan`, the NaN-on-empty mean and
+    median of the evaluation tools), the `comparison/` package (the EKF against MCL on the same seeds:
     `instrumentation.py`, `records.py`, `metrics.py`, `runner.py`, `report.py` and `cli.py`, all re-exported by its
     `__init__.py`; a Markdown report and the `python -m rl_navigation.estimation.comparison` command; not imported by
     the package), `runs.py` (`record_run`, `MappingRun`: the seeded wander with no filter, whose scans and true poses

@@ -36,6 +36,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- **Breaking:** `chi2_quantile` and `wilson_interval` (with `Z95`) moved to a new module, `rl_navigation.stats`, with
+  a new `t_quantile`. They are no longer defined in `rl_navigation.estimation.ekf` and
+  `rl_navigation.planning_comparison.metrics`, nor re-exported by `rl_navigation.planning_comparison`; import them
+  from `rl_navigation.stats`. Every value is unchanged.
 - `ScanMatchingSlam` maps a scan whose match was rejected at the predicted pose: `ScanMatchSettings.map_rejected`,
   default True (`False` keeps the front end judged on 2026-11-22; bit for bit on the recording machine). On judged seeds
   the 64-beam front end no longer locks out (TESTING.md `SLAM-4`).

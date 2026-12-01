@@ -14,7 +14,7 @@ from rl_navigation.estimation import (
     linearize_ranges,
     motion_jacobians,
 )
-from rl_navigation.estimation.ekf import PosePrediction, chi2_quantile, predict_pose
+from rl_navigation.estimation.ekf import PosePrediction, predict_pose
 from rl_navigation.estimation.evaluation import ekf as ekf_factory
 from rl_navigation.estimation.evaluation import run_trial
 from rl_navigation.estimation.kalman import symmetrized
@@ -1188,18 +1188,3 @@ def test_a_heading_bump_the_sonars_barely_see_fires_no_reset():
         assert result.nonlinear[4] and not result.used[2] and not result.reset, result
     _, heading = _pose_error(ekf.pose, bumped)
     assert heading > 0.25, f"The 0.3 rad error should remain, it is {heading:.3f} rad"
-
-
-@pytest.mark.parametrize(
-    ("dof", "exact"),
-    [(1, 10.828), (2, 13.816), (3, 16.266), (5, 20.515), (12, 32.909), (40, 73.402)],
-)
-def test_chi2_quantile_is_within_3_5_percent_of_the_table(dof, exact):
-    """Wilson-Hilferty against the exact 0.999 quantiles (worst at 1 degree of freedom, +3.0 %)."""
-    assert chi2_quantile(0.999, dof) == pytest.approx(exact, rel=0.035)
-
-
-@pytest.mark.parametrize("q", [0.0, 1.0, -0.1, 1.5])
-def test_chi2_quantile_refuses_a_probability_outside_0_1(q):
-    with pytest.raises(ValueError, match="quantile"):
-        chi2_quantile(q, 3)

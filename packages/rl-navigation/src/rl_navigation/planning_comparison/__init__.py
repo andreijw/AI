@@ -39,7 +39,6 @@ from rl_navigation.planning_comparison.metrics import (
     speed_verdict,
     spl,
     summarize,
-    wilson_interval,
 )
 from rl_navigation.planning_comparison.records import Row, load_records, merge_records, save_records
 from rl_navigation.planning_comparison.report import render_report
@@ -78,5 +77,4 @@ __all__ = [
     "speed_verdict",
     "spl",
     "summarize",
-    "wilson_interval",
 ]

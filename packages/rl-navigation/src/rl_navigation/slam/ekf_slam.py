@@ -70,9 +70,9 @@ heading was poorly known stays linearized there. The gates keep such a filter fr
 from being wrong (OC-EKF is the follow-up). The second-order term is a Taylor term: past about
 0.5 rad of heading error it limits an update's damage but no longer makes it consistent.
 
-Shares ``kalman_update``, ``predict_pose`` (the pose's predict, whose ``F`` FEJ replaces) and
-``chi2_quantile`` with ``estimation``. When a third package needs them, they move to a shared
-module (``sim`` for the motion model).
+Shares ``kalman_update`` and ``predict_pose`` (the pose's predict, whose ``F`` FEJ replaces) with
+``estimation``; when a third package needs them, they move to a shared module (``sim`` for the
+motion model). Its chi-square gates use :func:`rl_navigation.stats.chi2_quantile`.
 
 Frames and units: metres and radians, the world frame, ``theta`` in ``[-pi, pi)``.
 """
@@ -84,7 +84,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from rl_navigation.estimation.ekf import chi2_quantile, predict_pose
+from rl_navigation.estimation.ekf import predict_pose
 from rl_navigation.estimation.kalman import kalman_update, symmetrized
 from rl_navigation.estimation.poses import checked_start, checked_wheel_travel
 from rl_navigation.sim.geometry import FloatArray
@@ -92,6 +92,7 @@ from rl_navigation.sim.kinematics import rotation, wrap_angle
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.features import CircleFeature, FeatureSettings, extract_circles
+from rl_navigation.stats import chi2_quantile
 
 # associate_ml's labels for a feature that matches no landmark: a new one, or neither.
 NEW_LANDMARK = -1

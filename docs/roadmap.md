@@ -377,6 +377,11 @@ them:
     overflow, temperature-corrected range with a calibration scale and offset, an optional median. On the fake it
     reads a scripted target within 1 mm from −10 to 40 °C. 92 tests, 47 mutations killed (CHANGELOG.md,
     2026-11-30).
+  - **Progress (PR 4, 2026-11-30)**: `rl_navigation.stats` (standard library only): `chi2_quantile` and
+    `wilson_interval` moved there with every importer updated and no second import path, values unchanged, plus a new
+    `t_quantile` (Cornish–Fisher: at 0.975 within 0.74 % of the table from 3 degrees of freedom, at 0.995 3.3 % low
+    at 3). `chi2_quantile`'s low-dof
+    limit is stated and pinned (CHANGELOG.md, 2026-11-30).
   - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
     calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
     calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from

@@ -520,7 +520,7 @@ def test_the_residual_test_has_n_minus_3_degrees_of_freedom():
     squares (19.4) between the 0.99 quantiles of chi-square with 7 and 8 degrees of freedom
     (18.5 and 20.1): three parameters were fitted, so the segment is refused; one degree of freedom
     more would keep it. The two-line test is switched off so only the residual test decides."""
-    from rl_navigation.estimation.ekf import chi2_quantile
+    from rl_navigation.stats import chi2_quantile
 
     count = 10
     points, directions = arc((1.5, 0.2), 0.35, count, 0.8)
