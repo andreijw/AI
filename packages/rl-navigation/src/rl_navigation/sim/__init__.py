@@ -15,7 +15,14 @@ from rl_navigation.sim.layouts import (
     path_exists,
 )
 from rl_navigation.sim.odometry import WheelOdometry
-from rl_navigation.sim.sensors import RangeLimits, RangeSensor, hc_sr04, lidar, usable_readings
+from rl_navigation.sim.sensors import (
+    RangeLimits,
+    RangeSensor,
+    hc_sr04,
+    hc_sr04_physical,
+    lidar,
+    usable_readings,
+)
 from rl_navigation.sim.ultrasound import (
     HC_SR04_MODEL,
     TransducerModel,
@@ -45,6 +52,7 @@ __all__ = [
     "echoes",
     "generate_layout",
     "hc_sr04",
+    "hc_sr04_physical",
     "lidar",
     "occupancy_grid",
     "path_exists",

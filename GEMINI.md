@@ -90,11 +90,13 @@ To optimize token usage and context window limits:
   above it.
   * `rl_navigation/sim/`: the simulator, NumPy and the standard library only (never Gymnasium or `rl_core`):
     `geometry.py` (arena, batched ray casting, swept-disc collision, occupancy grid), `kinematics.py` (unicycle),
-    `sensors.py` (range sensors with `mount_origins` and `ray_angles`, `hc_sr04` and `lidar` presets, and
-    `usable_readings`), `odometry.py` (`WheelOdometry`: noisy left and
+    `sensors.py` (range sensors with `mount_origins` and `ray_angles`, `hc_sr04`, `hc_sr04_physical` and `lidar`
+    presets, and `usable_readings`), `odometry.py` (`WheelOdometry`: noisy left and
     right wheel travel), `layouts.py` (random layouts with a reachable goal), `world.py` (`World`: pose, motion
-    with wheel slip, collision, goal, sensors) and `render.py` (the arena as an RGB array, and the overlay painters
-    `paint_points`, `paint_path` and `paint_pose`).
+    with wheel slip, collision, goal, sensors), `render.py` (the arena as an RGB array, and the overlay painters
+    `paint_points`, `paint_path` and `paint_pose`), `ultrasound.py` (the physics of an ultrasonic burst:
+    speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`) and `echoes.py` (specular echoes
+    and `ping`, read by `hc_sr04_physical`).
   * `rl_navigation/hardware/`: code against a robot's pins, tested on a fake chip (`gpio`, `fake_gpio`,
     `range_finder` and `fake_range_finder` are standard library only; the device and driver also use `sim`, the
     device NumPy; nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports it): `gpio.py` (the

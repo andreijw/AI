@@ -195,8 +195,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Out of scope**: building the map (mapping PR 1 and the scan-matching front end), a ray-cast `RangeMap` for the
     existing EKF, the HC-SR04, and changing the robot's arena.
 
-- [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; after "HC-SR04 simulation,
-  driver and calibration before wiring", whose PR 6 adds the opt-in physical preset; not picked)
+- [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; builds on the opt-in physical
+  preset `hc_sr04_physical()`, CHANGELOG.md, 2026-12-01; not picked)
   - **Description**: a sonar measurement model built from the physical HC-SR04 model (directivity, silence past the
     specular angle, echoes off a farther surface) in place of the cone model, so that the filters (`EkfLocalizer`, MCL)
     and the mapper weigh a sonar reading as the sensor makes it. On top of it, grid SLAM with sonars: a particle filter
@@ -352,86 +352,14 @@ them:
     limits and resistors for LEDs, cleaning up hardware state safely.
   - **Out of scope**: addressable RGB strips (NeoPixels need their own timing or SPI; a follow-up if wanted).
 
-- [~] **HC-SR04 simulation, driver and calibration before wiring** (picked 2026-11-30; six stacked PRs: 1 the
-  physical model, 2 the GPIO interface and the device at the pin, 3 the driver, 4 `rl_navigation.stats`, 5 the
-  calibration, 6 an opt-in `hc_sr04_physical()`)
-  - **Progress (PR 1, 2026-11-30)**: `rl_navigation.sim.ultrasound` and `sim.echoes`, the physical model, NumPy
-    only and used by nothing existing yet: the speed of sound (within 0.1 % of Cramer 1993 from 0 to 30 °C), ISO
-    9613-1 absorption (1.32 dB/m at 40 kHz, 20 °C, 50 % RH), a piston 6 dB down two-way at 16.0°, specular echoes
-    by the image method with `cast_rays` for occlusion, and threshold detection on the 8-cycle burst (whole cycles
-    of λ/2 = 4.3 mm, at most 7, about 30 mm; an on-axis plane is lost beyond 4.34 m; a wall still answers out to
-    about ±29° at 1 m, ±17° at 3 m and ±8° at 4 m, with the placeholders). 70 tests, 16 mutations killed
-    (CHANGELOG.md, 2026-11-30).
-  - **Progress (PR 2, 2026-11-30)**: `rl_navigation.hardware`: the GPIO interface (`hardware.gpio`; one clock
-    domain, lines held until released or the chip closes, edges read in batches, `drain` and `overflowed`), the fake
-    backend on a virtual clock (`hardware.fake_gpio`; bounded queues with overflow, exact, kernel or userspace
-    timestamps) and the module at its pins (`hardware.hcsr04_device`; 10 µs trigger, busy while pinging, echo
-    width 2r / c, 38 ms timeout or a clone stuck high, from a scripted range or `sim.echoes.ping` in an arena).
-    `gpio` and `fake_gpio` import the standard library only. 71 tests, 30 mutations killed (CHANGELOG.md,
-    2026-11-30).
-  - **Progress (PR 3, 2026-11-30)**: `rl_navigation.hardware.range_finder`, the `RangeFinder` interface that code
-    using ranges to navigate depends on (with the reading contract in `classify` and a scripted `FakeRangeFinder`), and
-    `rl_navigation.hardware.hcsr04`, the driver for one sensor behind it: lines held until closed, the clock domain
-    checked, stale edges drained, edges before the trigger and a fall before the rise ignored, deadlines judged by
-    timestamp, a status and `max_range` for no echo, an echo past range, no response, a busy or stuck line and an
-    overflow, temperature-corrected range with a calibration scale and offset, an optional median. On the fake it
-    reads a scripted target within 1 mm from −10 to 40 °C. 92 tests, 47 mutations killed (CHANGELOG.md,
-    2026-11-30).
-  - **Progress (PR 4, 2026-11-30)**: `rl_navigation.stats` (standard library only): `chi2_quantile` and
-    `wilson_interval` moved there with every importer updated and no second import path, values unchanged, plus a new
-    `t_quantile` (Cornish–Fisher: at 0.975 within 0.74 % of the table from 3 degrees of freedom, at 0.995 3.3 % low
-    at 3). `chi2_quantile`'s low-dof
-    limit is stated and pinned (CHANGELOG.md, 2026-11-30).
-  - **Progress (PR 5, 2026-11-30)**: `rl_navigation.hardware.calibration` and its command: from a log of pings at
-    measured distances it fits dropout (Wilson), scale and offset (t) and noise (χ²) with 95 % intervals and the
-    readings behind each, and suggests the driver's `scale` and `offset_m` and `hc_sr04()`'s `noise_std` and
-    `dropout_prob`. Through the driver on the simulated module it recovers known parameters inside their intervals,
-    which narrow as 1/√N. 37 tests, 26 mutations killed (CHANGELOG.md, 2026-11-30).
-  - **Progress (figures, 2026-12-01)**: five figures of the model, the pins, the driver and the calibration in
-    `docs/learn/navigation/sim-and-sensors.md`, made by `scripts/make_doc_media.py`'s new `sonar` kind from
-    `scripts/sonar_figures.py`; each caption's claim is pinned by a test (CHANGELOG.md, 2026-12-01).
-  - **Description**: a physical model of the HC-SR04, a pin-level simulation of the module, and the driver and the
-    calibration finished and tested against it, so wiring a sensor is a GPIO backend, a level shifter and one
-    calibration run. The model (`rl_navigation.sim.ultrasound`, `sim.echoes`; NumPy only): the speed of sound from
-    temperature and humidity, ISO 9613-1 absorption at 40 kHz, a piston's directivity, specular echoes from planes,
-    cylinders and concave corners and weak ones from convex edges (`cast_rays` for occlusion), and threshold
-    detection on the 8-cycle burst, which delays weak echoes by whole cycles of λ/2 = 4.3 mm. In
-    `rl_navigation.hardware`: a small GPIO interface (lines held until closed, edge events with timestamps in the
-    clock's domain, draining and overflow), a fake backend on a virtual clock, the module at the pin (trigger, echo,
-    timeout, a clone that sticks high), and the driver (trigger, edges, range with temperature correction, the
-    simulator's `max_range` for every failure, an optional median). The calibration fits scale, offset, noise and
-    dropout with intervals. `wilson_interval` and `chi2_quantile` move to `rl_navigation.stats` first. Optionally,
-    `RangeSensor` gains an opt-in echo model (`hc_sr04_physical()`); `hc_sr04()` is unchanged.
-  - **Acceptance criteria**: each model constant is cited or marked a placeholder in its docstring; the model's
-    closed-form checks pass (speed of sound, the piston's null and −6 dB angle, an oblique wall's perpendicular
-    range, silence past the specular angle); on the fake backend the driver reads a scripted target within 1 mm with
-    exact timestamps from −10 to 40 °C, gives `max_range` with a status for no echo, an echo past range, a stuck
-    line, an absent module and an overflow, drains stale edges and holds its lines until closed; the calibration
-    recovers known parameters from simulated logs within its 95 % intervals, which narrow as 1/√N; nothing in
-    `hardware` or the new `sim` modules loads Gymnasium or `rl_core`, `hardware.gpio` and `hardware.fake_gpio`
-    import nothing from `rl_navigation`, and nothing below `hardware` imports it; no golden test, published number
-    or `hc_sr04()` default changes.
-  - **Edge cases**: the cycle bias is λ/2 a cycle, not λ; the datasheet's 340 m/s and µs/58 differ by 1.4 % (42 mm
-    at 3 m); 1 °C is 5.5 mm at 3 m; an oblique smooth wall reads its perpendicular distance, nothing, or a corner
-    beyond it; the detection angle narrows with range; clones that never end a missing echo; stale edges from the
-    last ping and a full edge queue; a backend without kernel timestamps jitters by up to milliseconds (172 mm a
-    millisecond).
-  - **Techniques**: airborne ultrasonic ranging (speed of sound, absorption, directivity, specular reflection),
-    threshold detection, testing a driver against a simulated device, GPIO edge timestamps, calibration with
-    confidence intervals.
-  - **Out of scope, follow-ups**: several sonars fired in turn (order, gap, the scan's timing), crosstalk, ghost echoes
-    and bistatic paths; fitting the model's placeholders (R0, amplitude jitter, piston radius, Q) from logs at known
-    angles; a repeated-calibration coverage test; the libgpiod backend and any new dependency (the GPIO item); rerunning
-    any gate under the physical mode (a later experiment PR); a sonar measurement model in the filters and the mapper
-    ("Sonar SLAM"); the floor's echo and obstacle height (the simulator is 2D); the lidar.
-
 - [ ] **Sonar sensor library (HC-SR04)**
-  - **Description**: the on-hardware half of the HC-SR04 work; the model, the driver, the fake backend and the
-    calibration are built and tested in simulation first ("HC-SR04 simulation, driver and calibration before
-    wiring", above). Here: a libgpiod backend for the GPIO interface (with the GPIO item), the wiring with a level
-    shifter or divider on the 5 V echo line, and one calibration run at measured distances that replaces the
-    placeholders in `rl_navigation.sim.sensors.hc_sr04` and in the physical model. Later, the readings feed the
-    existing estimation, mapping and SLAM code in place of the simulated `RangeSensor` (in "Hardware and ROS 2").
+  - **Description**: the on-hardware half of the HC-SR04 work. The physical model, the GPIO interface, the fake
+    backend, the `RangeFinder` interface, the driver, the calibration and `hc_sr04_physical()` are built and tested in
+    simulation (CHANGELOG.md, 2026-11-30 and 2026-12-01). Here: a libgpiod backend for the GPIO interface (with the
+    GPIO item), the wiring with a level shifter or divider on the 5 V echo line, and one calibration run at measured
+    distances that replaces the placeholders in `rl_navigation.sim.sensors.hc_sr04` and in the physical model.
+    Later, the readings feed the existing estimation, mapping and SLAM code in place of the simulated `RangeSensor`
+    (in "Hardware and ROS 2").
   - **Acceptance criteria**: on the robot, readings at measured distances from 0.1 to 3 m are within the datasheet's
     accuracy, and the fitted noise and dropout are reported with the number of readings behind them.
   - **Edge cases**: the echo pin is 5 V and needs a level shifter or divider for the 3.3 V header; Linux scheduling
@@ -440,6 +368,13 @@ them:
     soft or angled surfaces give no echo; the simulator models five sonars, and a robot may carry fewer.
   - **Techniques**: sensor drivers and timing, calibration against ground truth, fitting a noise model, the
     sim-to-real gap for a range sensor.
+  - **Follow-ups from the simulation work**: several sonars fired in turn (order, gap, the scan's timing), crosstalk,
+    ghost echoes and bistatic paths; fitting the physical model's placeholders (R0, amplitude jitter, piston radius,
+    Q) from logs at known angles; a test of the calibration's interval coverage over repeated simulated logs (the
+    review's 200-seed check found 92.5 to 96 %); a later experiment PR, the maintainer's to pick, adding rows for
+    `EST-1`, `EST-2` and `MAP-1` under `hc_sr04_physical()` on fresh seeds beside the published ones, never replacing
+    them (the plan recommended waiting until a real calibration has replaced the placeholders). The simulator is 2D,
+    so the floor's echo and obstacle height stay out of the model.
   - **Out of scope**: the lidar driver, and running the filters on real readings (both in "Hardware and ROS 2").
 
 - [ ] **Motor driving**

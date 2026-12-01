@@ -2,18 +2,27 @@
 
 A sensor is a set of mounts at fixed angles to the robot's heading. Each mount reads the nearest
 surface within its cone, cast as ``rays_per_cone`` rays spread evenly across the cone's full width
-(one ray along the mount for a zero-width cone such as a lidar beam).
+(one ray along the mount for a zero-width cone such as a lidar beam). A sensor given an echo model
+(:func:`hc_sr04_physical`) reads the specular echoes of :mod:`rl_navigation.sim.echoes` instead.
 """
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
+from statistics import NormalDist
 from typing import Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from rl_navigation.sim.echoes import ping
 from rl_navigation.sim.geometry import Arena, FloatArray, cast_rays
 from rl_navigation.sim.kinematics import wrap_angle
+from rl_navigation.sim.ultrasound import HC_SR04_MODEL, TransducerModel
+
+# The physical mode's uniforms are kept this far inside (0, 1), where the inverse normal CDF is
+# finite: a generator's uniform can be exactly 0. The bound is about 7 standard deviations.
+_UNIFORM_MARGIN = 1e-12
 
 
 class RangeLimits(Protocol):
@@ -73,6 +82,8 @@ class RangeSensor:
         mount_radius: Distance in metres from the robot's centre to each mount, along its mount
             angle: rays start there and readings are measured from there (0 for a sensor at the
             centre).
+        echo_model: None (the default) for the cone model; a transducer for the physical mode,
+            where :meth:`read` pings the specular echoes instead (see there).
 
     ``noise_std`` and ``dropout_prob`` are defaults: :meth:`read` takes either as an argument, so an
     environment that randomizes them passes its own values and keeps a single source of truth.
@@ -94,6 +105,7 @@ class RangeSensor:
     noise_std: float = 0.0
     dropout_prob: float = 0.0
     mount_radius: float = 0.0
+    echo_model: TransducerModel | None = None
     ray_offsets: FloatArray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -224,12 +236,32 @@ class RangeSensor:
         HC-SR04 does when no echo returns. The noise and the dropout are drawn for every reading
         whatever their settings, so the generator advances the same way for any noise level.
 
+        **With an echo model** (:attr:`echo_model`) the same two numbers are drawn per reading, in
+        the same order (all the standard normals ``z``, then all the uniforms ``u``), so a run's
+        generator, and with it the trajectory, is unchanged; but they mean other things. Each mount
+        pings from :meth:`mount_origins` along its mount direction
+        (:func:`~rl_navigation.sim.echoes.ping`):
+
+        - the **uniform is the amplitude jitter**: ``Phi^-1(u) * echo_model.amplitude_jitter_db``
+          dB on every echo of that ping (``Phi^-1`` the inverse standard normal CDF). Whether a
+          reading is lost comes from the echoes' amplitudes against the threshold (no echo reads
+          ``max_range``), and ``dropout_prob`` is ignored. A low ``u`` means "dropped" under the
+          cone model and "weak echo" here, so the two modes' losses are coupled through it;
+        - the **normal stays the timing noise**: ``noise_std * z`` is added to the physical range
+          (which carries its cycle bias), and the result is clipped as above.
+
+        This is a different sensor on the same trajectory, not the same sensor with another noise
+        draw. The returned true ranges stay the cone's (:meth:`true_ranges`), the estimators'
+        measurement model.
+
         Args:
             arena: The arena.
             pose: ``(3,)`` pose ``(x, y, theta)``.
-            rng: Generator for the noise and the dropouts.
+            rng: Generator for the noise and the dropouts (with an echo model, the timing noise and
+                the amplitude jitter).
             noise_std: Noise standard deviation in metres; None uses the sensor's own.
-            dropout_prob: Dropout probability; None uses the sensor's own.
+            dropout_prob: Dropout probability; None uses the sensor's own. Ignored with an echo
+                model.
 
         Returns:
             ``(readings, true_ranges)``, each ``(N,)``; the true ranges are not clipped.
@@ -242,9 +274,40 @@ class RangeSensor:
         _check_noise(noise_std, dropout_prob)
         true = self.true_ranges(arena, pose)[0]
         noise = rng.standard_normal(len(true))
-        lost = rng.random(len(true)) < dropout_prob
+        uniform = rng.random(len(true))
+        if self.echo_model is not None:
+            return self._ping_mounts(arena, pose, self.echo_model, noise_std * noise, uniform), true
+        lost = uniform < dropout_prob
         readings = np.clip(true + noise_std * noise, self.min_range, self.max_range)
         return np.where(lost, self.max_range, readings), true
+
+    def _ping_mounts(
+        self,
+        arena: Arena,
+        pose: ArrayLike,
+        model: TransducerModel,
+        timing_noise: FloatArray,
+        uniform: FloatArray,
+    ) -> FloatArray:
+        """The physical mode's scan: each mount's :func:`ping`, clipped (see :meth:`read`)."""
+        poses = np.asarray(pose, dtype=np.float64).reshape(1, 3)
+        origins = self.mount_origins(poses)[0]
+        axes = poses[0, 2] + self.mount_angles
+        normal = NormalDist()
+        uniform = np.clip(uniform, _UNIFORM_MARGIN, 1.0 - _UNIFORM_MARGIN)
+        ranges = [
+            ping(
+                arena,
+                origins[k],
+                float(axes[k]),
+                model,
+                jitter_db=model.amplitude_jitter_db * normal.inv_cdf(float(uniform[k])),
+                timing_noise_m=float(timing_noise[k]),
+            )[0]
+            for k in range(self.num_readings)
+        ]
+        readings: FloatArray = np.clip(ranges, self.min_range, self.max_range)  # no echo: inf
+        return readings
 
 
 def hc_sr04() -> RangeSensor:
@@ -270,6 +333,18 @@ def hc_sr04() -> RangeSensor:
         dropout_prob=0.02,  # placeholder until hardware calibration
         mount_radius=0.1,  # the default robot radius (World, LayoutParams)
     )
+
+
+def hc_sr04_physical() -> RangeSensor:
+    """:func:`hc_sr04` reading specular echoes: the same mounts, limits and 0.01 m noise, with the
+    physical model :data:`~rl_navigation.sim.ultrasound.HC_SR04_MODEL` as its echo model.
+
+    A wall seen obliquely past the detection angle is silent, a corner may answer from farther
+    away, and losses come from weak echoes rather than ``dropout_prob`` (see
+    :meth:`RangeSensor.read` for what the generator's draws mean here). The model's constants are
+    placeholders, so this is a pessimistic sensor for simulation, not a calibrated one.
+    """
+    return dataclasses.replace(hc_sr04(), dropout_prob=0.0, echo_model=HC_SR04_MODEL)
 
 
 def lidar(

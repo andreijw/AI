@@ -85,8 +85,9 @@ within range" and a reading clipped at `min_range` are all unusable, and NaN is 
 **How a sonar really sees.** The cone model above is what the estimators assume. A physical model of the HC-SR04
 (`rl_navigation.sim.ultrasound` and `rl_navigation.sim.echoes`) shows how a real sonar differs, and it is what a driver
 and a calibration are tested against before a sensor is wired (CHANGELOG.md, 2026-11-30). It is not used by
-`hc_sr04()` or any environment. A simulated module at its pins, `rl_navigation.hardware.hcsr04_device.HcSr04Device`,
-puts that model behind the same trigger and echo lines a driver sees (see below).
+`hc_sr04()` or any environment; the opt-in sensor below and the simulated module read it. A simulated module at its
+pins, `rl_navigation.hardware.hcsr04_device.HcSr04Device`, puts that model behind the same trigger and echo lines a
+driver sees (see below).
 
 - *Timing.* The module reports the echo's round trip, so range is `c t / 2` with the speed of sound `c` from the air's
   temperature and humidity (`rl_navigation.sim.ultrasound.speed_of_sound`). A 1 °C error in the assumed temperature is
@@ -130,6 +131,15 @@ detection delay (CHANGELOG.md, 2026-12-01).
 
 Several of the model's constants (the piston's size, the threshold, the corner and edge strengths) are placeholders;
 the module docstring of `rl_navigation.sim.ultrasound` lists each with its source.
+
+**A sensor that reads the model.** `rl_navigation.sim.hc_sr04_physical()` is `hc_sr04()` with an echo model
+(`RangeSensor.echo_model`): each mount pings the specular echoes from its position along its axis, so an oblique wall
+is silent and a corner may answer from farther away. It is opt-in, and a pessimistic sensor for simulation, not a
+calibrated one. `RangeSensor.read` draws the same numbers as the cone model, in the same order, so a run's trajectory
+is unchanged, but they mean other things: the normal draw is still the timing noise, added to the physical range; the
+uniform draw becomes the echo's amplitude jitter, so a reading is lost when its echo falls below the threshold, not by
+`dropout_prob`, which is ignored. A low uniform draw is a dropout under the cone and a weak echo here, so the two
+modes' losses are coupled. The true ranges `read` returns stay the cone's, the measurement model the estimators assume.
 
 **The module at its pins.** A driver does not call the model; it pulses a trigger line and times an echo line. The
 package `rl_navigation.hardware` lets that code run, and be tested, with no board attached. `gpio` defines what a

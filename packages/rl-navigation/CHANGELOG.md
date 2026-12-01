@@ -22,6 +22,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_navigation.sim.ultrasound` (speed of sound, ISO 9613-1 absorption, piston directivity, `TransducerModel`,
   `HC_SR04_MODEL`, threshold `detection`) and `rl_navigation.sim.echoes` (`Echo`, `EchoKind`, `echoes`, `ping`): a
   physical model of a pulse-echo ultrasonic range sensor. NumPy only; existing sensors are unchanged.
+- `RangeSensor.echo_model` and `rl_navigation.sim.hc_sr04_physical()`: an opt-in sensor that reads that model's
+  specular echoes (`echoes.ping`) instead of the cone, with placeholder constants. `None`, the default, reads the cone
+  as before, bit for bit; `hc_sr04()` is unchanged.
 - `estimation.averages.sign_test_p`; `slam.scan_evaluation`'s `slam4_runs`, `run_ates`, `paired_failures`, the 10 m
   `big64` and `big360` rows, `lockouts` and per-reason rejected-and-mapped shares; `ScanSlamRun.grid`;
   `Row.layout_params` and `Row.steps`.

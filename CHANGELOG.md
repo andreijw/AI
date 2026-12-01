@@ -16,6 +16,28 @@ Acrobot-v1) and
 
 ### Added
 
+- **HC-SR04 simulation, PR 6 of 6: an opt-in physical sonar in the simulator, completing "HC-SR04 simulation, driver
+  and calibration before wiring"** (`feature/hc-sr04-physical-sim`). `RangeSensor` gains `echo_model` (default None,
+  the cone model as before) and `rl_navigation.sim` a preset, `hc_sr04_physical()`: `hc_sr04()`'s mounts, limits and
+  0.01 m noise, reading the specular echoes of `sim.echoes.ping` with PR 1's `HC_SR04_MODEL`.
+  - `read` draws the same standard normal and uniform per reading in the same order, so a run's generator and
+    trajectory are unchanged, but they mean other things. The uniform is the amplitude jitter, so a reading is lost
+    when the echo is too weak, and `dropout_prob` is ignored. The normal stays the timing noise on the physical
+    range. `true_ranges` stays the cone, the estimators' measurement model, so a filter meets the mismatch a real
+    sonar would give it.
+  - It is a pessimistic sensor for simulation, not a calibrated one: the model's constants are placeholders and every
+    surface is perfectly specular. In the plan's probe (10 seeds, placeholders), about 55 % of its readings disagreed
+    with the cone model by more than 5 cm or were lost, against 2 % lost under `hc_sr04()`, and the cone-model EKF
+    lost 10 of 10 runs. That probe is not a published result, and no gate was rerun.
+  - `hc_sr04()`, every default, golden test and published number are unchanged; a test pins the cone sensors' reads
+    and draws.
+  - Tests: `tests/test_sonar_physical_sensor.py` (18 tests); 14 mutations, all killed.
+  - **The item, over seven stacked PRs:** a physical model of the HC-SR04 (PR 1), a GPIO interface with a fake chip
+    and the module at its pins (PR 2), a `RangeFinder` interface and the driver (PR 3), shared statistics in
+    `rl_navigation.stats` (PR 4), the calibration (PR 5), figures of them in the teaching docs (below) and this
+    sensor. Wiring a real sensor is now a libgpiod backend, a level shifter and one calibration run ("Sonar sensor
+    library (HC-SR04)" in the roadmap, which takes the follow-ups). The filters' sonar measurement model is "Sonar
+    SLAM".
 - **HC-SR04 simulation: figures in the teaching docs** (`feature/hc-sr04-doc-figures`; the item stays in progress).
   Five figures in `docs/learn/navigation/sim-and-sensors.md`, drawn from the real code by
   `python scripts/make_doc_media.py docs/images/sonar_<figure>.png`, a new `sonar` kind whose drawing is in
