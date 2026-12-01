@@ -90,18 +90,32 @@ To optimize token usage and context window limits:
   above it.
   * `rl_navigation/sim/`: the simulator, NumPy and the standard library only (never Gymnasium or `rl_core`):
     `geometry.py` (arena, batched ray casting, swept-disc collision, occupancy grid), `kinematics.py` (unicycle),
-    `sensors.py` (range sensors with `mount_origins` and `ray_angles`, `hc_sr04` and `lidar` presets, and
-    `usable_readings`), `odometry.py` (`WheelOdometry`: noisy left and
+    `sensors.py` (range sensors with `mount_origins` and `ray_angles`, `hc_sr04`, `hc_sr04_physical` and `lidar`
+    presets, and `usable_readings`), `odometry.py` (`WheelOdometry`: noisy left and
     right wheel travel), `layouts.py` (random layouts with a reachable goal), `world.py` (`World`: pose, motion
-    with wheel slip, collision, goal, sensors) and `render.py` (the arena as an RGB array, and the overlay painters
-    `paint_points`, `paint_path` and `paint_pose`).
-  * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy and
-    `rl_navigation.sim` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and `ParticleMap`
-    protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`, iterated
-    EKF localization, `predict_pose`), `mcl.py` (`MclLocalizer`, augmented Monte Carlo localization), `evaluation.py`
-    (`run_trial`, `summarize` and `summarize_localization`: seeded trials of either filter against the true pose,
-    with an optional kidnapping), `averages.py` (`mean_or_nan` and `median_or_nan`, the NaN-on-empty mean and median
-    of the evaluation tools), the `comparison/` package (the EKF against MCL on the same seeds:
+    with wheel slip, collision, goal, sensors), `render.py` (the arena as an RGB array, and the overlay painters
+    `paint_points`, `paint_path` and `paint_pose`), `ultrasound.py` (the physics of an ultrasonic burst:
+    speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`) and `echoes.py` (specular echoes
+    and `ping`, read by `hc_sr04_physical`).
+  * `rl_navigation/hardware/`: code against a robot's pins, tested on a fake chip (`gpio`, `fake_gpio`,
+    `range_finder` and `fake_range_finder` are standard library only; the device and driver also use `sim`, the
+    device NumPy; nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports it): `gpio.py` (the
+    protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
+    (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
+    reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
+    `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`) and
+    `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`) and
+    `calibration.py` (a desk tool, run with `python -m rl_navigation.hardware.calibration`, that fits a log of
+    pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`).
+  * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
+    `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
+  * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
+    and `rl_navigation.stats` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and
+    `ParticleMap` protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`,
+    iterated EKF localization, `predict_pose`), `mcl.py` (`MclLocalizer`, augmented Monte Carlo localization),
+    `evaluation.py` (`run_trial`, `summarize` and `summarize_localization`: seeded trials of either filter against the
+    true pose, with an optional kidnapping), `averages.py` (`mean_or_nan` and `median_or_nan`, the NaN-on-empty mean and
+    median of the evaluation tools), the `comparison/` package (the EKF against MCL on the same seeds:
     `instrumentation.py`, `records.py`, `metrics.py`, `runner.py`, `report.py` and `cli.py`, all re-exported by its
     `__init__.py`; a Markdown report and the `python -m rl_navigation.estimation.comparison` command; not imported by
     the package), `runs.py` (`record_run`, `MappingRun`: the seeded wander with no filter, whose scans and true poses
@@ -149,7 +163,8 @@ To optimize token usage and context window limits:
   (e.g., `sync_workflow_docs.py`), and `pytorch_timing/`, the DDPG timing scripts behind
   `docs/pytorch_jetson_timing.md` (`time_ddpg.py`; its `torch` mode needs a separate PyTorch environment),
   `planning_timing/` (the timing scripts behind `docs/benchmarks/planning_results.md`), `make_doc_media.py` with
-  `doc_media.json` (writes the frames and clips under `docs/images/` and lists how each was made), and the two
+  `doc_media.json` (writes the frames and clips under `docs/images/` and lists how each was made) and
+  `sonar_figures.py` (the HC-SR04 figures it draws with matplotlib), and the two
   documentation checks CI runs, `check_doc_links.py` (every Markdown link resolves; `--python-blocks` lints the
   Python blocks) and `check_doc_sources.py` (the teaching pages cite their numbers, resolve their code pointers and
   list their media).

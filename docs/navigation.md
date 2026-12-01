@@ -1,10 +1,11 @@
 # Robot Navigation
 
 The navigation half of the project: a NumPy robot simulator with Gymnasium environments to train agents in, and a
-state-estimation, mapping, SLAM and planning library meant to run on a Jetson robot. Phase 8 of [roadmap.md](roadmap.md)
-holds what is still open (the state-estimation and planning follow-ups, the real robot); the planner's judged comparison
-with the trained policies is [benchmarks/planning_results.md](benchmarks/planning_results.md). How to train and
-benchmark the navigation agents is in [usage.md](usage.md); their numbers are in [results.md](results.md).
+state-estimation, mapping, SLAM and planning library meant to run on a robot's own board, such as a Jetson. Phase 8 of
+[roadmap.md](roadmap.md) holds what is still open (the state-estimation and planning follow-ups, the real robot); the
+planner's judged comparison with the trained policies is
+[benchmarks/planning_results.md](benchmarks/planning_results.md). How to train and benchmark the navigation agents is in
+[usage.md](usage.md); their numbers are in [results.md](results.md).
 
 The explanations, the measurements and the history of each step moved to the navigation track of the teaching pages,
 [docs/learn/navigation/](learn/navigation/sim-and-sensors.md). This page keeps what a developer of `rl_navigation` or a
@@ -14,18 +15,20 @@ robot's installer needs: the install, the module map and the environment's stand
 
 | Step | Page | Module | Imports |
 | :--- | :--- | :--- | :--- |
-| The simulator, sensors and encoders | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.sim` | NumPy |
+| The simulator, sensors (with a physical sonar model, which the opt-in `hc_sr04_physical()` reads) and encoders | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.sim` | NumPy |
 | The Gymnasium environments and their agents | [the challenge page](learn/challenges/navigation.md) | `rl_navigation.gym_env`, `rl_navigation.environments` | Gymnasium; the second also `rl_core` |
-| State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim` |
+| State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim`, `stats` |
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
-| Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, the `estimation` and `mapping` cores |
+| Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
 | A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
+| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, for testing before wiring | [sim-and-sensors](learn/navigation/sim-and-sensors.md) | `rl_navigation.hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver and calibration `sim`, the calibration also `stats` |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 
 The desk tools are not imported by the libraries: `rl_navigation.estimation.comparison`,
 `rl_navigation.estimation.runs`, `rl_navigation.mapping.evaluation`, `rl_navigation.slam.evaluation`,
-`rl_navigation.slam.feature_evaluation`, `rl_navigation.slam.scan_evaluation`, `rl_navigation.localization_video` and
-`rl_navigation.planning_comparison` (which imports the Gymnasium layer but never `rl_core`).
+`rl_navigation.slam.feature_evaluation`, `rl_navigation.slam.scan_evaluation`, `rl_navigation.localization_video`,
+`rl_navigation.hardware.calibration` and `rl_navigation.planning_comparison` (which imports the Gymnasium layer but
+never `rl_core`).
 
 ## Installing on the robot
 

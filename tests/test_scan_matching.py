@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 from rl_navigation.estimation import predict_pose
-from rl_navigation.estimation.ekf import chi2_quantile
 from rl_navigation.estimation.kalman import symmetrized
 from rl_navigation.estimation.poses import pose_difference
 from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid
@@ -23,6 +22,7 @@ from rl_navigation.slam.scan_matching import (
     match_scan,
     scan_endpoints,
 )
+from rl_navigation.stats import chi2_quantile
 from tests.helpers import assert_gradients_match
 
 SETTINGS = ScanMatchSettings()

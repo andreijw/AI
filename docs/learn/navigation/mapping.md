@@ -7,7 +7,7 @@ there. This page builds one when the robot's poses are known; [SLAM](slam.md) re
 `rl_navigation.mapping` builds a log-odds occupancy grid from range scans at known poses (Thrun, Burgard and Fox,
 *Probabilistic Robotics*, Table 9.1). It is the first step of the roadmap's occupancy-grid mapping and SLAM item (see
 [docs/roadmap.md](../../roadmap.md)); SLAM, which needs no known poses, came in later pull requests (CHANGELOG.md,
-2026-11-10). Like `rl_navigation.estimation` it imports only NumPy and `rl_navigation.sim`, so it runs on the robot.
+2026-11-10). It imports only NumPy and `rl_navigation.sim`, so it runs on the robot.
 
 ```python
 from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid

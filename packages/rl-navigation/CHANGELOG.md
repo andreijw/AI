@@ -8,6 +8,23 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.hardware`: a GPIO interface (`hardware.gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
+  `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`hardware.fake_gpio`:
+  `VirtualClock`, `FakeChip`, `TimestampModel`) and an HC-SR04 simulated at its pins (`hardware.hcsr04_device`:
+  `HcSr04Device`, `ScriptedEcho`, `EchoScene`). `gpio` and `fake_gpio` use the standard library only.
+- `rl_navigation.hardware.range_finder` (`RangeFinder`, `Reading`, `Status`, `classify`) and
+  `rl_navigation.hardware.fake_range_finder.FakeRangeFinder`: the interface a range sensor's users depend on, and a
+  scripted stand-in. `rl_navigation.hardware.hcsr04`: `HcSr04` and `HcSr04Settings`, a `RangeFinder` driver for one
+  HC-SR04 whose readings follow `RangeSensor`'s contract (`max_range` when lost, `min_range` when too close).
+- `rl_navigation.hardware.calibration`: a desk tool and `python -m rl_navigation.hardware.calibration` that fit an
+  HC-SR04's scale, offset, noise and dropout from a log of pings with 95 % intervals (`log_pings`, `write_log`,
+  `read_log`, `calibrate`, `render_report`).
+- `rl_navigation.sim.ultrasound` (speed of sound, ISO 9613-1 absorption, piston directivity, `TransducerModel`,
+  `HC_SR04_MODEL`, threshold `detection`) and `rl_navigation.sim.echoes` (`Echo`, `EchoKind`, `echoes`, `ping`): a
+  physical model of a pulse-echo ultrasonic range sensor. NumPy only; existing sensors are unchanged.
+- `RangeSensor.echo_model` and `rl_navigation.sim.hc_sr04_physical()`: an opt-in sensor that reads that model's
+  specular echoes (`echoes.ping`) instead of the cone, with placeholder constants. `None`, the default, reads the cone
+  as before, bit for bit; `hc_sr04()` is unchanged.
 - `estimation.averages.sign_test_p`; `slam.scan_evaluation`'s `slam4_runs`, `run_ates`, `paired_failures`, the 10 m
   `big64` and `big360` rows, `lockouts` and per-reason rejected-and-mapped shares; `ScanSlamRun.grid`;
   `Row.layout_params` and `Row.steps`.
@@ -25,6 +42,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- **Breaking:** `chi2_quantile` and `wilson_interval` (with `Z95`) moved to a new module, `rl_navigation.stats`, with
+  a new `t_quantile`. They are no longer defined in `rl_navigation.estimation.ekf` and
+  `rl_navigation.planning_comparison.metrics`, nor re-exported by `rl_navigation.planning_comparison`; import them
+  from `rl_navigation.stats`. Every value is unchanged.
 - `ScanMatchingSlam` maps a scan whose match was rejected at the predicted pose: `ScanMatchSettings.map_rejected`,
   default True (`False` keeps the front end judged on 2026-11-22; bit for bit on the recording machine). On judged seeds
   the 64-beam front end no longer locks out (TESTING.md `SLAM-4`).

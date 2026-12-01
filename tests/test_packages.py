@@ -1,6 +1,6 @@
 """The distributions under packages/: what each must have, so a new library is a folder copied and checked.
 
-A new distribution (a voice library, another R2D2 part) is started from an existing folder under packages/;
+A new distribution (a voice library, a hardware driver) is started from an existing folder under packages/;
 these tests then name whatever it still lacks.
 """
 

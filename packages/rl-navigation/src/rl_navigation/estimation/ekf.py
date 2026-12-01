@@ -35,7 +35,6 @@ passed to :meth:`EkfLocalizer.update` is taken at the pose reached by the last
 :meth:`EkfLocalizer.predict`.
 """
 
-import statistics
 from collections import deque
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -54,6 +53,7 @@ from rl_navigation.estimation.poses import (
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.kinematics import unicycle_step, wrap_angle
 from rl_navigation.sim.odometry import WheelOdometry
+from rl_navigation.stats import chi2_quantile
 
 # Below this |Delta theta / 2| the derivative of sin(h) / h uses its series -h/3 + h^3/30 (error
 # under h^5/840, about 1e-13), where the closed form (h cos h - sin h) / h^2 cancels badly.
@@ -142,24 +142,6 @@ def predict_pose(
     GA = G @ odometry.increments_jacobian()
     noise = GA @ odometry.wheel_covariance(travel) @ GA.T
     return PosePrediction(unicycle_step(pose, distance, turn, 1.0), F, noise)
-
-
-def chi2_quantile(q: float, dof: int) -> float:
-    """The ``q`` quantile of chi-square with ``dof`` degrees of freedom, by Wilson and Hilferty's
-    cube-root normal approximation: ``k (1 - 2/(9k) + z sqrt(2/(9k)))^3`` with ``z`` the normal
-    quantile. At 0.999 it is 3.0 % above the exact value for one degree of freedom (11.16 against
-    10.83) and closer for more (16.55 against 16.27 for three, 33.07 against 32.91 for twelve).
-
-    Raises:
-        ValueError: ``q`` not strictly between 0 and 1, or ``dof`` below 1.
-    """
-    if not 0.0 < q < 1.0:
-        raise ValueError(f"chi2_quantile needs a quantile strictly between 0 and 1, got {q}.")
-    if dof < 1:
-        raise ValueError(f"chi2_quantile needs at least 1 degree of freedom, got {dof}.")
-    z = statistics.NormalDist().inv_cdf(q)
-    spread = 2.0 / (9.0 * dof)
-    return float(dof * (1.0 - spread + z * spread**0.5) ** 3)
 
 
 class Linearization(NamedTuple):

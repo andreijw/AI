@@ -1,6 +1,6 @@
 """The comparison's statistics over episode records, and its registered gates.
 
-- :func:`wilson_interval`: the Wilson score interval of a success rate.
+- :attr:`RowSummary.success_interval` uses :func:`~rl_navigation.stats.wilson_interval`.
 - :func:`spl`: success weighted by path length (Anderson et al., 2018), the mean over episodes of
   ``S l / max(p, l)`` with ``S`` success, ``l`` the shortest length and ``p`` the length driven.
 - :func:`common_successes`: median path length and time to goal of two rows on the layouts both
@@ -20,30 +20,13 @@ import numpy as np
 from rl_navigation.planning import NavigatorParams
 from rl_navigation.planning_comparison.episodes import EpisodeRecord
 from rl_navigation.planning_comparison.records import Row
-
-#: The two-sided 95 % normal quantile.
-Z95 = 1.959963984540054
+from rl_navigation.stats import wilson_interval
 
 #: Steps in a replan period, the window of G4's sliding mean.
 REPLAN_PERIOD = NavigatorParams().replan_every
 
 #: Slack for comparing a measurement with a bound that is a sum of decimals (0.1 + 0.01).
 _TOLERANCE = 1e-9
-
-
-def wilson_interval(successes: int, n: int, z: float = Z95) -> tuple[float, float]:
-    """The Wilson score interval of ``successes`` out of ``n``.
-
-    Raises:
-        ValueError: If ``n`` is not positive or ``successes`` is not in ``[0, n]``.
-    """
-    if n <= 0 or not 0 <= successes <= n:
-        raise ValueError(f"successes must be in [0, n] with n > 0, got {successes} of {n}")
-    p, z2 = successes / n, z * z
-    denominator = 1.0 + z2 / n
-    centre = (p + z2 / (2 * n)) / denominator
-    half = z * math.sqrt(p * (1.0 - p) / n + z2 / (4 * n * n)) / denominator
-    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 def spl(records: Sequence[EpisodeRecord]) -> float:

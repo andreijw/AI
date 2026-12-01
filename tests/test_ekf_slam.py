@@ -8,7 +8,6 @@ import pytest
 
 import rl_navigation.slam.ekf_slam as ekf_slam_module
 from rl_navigation.estimation import EkfLocalizer, SensorMap, kalman_update, motion_jacobians
-from rl_navigation.estimation.ekf import chi2_quantile
 from rl_navigation.sim import Arena, WheelOdometry, lidar, unicycle_step, wrap_angle
 from rl_navigation.slam.ekf_slam import (
     AMBIGUOUS,
@@ -22,6 +21,7 @@ from rl_navigation.slam.ekf_slam import (
     second_order_covariance,
 )
 from rl_navigation.slam.features import CircleFeature
+from rl_navigation.stats import chi2_quantile
 from tests.navigation_cases import (
     TWO_LANDMARK_POSE,
     TWO_LANDMARKS,

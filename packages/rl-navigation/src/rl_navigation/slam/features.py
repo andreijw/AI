@@ -39,9 +39,9 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from rl_navigation.estimation.ekf import chi2_quantile
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.sensors import RangeSensor, usable_readings
+from rl_navigation.stats import chi2_quantile
 
 # A segment's last beam joins its first across the scan's start when the mounts close a full turn
 # within this many radians.

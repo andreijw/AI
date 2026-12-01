@@ -116,11 +116,16 @@ tags are in [docs/releasing.md](docs/releasing.md).
    (`tests/test_import_footprint.py`):
    - `rl_navigation.sim` (`geometry`: `Arena`, batched `cast_rays`, swept-disc `segment_hits`, `clearance`,
      `occupancy_grid`; `kinematics`; `sensors`: `RangeSensor` with its `mount_origins` and `ray_angles`, the one
-     place a mount's position and its rays' directions are worked out, `hc_sr04`, `lidar`, and `usable_readings`, the
+     place a mount's position and its rays' directions are worked out, `hc_sr04`, `hc_sr04_physical` (an opt-in
+     `echo_model` that reads `echoes.ping` instead of the cone), `lidar`, and `usable_readings`, the
      one rule for a reading that carries a range, which the estimators and the mapper share; `odometry`:
      `WheelOdometry`; `layouts`; `world`: `World`; `render`: the arena as an RGB array, `RangeSensor.beams` drawn over
-     it, and overlay painters for points, paths and pose markers) imports only NumPy and the standard library, never
-     Gymnasium or `rl_core`.
+     it, and overlay painters for points, paths and pose markers; `ultrasound`: the speed of sound, ISO 9613-1
+     absorption, a piston's directivity, `TransducerModel` and `HC_SR04_MODEL`, and threshold `detection` of a burst;
+     `echoes`: a pulse-echo sensor's specular echoes in an `Arena`, found from its surfaces with `cast_rays` for
+     occlusion, and `ping`, one reading with its whole-cycle bias; used by a `RangeSensor` only when given an
+     `echo_model`, never by the environments)
+     imports only NumPy and the standard library, never Gymnasium or `rl_core`.
    - `rl_navigation.estimation` is the robot's own code beside the Gymnasium layer, not under it: pose estimation on a
      known map (`ekf`: `EkfLocalizer`, and `predict_pose`, the one-reading predict (`PosePrediction`: pose, Jacobian
      `F`, noise) that `EkfSlam` shares; `kalman`: `kalman_update` in Joseph form; `mcl`: `MclLocalizer`, augmented Monte
@@ -171,18 +176,49 @@ tags are in [docs/releasing.md](docs/releasing.md).
      residual RMS and a chi-square gate before a match is accepted) and `ScanMatchingSlam` keeps one pose and the grid
      by it: predict with `predict_pose`, match, map the scan at the matched pose when the match is accepted (no loop
      closure, no map uncertainty). `EkfSlam` and `ScanMatchingSlam` keep the `Localizer` protocol, so `run_trial` drives
-     them like the localizers. Its core imports NumPy, `rl_navigation.sim`, the `estimation` core (`kalman_update`,
-     `symmetrized`, `predict_pose`, `chi2_quantile`, the pose checks) and the `mapping` core (`OccupancyGrid`,
-     `DistanceField`), never `estimation`'s or `mapping`'s desk tools (`tests/test_import_footprint.py`).
-     `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle, the aligned scoring, `arena_bounds`)
-     and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`, `scan_slam_trial`, `ScanSlamFactory`, the
-     frozen rows) are desk tools the package's `__init__` does not import; they take their scans and true poses from
-     `estimation.runs.record_run`, and `scan_evaluation` scores maps with `mapping.evaluation` (`map_from_poses`,
-     `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium layer, the challenge) imports it.
-     **Move triggers:** when a third package needs `predict_pose`, `kalman_update` and `chi2_quantile`, they move to a
-     shared module (`sim` for the motion model). Done: `record_run` moved to `estimation.runs` when `slam` became its
-     second user, and the filter factories take one `FactoryContext` instead of six keywords when `SlamFactory` became
-     the fourth (CHANGELOG.md, 2026-11-20).
+     them like the localizers. Its core imports NumPy, `rl_navigation.sim`, `rl_navigation.stats` (`chi2_quantile`), the
+     `estimation` core (`kalman_update`, `symmetrized`, `predict_pose`, the pose checks) and the `mapping` core
+     (`OccupancyGrid`, `DistanceField`), never `estimation`'s or `mapping`'s desk tools
+     (`tests/test_import_footprint.py`). `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle,
+     the aligned scoring, `arena_bounds`) and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`,
+     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) are desk tools the package's `__init__` does not import;
+     they take their scans and true poses from `estimation.runs.record_run`, and `scan_evaluation` scores maps with
+     `mapping.evaluation` (`map_from_poses`, `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium
+     layer, the challenge) imports it. **Move triggers:** when a third package needs `predict_pose` and `kalman_update`,
+     they move to a shared module (`sim` for the motion model). Done: `chi2_quantile` and `wilson_interval` moved to
+     `rl_navigation.stats`, with a new `t_quantile`, ahead of the sensor calibration, their next user (CHANGELOG.md,
+     2026-11-30); `record_run` moved to `estimation.runs` when `slam` became its second user, and the filter factories
+     take one `FactoryContext` instead of six keywords when `SlamFactory` became the fourth (CHANGELOG.md, 2026-11-20).
+   - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
+     against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
+     `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
+     lines held from request until `release()` or the chip's `close()`, and `read_edges(timeout_ns)` returning a batch,
+     which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test double: `VirtualClock` (virtual nanoseconds, no
+     sleeping), `FakeChip` (records writes, bounded per-line edge queues with an overflow flag and sequence gaps) and
+     `TimestampModel` (exact, kernel or userspace jitter; placeholders). `hcsr04_device` simulates the module at its
+     pins (`HcSr04Device`, echo from `ScriptedEcho` or from `EchoScene`, which calls `sim.echoes.ping`). `range_finder`
+     is the interface a range sensor's users depend on: the `RangeFinder` protocol (`min_range`, `max_range`,
+     `measure() -> Reading`, `close()`, a context manager), `Reading`, `Status` and `classify`, the one rule that turns
+     a range into a reading (OK only for `min_range < r < max_range`, as `usable_readings`; `min_range` and `TOO_CLOSE`
+     at or below, `max_range` and `NO_ECHO` at or beyond). `fake_range_finder` is `FakeRangeFinder`, a scripted
+     `RangeFinder` (`None` or `inf` for no echo) for testing consumers with no chip. `hcsr04` is the driver for one
+     module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written against `gpio` only. `calibration` is a desk tool
+     that nothing imports (`hardware/__init__` does not): it fits a log of pings at measured distances (taken by
+     `log_pings` from an `HcSr04` and written by `write_log`) for dropout, scale and offset, and range noise, each with
+     a 95 % interval, and suggests values for `HcSr04Settings` and `hc_sr04()` without editing them. It takes the
+     driver, not a `RangeFinder`, since it needs each ping's width and air. Swapping works at two levels: code that
+     consumes ranges takes a `RangeFinder`, so the driver or a `FakeRangeFinder` stands in; the driver takes a
+     `GpioChip` and its clock, so the fake chip with the simulated module or a real backend stands in. The driver judges
+     deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the kernel
+     (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
+     standard library and each other only, so they can move to their own distribution by a rename; `hcsr04_device`
+     imports NumPy and `rl_navigation.sim`, and `hcsr04` imports `sim` (for `hc_sr04()`'s limits and `speed_of_sound`);
+     `calibration` imports `hcsr04`, `sim` and `rl_navigation.stats`. The dependency runs one way: `hardware` imports
+     `sim`, and `sim`, `estimation`, `mapping`, `slam` and `planning` never import `hardware`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing in the package uses it yet. **Move
+     trigger:** `hardware` leaves `rl-navigation` for its own distribution when its first module that is not a range
+     sensor lands (LEDs, motors, voice), or when its first binding extra (`gpio`) would otherwise be an extra of
+     `rl-navigation`.
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.
@@ -274,12 +310,14 @@ flowchart TD
     subgraph Libraries ["Libraries in rl-navigation (no rl_core)"]
         NavGym["rl_navigation.gym_env: Navigation-v0, NavigationContinuous-v0 (Gymnasium + sim only)"]
         NavSim["rl_navigation.sim: NumPy simulator (arena, ray casting, sensors, odometry, layouts, World, render)"]
-        NavEst["rl_navigation.estimation: EkfLocalizer and MclLocalizer over a RangeMap (NumPy + sim only)"]
+        NavEst["rl_navigation.estimation: EkfLocalizer and MclLocalizer over a RangeMap (NumPy + sim + stats)"]
         NavAvg["rl_navigation.estimation.averages: NaN-on-empty mean and median (NumPy only)"]
         NavCmp["rl_navigation.estimation.comparison: EKF against MCL, report and CLI (desk tool)"]
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid and its DistanceField (core: NumPy + sim)"]
-        NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + estimation and mapping cores)"]
+        NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
+        NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
+        NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]
@@ -336,12 +374,15 @@ flowchart TD
     NavGym --> NavSim
     NavEst --> NavSim
     NavEst --> NavAvg
+    NavEst --> NavStats
     NavCmp --> NavEst
     NavCmp --> NavSim
     NavMap --> NavSim
+    NavHw --> NavSim
     NavSlam --> NavEst
     NavSlam --> NavMap
     NavSlam --> NavSim
+    NavSlam --> NavStats
     NavSlam -. evaluation .-> NavRuns
     NavMap -. evaluation .-> NavRuns
     NavRuns --> NavEst

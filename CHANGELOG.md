@@ -12,6 +12,177 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-01
+
+### Added
+
+- **HC-SR04 simulation, PR 6 of 6: an opt-in physical sonar in the simulator, completing "HC-SR04 simulation, driver
+  and calibration before wiring"** (`feature/hc-sr04-physical-sim`). `RangeSensor` gains `echo_model` (default None,
+  the cone model as before) and `rl_navigation.sim` a preset, `hc_sr04_physical()`: `hc_sr04()`'s mounts, limits and
+  0.01 m noise, reading the specular echoes of `sim.echoes.ping` with PR 1's `HC_SR04_MODEL`.
+  - `read` draws the same standard normal and uniform per reading in the same order, so a run's generator and
+    trajectory are unchanged, but they mean other things. The uniform is the amplitude jitter, so a reading is lost
+    when the echo is too weak, and `dropout_prob` is ignored. The normal stays the timing noise on the physical
+    range. `true_ranges` stays the cone, the estimators' measurement model, so a filter meets the mismatch a real
+    sonar would give it.
+  - It is a pessimistic sensor for simulation, not a calibrated one: the model's constants are placeholders and every
+    surface is perfectly specular. In the plan's probe (10 seeds, placeholders), about 55 % of its readings disagreed
+    with the cone model by more than 5 cm or were lost, against 2 % lost under `hc_sr04()`, and the cone-model EKF
+    lost 10 of 10 runs. That probe is not a published result, and no gate was rerun.
+  - `hc_sr04()`, every default, golden test and published number are unchanged; a test pins the cone sensors' reads
+    and draws.
+  - Tests: `tests/test_sonar_physical_sensor.py` (18 tests); 14 mutations, all killed.
+  - **The item, over seven stacked PRs:** a physical model of the HC-SR04 (PR 1), a GPIO interface with a fake chip
+    and the module at its pins (PR 2), a `RangeFinder` interface and the driver (PR 3), shared statistics in
+    `rl_navigation.stats` (PR 4), the calibration (PR 5), figures of them in the teaching docs (below) and this
+    sensor. Wiring a real sensor is now a libgpiod backend, a level shifter and one calibration run ("Sonar sensor
+    library (HC-SR04)" in the roadmap, which takes the follow-ups). The filters' sonar measurement model is "Sonar
+    SLAM".
+- **HC-SR04 simulation: figures in the teaching docs** (`feature/hc-sr04-doc-figures`; the item stays in progress).
+  Five figures in `docs/learn/navigation/sim-and-sensors.md`, drawn from the real code by
+  `python scripts/make_doc_media.py docs/images/sonar_<figure>.png`, a new `sonar` kind whose drawing is in
+  `scripts/sonar_figures.py` (matplotlib, rl-core's `plot` extra; quantized to 64 colours by maximum coverage, since
+  median cut lost the colour of a single marker). Each caption's numbers are pinned by `tests/test_sonar_figures.py`;
+  21 tests, 11 mutations killed.
+  - `sonar_cone.png`: the two-way beam pattern (6 dB down at 16°, first null at 40.9°) and the tilts at which a flat
+    wall answers: the main lobe's edge at 28.7° at 1 m, 16.9° at 3 m and 8.4° at 4 m; at 0.1 and 0.2 m a side lobe
+    past the null answers too.
+  - `sonar_sweep.png`: a sonar at (1.2, 1.4) in a 4 × 3 m room turned through 360° in 1° steps: the cylinder covers
+    15.9° of axes and is heard on 36; corners on 78; 67 axes hear nothing.
+  - `sonar_echoes.png`: one ping at 35°: the lidar along the axis meets the top wall at 2.79 m, whose echo is 1.6 m
+    away, 55° off the axis and 19.7 dB under the threshold; the cylinder (15.6° off the axis, 2.8 dB over) and a corner
+    (3.225 m, 5.3° off, 5.6 dB over) cross it; the reading is 1.570 m, the cylinder's 1.553 m plus 4 half-wavelengths.
+  - `sonar_timing.png`: the trigger and echo lines over four pings at 0.5 m, 1.5 m, nothing and 3.0 m; each pulse is
+    the width the driver measured, the silent one the module's 38 ms timeout.
+  - `sonar_calibration.png`: a simulated sensor with scale 1.03, offset 12 mm, noise 4 mm and 5 % dropout (seed 1;
+    illustrative values), 40 pings at each of 8 distances: fitted scale 1.0303 [1.0299, 1.0307], offset 11.6 mm
+    [10.7, 12.4], noise 3.92 mm [3.64, 4.26], dropout 4.1 % [2.4, 6.8].
+
+## 2026-11-30
+
+### Added
+
+- **HC-SR04 simulation, PR 5 of 6: the calibration** (`feature/hc-sr04-calibration`; the item stays in progress).
+  `rl_navigation.hardware.calibration`, a desk tool the package does not import:
+  `python -m rl_navigation.hardware.calibration --log pings.csv --report calibration.md`.
+  - The log has one row per ping: the measured distance, the incidence, the air's temperature and humidity, the echo's
+    width and the status. `log_pings` takes the rows from an `HcSr04` and `write_log` writes them; it takes raw pings
+    (it refuses a median, scale or offset), on the fake chip with the simulated module or on a real backend; the
+    calibration takes the driver, not a `RangeFinder`, since it needs each ping's width and air.
+  - `calibrate` fits, at normal incidence and from ranges recomputed from each row's width and air, so the driver's
+    settings do not matter:
+    - dropout: the no-echo share, per distance and pooled, with Wilson 95 % intervals; no response, busy, stuck,
+      overflow and too close are faults counted apart;
+    - scale and offset of the response `measured = scale · d + offset`, by least squares with t intervals on n − 2
+      degrees of freedom (a log at one distance is refused);
+    - noise: the fit's residual sd and each distance's sd, with χ² intervals from 10 degrees of freedom, and whether
+      the noise varies with distance, which one `noise_std` cannot represent.
+  - The report suggests `HcSr04Settings.scale = 1 / scale` and `offset_m = −offset / scale`, and `hc_sr04()`'s
+    `noise_std` and `dropout_prob`, each with its interval and readings; it edits none of them.
+  - Through the real driver on the fake chip with a simulated target of known response (scale 1.012, offset −6 mm,
+    noise 4 mm, dropout 5 %, three distances): with the test's seed every true value lies in its 95 % interval at 200
+    and 1,000 pings a distance, and over 200 seeds (the review's check) each interval covered its true value 92.5 to
+    96 % of the time; the intervals narrow as 1/√N within 20 % from 50 to 200 to 1,000; driver settings from the fit
+    read a 2 m target within 2 mm.
+  - The intervals assume the same noise at every distance; when the noise varies (as the report then says) the scale
+    and offset intervals are too narrow, so the report warns. The scale is relative to the logged air, which the
+    report shows. Malformed logs are refused with the file and line.
+  - Tests: `tests/test_hcsr04_calibration.py` (37 tests; the 1/√N check passes on seeds 0 to 99); 26 mutations, all
+    killed.
+- **HC-SR04 simulation, PR 4 of 6: the shared statistics in `rl_navigation.stats`** (`feature/rl-navigation-stats`;
+  the item stays in progress). A refactor ahead of the calibration: `chi2_quantile` (from `estimation.ekf`) and
+  `wilson_interval` with `Z95` (from `planning_comparison.metrics`, and no longer re-exported by
+  `planning_comparison`) move to `rl_navigation.stats`, standard library only, and every importer in `estimation`,
+  `slam`, `planning_comparison` and the tests follows; values are unchanged, and the EKF, SLAM and planner-comparison
+  suites pass as they were.
+  - New: `t_quantile(q, dof)`, Student's t by the Cornish–Fisher expansion (Abramowitz and Stegun 26.7.5, to
+    `1/dof³`): at 0.975 it is 0.74 % low at 3 degrees of freedom, 0.11 % at 5 and within 0.01 % from 10, and further
+    into the tail worse at few degrees of freedom (at 0.995, 3.3 % low at 3); it refuses fewer than 3.
+  - `chi2_quantile`'s range of validity is now stated and pinned against tables: upper quantiles hold from one degree
+    of freedom (within 2 % at 0.975), lower ones only from about ten (at 0.025: −48 % at 2, negative at 1). The
+    filters use only upper quantiles.
+  - Why only these two move: `predict_pose` and `kalman_update` still have two users (`estimation`, `slam`), so their
+    move trigger has not fired (ARCHITECTURE.md).
+  - Tests: `tests/test_stats.py` (the moved tests, the tables, golden values of the expansion, a scan that every user
+    imports the statistics from `rl_navigation.stats`, and a fresh-process check that it loads only the standard
+    library); 12 mutations, all killed.
+- **HC-SR04 simulation, PR 3 of 6: a range-finder interface and the driver for one sensor**
+  (`feature/hc-sr04-driver`; the item stays in progress). Used by nothing existing.
+  - `rl_navigation.hardware.range_finder` (standard library only): `RangeFinder`, the interface code that uses
+    ranges to navigate depends on (`min_range`, `max_range`, `measure() -> Reading`, `close()`, a context manager),
+    so a real sensor and a fake swap (a calibration, which needs each ping's width and the driver's settings, logs
+    from the driver itself); `Reading(range_m, width_ns, status, timestamp_ns, clock_id)` and `Status` (`OK`,
+    `TOO_CLOSE`, `NO_ECHO`, `NO_RESPONSE`, `BUSY`, `STUCK`, `OVERFLOW`); and `classify`, the one reading-contract
+    rule: a range only for `min_range < r < max_range`, as `usable_readings` decides, else `min_range` or `max_range`.
+  - `rl_navigation.hardware.fake_range_finder.FakeRangeFinder`: a scripted `RangeFinder` through `classify` (or
+    scripted `Reading`s as they are, for a consumer's fault handling), for testing consumers without a chip.
+  - `rl_navigation.hardware.hcsr04`: `HcSr04`, a `RangeFinder` written against `hardware.gpio`, so it runs on the
+    fake chip with the simulated module and, unchanged, on a real GPIO backend. `HcSr04Settings`: the trigger and
+    echo offsets, `hc_sr04()`'s limits (0.02 to 4.0 m), a 50 ms echo timeout (past the module's 38 ms), 100 ms
+    before a line high is "stuck", the datasheet's 60 ms between attempts, the air's temperature and humidity, a
+    calibration `scale` and `offset_m`, and `median_of` pings per reading; non-finite values are refused.
+  - `HcSr04` holds its lines from construction to `close()` (also on an exception) and refuses a clock other than
+    the chip's timestamp clock. Each ping drains stale edges, drops the trigger even if interrupted, ignores edges
+    stamped before the trigger and a fall before the rise, and judges its deadlines by the edges' timestamps, so a
+    reader that runs late still reads them. A busy or stuck line is not triggered and counts as an attempt. Range is
+    `scale · c(T, RH) · width / 2 + offset`, never the datasheet's 340 m/s or "µs / 58". A median counts a lost ping
+    as `max_range` and, when lost, reports the most serious status among its pings (`STUCK`, `OVERFLOW`,
+    `NO_RESPONSE`, `NO_ECHO`, then `BUSY`). An overflow keeps no width; measuring after `close()` raises.
+  - On the fake: a target from 0.03 to 3.95 m reads within 1 mm from −10 to 40 °C; a driver 1 °C off reads 5.5 mm
+    off at 3 m; kernel timestamps with σ = 10 µs (a test value) spread readings by √2 σ c / 2 = 2.43 mm (400
+    readings). With timestamps taken in user space, a glitch within the stamping delay before a trigger can be read
+    as the echo: the driver is meant for kernel timestamps.
+  - Tests: `tests/test_hcsr04_driver.py` (75 tests) and `tests/test_range_finder.py` (17); 47 mutations, all killed.
+    Reviewed twice: the first review's six Warnings (a late reader losing echoes, unpaced busy readings, the
+    userspace-timestamp claim, non-finite settings, untested rules, a placeholder stated as fact) are fixed.
+- **HC-SR04 simulation, PR 2 of 6: a GPIO interface, a fake backend and the module at its pins**
+  (`feature/hc-sr04-gpio`; the item stays in progress). A new package, `rl_navigation.hardware`, used by nothing
+  existing: no default, golden test or published number changes.
+  - `hardware.gpio`: the interface a driver is written against. `Clock`, `OutputLine`, `InputLine` and `GpioChip`
+    protocols; `Edge` and `EdgeEvent(edge, timestamp_ns, sequence)`; `GpioError` and `LineBusyError`. A chip's edge
+    timestamps and its clock share one domain (`clock_id`); lines are held from request until `release()` or the
+    chip's `close()`, also after an exception; `read_edges(timeout_ns)` returns a batch, which fits libgpiod 1.6 and
+    2.x alike; `drain()` and `overflowed()` handle stale edges and a full queue.
+  - `hardware.fake_gpio`: `VirtualClock` (virtual nanoseconds and scheduled actions, so no test sleeps) and
+    `FakeChip` (writes recorded with their times, every request recorded, a bounded queue per input line, 16 deep
+    by default, that flags the overflow, drops the new edge as Linux's v1 uAPI does or, with `drop_oldest`, the
+    oldest as v2 does, and leaves a gap in the sequence). `TimestampModel`: exact, `kernel(sigma)` (Gaussian) or
+    `userspace(mean latency)` (exponential, readable only once stamped), both spreads placeholders; a line's
+    stamps never go backwards, so its edges are read in order.
+  - `hardware.hcsr04_device`: `HcSr04Device`, the module at its trigger and echo pins: a trigger of at least 10 µs
+    starts a ping as it falls, and one during a ping is ignored; the echo rises 450 µs later (a placeholder that
+    cancels in the width), stays high for the round trip 2r / c and falls, or falls at 38 ms with no echo (a
+    placeholder from forum reports), or never, with `stuck_high`, until `reset()`. What it hears comes from
+    `ScriptedEcho` (a set range, temperature and humidity) or `EchoScene` (`sim.echoes.ping` in an arena from a
+    pose at the trigger's fall, with one amplitude jitter drawn per ping).
+  - `gpio` and `fake_gpio` import the standard library and each other only, so they can move to a distribution of
+    their own by a rename (an AST scan); nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports
+    `hardware`; no hardware module loads Gymnasium or `rl_core`.
+  - Tests: `tests/test_gpio_fake.py` and `tests/test_hcsr04_device.py` (71 tests), two AST scans in
+    `tests/test_source_conventions.py` and the hardware modules in `tests/test_import_footprint.py`; 30 mutations,
+    all killed.
+- **HC-SR04 simulation, PR 1 of 6: the physical sonar model** (`feature/hc-sr04-sim`; the item stays in progress).
+  Two NumPy-only modules in `rl_navigation.sim`, used by nothing existing: `hc_sr04()`, `RangeSensor`, the
+  environments, every golden test and every published number are unchanged.
+  - `sim.ultrasound`: `speed_of_sound(temperature, humidity, pressure)` from an ideal-gas mixture of dry air and water
+    vapour (343.2 m/s dry at 20 °C, ISO 9613-1's reference; within 0.1 % of Cramer 1993 from 0 to 30 °C and 0 to
+    100 % RH); `absorption_db_per_m`, ISO 9613-1 eq. (5) (1.32 dB/m at 40 kHz, 20 °C, 50 % RH); `bessel_j1`
+    (Abramowitz and Stegun 9.4.4 and 9.4.6, no SciPy) and `piston_directivity` (a 16 mm piston at 40 kHz is 6 dB
+    down two-way at 16.0°); `TransducerModel` and `HC_SR04_MODEL`; `detection`, the burst envelope crossing the
+    threshold on a whole cycle (one cycle late is λ/2 = 4.30 mm of range, at most 7 cycles, about 30 mm, in `ping`,
+    which removes the first cycle).
+  - `sim.echoes`: `echoes`, the monostatic specular echoes in an `Arena` (perpendicular feet on segments, the near
+    point of circles with `sqrt(R / (R + r))` divergence, the arena's corners as retro-reflectors, box corners as
+    weak edges), each kept only if `cast_rays` reaches it; `ping`, the earliest echo over the threshold plus its
+    cycle delay. An oblique wall reads its perpendicular distance or nothing; the angle at which a wall still
+    answers narrows with range (about ±29° at 1 m, ±17° at 3 m and ±8° at 4 m with the placeholders).
+  - Numbers walked for the plan: a 1 °C error is 5.5 mm at 3 m; the datasheet's 340 m/s and "µs / 58 = cm"
+    disagree by 1.4 % (42 mm at 3 m); a 50-point humidity error is 5.6 mm at 3 m and 20 °C. Placeholders (each
+    marked in the module docstring): the piston radius and law, Q, the detection range R0, the amplitude jitter, the
+    corner gain and the edge strength.
+  - Tests: `tests/test_sonar_physics.py` and `tests/test_sonar_echoes.py` (70 tests: Cramer and ISO cross-checks,
+    J1 against its integral, hand-computed echoes, property tests); 16 mutations, all killed.
+
 ## 2026-11-29
 
 ### Added

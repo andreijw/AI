@@ -172,6 +172,17 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.sim.world",
         "rl_navigation.sim.render",
         "rl_navigation.sim.odometry",
+        "rl_navigation.sim.ultrasound",
+        "rl_navigation.sim.echoes",
+        "rl_navigation.hardware",
+        "rl_navigation.hardware.gpio",
+        "rl_navigation.hardware.fake_gpio",
+        "rl_navigation.hardware.hcsr04_device",
+        "rl_navigation.hardware.hcsr04",
+        "rl_navigation.hardware.range_finder",
+        "rl_navigation.hardware.fake_range_finder",
+        "rl_navigation.hardware.calibration",
+        "rl_navigation.stats",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",
         "rl_navigation.estimation.kalman",
@@ -236,7 +247,7 @@ def test_navigation_estimation_imports_only_the_simulator():
         "rl_navigation.estimation.mcl, rl_navigation.estimation.comparison, "
         "rl_navigation.estimation.recording, rl_navigation.estimation.runs; "
         "print(sorted(m for m in sys.modules if m.startswith('rl_navigation.') "
-        "and m.split('.')[1] not in ('sim', 'estimation')))"
+        "and m.split('.')[1] not in ('sim', 'estimation', 'stats')))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
@@ -244,7 +255,7 @@ def test_navigation_estimation_imports_only_the_simulator():
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", (
         f"rl_navigation.estimation loaded {result.stdout.strip()}: it may import NumPy, the "
-        "standard library and rl_navigation.sim only."
+        "standard library, rl_navigation.sim and rl_navigation.stats only."
     )
 
 
@@ -272,9 +283,11 @@ def test_the_mapping_core_imports_only_the_simulator():
     assert loaded == ["mapping", "sim"], f"the mapping core loaded rl_navigation.{loaded}"
 
 
-def test_the_mapping_evaluation_desk_tool_imports_only_sim_and_estimation():
+def test_the_mapping_evaluation_desk_tool_imports_only_sim_estimation_and_stats():
     loaded = _loaded_navigation_packages("rl_navigation.mapping.evaluation")
-    assert set(loaded) <= {"estimation", "mapping", "sim"}, f"loaded rl_navigation.{loaded}"
+    assert set(loaded) <= {"estimation", "mapping", "sim", "stats"}, (
+        f"loaded rl_navigation.{loaded}"
+    )
 
 
 def test_the_mapping_package_does_not_import_its_evaluation():
@@ -312,9 +325,9 @@ def test_the_slam_core_imports_the_simulator_and_the_estimation_and_mapping_core
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "estimation mapping sim slam []", (
-        f"the slam core loaded {result.stdout.strip()}: it may import NumPy, rl_navigation.sim "
-        "and the estimation and mapping cores only"
+    assert result.stdout.strip() == "estimation mapping sim slam stats []", (
+        f"the slam core loaded {result.stdout.strip()}: it may import NumPy, rl_navigation.sim, "
+        "rl_navigation.stats and the estimation and mapping cores only"
     )
 
 
@@ -328,7 +341,9 @@ def test_the_slam_core_imports_the_simulator_and_the_estimation_and_mapping_core
 )
 def test_the_slam_desk_tools_stay_inside_the_navigation_library(tool):
     loaded = _loaded_navigation_packages(tool)
-    assert set(loaded) <= {"estimation", "mapping", "sim", "slam"}, f"loaded rl_navigation.{loaded}"
+    assert set(loaded) <= {"estimation", "mapping", "sim", "slam", "stats"}, (
+        f"loaded rl_navigation.{loaded}"
+    )
 
 
 def test_the_slam_package_does_not_import_its_desk_tools():
@@ -501,10 +516,11 @@ PLANNING_COMPARISON_MODULES = (
 
 def test_the_planning_comparison_desk_tool_imports_no_rl_core():
     """The harness plays planners and policies through the Gymnasium layer: it may load the
-    planner, the mapper, the simulator, the Gymnasium environment and gymnasium, never rl_core
+    planner, the mapper, the simulator, the shared statistics, the Gymnasium environment and
+    gymnasium, never rl_core
     (compare_planner.py at the root holds every rl_core use). A fresh process."""
     loaded = _loaded_navigation_packages(", ".join(PLANNING_COMPARISON_MODULES))
-    assert loaded == ["gym_env", "mapping", "planning", "planning_comparison", "sim"], (
+    assert loaded == ["gym_env", "mapping", "planning", "planning_comparison", "sim", "stats"], (
         f"the planning comparison loaded rl_navigation.{loaded}"
     )
     code = (

@@ -34,7 +34,6 @@ from rl_navigation.planning_comparison import (
     speed_verdict,
     spl,
     summarize,
-    wilson_interval,
 )
 from rl_navigation.planning_comparison import report as report_module
 from rl_navigation.sim import Arena, Layout, clearance
@@ -74,26 +73,6 @@ def _records(outcomes, first_seed=0, **fields):
 # ---------------------------------------------------------------------------
 # metrics
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("successes", "n", "expected"),
-    [
-        # Published Wilson 95% intervals: 9 of 10 is 0.5958 to 0.9821; 0 of 10 is 0 to 0.2775,
-        # whose upper end is z^2 / (n + z^2) = 3.8415 / 13.8415.
-        (9, 10, (0.59584, 0.98212)),
-        (0, 10, (0.0, 0.27753)),
-        (10, 10, (0.72247, 1.0)),
-    ],
-)
-def test_wilson_intervals_match_their_published_values(successes, n, expected):
-    np.testing.assert_allclose(wilson_interval(successes, n), expected, atol=1e-5)
-
-
-@pytest.mark.parametrize(("successes", "n"), [(0, 0), (-1, 5), (6, 5)])
-def test_wilson_refuses_counts_that_are_not_a_share(successes, n):
-    with pytest.raises(ValueError, match="successes"):
-        wilson_interval(successes, n)
 
 
 def test_spl_weights_each_success_by_shortest_over_the_longer_of_the_two():

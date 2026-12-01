@@ -11,6 +11,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 from importlib import metadata
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from tests.helpers import load_script, needs_pygame
+from tests.helpers import load_script, needs_matplotlib, needs_pygame
 
 make_doc_media = load_script("make_doc_media")
 
@@ -29,6 +30,15 @@ CARTPOLE_STILL = "docs/images/cartpole_random_still.png"
 STILL = {"kind": "still", "config": CARTPOLE, "seed": 42, "frame": 8}
 CLIP = {"kind": "clip", "config": CARTPOLE, "seed": 42, "fps": 25, "colours": 32, "width": 300}
 MAPPING = {"kind": "mapping", "seed": 101, "steps": 40, "sensor": "lidar", "scale": 2}
+SONAR = {"kind": "sonar", "figure": "timing", "seed": 1}
+# The data colours each sonar figure draws (blue, orange, aqua: the first three categorical slots).
+SONAR_COLOURS = {
+    "cone": ["#257de0"],
+    "sweep": ["#257de0", "#f47230", "#00b894"],
+    "echoes": ["#257de0", "#f47230", "#00b894"],
+    "timing": ["#257de0"],
+    "calibration": ["#257de0", "#f47230"],
+}
 
 # CartPole-v1 reset with seed 42 and played by configs/cartpole_default.yaml's random agent (its own
 # seed 42): the observations after reset and after each step, and the actions. The pole falls past
@@ -236,6 +246,56 @@ def test_the_mapping_pair_shows_true_poses_beside_dead_reckoning():
     assert (image[:, 200:-200] == 255).all(), "a white gap should part the two maps"
 
 
+# --- the sonar figures ---------------------------------------------------------------------------
+
+
+@needs_matplotlib
+@pytest.mark.parametrize("figure", SONAR_COLOURS)
+def test_a_sonar_figure_is_a_reproducible_palette_png_within_budget(figure):
+    recipe = {**SONAR, "figure": figure}
+    path = f"docs/images/sonar_{figure}.png"
+
+    data, made = make_doc_media.render_item(REPO_ROOT, path, recipe)
+    again, _ = make_doc_media.render_item(REPO_ROOT, path, recipe)
+
+    assert data == again, f"the {figure} figure should come out byte for byte the same twice"
+    image = Image.open(io.BytesIO(data))
+    assert (image.format, image.mode) == ("PNG", "P"), "a sonar figure is a palette PNG"
+    assert len(image.getcolors()) <= 64, "quantized to at most 64 colours"
+    palette = np.array(image.convert("RGB").getcolors(64), dtype=object)[:, 1]
+    for colour in SONAR_COLOURS[figure]:
+        wanted = np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)])
+        nearest = min(int(np.abs(np.array(rgb) - wanted).max()) for rgb in palette)
+        # 12 of 255 per channel is the same colour to a reader; median cut lost orange by 57 and aqua by 64
+        # in the echo list, which made a cylinder look brown and a corner blue.
+        assert nearest <= 12, (
+            f"quantizing should keep the {figure} figure's data colour {colour}; nearest is {nearest} off"
+        )
+    budget = _manifest(REPO_ROOT)["budget"]["png_kib"]
+    assert len(data) <= budget * 1024, f"{len(data) / 1024:.1f} KiB is over the {budget} KiB budget"
+    assert made["matplotlib"] == metadata.version("matplotlib"), (
+        "the matplotlib version is recorded"
+    )
+    figures = REPO_ROOT / "scripts" / "sonar_figures.py"
+    assert made["figures_sha256"] == hashlib.sha256(figures.read_bytes()).hexdigest(), (
+        "and the SHA-256 of the script that drew it"
+    )
+
+
+def test_a_sonar_figure_without_matplotlib_names_the_plot_extra(monkeypatch):
+    monkeypatch.setitem(sys.modules, "matplotlib", None)  # import matplotlib now raises ImportError
+
+    with pytest.raises(make_doc_media.MediaError, match=r"rl-core\[plot\]"):
+        make_doc_media.render_item(REPO_ROOT, "docs/images/sonar_timing.png", SONAR)
+
+
+def test_stills_and_mappings_do_not_record_the_sonar_figures():
+    made = make_doc_media.made_with(REPO_ROOT, MAPPING)
+    assert "matplotlib" not in made and "figures_sha256" not in made, (
+        "only a sonar figure is drawn with matplotlib and sonar_figures.py"
+    )
+
+
 # --- the rules the script refuses to break -------------------------------------------------------
 
 
@@ -312,6 +372,9 @@ def test_a_clip_recipe_outside_the_format_is_refused(path, change, message):
         ("a.png", {**STILL, "width": 0}, "width"),
         ("a.gif", MAPPING, ".png"),
         ("a.png", {**MAPPING, "sensor": "radar"}, "sensor"),
+        ("a.gif", SONAR, ".png"),
+        ("a.png", {**SONAR, "figure": "radar"}, "figure"),
+        ("a.png", {"kind": "sonar", "figure": "cone"}, "seed"),
     ],
 )
 def test_a_still_or_mapping_recipe_outside_the_rules_is_refused(path, recipe, message):
@@ -466,6 +529,8 @@ def test_the_tree_is_clean_when_only_outputs_changed_and_modified_when_an_input_
     (root / "packages").mkdir()
     (root / "packages" / "code.py").write_text("X = 1\n", encoding="utf-8")
     (root / "README.md").write_text("# Demo\n", encoding="utf-8")
+    (root / "scripts").mkdir(exist_ok=True)
+    (root / "scripts" / "sonar_figures.py").write_text("Y = 1\n", encoding="utf-8")
     _git(root, "init", "-q")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "start")
@@ -479,6 +544,12 @@ def test_the_tree_is_clean_when_only_outputs_changed_and_modified_when_an_input_
     (root / "README.md").write_text("# Demo, edited\n", encoding="utf-8")
     make_doc_media.make(root, [second])
     assert _manifest(root)["media"][1]["made_with"]["tree"] == "clean", "Markdown is no input"
+
+    (root / "scripts" / "sonar_figures.py").write_text("Y = 2\n", encoding="utf-8")
+    make_doc_media.make(root, [second])
+    assert _manifest(root)["media"][1]["made_with"]["tree"] == "clean", (
+        "sonar_figures.py draws only the sonar figures, which record its hash: no input of a still"
+    )
 
     (root / "packages" / "code.py").write_text("X = 2\n", encoding="utf-8")
     make_doc_media.make(root, [second])
