@@ -45,12 +45,13 @@ from numpy.typing import ArrayLike, NDArray
 from rl_navigation.estimation.ekf import predict_pose
 from rl_navigation.estimation.kalman import symmetrized
 from rl_navigation.estimation.poses import checked_start, checked_wheel_travel, pose_difference
+from rl_navigation.mapping.beams import require_single_rays, scan_endpoints
 from rl_navigation.mapping.fields import DistanceField
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, LogOddsModel, OccupancyGrid
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.kinematics import rotation, wrap_angle
 from rl_navigation.sim.odometry import WheelOdometry
-from rl_navigation.sim.sensors import RangeSensor, usable_readings
+from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.ekf_slam import positive_definite
 from rl_navigation.stats import chi2_quantile
 
@@ -227,38 +228,6 @@ class ScanMatch:
     gate_distance: float
     costs: tuple[float, ...]
     halvings: int = 0
-
-
-def scan_endpoints(sensor: RangeSensor, readings: ArrayLike) -> tuple[FloatArray, NDArray[np.intp]]:
-    """The usable readings' end points in the robot's frame, and which beams they are.
-
-    Args:
-        sensor: A sensor of one ray per mount (a lidar).
-        readings: ``(N,)`` the scan (NaN allowed: unusable).
-
-    Returns:
-        ``(points, beams)``: ``(K, 2)`` end points ``mount + z (cos a, sin a)`` at the zero pose,
-        and ``(K,)`` their indices in the scan.
-
-    Raises:
-        ValueError: A sensor with cones, or a scan of the wrong length.
-    """
-    if sensor.rays_per_cone != 1:
-        raise ValueError(
-            f"Scan matching needs one ray per mount (a lidar), got {sensor.rays_per_cone} rays "
-            "per cone."
-        )
-    z = np.asarray(readings, dtype=np.float64)
-    if z.shape != (sensor.num_readings,):
-        raise ValueError(
-            f"Scan matching needs readings of shape ({sensor.num_readings},), got {z.shape}."
-        )
-    beams = np.flatnonzero(usable_readings(z, sensor))
-    zero = np.zeros((1, 3))
-    origins = sensor.mount_origins(zero).reshape(-1, 2)[beams]
-    angles = sensor.ray_angles(zero).reshape(-1)[beams]
-    points = origins + z[beams, None] * np.column_stack([np.cos(angles), np.sin(angles)])
-    return points, beams
 
 
 def match_residuals(
@@ -457,7 +426,7 @@ class ScanMatchingSlam:
         bounds: tuple[float, float, float, float] | None = None,
     ) -> None:
         self.settings = ScanMatchSettings() if settings is None else settings
-        scan_endpoints(sensor, np.full(sensor.num_readings, np.nan))  # refuses cones
+        require_single_rays(sensor)
         self._pose, self._covariance = checked_start(start, covariance, "ScanMatchingSlam")
         self.sensor = sensor
         self.odometry = odometry

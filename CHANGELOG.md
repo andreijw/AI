@@ -16,6 +16,21 @@ Acrobot-v1) and
 
 ### Added
 
+- **Frozen-map MCL, PR 2 of 3: a likelihood-field map MCL can localize on, and an optional beam skip**
+  (`feature/frozen-map-mcl-model`, stacked on PR 1). `rl_navigation.mapping.likelihood_field.FrozenGridMap` freezes an
+  occupancy grid (such as `ScanMatchingSlam`'s) and gives MCL each beam's residual as the distance field at the beam's
+  end point, clamped at 4σ: Thrun's likelihood field, with no ray cast. Unknown cells are passable for motion and
+  unexplained for the measurement; the start and injection draw only on observed free cells.
+  - `MclSettings.skip_distance` (default None, off) skips a beam when too little of the settled particle weight
+    explains it, with AMCL's rule (weighted by the settled particles rather than counted); when at least
+    `skip_error_share` of the beams would be skipped, every beam is kept. On a map built
+    by SLAM, unmapped surfaces otherwise make Augmented MCL inject particles and lose the robot: in PR 2's tuning
+    (seeds 1 to 50, 360 beams, 16 used, `model_std` 0.05) the run without skip lost 1 of 50 with 314k injections, and
+    with skip at 0.2 m none was lost. Tuning, not a judgment: PR 3 registers the gates and judges on fresh seeds.
+  - The default filter is unchanged, bit for bit (PR 1's golden, exact); `scan_endpoints` moved to `mapping.beams`,
+    and the scan-SLAM golden is exact too.
+  - Tests: `tests/test_likelihood_field.py`, `tests/test_mcl_beam_skip.py`; mutations, all killed.
+
 - **HC-SR04 simulation, PR 6 of 6: an opt-in physical sonar in the simulator, completing "HC-SR04 simulation, driver
   and calibration before wiring"** (`feature/hc-sr04-physical-sim`). `RangeSensor` gains `echo_model` (default None,
   the cone model as before) and `rl_navigation.sim` a preset, `hc_sr04_physical()`: `hc_sr04()`'s mounts, limits and

@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from rl_navigation.sim.geometry import FloatArray
-from rl_navigation.sim.sensors import RangeSensor
+from rl_navigation.sim.sensors import RangeSensor, usable_readings
 
 # A visit shorter than this, in metres, is a corner sliver and is not kept.
 TRAVERSE_TOLERANCE = 1e-9
@@ -160,3 +160,68 @@ def endpoint_visits(
     occupied &= visits.inside
     free = visits.kept & visits.inside & (visits.t_out <= z) & ~occupied
     return occupied, free
+
+
+def require_single_rays(sensor: RangeSensor) -> None:
+    """Refuse a sensor with cones: a scan's end points need one ray per mount (a lidar).
+
+    Raises:
+        ValueError: The sensor has more than one ray per cone.
+    """
+    if sensor.rays_per_cone != 1:
+        raise ValueError(
+            "A scan's end points need one ray per mount (a lidar); this sensor has cones of "
+            f"{sensor.rays_per_cone} rays per cone."
+        )
+
+
+def beam_endpoints(sensor: RangeSensor, readings: ArrayLike, beams: ArrayLike) -> FloatArray:
+    """The end points of chosen beams in the robot's frame: ``mount + z (cos a, sin a)`` at the
+    zero pose.
+
+    Args:
+        sensor: A sensor of one ray per mount (a lidar).
+        readings: ``(M,)`` the beams' readings, usable ones (finite).
+        beams: ``(M,)`` their indices in the scan.
+
+    Returns:
+        ``(M, 2)`` end points in metres.
+
+    Raises:
+        ValueError: A sensor with cones.
+    """
+    require_single_rays(sensor)
+    beams = np.asarray(beams, dtype=np.intp)
+    zero = np.zeros((1, 3))
+    origins = sensor.mount_origins(zero).reshape(-1, 2)[beams]
+    angles = sensor.ray_angles(zero).reshape(-1)[beams]
+    z = np.asarray(readings, dtype=np.float64)
+    points: FloatArray = origins + z[:, None] * np.column_stack([np.cos(angles), np.sin(angles)])
+    return points
+
+
+def scan_endpoints(sensor: RangeSensor, readings: ArrayLike) -> tuple[FloatArray, NDArray[np.intp]]:
+    """The usable readings' end points in the robot's frame, and which beams they are.
+
+    The scan matcher's and the likelihood field's view of a lidar scan (:func:`beam_endpoints` of
+    the usable readings, :func:`~rl_navigation.sim.sensors.usable_readings`).
+
+    Args:
+        sensor: A sensor of one ray per mount (a lidar).
+        readings: ``(N,)`` the scan (NaN allowed: unusable).
+
+    Returns:
+        ``(points, beams)``: ``(K, 2)`` end points ``mount + z (cos a, sin a)`` at the zero pose,
+        and ``(K,)`` their indices in the scan.
+
+    Raises:
+        ValueError: A sensor with cones, or a scan of the wrong length.
+    """
+    require_single_rays(sensor)
+    z = np.asarray(readings, dtype=np.float64)
+    if z.shape != (sensor.num_readings,):
+        raise ValueError(
+            f"A scan's end points need readings of shape ({sensor.num_readings},), got {z.shape}."
+        )
+    beams = np.flatnonzero(usable_readings(z, sensor))
+    return beam_endpoints(sensor, z[beams], beams), beams

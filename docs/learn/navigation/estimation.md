@@ -150,6 +150,25 @@ one of the mirror-image hypotheses within 1 to 3 scans, so `cluster_weight` ends
 101 to 150) is `EST-2`; `rl_navigation.estimation.evaluation.ekf` and `rl_navigation.estimation.evaluation.mcl` build
 either filter for `run_trial(make_localizer=...)`.
 
+### On a map the robot built
+
+`rl_navigation.mapping.FrozenGridMap.from_grid(grid, reach=...)` freezes an `OccupancyGrid` (for example a
+`ScanMatchingSlam`'s `grid`) into a map MCL can take in place of a `SensorMap`. It casts no ray: a beam's residual is
+the grid's distance field at the beam's end point (Thrun's likelihood field, *Probabilistic Robotics* section 6.4),
+clamped at `reach` (`field_reach(noise_std, model_std)`, four standard deviations of the likelihood). An end point far
+from every mapped surface, in free or unknown space or off the grid, is unexplained. Its `free` is strict, so particles
+are drawn only where a robot certainly fits in an observed free cell; its `passable` lets them move through unknown
+cells and close to surfaces, so they keep up with a robot the map has only partly seen. It takes a lidar only
+(CHANGELOG.md, 2026-12-01).
+
+A surface the map lacks reads as unexplained on every particle, which lowers the likelihood and would make the filter
+inject particles while it is not lost. `MclSettings(skip_distance=...)` turns on beam skip, after ROS AMCL's
+`do_beamskip` (`rl_navigation.estimation.explained_beams`): a beam that no more than `skip_share` (0.3) of the settled
+particle weight explains is left out of the likelihood, and when at least `skip_error_share` (0.9) of the beams would
+be left out the filter is probably lost and all of them count. It is off by default. On tuning seeds 1 to 50 of a
+360-beam lidar, maps built by `ScanMatchingSlam` and scored on a second pass, MCL with 16 beams lost no run with skip
+at 0.2 m and one run without it, at a `model_std` of 0.05 m (CHANGELOG.md, 2026-12-01).
+
 ## EKF against MCL
 
 `python -m rl_navigation.estimation.comparison` runs both filters on the same seeded trials (each sensor, with its own

@@ -79,6 +79,19 @@ class FieldSample(NamedTuple):
     inside: NDArray[np.bool_]
 
 
+class _Corners(NamedTuple):
+    """The bilinear stencil of ``K`` points: fractions, the four centres' values, and whether all
+    four lie in the grid."""
+
+    fx: FloatArray
+    fy: FloatArray
+    d00: FloatArray
+    d01: FloatArray
+    d10: FloatArray
+    d11: FloatArray
+    inside: NDArray[np.bool_]
+
+
 @dataclass(frozen=True, eq=False)
 class DistanceField:
     """A :func:`distance_field` on a grid's frame, sampled bilinearly between cell centres.
@@ -108,15 +121,8 @@ class DistanceField:
         values.setflags(write=False)
         return cls(values, float(resolution), float(max_distance), (origin[0], origin[1]))
 
-    def sample(self, points: ArrayLike) -> FieldSample:
-        """The field and its gradient at ``(K, 2)`` points.
-
-        With ``g = (p - origin) / resolution - 1/2`` on the lattice of cell centres, ``(i0, j0)``
-        its floor and ``(fy, fx)`` its fractions, the value is the bilinear blend of the four
-        centres around it and the gradient is its derivative:
-        ``dD/dx = ((1 - fy)(D01 - D00) + fy (D11 - D10)) / resolution`` and
-        ``dD/dy = ((1 - fx)(D10 - D00) + fx (D11 - D01)) / resolution``.
-        """
+    def _corners(self, points: ArrayLike) -> _Corners:
+        """The four cell centres around each of ``(K, 2)`` points, their values and fractions."""
         at = np.asarray(points, dtype=np.float64).reshape(-1, 2)
         rows, cols = self.values.shape
         lattice = (at - np.asarray(self.origin)) / self.resolution - 0.5
@@ -127,11 +133,37 @@ class DistanceField:
         i0, j0 = np.clip(i0, 0, rows - 2), np.clip(j0, 0, cols - 2)
         d00, d01 = self.values[i0, j0], self.values[i0, j0 + 1]
         d10, d11 = self.values[i0 + 1, j0], self.values[i0 + 1, j0 + 1]
-        values = (1.0 - fy) * ((1.0 - fx) * d00 + fx * d01) + fy * ((1.0 - fx) * d10 + fx * d11)
+        return _Corners(fx, fy, d00, d01, d10, d11, inside)
+
+    @staticmethod
+    def _blend(c: _Corners) -> FloatArray:
+        blended: FloatArray = (1.0 - c.fy) * ((1.0 - c.fx) * c.d00 + c.fx * c.d01) + c.fy * (
+            (1.0 - c.fx) * c.d10 + c.fx * c.d11
+        )
+        return blended
+
+    def values_at(self, points: ArrayLike) -> FloatArray:
+        """``(K,)``: :meth:`sample`'s values alone, bit for bit, without the gradient (the
+        likelihood field reads only the distance)."""
+        c = self._corners(points)
+        values: FloatArray = np.where(c.inside, self._blend(c), self.max_distance)
+        return values
+
+    def sample(self, points: ArrayLike) -> FieldSample:
+        """The field and its gradient at ``(K, 2)`` points.
+
+        With ``g = (p - origin) / resolution - 1/2`` on the lattice of cell centres, ``(i0, j0)``
+        its floor and ``(fy, fx)`` its fractions, the value is the bilinear blend of the four
+        centres around it and the gradient is its derivative:
+        ``dD/dx = ((1 - fy)(D01 - D00) + fy (D11 - D10)) / resolution`` and
+        ``dD/dy = ((1 - fx)(D10 - D00) + fx (D11 - D01)) / resolution``.
+        """
+        c = self._corners(points)
+        fx, fy, d00, d01, d10, d11 = c.fx, c.fy, c.d00, c.d01, c.d10, c.d11
         gx = ((1.0 - fy) * (d01 - d00) + fy * (d11 - d10)) / self.resolution
         gy = ((1.0 - fx) * (d10 - d00) + fx * (d11 - d01)) / self.resolution
         return FieldSample(
-            np.where(inside, values, self.max_distance),
-            np.where(inside[:, None], np.column_stack([gx, gy]), 0.0),
-            inside,
+            np.where(c.inside, self._blend(c), self.max_distance),
+            np.where(c.inside[:, None], np.column_stack([gx, gy]), 0.0),
+            c.inside,
         )

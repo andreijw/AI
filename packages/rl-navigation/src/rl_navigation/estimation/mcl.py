@@ -134,6 +134,16 @@ class MclSettings:
             16 beams, ``model_std`` 0.15) and only while the filter is localized: it means nothing
             while the filter is lost, and MCL's NEES has a heavier tail than chi-square(3).
 
+        skip_distance: Beam skip (ROS AMCL's ``do_beamskip``), in metres, or None (off, the
+            default). A particle explains a beam when the beam's residual is within this; a beam
+            explained by no more than ``skip_share`` of the settled weight (particles injected on
+            the last resampling do not vote) is left out of every particle's likelihood and of
+            ``w_avg``, so a surface the map lacks neither biases the weights nor triggers
+            injection. See :func:`explained_beams`.
+        skip_share: Share of the settled weight a beam's explainers must exceed, in ``[0, 1)``.
+        skip_error_share: When at least this share of the beams would be skipped, in ``[0, 1)``,
+            the filter is probably lost and every beam counts.
+
     Raises:
         ValueError: A setting out of range.
     """
@@ -148,6 +158,10 @@ class MclSettings:
     alpha_fast: float = 0.1
     roughening: tuple[float, float, float] = (0.005, 0.005, 0.005)
     covariance_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    # AMCL's beam_skip_threshold and beam_skip_error_threshold defaults.
+    skip_distance: float | None = None
+    skip_share: float = 0.3
+    skip_error_share: float = 0.9
 
     def __post_init__(self) -> None:
         for name in ("num_particles", "max_beams"):
@@ -163,6 +177,13 @@ class MclSettings:
             ("resample_threshold", 0.0 < self.resample_threshold <= 1.0, "in (0, 1]"),
             ("alpha_slow", 0.0 < self.alpha_slow < self.alpha_fast, "in (0, alpha_fast)"),
             ("alpha_fast", self.alpha_fast <= 1.0, "at most 1"),
+            (
+                "skip_distance",
+                self.skip_distance is None or self.skip_distance > 0.0,
+                "None or positive",
+            ),
+            ("skip_share", 0.0 <= self.skip_share < 1.0, "in [0, 1)"),
+            ("skip_error_share", 0.0 <= self.skip_error_share < 1.0, "in [0, 1)"),
         ]
         for name, valid, wanted in checks:
             if not valid:
@@ -246,6 +267,42 @@ def recovery_update(
     w_fast += alpha_fast * (w_avg - w_fast)
     p_inject = max(0.0, 1.0 - w_fast / w_slow) if w_slow > 0.0 else 0.0
     return w_slow, w_fast, p_inject
+
+
+def explained_beams(
+    residuals: ArrayLike,
+    weights: ArrayLike,
+    skip_distance: float,
+    skip_share: float,
+    skip_error_share: float,
+) -> NDArray[np.bool_]:
+    """The beams a filter keeps under beam skip (ROS AMCL's ``do_beamskip``).
+
+    Beam ``b`` is explained by a share ``e_b = sum_k w_k [|r_kb| < skip_distance]`` of the
+    (normalized) weight, and kept when ``e_b > skip_share``. When at least ``skip_error_share M``
+    of the ``M`` beams would be skipped (all of them included), every beam is kept: the filter is
+    probably lost, and only all the beams can tell it so. Both boundaries are AMCL's
+    (``amcl_laser.cpp``: a beam is kept above ``beam_skip_threshold``, all are kept when the
+    skipped count reaches ``beam_skip_error_threshold`` times the beams). The one difference:
+    AMCL counts particles, here they are weighted, so a filter passes the weights of its settled
+    particles.
+
+    Args:
+        residuals: ``(P, M)`` residuals in metres.
+        weights: ``(P,)`` non-negative weights with a positive sum.
+        skip_distance: Largest ``|r|`` that explains a beam, in metres.
+        skip_share: Explaining share a beam must exceed to be kept, in ``[0, 1)``.
+        skip_error_share: Share of skipped beams, in ``[0, 1)``, at which all are kept.
+
+    Returns:
+        ``(M,)`` the beams kept.
+    """
+    explaining = np.abs(np.asarray(residuals, dtype=np.float64)) < skip_distance
+    share = _normalized(weights) @ explaining
+    kept: NDArray[np.bool_] = share > skip_share
+    if (~kept).sum() >= skip_error_share * len(kept):
+        kept = np.ones_like(kept)
+    return kept
 
 
 def beam_log_likelihoods(
@@ -573,12 +630,23 @@ class MclLocalizer:
             used = np.zeros_like(used)
             used[beams] = True
         residuals = self.range_map.beam_residuals(self._particles, z[beams], beams)
+        settled = _settled_weights(self.weights, self._fresh)
+        if settings.skip_distance is not None:
+            kept = explained_beams(
+                residuals,
+                settled,
+                settings.skip_distance,
+                settings.skip_share,
+                settings.skip_error_share,
+            )
+            if not kept.all():
+                residuals, beams = residuals[:, kept], beams[kept]
+                used = np.zeros_like(used)
+                used[beams] = True
         log_likelihood = beam_log_likelihoods(
             residuals, self.range_map, settings.model_std, settings.z_rand
         ).sum(axis=-1)
-        w_avg = float(
-            _settled_weights(self.weights, self._fresh) @ np.exp(log_likelihood / len(beams))
-        )
+        w_avg = float(settled @ np.exp(log_likelihood / len(beams)))
         self._fresh = np.zeros(len(self._particles), dtype=bool)
         if self._w_slow is None:
             self._w_slow = self._w_fast = w_avg

@@ -8,6 +8,17 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.mapping.likelihood_field`: `FrozenGridMap.from_grid(grid, reach=...)`, a frozen occupancy grid that
+  MCL can localize on. Each beam is scored by the distance field at its end point (Thrun's likelihood field) instead of
+  a cast ray; `free` is strict (observed, unoccupied and clear of the margin), `passable` lets particles cross unknown
+  cells, and `bounds` is the box of observed cells. `field_reach` and `REACH_SIGMAS` give the residual's clamp (4σ).
+  It imports nothing from `estimation`. Also `DistanceField.values_at` (value only), `mapping.beams.beam_endpoints` and
+  `require_single_rays` (one check that refuses sensors with cones); `scan_endpoints` moved to `mapping.beams` (`slam`
+  re-exports the same function).
+- `MclSettings.skip_distance`, `skip_share` and `skip_error_share` and `estimation.explained_beams`: an optional
+  beam skip with AMCL's rule, off by default (the default filter is unchanged, bit for bit). A beam is kept when more
+  than `skip_share` of the settled particle weight explains it (AMCL counts particles; here freshly injected particles
+  do not vote), and every beam is kept when at least `skip_error_share` of them would be skipped.
 - `rl_navigation.hardware`: a GPIO interface (`hardware.gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
   `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`hardware.fake_gpio`:
   `VirtualClock`, `FakeChip`, `TimestampModel`) and an HC-SR04 simulated at its pins (`hardware.hcsr04_device`:
