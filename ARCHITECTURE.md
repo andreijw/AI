@@ -186,7 +186,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (`OccupancyGrid`, `DistanceField`), never `estimation`'s or `mapping`'s desk tools
      (`tests/test_import_footprint.py`). `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle,
      the aligned scoring, `arena_bounds`) and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`,
-     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) are desk tools the package's `__init__` does not import;
+     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) and `frozen_map_evaluation` (`FMAP-1` and `FMAP-2`: MCL on
+     the frozen map of a `SLAM-4` map pass, scored on a second pass, `run_trial`'s `trajectory_seed`, in the map's
+     `MapFrame`) are desk tools the package's `__init__` does not import;
      they take their scans and true poses from `estimation.runs.record_run`, and `scan_evaluation` scores maps with
      `mapping.evaluation` (`map_from_poses`, `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium
      layer, the challenge) imports it. **Move triggers:** when a third package needs `predict_pose` and `kalman_update`,

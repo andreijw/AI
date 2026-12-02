@@ -13,6 +13,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
   `RowSummary.time_to_goal_median`; `PlannerController(map_source, sensor=...)`. `rl_navigation.sim.ROBOT_LIDAR_BEAMS`.
   An HC-SR04-only report is unchanged, byte for byte.
+- `rl_navigation.slam.frozen_map_evaluation`, a desk tool that scores MCL on a frozen map the SLAM front end built: a
+  map pass, then a second pass on the same layout with other streams, MCL on the SLAM grid against the same filter on
+  the truth rasterised on that grid (`frozen_map_trial`, `summarize_frozen_map`, `frozen_map_row`, `frozen_map_timing`,
+  `map_factory`, `localization_pass`, `MapFrame`, `FROZEN_MAP_SETTINGS`). Also `run_trial(trajectory_seed=...)` (None,
+  the default, runs as before, bit for bit), `sim.geometry.surface_distance` and `InstrumentedLocalizer.step_seconds`.
 - `rl_navigation.mapping.likelihood_field`: `FrozenGridMap.from_grid(grid, reach=...)`, a frozen occupancy grid that
   MCL can localize on. Each beam is scored by the distance field at its end point (Thrun's likelihood field) instead of
   a cast ray; `free` is strict (observed, unoccupied and clear of the margin), `passable` lets particles cross unknown

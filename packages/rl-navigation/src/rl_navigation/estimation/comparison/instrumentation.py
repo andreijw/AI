@@ -23,7 +23,9 @@ class InstrumentedLocalizer:
 
     Each call of ``predict``, ``update``, ``pose`` and ``covariance`` adds its wall time to
     :attr:`seconds`; ``pose`` and ``covariance`` are timed because MCL clusters its particles
-    lazily, on the first of them after an update. For a wrapped :class:`EkfLocalizer` it also
+    lazily, on the first of them after an update. :attr:`step_seconds` holds, per update, its time
+    and that of the ``pose`` and ``covariance`` reads after it: the time from a scan to an
+    estimate. For a wrapped :class:`EkfLocalizer` it also
     records the scans (counted from 0) on which the update reset the covariance and the largest
     :attr:`EkfLocalizer.recent_resets` seen.
     """
@@ -31,6 +33,8 @@ class InstrumentedLocalizer:
     def __init__(self, inner: Localizer) -> None:
         self.inner = inner
         self.seconds = dict.fromkeys(TIMED_CALLS, 0.0)
+        # One entry per update: its time plus the pose and covariance reads after it.
+        self.step_seconds: list[float] = []
         self.scans = 0
         self.reset_steps: list[int] | None = [] if isinstance(inner, EkfLocalizer) else None
         self.max_recent_resets = 0
@@ -38,7 +42,12 @@ class InstrumentedLocalizer:
     def _timed(self, name: str, call: Callable[[], Any]) -> Any:
         start = time.perf_counter()
         value = call()
-        self.seconds[name] += time.perf_counter() - start
+        elapsed = time.perf_counter() - start
+        self.seconds[name] += elapsed
+        if name == "update":
+            self.step_seconds.append(elapsed)
+        elif name in ("pose", "covariance") and self.step_seconds:
+            self.step_seconds[-1] += elapsed
         return value
 
     @property

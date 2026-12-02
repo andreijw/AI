@@ -210,12 +210,16 @@ def run_trial(
     initial_std: Sequence[float] = (0.05, 0.05, 0.05),
     make_localizer: LocalizerFactory | None = None,
     kidnap_at: int | None = None,
+    trajectory_seed: int | None = None,
 ) -> Trial:
     """Localize a wandering robot for up to ``steps`` steps of a seeded layout.
 
     The seed's ``SeedSequence`` is split into independent streams for the layout, the
     controller, the world (slip and sensor noise), the encoders, the initial error, the filter's
-    own draws and the kidnapping. The filter is given the true start plus
+    own draws and the kidnapping. With ``trajectory_seed``, every stream but the layout's comes
+    from ``SeedSequence([seed, trajectory_seed])`` instead: a second pass on the same layout, with
+    another path, other scans and another start error (a map built on one pass, scored on
+    another). The filter is given the true start plus
     ``N(0, diag(initial_std^2))`` with that covariance (MCL from :func:`mcl` with
     ``global_start`` ignores both).
 
@@ -237,13 +241,16 @@ def run_trial(
         make_localizer: Builds the filter (:func:`ekf` or :func:`mcl`); None is
             ``ekf(iterations, linearity_tol)``.
         kidnap_at: Step at which to kidnap the robot, in ``[1, steps)``; None never does.
+        trajectory_seed: A non-negative integer naming a second pass on ``seed``'s layout; None
+            is the first pass (bit for bit the run without it).
 
     Returns:
         The trial's record.
 
     Raises:
         ValueError: ``make_localizer`` given together with ``iterations`` or ``linearity_tol``
-            (which only the default EKF takes), or ``kidnap_at`` outside ``[1, steps)``.
+            (which only the default EKF takes), ``kidnap_at`` outside ``[1, steps)``, or a
+            ``trajectory_seed`` that is not a non-negative integer.
     """
     if make_localizer is None:
         make_localizer = ekf(3 if iterations is None else iterations, linearity_tol)
@@ -254,8 +261,17 @@ def run_trial(
         )
     if kidnap_at is not None and not 1 <= kidnap_at < steps:
         raise ValueError(f"run_trial kidnap_at must be in [1, {steps}), got {kidnap_at}.")
+    streams = np.random.SeedSequence(seed).spawn(7)
+    if trajectory_seed is not None:
+        if isinstance(trajectory_seed, bool) or not (
+            isinstance(trajectory_seed, int | np.integer) and trajectory_seed >= 0
+        ):
+            raise ValueError(
+                f"run_trial trajectory_seed must be a non-negative integer, got {trajectory_seed!r}."
+            )
+        streams = [streams[0], *np.random.SeedSequence([seed, int(trajectory_seed)]).spawn(6)]
     layout_rng, control_rng, world_rng, odometry_rng, initial_rng, filter_rng, kidnap_rng = (
-        np.random.default_rng(stream) for stream in np.random.SeedSequence(seed).spawn(7)
+        np.random.default_rng(stream) for stream in streams
     )
     params = LayoutParams() if layout_params is None else layout_params
     layout = generate_layout(layout_rng, params)

@@ -211,6 +211,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.slam.evaluation",
         "rl_navigation.slam.scan_matching",
         "rl_navigation.slam.scan_evaluation",
+        "rl_navigation.slam.frozen_map_evaluation",
         "rl_navigation.mapping.fields",
         "rl_navigation.mapping.likelihood_field",
         "rl_navigation.planning",

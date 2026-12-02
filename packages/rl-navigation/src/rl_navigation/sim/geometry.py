@@ -218,6 +218,35 @@ def _distances_to_segments(
     return distances
 
 
+def _segment_gaps(arena: Arena, points: FloatArray) -> FloatArray:
+    """``(N,)`` distance from each point to the nearest wall or box edge."""
+    (ax, ay), (ex, ey) = arena.segments[:, 0].T, (arena.segments[:, 1] - arena.segments[:, 0]).T
+    gaps: FloatArray = _distances_to_segments(points[:, :1], points[:, 1:], ax, ay, ex, ey).min(
+        axis=1
+    )
+    return gaps
+
+
+def surface_distance(arena: Arena, points: ArrayLike) -> FloatArray:
+    """Distance from each point to the nearest surface, from either side: unlike
+    :func:`clearance`, a point inside an obstacle or beyond the walls reads its distance to the
+    surface, not 0 (the exact likelihood field of the true map).
+
+    Args:
+        arena: The arena.
+        points: ``(N, 2)`` points.
+
+    Returns:
+        ``(N,)`` distances.
+    """
+    points = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+    gaps = _segment_gaps(arena, points)
+    if len(arena.circle_radii):
+        to_centre = np.linalg.norm(points[:, None, :] - arena.circle_centers, axis=-1)
+        gaps = np.minimum(gaps, np.abs(to_centre - arena.circle_radii).min(axis=1))
+    return gaps
+
+
 def clearance(arena: Arena, points: ArrayLike) -> FloatArray:
     """Distance from each point to the nearest obstacle surface or arena wall.
 
@@ -229,8 +258,7 @@ def clearance(arena: Arena, points: ArrayLike) -> FloatArray:
         ``(N,)`` distances; 0 for a point inside a circle or a box, or outside the arena.
     """
     points = np.asarray(points, dtype=np.float64).reshape(-1, 2)
-    (ax, ay), (ex, ey) = arena.segments[:, 0].T, (arena.segments[:, 1] - arena.segments[:, 0]).T
-    gaps = _distances_to_segments(points[:, :1], points[:, 1:], ax, ay, ex, ey).min(axis=1)
+    gaps = _segment_gaps(arena, points)
     if len(arena.circle_radii):
         to_centre = np.linalg.norm(points[:, None, :] - arena.circle_centers, axis=-1)
         gaps = np.minimum(gaps, np.maximum(to_centre - arena.circle_radii, 0.0).min(axis=1))
