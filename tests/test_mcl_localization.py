@@ -81,9 +81,16 @@ class _OneBeamMap:
     def expected_beam_ranges(self, poses, beams):
         return self.expected_ranges(poses)[:, np.asarray(beams)]
 
+    def beam_residuals(self, poses, readings, beams):
+        expected = np.minimum(self.expected_beam_ranges(poses, beams), self.max_range)
+        return np.asarray(readings, dtype=np.float64) - expected
+
     def free(self, points, margin):
         points = np.asarray(points, dtype=np.float64).reshape(-1, 2)
         return np.all((points > margin) & (points < 10.0 - margin), axis=1)
+
+    def passable(self, points, margin):
+        return self.free(points, margin)
 
 
 class _NoFreeSpaceMap(_OneBeamMap):

@@ -16,6 +16,21 @@ Acrobot-v1) and
 
 ### Added
 
+- **Frozen-map MCL, PR 2 of 3: a likelihood-field map MCL can localize on, and an optional beam skip**
+  (`feature/frozen-map-mcl-model`, stacked on PR 1). `rl_navigation.mapping.likelihood_field.FrozenGridMap` freezes an
+  occupancy grid (such as `ScanMatchingSlam`'s) and gives MCL each beam's residual as the distance field at the beam's
+  end point, clamped at 4σ: Thrun's likelihood field, with no ray cast. Unknown cells are passable for motion and
+  unexplained for the measurement; the start and injection draw only on observed free cells.
+  - `MclSettings.skip_distance` (default None, off) skips a beam when too little of the settled particle weight
+    explains it, with AMCL's rule (weighted by the settled particles rather than counted); when at least
+    `skip_error_share` of the beams would be skipped, every beam is kept. On a map built
+    by SLAM, unmapped surfaces otherwise make Augmented MCL inject particles and lose the robot: in PR 2's tuning
+    (seeds 1 to 50, 360 beams, 16 used, `model_std` 0.05) the run without skip lost 1 of 50 with 314k injections, and
+    with skip at 0.2 m none was lost. Tuning, not a judgment: PR 3 registers the gates and judges on fresh seeds.
+  - The default filter is unchanged, bit for bit (PR 1's golden, exact); `scan_endpoints` moved to `mapping.beams`,
+    and the scan-SLAM golden is exact too.
+  - Tests: `tests/test_likelihood_field.py`, `tests/test_mcl_beam_skip.py`; mutations, all killed.
+
 - **HC-SR04 simulation, PR 6 of 6: an opt-in physical sonar in the simulator, completing "HC-SR04 simulation, driver
   and calibration before wiring"** (`feature/hc-sr04-physical-sim`). `RangeSensor` gains `echo_model` (default None,
   the cone model as before) and `rl_navigation.sim` a preset, `hc_sr04_physical()`: `hc_sr04()`'s mounts, limits and
@@ -57,6 +72,24 @@ Acrobot-v1) and
   - `sonar_calibration.png`: a simulated sensor with scale 1.03, offset 12 mm, noise 4 mm and 5 % dropout (seed 1;
     illustrative values), 40 pings at each of 8 distances: fitted scale 1.0303 [1.0299, 1.0307], offset 11.6 mm
     [10.7, 12.4], noise 3.92 mm [3.64, 4.26], dropout 4.1 % [2.4, 6.8].
+
+### Changed
+
+- **Frozen-map MCL, PR 1 of 3: MCL reads a scan through per-beam residuals and moves particles through `passable`**
+  (`feature/frozen-map-mcl`), so a map other than the true arena (PR 2's likelihood field on a SLAM-built grid) can
+  plug into `MclLocalizer` without ray casting.
+  - The map gives `beam_residuals` (`(P, M)` metres; on the true arena `z - min(z_hat, max_range)`), and the
+    localizer applies the beam mixture with `MclSettings`' `model_std` and `z_rand` (`beam_log_likelihoods`), so
+    `covariance_scale` stays matched to the settings it was fitted with.
+  - `ParticleMap` splits into `ParticleSpace` and `BeamMeasurement`. `free` keeps its strict meaning (the start,
+    injection and the EKF); the motion step and the jitter after resampling ask a new `passable`, which is `free` on
+    `SensorMap`. In the plan's probes on a SLAM-built map, the strict rule used for motion blocked the true pose on
+    1.8 to 5.7 % of steps and doubled the error, so PR 2's grid will make unknown cells passable: a deviation from
+    the item's edge case, approved by the maintainer (2026-12-01).
+  - The default filter is unchanged, bit for bit: a golden of three default runs (lidar tracking, a lidar kidnap
+    with injection, HC-SR04 tracking), recorded at develop `c02d704` before the change, passes exactly on both
+    `c02d704`'s source and this branch, and `EST-2`'s seed-101 trials match exactly. No published number moves.
+  - Tests: `tests/test_mcl_golden.py`, `tests/test_mcl_measurement_seam.py` (10 tests); 6 mutations, all killed.
 
 ## 2026-11-30
 

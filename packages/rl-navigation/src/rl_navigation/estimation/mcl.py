@@ -7,18 +7,20 @@ and find the robot again after it is carried elsewhere (a kidnapping).
 
 - **Motion.** Each particle draws its own wheel travel from the encoders' noise model
   (:class:`~rl_navigation.sim.WheelOdometry`, variance ``k |travel|`` per wheel) and moves on the
-  exact unicycle arc. A particle whose move would end within ``robot_radius`` of an obstacle stays
+  exact unicycle arc. A particle whose move the map does not call passable
+  (:meth:`ParticleSpace.passable`: within ``robot_radius`` of an obstacle on the true arena) stays
   where it was, as the simulated robot does when it collides.
 - **Measurement.** A reading is used when it carries a range (:func:`usable_readings`: not a
   dropout, a NaN, no echo or a reading clipped at ``min_range``), at most ``max_beams`` of them
-  spread evenly over the scan. Each used beam's likelihood is
-  ``(1 - z_rand) N(z; z_hat, sigma^2) + z_rand / (max_range - min_range)`` with
-  ``sigma^2 = noise_std^2 + model_std^2`` and ``z_hat`` the expected range capped at
-  ``max_range``. ``model_std`` widens the sensor's own noise to the spacing of the particles: with
-  ``sigma`` at the sensor's centimetre, a few thousand particles over a room rarely land close
-  enough to the truth to be weighted, and the filter locks onto a wrong pose. Thrun's short and
-  max-range terms are left out: the simulator has no unmapped obstacles, and a max-range reading is
-  a dropout here.
+  spread evenly over the scan. The map gives each particle's residual ``r`` per beam
+  (:meth:`ParticleMap.beam_residuals`; on the true arena ``z - z_hat``, ``z_hat`` the expected
+  range capped at ``max_range``), and each used beam's likelihood is
+  ``(1 - z_rand) N(r; 0, sigma^2) + z_rand / (max_range - min_range)`` with
+  ``sigma^2 = noise_std^2 + model_std^2`` (:func:`beam_log_likelihoods`). ``model_std`` widens
+  the sensor's own noise to the spacing of the particles: with ``sigma`` at the sensor's
+  centimetre, a few thousand particles over a room rarely land close enough to the truth to be
+  weighted, and the filter locks onto a wrong pose. Thrun's short and max-range terms are left
+  out: the simulator has no unmapped obstacles, and a max-range reading is a dropout here.
 - **Recovery.** ``w_avg``, the weighted mean over particles of each particle's per-beam
   geometric-mean likelihood, feeds a slow and a fast average. When the fast one falls below the
   slow one, each particle is redrawn uniformly over free space with probability
@@ -63,7 +65,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from rl_navigation.estimation.kalman import symmetrized
-from rl_navigation.estimation.maps import ParticleMap, RangeMap, usable_readings
+from rl_navigation.estimation.maps import (
+    NoisyRangeLimits,
+    ParticleMap,
+    ParticleSpace,
+    capped_residuals,
+    usable_readings,
+)
 from rl_navigation.estimation.poses import (
     checked_axis_values,
     checked_start,
@@ -126,6 +134,16 @@ class MclSettings:
             16 beams, ``model_std`` 0.15) and only while the filter is localized: it means nothing
             while the filter is lost, and MCL's NEES has a heavier tail than chi-square(3).
 
+        skip_distance: Beam skip (ROS AMCL's ``do_beamskip``), in metres, or None (off, the
+            default). A particle explains a beam when the beam's residual is within this; a beam
+            explained by no more than ``skip_share`` of the settled weight (particles injected on
+            the last resampling do not vote) is left out of every particle's likelihood and of
+            ``w_avg``, so a surface the map lacks neither biases the weights nor triggers
+            injection. See :func:`explained_beams`.
+        skip_share: Share of the settled weight a beam's explainers must exceed, in ``[0, 1)``.
+        skip_error_share: When at least this share of the beams would be skipped, in ``[0, 1)``,
+            the filter is probably lost and every beam counts.
+
     Raises:
         ValueError: A setting out of range.
     """
@@ -140,6 +158,10 @@ class MclSettings:
     alpha_fast: float = 0.1
     roughening: tuple[float, float, float] = (0.005, 0.005, 0.005)
     covariance_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    # AMCL's beam_skip_threshold and beam_skip_error_threshold defaults.
+    skip_distance: float | None = None
+    skip_share: float = 0.3
+    skip_error_share: float = 0.9
 
     def __post_init__(self) -> None:
         for name in ("num_particles", "max_beams"):
@@ -155,6 +177,13 @@ class MclSettings:
             ("resample_threshold", 0.0 < self.resample_threshold <= 1.0, "in (0, 1]"),
             ("alpha_slow", 0.0 < self.alpha_slow < self.alpha_fast, "in (0, alpha_fast)"),
             ("alpha_fast", self.alpha_fast <= 1.0, "at most 1"),
+            (
+                "skip_distance",
+                self.skip_distance is None or self.skip_distance > 0.0,
+                "None or positive",
+            ),
+            ("skip_share", 0.0 <= self.skip_share < 1.0, "in [0, 1)"),
+            ("skip_error_share", 0.0 <= self.skip_error_share < 1.0, "in [0, 1)"),
         ]
         for name, valid, wanted in checks:
             if not valid:
@@ -240,18 +269,76 @@ def recovery_update(
     return w_slow, w_fast, p_inject
 
 
+def explained_beams(
+    residuals: ArrayLike,
+    weights: ArrayLike,
+    skip_distance: float,
+    skip_share: float,
+    skip_error_share: float,
+) -> NDArray[np.bool_]:
+    """The beams a filter keeps under beam skip (ROS AMCL's ``do_beamskip``).
+
+    Beam ``b`` is explained by a share ``e_b = sum_k w_k [|r_kb| < skip_distance]`` of the
+    (normalized) weight, and kept when ``e_b > skip_share``. When at least ``skip_error_share M``
+    of the ``M`` beams would be skipped (all of them included), every beam is kept: the filter is
+    probably lost, and only all the beams can tell it so. Both boundaries are AMCL's
+    (``amcl_laser.cpp``: a beam is kept above ``beam_skip_threshold``, all are kept when the
+    skipped count reaches ``beam_skip_error_threshold`` times the beams). The one difference:
+    AMCL counts particles, here they are weighted, so a filter passes the weights of its settled
+    particles.
+
+    Args:
+        residuals: ``(P, M)`` residuals in metres.
+        weights: ``(P,)`` non-negative weights with a positive sum.
+        skip_distance: Largest ``|r|`` that explains a beam, in metres.
+        skip_share: Explaining share a beam must exceed to be kept, in ``[0, 1)``.
+        skip_error_share: Share of skipped beams, in ``[0, 1)``, at which all are kept.
+
+    Returns:
+        ``(M,)`` the beams kept.
+    """
+    explaining = np.abs(np.asarray(residuals, dtype=np.float64)) < skip_distance
+    share = _normalized(weights) @ explaining
+    kept: NDArray[np.bool_] = share > skip_share
+    if (~kept).sum() >= skip_error_share * len(kept):
+        kept = np.ones_like(kept)
+    return kept
+
+
+def beam_log_likelihoods(
+    residuals: ArrayLike, limits: NoisyRangeLimits, model_std: float, z_rand: float
+) -> FloatArray:
+    """Log-likelihood of each beam's residual: ``log((1 - z_rand) N(r; 0, sigma^2) + z_rand /
+    (max_range - min_range))`` with ``sigma^2 = noise_std^2 + model_std^2``.
+
+    Args:
+        residuals: ``(P, M)`` residuals in metres (:meth:`ParticleMap.beam_residuals`).
+        limits: The sensor's limits and noise (the map).
+        model_std: Extra standard deviation in metres.
+        z_rand: Weight of the uniform term.
+
+    Returns:
+        ``(P, M)`` log-likelihoods, all finite.
+    """
+    sigma = math.hypot(limits.noise_std, model_std)
+    z = np.asarray(residuals, dtype=np.float64) / sigma
+    hit = (1.0 - z_rand) * np.exp(-0.5 * z * z) / (math.sqrt(2.0 * math.pi) * sigma)
+    uniform = z_rand / (limits.max_range - limits.min_range)
+    per_beam: FloatArray = np.log(hit + uniform)
+    return per_beam
+
+
 def measurement_log_likelihood(
     readings: ArrayLike,
     expected: ArrayLike,
-    range_map: RangeMap,
+    range_map: NoisyRangeLimits,
     model_std: float,
     z_rand: float,
 ) -> FloatArray:
     """Log-likelihood of ``M`` readings from each of ``P`` poses, summed over the beams.
 
-    Per beam ``log((1 - z_rand) N(z; z_hat, sigma^2) + z_rand / (max_range - min_range))``, with
-    ``sigma^2 = noise_std^2 + model_std^2`` and ``z_hat`` the expected range capped at
-    ``max_range``, so a pose whose beam meets nothing (``inf``) reads as far as the sensor sees.
+    :func:`beam_log_likelihoods` of the :func:`capped_residuals` ``z - min(z_hat, max_range)``,
+    so a pose whose beam meets nothing (``inf``) reads as far as the sensor sees.
 
     Args:
         readings: ``(M,)`` usable readings.
@@ -263,12 +350,9 @@ def measurement_log_likelihood(
     Returns:
         ``(P,)`` log-likelihoods, all finite.
     """
-    capped = np.minimum(np.asarray(expected, dtype=np.float64), range_map.max_range)
-    sigma = math.hypot(range_map.noise_std, model_std)
-    z = (np.asarray(readings, dtype=np.float64) - capped) / sigma
-    hit = (1.0 - z_rand) * np.exp(-0.5 * z * z) / (math.sqrt(2.0 * math.pi) * sigma)
-    uniform = z_rand / (range_map.max_range - range_map.min_range)
-    log_likelihood: FloatArray = np.log(hit + uniform).sum(axis=-1)
+    residuals = capped_residuals(readings, expected, range_map.max_range)
+    per_beam = beam_log_likelihoods(residuals, range_map, model_std, z_rand)
+    log_likelihood: FloatArray = per_beam.sum(axis=-1)
     return log_likelihood
 
 
@@ -353,7 +437,7 @@ def heaviest_cluster(
 
 
 def sample_free_poses(
-    range_map: ParticleMap,
+    range_map: ParticleSpace,
     n: int,
     margin: float,
     rng: np.random.Generator,
@@ -361,7 +445,7 @@ def sample_free_poses(
 ) -> FloatArray:
     """``n`` poses drawn uniformly over the map's free space and headings in ``[-pi, pi)``.
 
-    Batches of ``n`` candidates are drawn over :attr:`ParticleMap.bounds` and those more than
+    Batches of ``n`` candidates are drawn over :attr:`ParticleSpace.bounds` and those more than
     ``margin`` from every obstacle kept, until ``n`` are found.
 
     Raises:
@@ -512,8 +596,8 @@ class MclLocalizer:
         noisy = travel + std * self._rng.standard_normal((count, 2))
         increments = noisy @ self.odometry.increments_jacobian().T  # (P, 2) distance and turn
         moved = unicycle_step(self._particles, increments[:, 0], increments[:, 1], 1.0)
-        free = self.range_map.free(moved[:, :2], self.settings.robot_radius)
-        self._particles = np.where(free[:, None], moved, self._particles)
+        passable = self.range_map.passable(moved[:, :2], self.settings.robot_radius)
+        self._particles = np.where(passable[:, None], moved, self._particles)
         self._estimate = None
 
     def update(self, readings: ArrayLike) -> MclUpdate:
@@ -545,13 +629,24 @@ class MclLocalizer:
             beams = beams[np.round(np.linspace(0, len(beams) - 1, settings.max_beams)).astype(int)]
             used = np.zeros_like(used)
             used[beams] = True
-        expected = self.range_map.expected_beam_ranges(self._particles, beams)
-        log_likelihood = measurement_log_likelihood(
-            z[beams], expected, self.range_map, settings.model_std, settings.z_rand
-        )
-        w_avg = float(
-            _settled_weights(self.weights, self._fresh) @ np.exp(log_likelihood / len(beams))
-        )
+        residuals = self.range_map.beam_residuals(self._particles, z[beams], beams)
+        settled = _settled_weights(self.weights, self._fresh)
+        if settings.skip_distance is not None:
+            kept = explained_beams(
+                residuals,
+                settled,
+                settings.skip_distance,
+                settings.skip_share,
+                settings.skip_error_share,
+            )
+            if not kept.all():
+                residuals, beams = residuals[:, kept], beams[kept]
+                used = np.zeros_like(used)
+                used[beams] = True
+        log_likelihood = beam_log_likelihoods(
+            residuals, self.range_map, settings.model_std, settings.z_rand
+        ).sum(axis=-1)
+        w_avg = float(settled @ np.exp(log_likelihood / len(beams)))
         self._fresh = np.zeros(len(self._particles), dtype=bool)
         if self._w_slow is None:
             self._w_slow = self._w_fast = w_avg
@@ -577,8 +672,8 @@ class MclLocalizer:
         count = len(self._particles)
         parents = self._particles[low_variance_resample(self.weights, float(rng.random()))]
         jittered = parents + np.asarray(settings.roughening) * rng.standard_normal((count, 3))
-        free = self.range_map.free(jittered[:, :2], settings.robot_radius)
-        particles = np.where(free[:, None], jittered, parents)
+        passable = self.range_map.passable(jittered[:, :2], settings.robot_radius)
+        particles = np.where(passable[:, None], jittered, parents)
         injected = rng.random(count) < p_inject
         if injected.any():
             particles[injected] = sample_free_poses(

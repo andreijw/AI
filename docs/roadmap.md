@@ -173,8 +173,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     cells straddle a real 2 cm gap between two boxes (CHANGELOG.md, 2026-11-09).
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
 
-- [ ] **Localise on a frozen SLAM-built map with a likelihood-field measurement model** (added 2026-11-29, when 3b
-  of "Occupancy-grid mapping and SLAM" was dropped; not picked)
+- [~] **Localise on a frozen SLAM-built map with a likelihood-field measurement model** (added 2026-11-29, when 3b
+  of "Occupancy-grid mapping and SLAM" was dropped; picked 2026-12-01)
+  - **Progress**: three stacked PRs (`feature/frozen-map-mcl`). PR 1, the residual seam and `passable`, and PR 2, the
+    likelihood-field model in the mapping core (`FrozenGridMap`) with an optional beam skip (CHANGELOG.md, 2026-12-01),
+    are done; next the evaluation and its gates (PR 3). Motion uses a lenient `passable` (unknown cells passable), a
+    probe-backed deviation from the edge case below that the maintainer approved (2026-12-01).
   - **Description**: let the robot map once (the scan-matching front end, which maps every scan since 2026-11-29) and
     then localize on that frozen grid. MCL first, weighting each particle by the likelihood field of the grid
     (`rl_navigation.mapping.fields.DistanceField`) rather than by ray casting; an EKF variant on the same measurement is

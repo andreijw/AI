@@ -143,8 +143,10 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `rl_core`, and no environment, wrapper or benchmark challenge calls it (the maintainer's decision, 2026-11-06).
      Its seam to the map is the `RangeMap` protocol in `maps` (`min_range`, `max_range`, `noise_std`,
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
-     EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, a `RangeMap` that also gives
-     `num_readings`, `bounds` and `expected_beam_ranges`.
+     EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, which casts no ray: a
+     `ParticleSpace` (`bounds`, a strict `free` for drawing particles, a `passable` for moving them) and a
+     `BeamMeasurement` (the sensor's limits and noise, `num_readings`, and `beam_residuals` from `(P, 3)` poses to
+     `(P, M)` residuals in metres, which the filter turns into likelihoods).
      `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
      plug in the same way (the open item "Localise on a frozen SLAM-built map"), so the filters never name the map's
      type. The encoders are a simulator object,
@@ -154,14 +156,17 @@ tags are in [docs/releasing.md](docs/releasing.md).
      scans at known poses (`beams`: the exact, vectorised traversal of the cells a ray crosses and the inverse sensor
      model's choice of free and occupied cells; `grid`: `OccupancyGrid` and its `LogOddsModel` presets for the lidar and
      the HC-SR04; `fields`: `distance_field` and `DistanceField`, the distance from each cell centre to the nearest
-     occupied one, sampled bilinearly with its gradient, which the scan matcher minimises). Its core imports NumPy and
-     `rl_navigation.sim` only, so it runs on the robot without the estimators.
+     occupied one, sampled bilinearly with its gradient, which the scan matcher minimises, or its value alone;
+     `likelihood_field`: `FrozenGridMap`, a snapshot of a grid that MCL localizes on, a `ParticleMap` by structure whose
+     residual is the field at each beam's end point, with a strict `free` and a lenient `passable`). Its core imports
+     NumPy and `rl_navigation.sim` only, so it runs on the robot without the estimators. `beams` also holds
+     `scan_endpoints`, a lidar scan's usable end points, which the scan matcher and the likelihood field share.
      `evaluation`, seeded runs on `run_trial`'s trajectory (recorded by `estimation.runs.record_run`, which it
      re-exports) scored against the arena rasterised with `occupancy_grid`, is a desk tool the package's `__init__` does
      not import, and the only module of `mapping` that imports `estimation`;
      neither `estimation` nor the challenge imports `mapping`. The grid is not a `RangeMap`: a ray-cast one for the EKF
-     was probed and dropped (CHANGELOG.md, 2026-11-29), and localizing on a built map is the open roadmap item
-     "Localise on a frozen SLAM-built map", with a likelihood-field measurement instead of ray casting.
+     was probed and dropped (CHANGELOG.md, 2026-11-29); MCL localizes on a frozen grid through `FrozenGridMap`, a
+     likelihood-field measurement instead of ray casting (the roadmap item "Localise on a frozen SLAM-built map").
    - `rl_navigation.slam` is a layer above `estimation`: simultaneous localization and mapping. `features` cuts a
      lidar scan into segments (bridging up to 3° of dropped beams) and fits circles to them (an algebraic start, a
      geometric Gauss-Newton fit weighted by each beam's incidence, a residual test, a two-line test against box
@@ -314,7 +319,7 @@ flowchart TD
         NavAvg["rl_navigation.estimation.averages: NaN-on-empty mean and median (NumPy only)"]
         NavCmp["rl_navigation.estimation.comparison: EKF against MCL, report and CLI (desk tool)"]
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
-        NavMap["rl_navigation.mapping: log-odds OccupancyGrid and its DistanceField (core: NumPy + sim)"]
+        NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]

@@ -19,12 +19,23 @@ from rl_navigation.estimation.ekf import (
     predict_pose,
 )
 from rl_navigation.estimation.kalman import kalman_update
-from rl_navigation.estimation.maps import ParticleMap, RangeMap, SensorMap, usable_readings
+from rl_navigation.estimation.maps import (
+    BeamMeasurement,
+    NoisyRangeLimits,
+    ParticleMap,
+    ParticleSpace,
+    RangeMap,
+    SensorMap,
+    capped_residuals,
+    usable_readings,
+)
 from rl_navigation.estimation.mcl import (
     MclLocalizer,
     MclSettings,
     MclUpdate,
+    beam_log_likelihoods,
     effective_sample_size,
+    explained_beams,
     heaviest_cluster,
     low_variance_resample,
     measurement_log_likelihood,
@@ -34,17 +45,23 @@ from rl_navigation.estimation.mcl import (
 from rl_navigation.estimation.poses import pose_difference
 
 __all__ = [
+    "BeamMeasurement",
     "EkfLocalizer",
     "Linearization",
     "MclLocalizer",
     "MclSettings",
     "MclUpdate",
+    "NoisyRangeLimits",
     "ParticleMap",
+    "ParticleSpace",
     "PosePrediction",
     "RangeMap",
     "SensorMap",
     "UpdateResult",
+    "beam_log_likelihoods",
+    "capped_residuals",
     "effective_sample_size",
+    "explained_beams",
     "heaviest_cluster",
     "kalman_update",
     "linearize_ranges",

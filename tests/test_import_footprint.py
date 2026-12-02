@@ -212,6 +212,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.slam.scan_matching",
         "rl_navigation.slam.scan_evaluation",
         "rl_navigation.mapping.fields",
+        "rl_navigation.mapping.likelihood_field",
         "rl_navigation.planning",
         "rl_navigation.planning.grid",
         "rl_navigation.planning.astar",
@@ -278,7 +279,8 @@ def test_the_mapping_core_imports_only_the_simulator():
     """The mapper runs on the robot beside the simulator's geometry: not the estimators, not the
     Gymnasium layer. It is a peer of rl_navigation.estimation, not a layer above it."""
     loaded = _loaded_navigation_packages(
-        "rl_navigation.mapping, rl_navigation.mapping.beams, rl_navigation.mapping.grid"
+        "rl_navigation.mapping, rl_navigation.mapping.beams, rl_navigation.mapping.grid, "
+        "rl_navigation.mapping.fields, rl_navigation.mapping.likelihood_field"
     )
     assert loaded == ["mapping", "sim"], f"the mapping core loaded rl_navigation.{loaded}"
 
