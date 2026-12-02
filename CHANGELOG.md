@@ -58,6 +58,24 @@ Acrobot-v1) and
     illustrative values), 40 pings at each of 8 distances: fitted scale 1.0303 [1.0299, 1.0307], offset 11.6 mm
     [10.7, 12.4], noise 3.92 mm [3.64, 4.26], dropout 4.1 % [2.4, 6.8].
 
+### Changed
+
+- **Frozen-map MCL, PR 1 of 3: MCL reads a scan through per-beam residuals and moves particles through `passable`**
+  (`feature/frozen-map-mcl`), so a map other than the true arena (PR 2's likelihood field on a SLAM-built grid) can
+  plug into `MclLocalizer` without ray casting.
+  - The map gives `beam_residuals` (`(P, M)` metres; on the true arena `z - min(z_hat, max_range)`), and the
+    localizer applies the beam mixture with `MclSettings`' `model_std` and `z_rand` (`beam_log_likelihoods`), so
+    `covariance_scale` stays matched to the settings it was fitted with.
+  - `ParticleMap` splits into `ParticleSpace` and `BeamMeasurement`. `free` keeps its strict meaning (the start,
+    injection and the EKF); the motion step and the jitter after resampling ask a new `passable`, which is `free` on
+    `SensorMap`. In the plan's probes on a SLAM-built map, the strict rule used for motion blocked the true pose on
+    1.8 to 5.7 % of steps and doubled the error, so PR 2's grid will make unknown cells passable: a deviation from
+    the item's edge case, approved by the maintainer (2026-12-01).
+  - The default filter is unchanged, bit for bit: a golden of three default runs (lidar tracking, a lidar kidnap
+    with injection, HC-SR04 tracking), recorded at develop `c02d704` before the change, passes exactly on both
+    `c02d704`'s source and this branch, and `EST-2`'s seed-101 trials match exactly. No published number moves.
+  - Tests: `tests/test_mcl_golden.py`, `tests/test_mcl_measurement_seam.py` (10 tests); 6 mutations, all killed.
+
 ## 2026-11-30
 
 ### Added

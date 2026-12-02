@@ -32,7 +32,9 @@ flowchart LR
 
 **Inputs.** The EKF reads the map only through the `rl_navigation.estimation.maps.RangeMap` protocol (`min_range`,
 `max_range`, `noise_std`, `expected_ranges(poses)` and `free(points, margin)`), and the particle filter only through
-`rl_navigation.estimation.maps.ParticleMap`, which extends it with `num_readings`, `bounds` and `expected_beam_ranges`.
+`rl_navigation.estimation.maps.ParticleMap`: `bounds`, `free` (where particles are drawn), `passable` (where they may
+move; the same as `free` on a known arena), the sensor's limits, noise and `num_readings`, and `beam_residuals(poses,
+readings, beams)`, each beam's reading minus the expected range capped at `max_range`.
 `rl_navigation.estimation.SensorMap(arena, sensor)` provides both for a known `Arena` and a `RangeSensor`. The encoders
 are a `rl_navigation.sim.WheelOdometry`, whose placeholder wheel base (0.2 m) and `k` (2.5e-4 m) wait for calibration on
 the robot (CHANGELOG.md, 2026-11-06).

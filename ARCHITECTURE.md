@@ -143,8 +143,10 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `rl_core`, and no environment, wrapper or benchmark challenge calls it (the maintainer's decision, 2026-11-06).
      Its seam to the map is the `RangeMap` protocol in `maps` (`min_range`, `max_range`, `noise_std`,
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
-     EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, a `RangeMap` that also gives
-     `num_readings`, `bounds` and `expected_beam_ranges`.
+     EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, which casts no ray: a
+     `ParticleSpace` (`bounds`, a strict `free` for drawing particles, a `passable` for moving them) and a
+     `BeamMeasurement` (the sensor's limits and noise, `num_readings`, and `beam_residuals` from `(P, 3)` poses to
+     `(P, M)` residuals in metres, which the filter turns into likelihoods).
      `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
      plug in the same way (the open item "Localise on a frozen SLAM-built map"), so the filters never name the map's
      type. The encoders are a simulator object,

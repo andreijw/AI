@@ -42,6 +42,13 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- **Breaking:** `MclLocalizer` reads a scan through the map's `beam_residuals` (per particle and beam, in metres)
+  and moves particles through `passable`; the start and injection still draw where `free` holds. `ParticleMap` is
+  now the `ParticleSpace` (`bounds`, strict `free`, lenient `passable`) and `BeamMeasurement` (limits, noise,
+  `num_readings`, `beam_residuals`) protocols and no longer a `RangeMap`, so a custom particle map adds
+  `beam_residuals` and `passable`; `SensorMap` has both (`passable` is `free`). New: `NoisyRangeLimits`,
+  `capped_residuals`, `beam_log_likelihoods`; `measurement_log_likelihood` stays. The default filter is unchanged,
+  bit for bit.
 - **Breaking:** `chi2_quantile` and `wilson_interval` (with `Z95`) moved to a new module, `rl_navigation.stats`, with
   a new `t_quantile`. They are no longer defined in `rl_navigation.estimation.ekf` and
   `rl_navigation.planning_comparison.metrics`, nor re-exported by `rl_navigation.planning_comparison`; import them
