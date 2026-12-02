@@ -3,11 +3,14 @@ layouts, nominal and with the sensors' noise and dropout swept, and report how t
 
 The rows: ``P-true-c`` and ``P-true-d`` plan on the true map (an oracle, nominal only, since they
 ignore the sensors), ``P-online-c`` and ``P-online-d`` on a map built from the observation's own
-readings (the like-for-like rows), with continuous and discrete actions; and each ``--agent``
-checkpoint, played greedily. Every row plays layouts ``--first-seed`` to ``--first-seed +
---episodes - 1``; each ``--sweep`` value is played by the online planners and the agents. The
-harness is ``rl_navigation.planning_comparison``; this script holds every ``rl_core`` and
-``train.py`` use: the configs, the checkpoints and the robustness sweep's settings.
+readings (the like-for-like rows), with continuous and discrete actions, on the HC-SR04 sonars;
+``L-true-c`` to ``L-online-d`` the same on the robot's 360-beam lidar (the sensor preset of
+``rl_navigation.planning_comparison.SENSOR_PRESETS`` over the config's environment); and each
+``--agent`` checkpoint, played greedily (an HC-SR04 policy, paired with the HC-SR04 rows).
+Every row plays layouts ``--first-seed`` to ``--first-seed + --episodes - 1``; each ``--sweep``
+value is played by the online planners and the agents. The harness is
+``rl_navigation.planning_comparison``; this script holds every ``rl_core`` and ``train.py`` use:
+the configs, the checkpoints and the robustness sweep's settings.
 
 Records are saved after every row; ``--resume`` continues a killed run from its records file,
 playing only the rows it does not hold. A run split into jobs (``--records`` each) is reported
@@ -29,7 +32,10 @@ from rl_core.training.checkpoints import file_sha256
 from rl_navigation.gym_env import MAX_EPISODE_STEPS
 from rl_navigation.planning import DEFAULT_MAP_RANGE, TUNED_SETTINGS
 from rl_navigation.planning_comparison import (
+    GATE_SETS,
     PLANNER_ROWS,
+    POLICY_SENSOR,
+    SENSOR_PRESETS,
     Controller,
     EpisodeRecord,
     PlannerController,
@@ -97,10 +103,12 @@ def play_row(
         env.close()
 
 
-def _sections(parser, challenge, config, sweeps, swept):
-    """The nominal section, then (when ``swept``) one per perturbation, refusing a setting the
-    wrapper cannot sweep, a value it refuses, or a setting in two sweeps."""
+def _sections(parser, challenge, config, sweeps, swept, overrides=None):
+    """The nominal section (the config's, with ``overrides``), then (when ``swept``) one per
+    perturbation, refusing a setting the wrapper cannot sweep, a value it refuses, or a setting
+    in two sweeps."""
     section = {k: v for k, v in config["environment"].items() if k != "curriculum"}
+    section.update(overrides or {})
     env = challenge.make_env(section, render_mode=None)
     try:
         sections = [(None, None, section)]
@@ -126,6 +134,10 @@ def _max_steps(config):
     return int(config["training"].get("max_steps_per_episode") or MAX_EPISODE_STEPS)
 
 
+#: The planner rows of the policies' sensor: the default rows.
+_POLICY_SENSOR_ROWS = [name for name, row in PLANNER_ROWS.items() if row.sensor == POLICY_SENSOR]
+
+
 def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--first-seed", type=int, help="The first layout's reset seed")
@@ -134,8 +146,9 @@ def _parse_args():
         "--planners",
         nargs="*",
         choices=list(PLANNER_ROWS),
-        default=list(PLANNER_ROWS),
-        help="Planner rows to play (default: all four; give none for the agents only)",
+        default=_POLICY_SENSOR_ROWS,
+        help="Planner rows to play (default: the four HC-SR04 rows, P-*; the L-* rows play the "
+        "robot's lidar; give none for the agents only)",
     )
     parser.add_argument(
         "--agent",
@@ -175,7 +188,7 @@ def _parse_args():
         "--timing-records",
         metavar="RECORDS",
         help="With --from-records: the solo timing run's records (the planner rows alone on the "
-        "machine), which G4 is judged from",
+        "machine), which G4 (L4 for the lidar rows) is judged from",
     )
     parser.add_argument(
         "--from-records",
@@ -212,14 +225,19 @@ def _plan(parser, args, sweeps):
     plan, header = [], []
     configs = {}
     for name in args.planners:
-        map_source, actions = PLANNER_ROWS[name]
+        map_source, actions, sensor, _ = PLANNER_ROWS[name]
         path = getattr(args, f"{actions}_config")
         if path not in configs:
             config, agent_type = load_run_config(path)
             configs[path] = (config, select_run_challenge(config, agent_type))
         config, challenge = configs[path]
         sections, _, radius = _sections(
-            parser, challenge, config, sweeps, swept=map_source == "online"
+            parser,
+            challenge,
+            config,
+            sweeps,
+            swept=map_source == "online",
+            overrides=SENSOR_PRESETS[sensor].env,
         )
         plan.append(
             PlannedRow(
@@ -228,15 +246,22 @@ def _plan(parser, args, sweeps):
                 actions,
                 challenge,
                 sections,
-                lambda m=map_source: PlannerController(m),
+                lambda m=map_source, s=sensor: PlannerController(m, sensor=s),
                 MAX_EPISODE_STEPS,
                 radius,
             )
         )
-    for path in sorted({getattr(args, f"{PLANNER_ROWS[n][1]}_config") for n in args.planners}):
+    for path in sorted({getattr(args, f"{PLANNER_ROWS[n].actions}_config") for n in args.planners}):
         header.append(("Planner environment", f"`{path}`"))
+    header += _sensor_lines(args.planners)
     for config_path, checkpoint in args.agent:
         config, agent_type = load_run_config(config_path)
+        sensor = config["environment"].get("sensor", POLICY_SENSOR)
+        if sensor != POLICY_SENSOR:
+            parser.error(
+                f"{config_path} plays the {sensor} sensor: the comparison pairs policies with the "
+                f"{POLICY_SENSOR} planner rows, so an agent must read the {POLICY_SENSOR}"
+            )
         challenge = select_run_challenge(config, agent_type)
         sections, continuous, radius = _sections(parser, challenge, config, sweeps, swept=True)
         env = challenge.make_env(sections[0][2], render_mode=None)
@@ -267,6 +292,27 @@ def _plan(parser, args, sweeps):
             )
         )
     return plan, header
+
+
+def _sensor_lines(planners):
+    """A "Planner sensors" header line naming each sensor other than the policies' and its rows,
+    or none: an HC-SR04 run's header is as it was before the lidar rows, so its records resume
+    and merge as before."""
+    by_sensor: dict[str, list[str]] = {}
+    for name in planners:
+        if PLANNER_ROWS[name].sensor != POLICY_SENSOR:
+            by_sensor.setdefault(PLANNER_ROWS[name].sensor, []).append(name)
+    if not by_sensor:
+        return []
+    return [
+        (
+            "Planner sensors",
+            "; ".join(
+                f"{sensor}: {SENSOR_PRESETS[sensor].describe()} ({', '.join(names)})"
+                for sensor, names in by_sensor.items()
+            ),
+        )
+    ]
 
 
 def _load_average() -> str:
@@ -397,13 +443,13 @@ def _merged(parser, paths):
     return rows, header
 
 
-#: The header lines solo timing records must share with the run they judge G4 for.
+#: The header lines solo timing records must share with the run they judge G4 (or L4) for.
 _TIMING_KEYS = ("Commit", "Working tree", "Seeds")
 
 
 def _timing(parser, path, header):
     """The solo timing run's rows and header: the same code and seeds as ``header``'s run, and
-    exactly the four planner rows at nominal sensors."""
+    every planner row of one or more families at nominal sensors, nothing else."""
     try:
         rows, timing_header = load_records(path)
     except (OSError, ValueError) as error:
@@ -416,10 +462,12 @@ def _timing(parser, path, header):
         [(k, ours.get(k)) for k in _TIMING_KEYS],
     )
     played = sorted(((r.name, r.kind, r.setting) for r in rows), key=str)
-    if played != sorted(((name, "planner", None) for name in PLANNER_ROWS), key=str):
+    families = {PLANNER_ROWS[r.name].family for r in rows if r.name in PLANNER_ROWS}
+    whole = [name for name, row in PLANNER_ROWS.items() if row.family in families]
+    if not rows or played != sorted(((name, "planner", None) for name in whole), key=str):
         parser.error(
-            f"{path} must hold the four planner rows at nominal sensors only "
-            f"({', '.join(PLANNER_ROWS)}), got {played}"
+            f"{path} must hold every planner row of a family at nominal sensors only (such as "
+            f"{', '.join(_POLICY_SENSOR_ROWS)}), got {played}"
         )
     return rows, timing_header
 
@@ -434,10 +482,12 @@ def main():
     timing_rows = None
     if args.timing_records:
         timing_rows, timing_header = _timing(parser, args.timing_records, header)
+        families = {PLANNER_ROWS[r.name].family for r in timing_rows}
+        gates = " and ".join(g.speed_gate for f, g in GATE_SETS.items() if f in families)
         header = [
             *header,
-            ("G4 timing", f"`{args.timing_records}`"),
-            *((f"G4 timing: {name}", value) for name, value in timing_header),
+            (f"{gates} timing", f"`{args.timing_records}`"),
+            *((f"{gates} timing: {name}", value) for name, value in timing_header),
         ]
     report = render_report(
         rows,
