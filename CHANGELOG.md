@@ -12,6 +12,30 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-02
+
+### Added
+
+- **Lidar rows in the planning comparison** (`feature/planning-lidar-rows`; "Planning follow-ups"). `compare_planner.py`
+  plays four new rows on the robot's 360-beam lidar, `L-true-c`, `L-true-d`, `L-online-c` and `L-online-d`, beside the
+  HC-SR04 `P` rows, which stay the default and whose report is unchanged byte for byte. One table, `SENSOR_PRESETS`,
+  gives each sensor its environment and its map's log-odds model; gates are data per row family (`GATE_SETS`); policies
+  pair only with planners on their own sensor; the report adds a median time to goal when lidar rows are played; and
+  `rl_navigation.sim.ROBOT_LIDAR_BEAMS` (360) replaces the SLAM evaluation's literal. These rows are the baseline the
+  proposed "Navigation without ground truth" item compares against.
+  - **Judged once** on fresh layouts 60000 to 60499 (TESTING.md `PLAN-6`; `docs/benchmarks/planning_results.md`), from
+    a frozen clean checkout of the branch's first commit, `83e7563` (rebased since onto develop `7948942`, which
+    changes no file the planning comparison runs), against gates registered 2026-12-01 on tuning layouts 10000 to
+    10199: every gate passes. L1 and L2: `L-true-c` and `L-true-d` reach 500 of 500 and play the same episodes as
+    `P-true-c` and `P-true-d`. L3c and L3d (at least 98.2 % and 97.6 %, by SLAM-4's binomial rule from tuning's 199
+    and 198 of 200; the maintainer's decision): `L-online-c` and `L-online-d` reach 499 of 500 each (99.8 %), with
+    no collision; both fail only layout 60166, a timeout. L4 (sliding 10-step p99 at most 15 ms, every step at most
+    100 ms, run alone on the Jetson): 2.33, 3.28, 10.88 and 12.67 ms, worst step 64.0 ms.
+  - **Reported only:** under `PLAN-2`'s sonar-scaled noise sweep the lidar online map stalls, the discrete planner
+    most: 78.8 and 17.4 % at noise 0.2, 43.4 and 1.2 % at 0.4, every failure a timeout and no collision; dropout up
+    to 0.4 costs at most 0.2 points. The cause is not investigated; it is a new follow-up in "Planning follow-ups".
+  - Tests: `tests/test_planning_comparison.py`, `tests/test_compare_planner.py`; 10 mutations, all killed.
+
 ## 2026-12-01
 
 ### Added

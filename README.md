@@ -78,8 +78,10 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   Since the online map's false-wall fix (CHANGELOG.md, 2026-11-22) and edge-cell fix it reaches the goal on 98.8 to
   99.6 % of fresh layouts at nominal sensors with no collision (the discrete planner one layout below its 99 % gate,
   failing the same layouts as before the edge-cell fix), and on about 95 % at heavy range noise, where it collides about
-  as often as TD3 (CHANGELOG.md, 2026-11-29). Next, proposed: the SLAM pose and map in the loop in place of the true
-  pose, then frontier exploration of an unknown arena, a behaviour layer for tasks, and camera perception.
+  as often as TD3 (CHANGELOG.md, 2026-11-29). On the robot's 360-beam lidar it reaches 99.8 % at nominal sensors with no
+  collision, but stalls under range noise more than on the sonars, the discrete planner most (TESTING.md `PLAN-6`).
+  Next, proposed: the SLAM pose and map in the loop in place of the true pose, then frontier exploration of an unknown
+  arena, a behaviour layer for tasks, and camera perception.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
   Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.

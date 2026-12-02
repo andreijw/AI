@@ -230,7 +230,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     CHANGELOG.md, 2026-11-29); cause not investigated. The cell-inflation gap of tuning layout 10042 stays a known limit
     (docs/learn/navigation/planning.md); if it is taken up, inflate by the distance to the surface the hits measured
     rather than the cell square, or use a finer grid near narrow gaps.
-  - **Lidar rows**: the comparison plays the HC-SR04 sensor only.
+  - **The lidar online map under range noise**: on the 360-beam lidar the online rows stall as range noise grows, the
+    discrete planner most (at noise 0.2: 78.8 % continuous, 17.4 % discrete; at 0.4: 43.4 % and 1.2 %; every failure a
+    timeout), against the sonar rows' about 95 % at heavy noise (TESTING.md `PLAN-6`; CHANGELOG.md, 2026-12-02). Likely
+    cause, not investigated: each of the 360 rays marks its own end cell, and one hit makes a cell occupied, so a noisy
+    scan writes many false hits. To look into: the hit count or log-odds a lidar cell needs, or a range-dependent hit
+    model; judged on the sweep's lidar rows against the published ones.
   - **A faster search for bigger arenas**: a pathological serpentine makes the fill 106 ms, and a 400 × 400 grid is
     about 16 times slower; a vectorised wavefront if bigger arenas come.
 
@@ -241,9 +246,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     and the map (a `PlanningMap` over its grid), the `Navigator` plans on them, and `PurePursuit` drives from the
     estimated pose. Nothing in the loop reads the simulator's state.
   - **Acceptance criteria**: judged on fresh layouts against gates registered after tuning: the share of goals reached,
-    collisions and time to goal, each against the same navigator on the true pose and map (needs the lidar rows of
-    "Planning follow-ups" as its baseline); the pose error while driving; the time one loop step takes on one Jetson
-    core.
+    collisions and time to goal, each against the same navigator on the true pose and map (the lidar rows `L-true-c`
+    and `L-true-d` of TESTING.md `PLAN-6` are that baseline: 500 of 500 on layouts 60000 to 60499); the pose error while
+    driving; the time one loop step takes on one Jetson core. From the lidar rows' review: compare time to goal over the
+    layouts both rows reach (`common_successes`), not each row's own median; and a SLAM-driven controller will need
+    `PlannerRow` to name its controller (a factory or kind field), since `compare_planner._plan` builds a
+    `PlannerController` for every row today.
   - **Edge cases**: a SLAM pose that jumps after a scan match moves the robot along its path in one step; a wall the map
     has not seen yet; a goal in space no scan has reached; a lost SLAM run (detected, for example, by N consecutive
     updates without an accepted match: `ScanMatchUpdate.match` None or not `accepted`) must stop the robot, not drive it

@@ -108,7 +108,8 @@ back too long can now clear a real wall too.
 ## Planner against trained policies
 
 `rl_navigation.planning_comparison` plays a `rl_navigation.planning_comparison.PlannerController` (on the true map, or
-on the online HC-SR04 map, with continuous and discrete actions at the tuned settings) and any
+on an online map built from the HC-SR04 sonars or the robot's 360-beam lidar, one of
+`rl_navigation.planning_comparison.SENSOR_PRESETS`, with continuous and discrete actions at the tuned settings) and any
 `rl_navigation.planning_comparison.Policy` on the same seeded layouts. It reports success with Wilson intervals,
 collisions, timeouts, SPL (success weighted by path length: the shortest path over the longer of it and the path
 driven), clearance and step times, and an exact McNemar test per checkpoint against each planner. It never imports
@@ -129,6 +130,15 @@ and 98.8 %, so the discrete one missed its registered 99 % gate by one layout, f
 baseline; at range noise 0.4 it reached 96.0 and 94.8 %, 3 and 4 layouts fewer than before, which is not
 significant, with 7 and 2 more collisions, inside the registered margin of 12 (CHANGELOG.md, 2026-11-29; TESTING.md
 `PLAN-5`).
+
+The same planner was then played on the robot's 360-beam lidar, the `L` rows beside the HC-SR04's `P` rows, as the
+baseline for driving on SLAM's own pose and map later. On fresh layouts it reached the goal on 99.8 % with either action
+kind at nominal sensors, with no collision, and on the true map it played every layout exactly as with the sonars,
+since that map reads no sensor (TESTING.md `PLAN-6`). Range noise hurts the lidar map more than the sonar map, the
+discrete planner most: at noise 0.2 it reached 78.8 and 17.4 %, at 0.4 43.4 and 1.2 %, every failure a timeout
+(TESTING.md `PLAN-6`). The likely reason, not yet investigated: each of the 360 rays marks its own end cell, and
+one hit makes a lidar cell occupied, so a noisy scan writes many short false hits where the sonar's five cones write
+few.
 
 What the comparison suggests (the author's reading, not a measured claim):
 
