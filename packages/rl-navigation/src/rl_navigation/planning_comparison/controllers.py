@@ -7,15 +7,29 @@ to a :class:`Policy` (any object with ``select_action(observation, training=Fals
 :class:`~rl_navigation.planning.Navigator` on the true map (an oracle: it sees every obstacle) or
 on an online log-odds map built from the readings already in the observation; both read the
 robot's true pose, as the policies read the goal from it.
+
+A planner row plays one sensor of :data:`SENSOR_PRESETS`, the one table that names both the
+environment settings its rows play and its online map's log-odds model: the ``P`` rows the five
+HC-SR04 sonars the policies were trained with, the ``L`` rows the robot's 360-beam lidar. A
+preset's settings are laid over the planner config's environment, so the ``hc_sr04`` preset
+forces ``sensor: hc_sr04`` even on a config that names the lidar (before the presets, a P row
+played whatever sensor its config named).
 """
 
-from typing import Any, Protocol
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
-from rl_navigation.gym_env import DISCRETE_ACTIONS, GOAL_AND_COMMAND, NavigationGymEnv
-from rl_navigation.mapping import HC_SR04_LOG_ODDS, OccupancyGrid
+from rl_navigation.gym_env import (
+    DISCRETE_ACTIONS,
+    GOAL_AND_COMMAND,
+    NavigationGymEnv,
+    make_sensor,
+)
+from rl_navigation.mapping import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS, LogOddsModel, OccupancyGrid
 from rl_navigation.planning import (
     DEFAULT_MAP_RANGE,
     TUNED_SETTINGS,
@@ -28,19 +42,68 @@ from rl_navigation.planning import (
     continuous_action,
     safe_discrete_action,
 )
+from rl_navigation.sim import ROBOT_LIDAR_BEAMS, RangeSensor
 
 #: The planning grid's cell size in metres.
 RESOLUTION = 0.05
 
 MAP_SOURCES = ("true", "online")
 
-#: Each planner row: its map source and action kind.
-PLANNER_ROWS = {
-    "P-true-c": ("true", "continuous"),
-    "P-true-d": ("true", "discrete"),
-    "P-online-c": ("online", "continuous"),
-    "P-online-d": ("online", "discrete"),
+
+@dataclass(frozen=True)
+class SensorPreset:
+    """A sensor the planner rows play: the environment settings that give it (config names,
+    applied over the config's ``environment`` section) and the online map's log-odds model."""
+
+    env: Mapping[str, Any]
+    log_odds: LogOddsModel
+
+    def sensor(self) -> RangeSensor:
+        """The range sensor these settings give the environment."""
+        return make_sensor(self.env["sensor"], self.env.get("lidar_beams", 64))
+
+    def describe(self) -> str:
+        """The settings as a header names them, e.g. ``sensor lidar, lidar_beams 360``."""
+        return ", ".join(f"{key} {value}" for key, value in self.env.items())
+
+
+#: Each sensor a planner row may play, by name.
+SENSOR_PRESETS = {
+    "hc_sr04": SensorPreset({"sensor": "hc_sr04"}, HC_SR04_LOG_ODDS),
+    "lidar360": SensorPreset({"sensor": "lidar", "lidar_beams": ROBOT_LIDAR_BEAMS}, LIDAR_LOG_ODDS),
 }
+
+#: The sensor of the trained policies, and of the planner rows they are paired with.
+POLICY_SENSOR = "hc_sr04"
+
+
+class PlannerRow(NamedTuple):
+    """A planner row: its map source, action kind, sensor (a :data:`SENSOR_PRESETS` name) and
+    family (the prefix of its name, which names its gates)."""
+
+    map_source: str
+    actions: str
+    sensor: str
+    family: str
+
+
+#: Each planner row by name.
+PLANNER_ROWS = {
+    "P-true-c": PlannerRow("true", "continuous", "hc_sr04", "P"),
+    "P-true-d": PlannerRow("true", "discrete", "hc_sr04", "P"),
+    "P-online-c": PlannerRow("online", "continuous", "hc_sr04", "P"),
+    "P-online-d": PlannerRow("online", "discrete", "hc_sr04", "P"),
+    "L-true-c": PlannerRow("true", "continuous", "lidar360", "L"),
+    "L-true-d": PlannerRow("true", "discrete", "lidar360", "L"),
+    "L-online-c": PlannerRow("online", "continuous", "lidar360", "L"),
+    "L-online-d": PlannerRow("online", "discrete", "lidar360", "L"),
+}
+
+
+def planner_family(name: str) -> str | None:
+    """The family of the planner row ``name``, or None for a name that is not one."""
+    row = PLANNER_ROWS.get(name)
+    return None if row is None else row.family
 
 
 class Policy(Protocol):
@@ -110,22 +173,32 @@ class PlannerController:
 
     Args:
         map_source: ``"true"`` or ``"online"``.
+        sensor: The :data:`SENSOR_PRESETS` name of the sensor the environment must have; it
+            gives the online map its log-odds model.
         resolution: The grid's cell size in metres.
         map_range: The online map's farthest reading that marks a hit, in metres (farther ones
             only clear).
 
     Raises:
-        ValueError: An unknown map source.
+        ValueError: An unknown map source or sensor; at reset, an environment whose sensor is
+            not the preset's.
     """
 
     def __init__(
-        self, map_source: str, resolution: float = RESOLUTION, map_range: float = DEFAULT_MAP_RANGE
+        self,
+        map_source: str,
+        sensor: str = "hc_sr04",
+        resolution: float = RESOLUTION,
+        map_range: float = DEFAULT_MAP_RANGE,
     ) -> None:
         if map_source not in MAP_SOURCES:
             raise ValueError(
                 f"map_source must be one of {', '.join(MAP_SOURCES)}, got {map_source!r}"
             )
+        if sensor not in SENSOR_PRESETS:
+            raise ValueError(f"sensor must be one of {', '.join(SENSOR_PRESETS)}, got {sensor!r}")
         self.map_source = map_source
+        self.sensor = sensor
         self.resolution = resolution
         self.map_range = map_range
         self._env: NavigationGymEnv | None = None
@@ -165,6 +238,12 @@ class PlannerController:
     def reset(self, env: NavigationGymEnv) -> None:
         if env.layout is None:
             raise RuntimeError("reset the environment before the controller")
+        preset = SENSOR_PRESETS[self.sensor]
+        if not _same_sensor(env.sensor, preset.sensor()):
+            raise ValueError(
+                f"this planner plays the {self.sensor} sensor ({preset.describe()}), and the "
+                f"environment's has {env.sensor.num_readings} readings"
+            )
         settings = TUNED_SETTINGS["continuous" if env.continuous else "discrete"]
         params = NavigatorParams(
             robot_radius=env.layout_params.robot_radius, margin=settings.margin
@@ -180,7 +259,7 @@ class PlannerController:
                 round(env.layout_params.height / self.resolution),
                 round(env.layout_params.width / self.resolution),
             )
-            grid = OccupancyGrid(env.sensor, shape, self.resolution, HC_SR04_LOG_ODDS)
+            grid = OccupancyGrid(env.sensor, shape, self.resolution, preset.log_odds)
             world_map = OnlineMap(grid, self.map_range)
         self._env, self._map = env, world_map
         self._navigator = Navigator(env.layout.goal, params, follower)
@@ -210,3 +289,12 @@ class PlannerController:
         return safe_discrete_action(
             command, DISCRETE_ACTIONS, env.v_max, env.omega_max, pose, grid, env.dt
         )
+
+
+def _same_sensor(a: RangeSensor, b: RangeSensor) -> bool:
+    """The same mounts and cones; noise and dropout may differ (the sweeps change them)."""
+    return (
+        a.num_readings == b.num_readings
+        and np.allclose(a.mount_angles, b.mount_angles)
+        and (a.cone_width, a.rays_per_cone) == (b.cone_width, b.rays_per_cone)
+    )

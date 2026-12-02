@@ -3,7 +3,7 @@
 ``controllers`` (a :class:`Policy` protocol, :class:`PolicyController`, :class:`PlannerController`
 on the true or an online map), ``episodes`` (:func:`play` gives an :class:`EpisodeRecord`),
 ``metrics`` (Wilson intervals, SPL, medians on common successes, the exact McNemar test, the
-registered gates), ``records`` (JSON) and ``report`` (Markdown).
+registered gates of each planner family), ``records`` (JSON) and ``report`` (Markdown).
 
 It imports the Gymnasium layer (``rl_navigation.gym_env``), ``planning``, ``mapping`` and ``sim``,
 never ``rl_core``: ``compare_planner.py`` at the repository root loads configs and checkpoints and
@@ -13,21 +13,28 @@ sweeps the sensor settings. ``rl_navigation.planning`` never imports this packag
 from rl_navigation.planning_comparison.controllers import (
     MAP_SOURCES,
     PLANNER_ROWS,
+    POLICY_SENSOR,
     RESOLUTION,
+    SENSOR_PRESETS,
     Controller,
     PlannerController,
+    PlannerRow,
     Policy,
     PolicyController,
+    SensorPreset,
     navigation_env,
+    planner_family,
 )
 from rl_navigation.planning_comparison.episodes import EpisodeRecord, play, shortest_length
 from rl_navigation.planning_comparison.metrics import (
     G4_SCOPE,
     G4_SCOPES,
+    GATE_SETS,
     GATES,
     REPLAN_PERIOD,
     CommonSuccesses,
     Gate,
+    GateSet,
     GateVerdict,
     McNemar,
     RowSummary,
@@ -47,21 +54,27 @@ __all__ = [
     "G4_SCOPE",
     "G4_SCOPES",
     "GATES",
+    "GATE_SETS",
     "MAP_SOURCES",
     "PLANNER_ROWS",
+    "POLICY_SENSOR",
     "REPLAN_PERIOD",
     "RESOLUTION",
+    "SENSOR_PRESETS",
     "CommonSuccesses",
     "Controller",
     "EpisodeRecord",
     "Gate",
+    "GateSet",
     "GateVerdict",
     "McNemar",
     "PlannerController",
+    "PlannerRow",
     "Policy",
     "PolicyController",
     "Row",
     "RowSummary",
+    "SensorPreset",
     "SpeedVerdict",
     "common_successes",
     "gate_verdicts",
@@ -69,6 +82,7 @@ __all__ = [
     "mcnemar",
     "merge_records",
     "navigation_env",
+    "planner_family",
     "play",
     "render_report",
     "save_records",

@@ -347,6 +347,10 @@ def hc_sr04_physical() -> RangeSensor:
     return dataclasses.replace(hc_sr04(), dropout_prob=0.0, echo_model=HC_SR04_MODEL)
 
 
+#: The robot's lidar: 360 degrees at 1 degree per beam (the maintainer's choice, 2026-11-09).
+ROBOT_LIDAR_BEAMS = 360
+
+
 def lidar(
     num_beams: int = 64,
     field_of_view: float = 2.0 * math.pi,

@@ -371,6 +371,87 @@ def test_merging_refuses_records_of_other_code(tmp_path, monkeypatch, capsys, fi
 
 
 ALL_PLANNERS = ("P-true-c", "P-true-d", "P-online-c", "P-online-d")
+LIDAR_PLANNERS = ("L-true-c", "L-true-d", "L-online-c", "L-online-d")
+
+
+def test_cli_plays_lidar_rows_on_the_robots_lidar_and_says_so_in_the_header(tmp_path, monkeypatch):
+    records = tmp_path / "records.json"
+    _planner_run(
+        tmp_path, monkeypatch, records, "--sweep", "dropout_prob=0.4",
+        planners=("L-true-d", "L-online-c"),
+    )  # fmt: skip
+    rows, header = load_records(records)
+    assert [(r.name, r.actions, r.setting, r.value) for r in rows] == [
+        ("L-true-d", "discrete", None, None),
+        ("L-online-c", "continuous", None, None),
+        ("L-online-c", "continuous", "dropout_prob", 0.4),
+    ]
+    assert dict(header)["Planner sensors"] == (
+        "lidar360: sensor lidar, lidar_beams 360 (L-true-d, L-online-c)"
+    )
+
+
+def test_an_hc_sr04_run_writes_no_sensor_line_so_its_records_read_as_before(tmp_path, monkeypatch):
+    records = tmp_path / "records.json"
+    _planner_run(tmp_path, monkeypatch, records, planners=("P-true-c",))
+    assert "Planner sensors" not in dict(load_records(records)[1])
+
+
+def test_the_default_planners_are_the_four_hc_sr04_rows(tmp_path, monkeypatch):
+    records = tmp_path / "records.json"
+    run_main(
+        ["--first-seed", str(FIRST), "--episodes", "1", "--records", str(records)],
+        monkeypatch,
+        module="compare_planner",
+    )
+    assert [r.name for r in load_records(records)[0]] == list(ALL_PLANNERS)
+
+
+def test_an_agent_that_does_not_read_the_hc_sr04_is_refused(tmp_path, monkeypatch, capsys):
+    """Policies are paired with the HC-SR04 planner rows only."""
+    config, checkpoint = _random_checkpoint(tmp_path)
+    data = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    data["environment"]["sensor"] = "lidar"
+    Path(config).write_text(yaml.safe_dump(data), encoding="utf-8")
+    module = _module()
+    played = []
+    monkeypatch.setattr(module, "play", lambda *a, **k: played.append(a))
+    argv = [
+        "--first-seed",
+        str(FIRST),
+        "--episodes",
+        "1",
+        "--planners",
+        "--agent",
+        config,
+        checkpoint,
+    ]
+    monkeypatch.setattr(sys, "argv", ["compare_planner.py", *argv])
+    with pytest.raises(SystemExit):
+        module.main()
+    assert "hc_sr04" in capsys.readouterr().err
+    assert not played
+
+
+def test_cli_judges_l4_from_solo_timing_records_of_the_lidar_rows(
+    tmp_path, monkeypatch, fixed_code
+):
+    comparison, timing = tmp_path / "a.json", tmp_path / "l4-solo.json"
+    _planner_run(tmp_path, monkeypatch, comparison, planners=("P-true-c", "L-true-c"))
+    _planner_run(tmp_path, monkeypatch, timing, planners=LIDAR_PLANNERS)
+    report = tmp_path / "report.md"
+    run_main(
+        [
+            "--from-records", str(comparison), "--timing-records", str(timing),
+            "--report", str(report),
+        ],
+        monkeypatch,
+        module="compare_planner",
+    )  # fmt: skip
+    md = report.read_text(encoding="utf-8")
+    assert f"L4 is judged from the solo timing run, `{timing}`" in md
+    assert "- **L4 timing: Load average at start (l4-solo.json)**" in md
+    assert "P-true-c played as references only" in md, "P-true-c only serves L1 here"
 
 
 def test_cli_takes_g4_from_the_solo_timing_records(tmp_path, monkeypatch, fixed_code):
@@ -425,11 +506,16 @@ def _report_with_timing(tmp_path, monkeypatch, comparison, timing):
         ((), ("Working tree", "other"), "'Working tree'"),
         ((), ("Commit", "unknown"), "'Commit'"),
         (("--first-seed", str(FIRST + 1)), None, "'Seeds'"),
-        (("--planners", "P-true-c"), None, "the four planner rows at nominal"),
-        (("--sweep", "dropout_prob=0.4"), None, "the four planner rows at nominal"),
+        (("--planners", "P-true-c"), None, "every planner row of a family at nominal"),
+        (("--sweep", "dropout_prob=0.4"), None, "every planner row of a family at nominal"),
+        (
+            ("--planners", *ALL_PLANNERS, "L-true-c", "L-true-d", "L-online-c"),
+            None,
+            "every planner row of a family at nominal",
+        ),
     ],
 )
-def test_timing_records_must_be_the_same_code_seeds_and_the_four_nominal_planner_rows(
+def test_timing_records_must_be_the_same_code_seeds_and_whole_families_at_nominal(
     tmp_path, monkeypatch, capsys, fixed_code, timing_args, edit, message
 ):
     comparison, timing = tmp_path / "a.json", tmp_path / "t.json"

@@ -8,6 +8,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
+  the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
+  and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
+  `RowSummary.time_to_goal_median`; `PlannerController(map_source, sensor=...)`. `rl_navigation.sim.ROBOT_LIDAR_BEAMS`.
+  An HC-SR04-only report is unchanged, byte for byte.
 - `rl_navigation.mapping.likelihood_field`: `FrozenGridMap.from_grid(grid, reach=...)`, a frozen occupancy grid that
   MCL can localize on. Each beam is scored by the distance field at its end point (Thrun's likelihood field) instead of
   a cast ray; `free` is strict (observed, unoccupied and clear of the margin), `passable` lets particles cross unknown

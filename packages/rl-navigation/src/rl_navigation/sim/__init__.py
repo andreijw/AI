@@ -16,6 +16,7 @@ from rl_navigation.sim.layouts import (
 )
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import (
+    ROBOT_LIDAR_BEAMS,
     RangeLimits,
     RangeSensor,
     hc_sr04,
@@ -34,6 +35,7 @@ from rl_navigation.sim.world import Motion, World
 
 __all__ = [
     "HC_SR04_MODEL",
+    "ROBOT_LIDAR_BEAMS",
     "Arena",
     "Echo",
     "EchoKind",

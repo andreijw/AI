@@ -58,7 +58,7 @@ from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.sim.geometry import Arena, FloatArray
 from rl_navigation.sim.kinematics import wrap_angle
 from rl_navigation.sim.layouts import LayoutParams
-from rl_navigation.sim.sensors import RangeSensor, lidar
+from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, RangeSensor, lidar
 from rl_navigation.slam.evaluation import (
     ALIGNED_FAILURE_ATE,
     BOUNDS_MARGIN,
@@ -119,7 +119,7 @@ class Row(NamedTuple):
     steps: int = RUN_STEPS
 
 
-_LIDAR_360 = partial(lidar, num_beams=360)
+_LIDAR_360 = partial(lidar, num_beams=ROBOT_LIDAR_BEAMS)
 
 SCAN1_ROWS: dict[str, Row] = {
     "a": Row(_LIDAR_360),
@@ -130,7 +130,7 @@ SLAM4_ROWS: dict[str, Row] = {
     "a": Row(_LIDAR_360),
     "b": Row(_LIDAR_360, dropout_prob=0.3),
     "c": Row(lidar),
-    "d": Row(partial(lidar, num_beams=360, noise_std=0.02)),
+    "d": Row(partial(lidar, num_beams=ROBOT_LIDAR_BEAMS, noise_std=0.02)),
     "floor_5mm": Row(_LIDAR_360, pose_noise_floor=(0.005, 0.005, 0.005)),
     "big64": Row(lidar, layout_params=BIG_ARENA, steps=BIG_STEPS),
     "big360": Row(_LIDAR_360, layout_params=BIG_ARENA, steps=BIG_STEPS),

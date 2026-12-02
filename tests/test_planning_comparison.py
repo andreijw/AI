@@ -5,6 +5,8 @@ Every layout here is a tuning seed (10000 to 10199); 30000 to 30499 are the plan
 layouts and are played once, by the judged run only.
 """
 
+import dataclasses
+import hashlib
 import json
 import math
 
@@ -12,11 +14,14 @@ import numpy as np
 import pytest
 
 from rl_navigation.gym_env import DISCRETE_ACTIONS, NavigationGymEnv
+from rl_navigation.mapping import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS
 from rl_navigation.planning import DEFAULT_MAP_RANGE, TUNED_SETTINGS
 from rl_navigation.planning_comparison import (
     G4_SCOPE,
+    GATE_SETS,
     GATES,
     PLANNER_ROWS,
+    SENSOR_PRESETS,
     EpisodeRecord,
     PlannerController,
     PolicyController,
@@ -26,6 +31,7 @@ from rl_navigation.planning_comparison import (
     load_records,
     mcnemar,
     merge_records,
+    planner_family,
     play,
     render_report,
     save_records,
@@ -36,7 +42,7 @@ from rl_navigation.planning_comparison import (
     summarize,
 )
 from rl_navigation.planning_comparison import report as report_module
-from rl_navigation.sim import Arena, Layout, clearance
+from rl_navigation.sim import ROBOT_LIDAR_BEAMS, Arena, Layout, clearance
 
 SEED = 10000  # a tuning layout
 
@@ -158,9 +164,19 @@ def test_a_summary_counts_outcomes_and_pools_the_step_times():
     assert summary.sliding_ms_p99 == pytest.approx(np.quantile([1.5, 2.5] * 3 + [9.0, 1.0], 0.99))
 
 
+def test_the_time_to_goal_is_the_median_over_successes_only():
+    records = [
+        *_records("ss", time=2.0),
+        _record(2, time=5.0),
+        _record(3, success=False, time=40.0),  # a timeout's time is not a time to goal
+    ]
+    assert summarize(records).time_to_goal_median == pytest.approx(2.0)
+    assert math.isnan(summarize(_records("tc")).time_to_goal_median), "no success: no time"
+
+
 def _row(name, outcomes, setting=None, value=None, kind=None, actions=None, radius=0.1, **fields):
     """A row of hand-made records; a planner row's kind and action kind follow its name."""
-    kind = kind or ("planner" if name.startswith("P-") else "policy")
+    kind = kind or ("planner" if name.startswith(("P-", "L-")) else "policy")
     actions = actions or (
         "discrete" if name.endswith("-d") or name.startswith("DQN") else "continuous"
     )
@@ -219,6 +235,68 @@ def test_the_registered_gates_are_the_plans():
         ("G3c", "P-online-c", 0.93, 0.02, None),
         ("G3d", "P-online-d", 0.93, 0.02, None),
     ]
+
+
+def test_the_lidar_gates_are_the_approved_proposals():
+    """Registered by the maintainer after the tuning run (2026-12-01): L1 and L2 are G1's and G2's
+    bounds on the true map, each with its HC-SR04 row played alike; L3c at least 98.2 % and L3d
+    97.6 % of all layouts (at most 9 and 12 failures of 500), no collision; L4 is G4."""
+    lidar = GATE_SETS["L"]
+    assert [
+        (g.name, g.row, g.min_success, g.max_collision_rate, g.min_clearance, g.same_as)
+        for g in lidar.gates
+    ] == [
+        ("L1", "L-true-c", 0.98, 0.0, 0.01, "P-true-c"),
+        ("L2", "L-true-d", 0.97, 0.005, 0.005, "P-true-d"),
+        ("L3c", "L-online-c", 0.982, 0.0, None, None),
+        ("L3d", "L-online-d", 0.976, 0.0, None, None),
+    ]
+    assert lidar.speed_gate == "L4" and GATE_SETS["P"].speed_gate == "G4"
+    assert GATE_SETS["P"].gates == GATES, "the HC-SR04 gates are unchanged"
+    assert lidar.time_to_goal and not GATE_SETS["P"].time_to_goal
+
+
+def _true_pair(lidar_outcomes="ssss", **lidar_fields):
+    return {
+        "P-true-c": _row("P-true-c", "ssss", min_clearance=0.2),
+        "L-true-c": _row("L-true-c", lidar_outcomes, min_clearance=0.2, **lidar_fields),
+    }
+
+
+def test_l1_holds_only_when_the_lidar_true_row_plays_its_hc_sr04_row_episode_by_episode():
+    """The true-map planner reads no reading, so the sensor must not change a single episode."""
+    by_gate = {v.gate.name: v for v in gate_verdicts(_true_pair())}
+    assert by_gate["L1"].passed and by_gate["L1"].same is True
+    # Every bound still holds, but one episode took other steps.
+    longer = _true_pair()
+    lidar = longer["L-true-c"]
+    longer["L-true-c"] = dataclasses.replace(
+        lidar, episodes=(*lidar.episodes[:3], _record(3, steps=11, min_clearance=0.2))
+    )
+    verdict = {v.gate.name: v for v in gate_verdicts(longer)}["L1"]
+    assert verdict.same is False and not verdict.passed, "an episode differs: L1 fails"
+    alone = {"L-true-c": _true_pair()["L-true-c"]}
+    verdict = {v.gate.name: v for v in gate_verdicts(alone)}["L1"]
+    assert verdict.same is None and not verdict.passed, "without P-true-c L1 cannot hold"
+
+
+@pytest.mark.parametrize(
+    ("row", "successes", "collisions", "passed"),
+    [
+        # L3c: at most 9 failures of 500 (98.2 %), no collision.
+        ("L-online-c", 491, 0, True),
+        ("L-online-c", 490, 0, False),
+        ("L-online-c", 499, 1, False),
+        # L3d: at most 12 failures of 500 (97.6 %), no collision.
+        ("L-online-d", 488, 0, True),
+        ("L-online-d", 487, 0, False),
+        ("L-online-d", 499, 1, False),
+    ],
+)
+def test_each_lidar_online_gate_holds_on_its_own_boundaries(row, successes, collisions, passed):
+    (verdict,) = gate_verdicts(_gate_row(row, successes, collisions))
+    assert verdict.gate.row == row, "a gate judges only its own family's row"
+    assert verdict.passed is passed, f"{verdict.gate.name}: {successes} / {collisions}"
 
 
 @pytest.mark.parametrize(
@@ -415,13 +493,99 @@ def test_the_tuned_settings_are_pr_2s_and_live_on_the_robot_side():
     assert TUNED_SETTINGS["discrete"].turn_in_place == pytest.approx(math.radians(45))
 
 
-def test_the_planner_rows_name_their_map_and_action_kind():
-    assert PLANNER_ROWS == {
-        "P-true-c": ("true", "continuous"),
-        "P-true-d": ("true", "discrete"),
-        "P-online-c": ("online", "continuous"),
-        "P-online-d": ("online", "discrete"),
+def test_the_planner_rows_name_their_map_action_kind_sensor_and_family():
+    assert {name: tuple(row) for name, row in PLANNER_ROWS.items()} == {
+        "P-true-c": ("true", "continuous", "hc_sr04", "P"),
+        "P-true-d": ("true", "discrete", "hc_sr04", "P"),
+        "P-online-c": ("online", "continuous", "hc_sr04", "P"),
+        "P-online-d": ("online", "discrete", "hc_sr04", "P"),
+        "L-true-c": ("true", "continuous", "lidar360", "L"),
+        "L-true-d": ("true", "discrete", "lidar360", "L"),
+        "L-online-c": ("online", "continuous", "lidar360", "L"),
+        "L-online-d": ("online", "discrete", "lidar360", "L"),
     }
+    assert planner_family("L-online-d") == "L" and planner_family("TD3 s1") is None
+
+
+def test_the_robot_lidar_has_360_beams_and_the_slam_rows_use_it():
+    """The maintainer's choice, 2026-11-09: 360 degrees at 1 degree per beam."""
+    from rl_navigation.slam.scan_evaluation import SCAN1_ROWS, SLAM4_ROWS
+
+    assert ROBOT_LIDAR_BEAMS == 360
+    assert SENSOR_PRESETS["lidar360"].env == {"sensor": "lidar", "lidar_beams": ROBOT_LIDAR_BEAMS}
+    assert SENSOR_PRESETS["hc_sr04"].env == {"sensor": "hc_sr04"}
+    for row in (SCAN1_ROWS["a"], SLAM4_ROWS["a"], SLAM4_ROWS["d"], SLAM4_ROWS["big360"]):
+        assert row.sensor().num_readings == ROBOT_LIDAR_BEAMS
+
+
+@pytest.mark.parametrize(
+    ("sensor", "model", "readings"),
+    [("hc_sr04", HC_SR04_LOG_ODDS, 5), ("lidar360", LIDAR_LOG_ODDS, ROBOT_LIDAR_BEAMS)],
+)
+def test_the_online_map_takes_the_log_odds_of_the_planners_sensor(sensor, model, readings):
+    """One table names both the environment a sensor's rows play and their map's model."""
+    preset = SENSOR_PRESETS[sensor]
+    assert preset.log_odds == model
+    controller = PlannerController("online", sensor=sensor)
+    env = NavigationGymEnv(**preset.env)
+    try:
+        obs, _ = env.reset(seed=SEED)
+        controller.reset(env)
+        controller.act(obs)
+    finally:
+        env.close()
+    assert np.shape(obs) == (5 + readings,)
+    assert controller.world_map.occupancy.model == model
+    assert controller.world_map.occupancy.log_odds.any(), "the scan wrote the map"
+
+
+def test_a_planner_refuses_an_environment_with_another_sensor_than_its_own():
+    env = NavigationGymEnv()  # the HC-SR04
+    try:
+        env.reset(seed=SEED)
+        for map_source in ("true", "online"):
+            with pytest.raises(ValueError, match="lidar360"):
+                PlannerController(map_source, sensor="lidar360").reset(env)
+    finally:
+        env.close()
+
+
+def test_a_planner_refuses_an_unknown_sensor():
+    with pytest.raises(ValueError, match="sensor"):
+        PlannerController("online", sensor="sonar")
+
+
+@pytest.mark.parametrize("continuous", [True, False])
+def test_the_true_map_planner_plays_alike_on_either_sensor(continuous):
+    """It reads no reading, so the lidar's L-true rows are the HC-SR04's P-true rows."""
+    played = {}
+    for sensor in ("hc_sr04", "lidar360"):
+        env = NavigationGymEnv(continuous=continuous, **SENSOR_PRESETS[sensor].env)
+        try:
+            played[sensor] = [
+                play(env, PlannerController("true", sensor=sensor), seed)
+                for seed in (SEED, SEED + 1, SEED + 2)
+            ]
+        finally:
+            env.close()
+    for hc, lidar in zip(played["hc_sr04"], played["lidar360"], strict=True):
+        assert (hc.seed, hc.success, hc.steps, hc.path_length, hc.min_clearance) == (
+            lidar.seed,
+            lidar.success,
+            lidar.steps,
+            lidar.path_length,
+            lidar.min_clearance,
+        ), f"layout {hc.seed} plays differently with the lidar"
+
+
+@pytest.mark.parametrize("continuous", [True, False])
+def test_the_lidar_online_planner_reaches_a_tuning_goal(continuous):
+    env = NavigationGymEnv(continuous=continuous, **SENSOR_PRESETS["lidar360"].env)
+    try:
+        record = play(env, PlannerController("online", sensor="lidar360"), 10003)
+    finally:
+        env.close()
+    assert record.success and not record.collision, "tuning layout 10003 reached on the lidar map"
 
 
 def test_the_ladder_level_is_the_margin_the_plan_needed():
@@ -689,3 +853,124 @@ def test_the_online_planner_clears_the_false_walls_that_stalled_layout_10102(con
     finally:
         env.close()
     assert record.success, f"{'continuous' if continuous else 'discrete'} actions stalled"
+
+
+# ---------------------------------------------------------------------------
+# families in the report
+# ---------------------------------------------------------------------------
+
+# sha256 of the HC-SR04-only reports as the code rendered them before the lidar rows (c02d704):
+# a run of P rows and policies reports byte for byte as it did. Produced by c02d704's
+# render_report on these fixtures (the cases below, title "t"); to regenerate, check out that
+# commit and print hashlib.sha256(report.encode()).hexdigest() for each case.
+P_ONLY_REPORTS = {
+    "no timing": "6d13da40e3c4928603c426656e592d550d3681f211e738e4280088da70cb9a9e",
+    "solo timing": "b06114cb774ab48c703dda5e11a8e0f3795ceee3bd5a30db127b75f109c5bed4",
+    "policies only": "c9f1cd9ac62058862fef50afcdc908c4b5da11e2cce0cfd7832ac7408c11fd1a",
+}
+
+
+def _p_timing():
+    return [
+        _row(n, "s", step_ms=(2.0,) * 10)
+        for n in ("P-true-c", "P-true-d", "P-online-c", "P-online-d")
+    ]
+
+
+@pytest.mark.parametrize("case", list(P_ONLY_REPORTS))
+def test_an_hc_sr04_only_report_is_byte_for_byte_what_it_was(case):
+    if case == "policies only":
+        report = render_report([_row("TD3 s1", "ss")], title="t", header=[])
+    else:
+        timing = {"timing_rows": _p_timing(), "timing_source": "`g4-solo.json`"}
+        report = render_report(
+            _rows(),
+            title="t",
+            header=[("Seeds", "0 to 3")],
+            **(timing if case == "solo timing" else {}),
+        )
+    assert hashlib.sha256(report.encode()).hexdigest() == P_ONLY_REPORTS[case], (
+        "the published HC-SR04 report format changed"
+    )
+
+
+def _section(report, start):
+    """The lines of ``report`` from the line starting with ``start`` to the next blank line."""
+    lines = report.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith(start))
+    end = next((i for i in range(first, len(lines)) if not lines[i]), len(lines))
+    return lines[first:end]
+
+
+def _lidar_rows():
+    return [
+        _row("P-true-c", "ssss", time=3.0),
+        _row("L-true-c", "ssss", time=3.0),
+        _row("L-online-c", "ssst", time=4.0),
+        _row("L-online-c", "sttt", "sensor_noise_std", 0.4, time=6.0),
+        _row("TD3 s1", "ssss", time=2.0),
+    ]
+
+
+def test_a_report_with_lidar_rows_gates_each_family_and_gives_the_time_to_goal():
+    timing = [
+        _row(n, "s", step_ms=(2.0,) * 10)
+        for n in ("L-true-c", "L-true-d", "L-online-c", "L-online-d")
+    ]
+    report = render_report(
+        [*_lidar_rows(), _row("P-online-c", "ssss")],
+        title="t",
+        header=[],
+        timing_rows=timing,
+        timing_source="`l4-solo.json`",
+    )
+    assert "### HC-SR04 rows (P)" in report and "### Lidar rows (L)" in report
+    assert "| L1 | L-true-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | yes | pass |" in report
+    assert "| L3c | L-online-c | 75.0% (3/4) | 0 (0.0%) | 0.200 | – | FAIL |" in report
+    assert "| L2 | L-true-d | – | – | – | – | not played |" in report
+    assert "| G1 | P-true-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | pass |" in report
+    assert "L4 is judged from the solo timing run, `l4-solo.json`" in report
+    assert _section(report, "| L4 Row |")[2:] == [
+        "| L-true-c | nominal | – | 2.00 | 2.0 | pass |",
+        "| L-true-d | nominal | – | 2.00 | 2.0 | pass |",
+        "| L-online-c | nominal | – | 2.00 | 2.0 | pass |",
+        "| L-online-d | nominal | – | 2.00 | 2.0 | pass |",
+    ]
+    # The P family has no solo rows here: its G4 is the run's own step times, and says so.
+    g4 = report[report.index("| G4 Row |") - 400 : report.index("| G4 Row |")]
+    assert "not the solo timing run G4 is judged from" in g4
+    rows = _section(report, "| Row |")
+    assert rows[0].endswith("| Time to Goal, median (s) |")
+    assert "| L-online-c | nominal | – | 4 | 75.0% (30.1–95.4) |" in report
+    assert next(r for r in rows if r.startswith("| L-online-c | nominal")).endswith("| 4.0 |")
+    assert next(r for r in rows if "sensor_noise_std" in r).endswith("| 6.0 |")
+
+
+def test_a_lidar_only_report_has_no_hc_sr04_gates():
+    report = render_report(_lidar_rows()[1:3], title="t", header=[])
+    assert "G1" not in report and "| G4 Row |" not in report
+    assert "### " not in report, "one family needs no sub-heading"
+    assert "L1" in report and "| L4 Row |" in report
+
+
+def test_a_policy_is_never_paired_with_a_lidar_planner():
+    """The trained policies read the HC-SR04: a lidar planner is not their like-for-like rival."""
+    report = render_report(_lidar_rows(), title="t", header=[])
+    assert "| TD3 s1 | P-true-c | nominal |" in report
+    assert "| TD3 s1 | L-" not in report
+
+
+def test_hc_sr04_true_rows_played_as_l1_l2_references_are_not_judged_by_their_own_gates():
+    """PLAN-6's job (c) plays only P-true-c and P-true-d, for L1 and L2's episode check."""
+    rows = [
+        _row("P-true-c", "ssss"),
+        _row("P-true-d", "ssss"),
+        _row("L-true-c", "ssss"),
+        _row("L-online-c", "ssss"),
+    ]
+    report = render_report(rows, title="t", header=[])
+    assert "| G1 |" not in report and "| G4 Row |" not in report and "### " not in report
+    assert "P-true-c, P-true-d played as references only" in report
+    assert "| L1 | L-true-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | yes | pass |" in report
+    with_online = render_report([*rows, _row("P-online-c", "ssss")], title="t", header=[])
+    assert "| G1 | P-true-c |" in with_online, "a P row of its own makes the family judged"

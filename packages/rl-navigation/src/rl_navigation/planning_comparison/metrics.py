@@ -7,10 +7,13 @@
   reached, so that neither row's median is helped by the layouts it failed.
 - :func:`mcnemar`: the exact McNemar test of two rows played on the same layouts, the two-sided
   binomial test (``p = 1/2``) on the discordant pairs.
-- :func:`summarize`, :data:`GATES` and :func:`gate_verdicts`: the gates G1 to G3d registered with
-  the plan (2026-11-13) before any judged run, and :func:`speed_verdict` for G4.
+- :func:`summarize`, :data:`GATE_SETS` and :func:`gate_verdicts`: each planner family's
+  registered gates, judged on its nominal rows: the HC-SR04 rows' G1 to G3d (registered with the
+  plan, 2026-11-13, before any judged run; :data:`GATES`) and the lidar rows' L1 to L3d
+  (registered after their tuning run, before theirs), and :func:`speed_verdict` for G4 and L4.
 """
 
+import dataclasses
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -122,6 +125,7 @@ class RowSummary:
     reduced_margin: int
     step_ms_max: float
     sliding_ms_p99: float
+    time_to_goal_median: float
 
     @property
     def success_rate(self) -> float:
@@ -139,7 +143,8 @@ class RowSummary:
 
 def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> RowSummary:
     """A row's summary. ``reduced_margin`` counts the episodes whose plans stepped down the
-    margin ladder; the sliding means of every episode are pooled before their 99th percentile.
+    margin ladder; the sliding means of every episode are pooled before their 99th percentile;
+    ``time_to_goal_median`` is over the successes only (NaN without one).
 
     Raises:
         ValueError: If there are no records.
@@ -148,6 +153,7 @@ def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> 
         raise ValueError("a row needs at least one episode")
     clearances = [r.min_clearance for r in records]
     means = [m for r in records for m in sliding_means(r.step_ms, period)]
+    times = [r.time for r in records if r.success]
     return RowSummary(
         episodes=len(records),
         successes=sum(r.success for r in records),
@@ -159,6 +165,7 @@ def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> 
         reduced_margin=sum(r.ladder_level is not None and r.ladder_level > 0 for r in records),
         step_ms_max=max(r.plan_ms_max for r in records),
         sliding_ms_p99=float(np.quantile(means, 0.99)),
+        time_to_goal_median=float(np.median(times)) if times else math.nan,
     )
 
 
@@ -172,6 +179,8 @@ class Gate:
         min_success: The least success rate.
         max_collision_rate: The largest share of episodes ending in a collision.
         min_clearance: The least clearance over the robot's radius in metres, or None.
+        same_as: A planner row the judged row must equal episode by episode, step times aside
+            (both played in the run), or None.
     """
 
     name: str
@@ -179,6 +188,7 @@ class Gate:
     min_success: float
     max_collision_rate: float
     min_clearance: float | None
+    same_as: str | None = None
 
     def bound_text(self) -> str:
         parts = [
@@ -192,7 +202,8 @@ class Gate:
         return ", ".join(parts)
 
 
-#: The gates registered with the plan (2026-11-13), judged on layouts 30000 to 30499.
+#: The HC-SR04 rows' gates, registered with the plan (2026-11-13), judged on layouts 30000 to
+#: 30499.
 GATES = (
     Gate("G1", "P-true-c", 0.98, 0.0, 0.01),
     Gate("G2", "P-true-d", 0.97, 0.005, 0.005),
@@ -202,21 +213,78 @@ GATES = (
 
 
 @dataclass(frozen=True)
+class GateSet:
+    """One planner family's registered gates.
+
+    Args:
+        family: The family (the prefix of its rows' names).
+        label: What its rows are, for the report's sub-heading.
+        registered: When and how the gates were registered, opening the report's gate list.
+        gates: The gates on its nominal rows.
+        speed_gate: The name of its speed gate (G4's bounds on its nominal rows).
+        time_to_goal: Whether a report holding its rows gives each row's median time to goal.
+    """
+
+    family: str
+    label: str
+    registered: str
+    gates: tuple[Gate, ...]
+    speed_gate: str
+    time_to_goal: bool = False
+
+
+#: Each planner family's gates, in the report's order.
+GATE_SETS = {
+    "P": GateSet("P", "HC-SR04 rows", "Registered with the plan (2026-11-13)", GATES, "G4"),
+    "L": GateSet(
+        "L",
+        "Lidar rows",
+        "Registered by the maintainer (2026-12-01) after the tuning run on layouts 10000 to "
+        "10199 (L-online-c 199 and L-online-d 198 of 200, no collision; the solo L4 run's "
+        "sliding p99 at most 13.39 ms): L3 at the bound a run of 500 passes with probability "
+        "at least 0.95 at the tuning rate (failures + 1) / 200, SLAM-4's rule",
+        (
+            Gate("L1", "L-true-c", 0.98, 0.0, 0.01, same_as="P-true-c"),
+            Gate("L2", "L-true-d", 0.97, 0.005, 0.005, same_as="P-true-d"),
+            Gate("L3c", "L-online-c", 0.982, 0.0, None),
+            Gate("L3d", "L-online-d", 0.976, 0.0, None),
+        ),
+        "L4",
+        time_to_goal=True,
+    ),
+}
+
+
+@dataclass(frozen=True)
 class GateVerdict:
+    """A gate on its row. ``same`` is whether the row equals the gate's ``same_as`` row episode
+    by episode: None when the gate has none or that row was not played (the gate then fails)."""
+
     gate: Gate
     summary: RowSummary
     passed: bool
+    same: bool | None = None
+
+
+def _played_alike(first: Row, second: Row) -> bool:
+    """Every episode the same, step times aside (they are measured, not played)."""
+    return [dataclasses.replace(e, step_ms=()) for e in first.episodes] == [
+        dataclasses.replace(e, step_ms=()) for e in second.episodes
+    ]
 
 
 def gate_verdicts(nominal: Mapping[str, Row]) -> list[GateVerdict]:
-    """Each gate whose row is in ``nominal`` (planner row name to its nominal row), judged with
-    that row's robot radius."""
+    """Each gate of every family whose row is in ``nominal`` (planner row name to its nominal
+    row), judged with that row's robot radius."""
     verdicts = []
-    for gate in GATES:
+    for gate in (g for gate_set in GATE_SETS.values() for g in gate_set.gates):
         if gate.row not in nominal:
             continue
         row = nominal[gate.row]
         summary = summarize(row.episodes)
+        same = None
+        if gate.same_as is not None and gate.same_as in nominal:
+            same = _played_alike(row, nominal[gate.same_as])
         passed = (
             summary.success_rate >= gate.min_success
             and summary.collision_rate <= gate.max_collision_rate
@@ -224,13 +292,14 @@ def gate_verdicts(nominal: Mapping[str, Row]) -> list[GateVerdict]:
                 gate.min_clearance is None
                 or summary.min_clearance >= row.robot_radius + gate.min_clearance - _TOLERANCE
             )
+            and (gate.same_as is None or same is True)
         )
-        verdicts.append(GateVerdict(gate, summary, passed))
+        verdicts.append(GateVerdict(gate, summary, passed, same))
     return verdicts
 
 
-#: G4's bounds in milliseconds (the maintainer's decision, 2026-11-13): the 99th percentile of
-#: the sliding mean over one replan period, and every single step.
+#: G4's bounds in milliseconds (the maintainer's decision, 2026-11-13; L4's too): the 99th
+#: percentile of the sliding mean over one replan period, and every single step.
 SLIDING_P99_MS, STEP_MAX_MS = 15.0, 100.0
 
 #: The rows G4 judges: ``"nominal"``, each planner's nominal row, or ``"every"``, every planner row
