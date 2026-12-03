@@ -172,32 +172,15 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **A `deep` false-free metric** for the mapping gates, whose neighbours lie in one obstacle: one seed's 2 false-free
     cells straddle a real 2 cm gap between two boxes (CHANGELOG.md, 2026-11-09).
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
-
-- [~] **Localise on a frozen SLAM-built map with a likelihood-field measurement model** (added 2026-11-29, when 3b
-  of "Occupancy-grid mapping and SLAM" was dropped; picked 2026-12-01)
-  - **Progress**: three stacked PRs (`feature/frozen-map-mcl`). PR 1, the residual seam and `passable`, and PR 2, the
-    likelihood-field model in the mapping core (`FrozenGridMap`) with an optional beam skip (CHANGELOG.md, 2026-12-01),
-    are done; next the evaluation and its gates (PR 3). Motion uses a lenient `passable` (unknown cells passable), a
-    probe-backed deviation from the edge case below that the maintainer approved (2026-12-01).
-  - **Description**: let the robot map once (the scan-matching front end, which maps every scan since 2026-11-29) and
-    then localize on that frozen grid. MCL first, weighting each particle by the likelihood field of the grid
-    (`rl_navigation.mapping.fields.DistanceField`) rather than by ray casting; an EKF variant on the same measurement is
-    optional. It replaces 3b's ray-cast `GridMap`, whose probe evidence is in the CHANGELOG's "3b dropped" entry
-    (2026-11-29). The SLAM-4 10 m rows score the map such a run would freeze (map precision 0.963 with 64 beams, 0.999
-    with 360; CHANGELOG.md, 2026-11-29).
-  - **Acceptance criteria**: judged on fresh seeds against gates registered after tuning, on a map the SLAM front
-    end built from estimated poses, on a padded grid (not a true-pose half map): position error and NEES against the
-    same filter on the true map, the share of runs lost, and an update time on one Jetson core. The map and the
-    localization run must use different scans (the map from one pass, the scores from another).
-  - **Edge cases** (from the 3b probes and review, 2026-11-23): surfaces on cell borders (the walls of an unpadded
-    grid at the origin) read half a cell differently from surfaces inside cells, so the end of a ray, if a ray is
-    cast, is the cell centre's depth, as `fields` already measures; unknown space stops a ray (or counts as
-    unexplained), never passes it; a pose is free only if the field minus res·√2 exceeds the margin; a walk across
-    cells must not leave a gap between its nudge past a border and `TRAVERSE_TOLERANCE`; correlated errors along one
-    surface must not make the filter overconfident; a partly mapped arena must not lock the filter out, as the 3a
-    matcher's inlier share did.
-  - **Out of scope**: building the map (mapping PR 1 and the scan-matching front end), a ray-cast `RangeMap` for the
-    existing EKF, the HC-SR04, and changing the robot's arena.
+  - **Map coverage for localising on a frozen map** (from "Localise on a frozen SLAM-built map", CHANGELOG.md,
+    2026-12-03): on the 10 m arena the second pass leaves the area the map pass observed (coverage share about 0.9) and
+    MCL comes back lost (big360 lost 11 and 15 of 50 on two judged seed blocks; the true-map filter none). A map pass
+    that covers the arena (an exploration path, or a map merged over passes), or a filter that recovers on re-entry,
+    scored by `FMAP-1`'s 10 m rows.
+  - **The 64-beam map on the 10 m arena** (same source): `FMAP-1` row `big64` failed its error and NEES gates (+20.6 mm
+    against +11.4, ratio 9.98 against 3.68) with a mean map ATE of 65 mm, three times big360's; the 5 m 64-beam row's
+    NEES ratio (1.86, then 2.22) sits at its 2.0 gate. A better 64-beam map, or a measurement model that inflates its
+    noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
 - [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; builds on the opt-in physical
   preset `hc_sr04_physical()`, CHANGELOG.md, 2026-12-01; not picked)

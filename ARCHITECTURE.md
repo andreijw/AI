@@ -148,8 +148,8 @@ tags are in [docs/releasing.md](docs/releasing.md).
      drawing a start around a given pose) and a
      `BeamMeasurement` (the sensor's limits and noise, `num_readings`, and `beam_residuals` from `(P, 3)` poses to
      `(P, M)` residuals in metres, which the filter turns into likelihoods).
-     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
-     plug in the same way (the open item "Localise on a frozen SLAM-built map"), so the filters never name the map's
+     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built plugs in the
+     same way (`mapping.likelihood_field.FrozenGridMap`; CHANGELOG.md, 2026-12-03), so the filters never name the map's
      type. The encoders are a simulator object,
      `WheelOdometry`, which the filter also uses as its motion model; it draws from its own generator, so adding it
      changed no seeded trajectory of the environment (`tests/test_env_golden.py`).
@@ -167,7 +167,7 @@ tags are in [docs/releasing.md](docs/releasing.md).
      not import, and the only module of `mapping` that imports `estimation`;
      neither `estimation` nor the challenge imports `mapping`. The grid is not a `RangeMap`: a ray-cast one for the EKF
      was probed and dropped (CHANGELOG.md, 2026-11-29); MCL localizes on a frozen grid through `FrozenGridMap`, a
-     likelihood-field measurement instead of ray casting (the roadmap item "Localise on a frozen SLAM-built map").
+     likelihood-field measurement instead of ray casting (CHANGELOG.md, 2026-12-01 and 2026-12-03).
    - `rl_navigation.slam` is a layer above `estimation`: simultaneous localization and mapping. `features` cuts a
      lidar scan into segments (bridging up to 3° of dropped beams) and fits circles to them (an algebraic start, a
      geometric Gauss-Newton fit weighted by each beam's incidence, a residual test, a two-line test against box
