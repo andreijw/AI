@@ -1,4 +1,4 @@
-"""rl_navigation.hardware.hcsr04: the HC-SR04 driver, end to end on the fake chip and the simulated module."""
+"""rl_hardware.hcsr04: the HC-SR04 driver, end to end on the fake chip and the simulated module."""
 
 import dataclasses
 import math
@@ -7,11 +7,11 @@ import statistics
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.fake_gpio import FakeChip, TimestampModel, VirtualClock
-from rl_navigation.hardware.gpio import GpioError
-from rl_navigation.hardware.hcsr04 import CYCLE_NS, HcSr04, HcSr04Settings
-from rl_navigation.hardware.hcsr04_device import ECHO_LATENCY_NS, HcSr04Device, ScriptedEcho
-from rl_navigation.hardware.range_finder import Reading, Status
+from rl_hardware.fake_gpio import FakeChip, TimestampModel, VirtualClock
+from rl_hardware.gpio import GpioError
+from rl_hardware.hcsr04 import CYCLE_NS, HcSr04, HcSr04Settings
+from rl_hardware.hcsr04_device import ECHO_LATENCY_NS, HcSr04Device, ScriptedEcho
+from rl_hardware.range_finder import Reading, Status
 from rl_navigation.sim.sensors import hc_sr04, usable_readings
 
 TRIGGER, ECHO = 23, 24

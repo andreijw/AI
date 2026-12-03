@@ -1,10 +1,10 @@
-"""A driver for one HC-SR04 ultrasonic range sensor, written against :mod:`rl_navigation.hardware.gpio`.
+"""A driver for one HC-SR04 ultrasonic range sensor, written against :mod:`rl_hardware.gpio`.
 
-:class:`HcSr04` is a :class:`~rl_navigation.hardware.range_finder.RangeFinder`: code that consumes
+:class:`HcSr04` is a :class:`~rl_hardware.range_finder.RangeFinder`: code that consumes
 ranges depends on that interface, so the scripted
-:class:`~rl_navigation.hardware.fake_range_finder.FakeRangeFinder` can stand in for it. The driver
+:class:`~rl_hardware.fake_range_finder.FakeRangeFinder` can stand in for it. The driver
 itself runs unchanged on the fake chip with the simulated module
-(:mod:`~rl_navigation.hardware.fake_gpio`, :mod:`~rl_navigation.hardware.hcsr04_device`) and on a real
+(:mod:`~rl_hardware.fake_gpio`, :mod:`~rl_hardware.hcsr04_device`) and on a real
 GPIO backend: swapping one for the other is passing another chip and clock. It requests its trigger and
 echo lines once, holds them across measurements, and releases them in :meth:`HcSr04.close` (or on
 leaving a ``with`` block, also after an exception). It refuses a clock from another domain than the
@@ -29,7 +29,7 @@ One ping (:meth:`HcSr04.measure` takes ``median_of`` of them):
    may not be this ping's.
 7. The range is ``scale * c(T, RH) * width / 2 + offset_m``, with ``c`` from
    :func:`~rl_navigation.sim.ultrasound.speed_of_sound`, never the datasheet's 340 m/s or "us / 58",
-   which disagree by 1.4 %; :func:`~rl_navigation.hardware.range_finder.classify` turns it into a
+   which disagree by 1.4 %; :func:`~rl_hardware.range_finder.classify` turns it into a
    reading (the module's own 38 ms timeout gives 6.5 m, so ``NO_ECHO``).
 
 **The reading is the simulator's contract**: ``max_range`` for every status but ``OK`` and
@@ -49,8 +49,8 @@ import math
 from dataclasses import dataclass
 from typing import Self
 
-from rl_navigation.hardware.gpio import Clock, Edge, EdgeEvent, GpioChip, GpioError
-from rl_navigation.hardware.range_finder import Reading, Status, classify
+from rl_hardware.gpio import Clock, Edge, EdgeEvent, GpioChip, GpioError
+from rl_hardware.range_finder import Reading, Status, classify
 from rl_navigation.sim.sensors import hc_sr04
 from rl_navigation.sim.ultrasound import speed_of_sound
 
@@ -158,7 +158,7 @@ class HcSr04Settings:
 
 
 class HcSr04:
-    """One HC-SR04 on a GPIO chip; a :class:`~rl_navigation.hardware.range_finder.RangeFinder`.
+    """One HC-SR04 on a GPIO chip; a :class:`~rl_hardware.range_finder.RangeFinder`.
 
     Args:
         chip: The chip its lines are on.

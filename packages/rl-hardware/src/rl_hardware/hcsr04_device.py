@@ -1,4 +1,4 @@
-"""An HC-SR04 module simulated at its pins, on a :class:`~rl_navigation.hardware.fake_gpio.FakeChip`.
+"""An HC-SR04 module simulated at its pins, on a :class:`~rl_hardware.fake_gpio.FakeChip`.
 
 The device listens to writes on its trigger line and drives its echo line, as the module does:
 
@@ -30,7 +30,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
-from rl_navigation.hardware.fake_gpio import FakeChip
+from rl_hardware.fake_gpio import FakeChip
 from rl_navigation.sim.echoes import ping
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL, TransducerModel, speed_of_sound

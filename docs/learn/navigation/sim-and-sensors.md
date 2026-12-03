@@ -86,7 +86,7 @@ within range" and a reading clipped at `min_range` are all unusable, and NaN is 
 (`rl_navigation.sim.ultrasound` and `rl_navigation.sim.echoes`) shows how a real sonar differs, and it is what a driver
 and a calibration are tested against before a sensor is wired (CHANGELOG.md, 2026-11-30). It is not used by
 `hc_sr04()` or any environment; the opt-in sensor below and the simulated module read it. A simulated module at its
-pins, `rl_navigation.hardware.hcsr04_device.HcSr04Device`, puts that model behind the same trigger and echo lines a
+pins, `rl_hardware.hcsr04_device.HcSr04Device`, puts that model behind the same trigger and echo lines a
 driver sees (see below).
 
 - *Timing.* The module reports the echo's round trip, so range is `c t / 2` with the speed of sound `c` from the air's
@@ -142,7 +142,7 @@ uniform draw becomes the echo's amplitude jitter, so a reading is lost when its 
 modes' losses are coupled. The true ranges `read` returns stay the cone's, the measurement model the estimators assume.
 
 **The module at its pins.** A driver does not call the model; it pulses a trigger line and times an echo line. The
-package `rl_navigation.hardware` lets that code run, and be tested, with no board attached. `gpio` defines what a
+package `rl_hardware` lets that code run, and be tested, with no board attached. `gpio` defines what a
 driver is written against: a chip that hands out output and input lines, edge events with a timestamp in one clock
 domain, and `read_edges(timeout_ns)`, which returns the batch of edges seen. `fake_gpio` implements it on a virtual
 clock that never sleeps, with a bounded edge queue that can overflow and a timestamp model that adds the kernel's or a
@@ -152,10 +152,11 @@ the round trip `2 r / c` and lowers it, or lowers it at a timeout when nothing a
 high until `reset()`. The range comes from a fixed `ScriptedEcho` for a unit test, or from `EchoScene`, which runs
 `rl_navigation.sim.echoes.ping` in an arena from the sensor's pose at the moment the trigger falls. The echo latency
 and the timeout are placeholders, and so are the timestamp models' jitter values. The dependency runs one way, from
-`hardware` to `sim`, and nothing the simulator, estimators or planner import depends on it.
+`rl_hardware` to `rl_navigation.sim`, and nothing the simulator, estimators or planner import depends on it
+(`rl-hardware` is a distribution of its own, which requires `rl-navigation`).
 
 **The interface and its fake.** Code that uses ranges to navigate (a control loop, a mapper) takes a
-`rl_navigation.hardware.range_finder.RangeFinder`: `min_range`, `max_range`, `measure()`, which returns a `Reading`,
+`rl_hardware.range_finder.RangeFinder`: `min_range`, `max_range`, `measure()`, which returns a `Reading`,
 and `close()`. `range_finder` also holds `Reading`, `Status` and `classify`, the one rule that turns a range into a
 reading, so every implementation follows the same contract. `FakeRangeFinder` (`fake_range_finder`) reads a script of
 ranges (`None` or `inf` for no echo) through `classify`, so a consumer can be tested with no chip and no simulated
@@ -165,7 +166,7 @@ real backend. Both modules use the standard library only. A calibration is not a
 ping's echo width and the driver's air and calibration settings, so it logs from the driver itself (see
 "Calibrating" below).
 
-**How the driver reads the module.** `rl_navigation.hardware.hcsr04.HcSr04` is the driver for one module and a
+**How the driver reads the module.** `rl_hardware.hcsr04.HcSr04` is the driver for one module and a
 `RangeFinder`, written against `gpio` only, so the same code runs on the fake chip and on a real backend. It requests
 the trigger and echo lines once, holds them across measurements and releases them on `close()` or on leaving a `with`
 block. A ping goes as in the diagram: the driver waits out the 60 ms the datasheet asks for between measurements,
@@ -217,10 +218,10 @@ deadlines by the edges' timestamps and always reads the edges queued, so a late 
 lost reports the most serious lost status (`STUCK`, `OVERFLOW`, `NO_RESPONSE`, `BUSY`, then `NO_ECHO`)
 (CHANGELOG.md, 2026-11-30).
 
-**Calibrating.** `rl_navigation.hardware.calibration` is a desk tool, not imported by the package. `log_pings`
+**Calibrating.** `rl_hardware.calibration` is a desk tool, not imported by the package. `log_pings`
 takes one row per ping from an `HcSr04` (raw pings only: it refuses a driver set to take a median, scale or offset),
 and `write_log` writes the rows as a CSV: the measured true distance, the target's incidence angle, the air's
-temperature and humidity, the echo's width and the status. Then `python -m rl_navigation.hardware.calibration --log
+temperature and humidity, the echo's width and the status. Then `python -m rl_hardware.calibration --log
 pings.csv --report calibration.md` fits the rows at normal incidence, with each range recomputed from its width and air
 so the driver's settings do not matter. It fits the dropout (the share of `NO_ECHO`, per distance and pooled, with a
 Wilson interval; faults such as `NO_RESPONSE` or `STUCK` are counted apart), the scale and offset of `measured = scale *

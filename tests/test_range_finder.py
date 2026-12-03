@@ -1,4 +1,4 @@
-"""rl_navigation.hardware.range_finder: the interface a range sensor's users depend on, its reading
+"""rl_hardware.range_finder: the interface a range sensor's users depend on, its reading
 contract, and the scripted fake that stands in for a real sensor."""
 
 import math
@@ -6,11 +6,11 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.fake_gpio import FakeChip, VirtualClock
-from rl_navigation.hardware.fake_range_finder import FakeRangeFinder
-from rl_navigation.hardware.hcsr04 import HcSr04, HcSr04Settings
-from rl_navigation.hardware.hcsr04_device import HcSr04Device, ScriptedEcho
-from rl_navigation.hardware.range_finder import RangeFinder, Reading, Status, classify
+from rl_hardware.fake_gpio import FakeChip, VirtualClock
+from rl_hardware.fake_range_finder import FakeRangeFinder
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.hcsr04_device import HcSr04Device, ScriptedEcho
+from rl_hardware.range_finder import RangeFinder, Reading, Status, classify
 from rl_navigation.sim.sensors import hc_sr04, usable_readings
 
 LIMITS = hc_sr04()

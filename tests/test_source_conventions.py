@@ -205,22 +205,23 @@ def test_environment_packages_do_not_import_the_agents_package():
 
 
 NAVIGATION_SRC = REPO_ROOT / "packages" / "rl-navigation" / "src" / "rl_navigation"
+HARDWARE_SRC = REPO_ROOT / "packages" / "rl-hardware" / "src" / "rl_hardware"
 # The hardware interfaces (GPIO, range finder) and their fakes depend on nothing of rl_navigation, so
 # they move to a distribution of their own by a rename (ARCHITECTURE.md, the move trigger).
 PORTABLE_HARDWARE_MODULES = ("gpio.py", "fake_gpio.py", "range_finder.py", "fake_range_finder.py")
 PORTABLE_HARDWARE_IMPORTS = tuple(
-    f"rl_navigation.hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
+    f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
 )
 
 
 def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_library_and_each_other():
-    files = [NAVIGATION_SRC / "hardware" / name for name in PORTABLE_HARDWARE_MODULES]
+    files = [HARDWARE_SRC / name for name in PORTABLE_HARDWARE_MODULES]
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
         for path in files
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
         if module.split(".")[0] not in sys.stdlib_module_names
-        and module.split(".")[:3] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
+        and module.split(".")[:2] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
     ]
     assert offenders == [], (
         f"{', '.join(PORTABLE_HARDWARE_MODULES)} may import the standard library and each other "
@@ -229,8 +230,8 @@ def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_librar
 
 
 def test_the_library_below_hardware_does_not_import_it():
-    """The simulator, estimation, mapping, SLAM and planning run without any device code; hardware
-    builds on them, never the reverse."""
+    """The simulator, estimation, mapping, SLAM and planning run without any device code; rl-hardware
+    builds on rl-navigation, never the reverse."""
     files = [
         path
         for package in ("sim", "estimation", "mapping", "slam", "planning")
@@ -240,10 +241,10 @@ def test_the_library_below_hardware_does_not_import_it():
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
         for path in files
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
-        if module.startswith("rl_navigation.hardware")
+        if module.startswith("rl_hardware")
     ]
     assert files, "The scan found no navigation modules to check."
-    assert offenders == [], f"Only code above rl_navigation.hardware may import it: {offenders}"
+    assert offenders == [], f"Only code above rl_hardware may import it: {offenders}"
 
 
 def test_resolved_imports_see_every_way_of_naming_the_agents_package():
