@@ -4,7 +4,7 @@
 only when a caller waits: :meth:`VirtualClock.sleep_ns`, or :meth:`FakeInputLine.read_edges`, which
 runs the clock to the next queued edge or to its timeout, whichever comes first.
 
-:class:`FakeChip` implements :class:`~rl_navigation.hardware.gpio.GpioChip` on that clock. It
+:class:`FakeChip` implements :class:`~rl_hardware.gpio.GpioChip` on that clock. It
 records every write with its virtual time (:attr:`FakeChip.writes`) and every request
 (:attr:`FakeChip.requested`), tells listeners about writes (:meth:`FakeChip.listen`), and lets a
 simulated device set an input's level (:meth:`FakeChip.drive`), which queues an edge on a line
@@ -21,7 +21,7 @@ go backwards (each is at least the one before), as the kernel stamps a line's ev
 they happen; a late stamp is also when the edge becomes readable, so edges are read in order and a
 read never returns an event stamped after the clock's now.
 
-Standard library only, and nothing of ``rl_navigation``, as :mod:`~rl_navigation.hardware.gpio`.
+Standard library only, and nothing of ``rl_navigation``, as :mod:`~rl_hardware.gpio`.
 """
 
 import heapq
@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol, Self
 
-from rl_navigation.hardware.gpio import Edge, EdgeEvent, GpioError, LineBusyError
+from rl_hardware.gpio import Edge, EdgeEvent, GpioError, LineBusyError
 
 # The v1 uAPI's per-line kernel event FIFO, 16 events (Linux drivers/gpio/gpiolib-cdev.c; v2's
 # default buffer is 16 per line of a request, shared by the request). To confirm on the target kernel.
@@ -54,7 +54,7 @@ class Draws(Protocol):
 class VirtualClock:
     """Virtual time in nanoseconds, with actions scheduled on it.
 
-    Implements :class:`~rl_navigation.hardware.gpio.Clock`. Each instance is its own clock domain.
+    Implements :class:`~rl_hardware.gpio.Clock`. Each instance is its own clock domain.
 
     Args:
         start_ns: The time it starts at.
@@ -185,7 +185,7 @@ class Write(NamedTuple):
 
 
 class FakeOutputLine:
-    """An output line held on a :class:`FakeChip`; see :class:`~rl_navigation.hardware.gpio.OutputLine`."""
+    """An output line held on a :class:`FakeChip`; see :class:`~rl_hardware.gpio.OutputLine`."""
 
     def __init__(self, chip: "FakeChip", offset: int) -> None:
         self._chip = chip
@@ -208,7 +208,7 @@ class FakeOutputLine:
 
 
 class FakeInputLine:
-    """An input line held on a :class:`FakeChip`; see :class:`~rl_navigation.hardware.gpio.InputLine`."""
+    """An input line held on a :class:`FakeChip`; see :class:`~rl_hardware.gpio.InputLine`."""
 
     def __init__(self, chip: "FakeChip", offset: int, edges: frozenset[Edge]) -> None:
         self._chip = chip
@@ -288,7 +288,7 @@ class FakeInputLine:
 
 class FakeChip:
     """A fake GPIO chip on a :class:`VirtualClock`; implements
-    :class:`~rl_navigation.hardware.gpio.GpioChip`.
+    :class:`~rl_hardware.gpio.GpioChip`.
 
     Args:
         clock: The virtual clock its edges are stamped on.

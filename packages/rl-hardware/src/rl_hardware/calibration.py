@@ -1,17 +1,17 @@
 """Calibrating an HC-SR04 from a log of pings at measured distances: its scale and offset, its range noise
 and its dropout, each with a 95 % interval and the number of readings behind it.
 
-A desk tool that :mod:`rl_navigation.hardware` does not import. Run it on a log::
+A desk tool that :mod:`rl_hardware` does not import. Run it on a log::
 
-    python -m rl_navigation.hardware.calibration --log pings.csv --report calibration.md
+    python -m rl_hardware.calibration --log pings.csv --report calibration.md
 
 **The log** has one row per ping (:data:`LOG_FIELDS`): the measured ``true_distance_m`` to a flat target,
 its ``incidence_deg`` (0 for the fit; other rows are set aside), the air's ``temperature_c`` and
 ``relative_humidity`` (50 when the column is missing), the echo's ``width_ns`` (empty when there was none)
 and the reading's ``status``. :func:`log_pings` takes such rows from an
-:class:`~rl_navigation.hardware.hcsr04.HcSr04`, on the fake chip with the simulated module or on a real
+:class:`~rl_hardware.hcsr04.HcSr04`, on the fake chip with the simulated module or on a real
 backend, and :func:`write_log` writes them; a calibration takes the driver itself, not a
-:class:`~rl_navigation.hardware.range_finder.RangeFinder`, since it needs each ping's width and air.
+:class:`~rl_hardware.range_finder.RangeFinder`, since it needs each ping's width and air.
 
 **The fits**, from the rows at normal incidence. Each range is recomputed from its width and air,
 ``c(T, RH) width / 2``, so the fit does not depend on the driver's settings.
@@ -51,8 +51,8 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from rl_navigation.hardware.hcsr04 import HcSr04
-from rl_navigation.hardware.range_finder import Status
+from rl_hardware.hcsr04 import HcSr04
+from rl_hardware.range_finder import Status
 from rl_navigation.sim.ultrasound import speed_of_sound
 from rl_navigation.stats import chi2_quantile, t_quantile, wilson_interval
 

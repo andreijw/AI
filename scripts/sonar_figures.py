@@ -24,11 +24,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 from PIL import Image
 
-from rl_navigation.hardware.calibration import Calibration, LogRow, calibrate, log_pings
-from rl_navigation.hardware.fake_gpio import FakeChip, VirtualClock
-from rl_navigation.hardware.hcsr04 import HcSr04, HcSr04Settings
-from rl_navigation.hardware.hcsr04_device import HcSr04Device, ScriptedEcho, round_trip_ns
-from rl_navigation.hardware.range_finder import Reading, Status
+from rl_hardware.calibration import Calibration, LogRow, calibrate, log_pings
+from rl_hardware.fake_gpio import FakeChip, VirtualClock
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.hcsr04_device import HcSr04Device, ScriptedEcho, round_trip_ns
+from rl_hardware.range_finder import Reading, Status
 from rl_navigation.sim.echoes import Echo, EchoKind, echoes, ping
 from rl_navigation.sim.geometry import Arena, cast_rays
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL, piston_directivity, speed_of_sound

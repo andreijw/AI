@@ -88,7 +88,7 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
 
 ## Quick start
 
-Requirements: Python 3.12. The setup scripts install the three distributions under `packages/` in editable mode
+Requirements: Python 3.12. The setup scripts install the four distributions under `packages/` in editable mode
 with the dev tools (`requirements-dev.txt`) and the extras: `video` and `onnx` (`rl-core`), `torch` with the gpu
 profile, and `box2d` (`rl-challenges`) except on Windows.
 
@@ -129,13 +129,14 @@ pytest -q                                                                       
 
 ## Using the libraries elsewhere
 
-The code is three distributions, released on GitHub (not PyPI) from tags `<dist>-v<version>`
+The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-v<version>`
 ([docs/releasing.md](docs/releasing.md)):
 
 | Distribution | What it is | Needs |
 | :--- | :--- | :--- |
 | `rl-core` | the framework: agents, trainer, challenge interface, export | Gymnasium, NumPy, PyYAML (Matplotlib as the extra `plot`) |
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
+| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration | `rl-navigation` (NumPy) |
 | `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another

@@ -1,6 +1,6 @@
 # Releasing a Distribution
 
-The repository holds three distributions under `packages/`: `rl-core`, `rl-navigation` and `rl-challenges`
+The repository holds four distributions under `packages/`: `rl-core`, `rl-navigation`, `rl-hardware` and `rl-challenges`
 ([ARCHITECTURE.md, Distributions](../ARCHITECTURE.md#distributions)). Each has its own version, SemVer 0.x from 0.1.0
 (in 0.x a minor version may break the API), and its own `CHANGELOG.md`. A release is a GitHub Release made from a
 pushed tag; nothing goes to PyPI.
@@ -70,10 +70,12 @@ anyone could publish one. Upgrade by installing the new release's URL instead.
    tag's signature: the tag ruleset below limits who can push one.
 
 **Order.** The first releases: tag `rl-core-v0.1.0` and publish its draft, then tag `rl-navigation-v0.1.0` and
-`rl-challenges-v0.1.0`. `check` refuses a distribution while anything it requires, its extras included, "has no tag"
-(so rl-navigation, whose `challenge` extra requires rl-core, waits for rl-core's tag), and a run downloads the
-*published* releases of what a plain install requires, which the workflow's read-only token cannot see while they
-are drafts: rl-challenges' run stops with "has no published release" until rl-core's draft is published.
+`rl-challenges-v0.1.0`; `rl-hardware` (new, 0.1.0 unreleased) is tagged after `rl-navigation`, whose wheel it
+requires. `check` refuses a distribution while anything it requires, its extras included, "has no tag" (so
+rl-navigation, whose `challenge` extra requires rl-core, waits for rl-core's tag, and rl-hardware waits for
+rl-navigation's), and a run downloads the *published* releases of what a plain install requires, which the
+workflow's read-only token cannot see while they are drafts: rl-challenges' run stops with "has no published
+release" until rl-core's draft is published.
 
 A prerelease (`rl-core-v0.2.0rc1` or `.dev1`, PEP 440) is marked as one. The `Packages` CI job runs the same smoke test
 on every pull request, with the wheels built from that pull request, and the robot-side tests on NumPy 1.26 (ROS 2

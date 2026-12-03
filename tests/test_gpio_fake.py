@@ -1,10 +1,10 @@
-"""rl_navigation.hardware.fake_gpio: the virtual clock and the fake GPIO chip a driver is tested on."""
+"""rl_hardware.fake_gpio: the virtual clock and the fake GPIO chip a driver is tested on."""
 
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.fake_gpio import FakeChip, TimestampModel, VirtualClock, Write
-from rl_navigation.hardware.gpio import (
+from rl_hardware.fake_gpio import FakeChip, TimestampModel, VirtualClock, Write
+from rl_hardware.gpio import (
     Clock,
     Edge,
     EdgeEvent,

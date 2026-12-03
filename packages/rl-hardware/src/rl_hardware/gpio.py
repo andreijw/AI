@@ -1,7 +1,7 @@
 """A small GPIO interface: lines on a chip, held from request until release, with timestamped edges.
 
 A driver talks to these protocols only, so it runs unchanged on the fake backend
-(:mod:`rl_navigation.hardware.fake_gpio`) and on a real one. Standard library only, and nothing of
+(:mod:`rl_hardware.fake_gpio`) and on a real one. Standard library only, and nothing of
 ``rl_navigation``, so the module can move to a distribution of its own by a rename.
 
 **One clock domain.** A chip's edge timestamps and its :class:`Clock` count on the same clock, named
