@@ -75,6 +75,16 @@ Acrobot-v1) and
   - Tests: `tests/test_frozen_map_evaluation.py`; start tests in `tests/test_likelihood_field.py` and
     `tests/test_mcl_measurement_seam.py`.
 
+### Changed
+
+- **The hardware package is its own distribution, `rl-hardware`** (`refactor/rl-hardware-distribution`; PR 0 of "GPIO
+  pins and LED lights"). `rl_navigation.hardware`'s eight modules moved, with their history, to `rl_hardware` in
+  `packages/rl-hardware` (0.1.0, unreleased), as ARCHITECTURE.md's move trigger asked once the GPIO item would add LEDs
+  and a binding extra. `rl-hardware` depends on `rl-navigation` (the sonar's simulated module and calibration import
+  `sim` and `stats`), and nothing in `rl-navigation` imports it. No behaviour changes: imports read `rl_hardware.*`
+  instead of `rl_navigation.hardware.*`, and no release contained the old path. `rl-hardware` is tagged after
+  `rl-navigation`, whose wheel it requires (`docs/releasing.md`).
+
 ## 2026-12-02
 
 ### Added

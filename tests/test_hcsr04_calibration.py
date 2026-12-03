@@ -1,4 +1,4 @@
-"""rl_navigation.hardware.calibration: fitting an HC-SR04's scale, offset, noise and dropout from a log of
+"""rl_hardware.calibration: fitting an HC-SR04's scale, offset, noise and dropout from a log of
 pings at measured distances, with 95 % intervals, on logs the simulated module and the real driver write."""
 
 import math
@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.calibration import (
+from rl_hardware.calibration import (
     LogRow,
     calibrate,
     log_pings,
@@ -15,10 +15,10 @@ from rl_navigation.hardware.calibration import (
     render_report,
     write_log,
 )
-from rl_navigation.hardware.fake_gpio import FakeChip, VirtualClock
-from rl_navigation.hardware.hcsr04 import HcSr04, HcSr04Settings
-from rl_navigation.hardware.hcsr04_device import HcSr04Device, round_trip_ns
-from rl_navigation.hardware.range_finder import Status
+from rl_hardware.fake_gpio import FakeChip, VirtualClock
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.hcsr04_device import HcSr04Device, round_trip_ns
+from rl_hardware.range_finder import Status
 from rl_navigation.sim.ultrasound import speed_of_sound
 from rl_navigation.stats import chi2_quantile, t_quantile
 

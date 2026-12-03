@@ -328,17 +328,20 @@ come first, since the sonar, the lights and the motors all run through them, and
 others; the HC-SR04's model, driver and calibration are built in simulation before the sonar is wired. Shared by all of
 them:
 
-- **Placement** (the architect review of the HC-SR04 plan, approved 2026-11-30): a `rl_navigation.hardware` package,
-  whose GPIO interface and fake backend import nothing from `rl_navigation`, so that moving it to its own distribution
-  later is a rename. Like `rl_navigation.sim`, the modules import neither Gymnasium nor `rl_core`, so the robot can
-  import them without the trainer.
+- **Placement**: the `rl-hardware` distribution (package `rl_hardware`; moved out of `rl_navigation.hardware` on
+  2026-12-03, when ARCHITECTURE.md's move trigger fired with the GPIO item). It depends on `rl-navigation` for the
+  sonar's simulated module and calibration, never the reverse. Its GPIO interface and fake backend import the standard
+  library only, and no module imports Gymnasium or `rl_core`, so the robot can import them without the trainer.
 - **Every driver sits behind a small interface with a fake backend**, so the tests and CI run without the board,
   and code written against the fake runs unchanged on the Jetson. Tests that need the real board are marked and
   skip elsewhere, as the `needs_*` marks do (`tests/helpers.py`), with a `TESTING.md` row each for the maintainer.
 - **New dependencies are the maintainer's decision** when each item is planned (CLAUDE.md), and so is any wiring or
   part to buy.
 
-- [ ] **GPIO pins and LED lights**
+- [~] **GPIO pins and LED lights** (picked 2026-12-03)
+  - **Progress**: four stacked PRs (the maintainer's approval of the plan, 2026-12-03): PR 0 moves the hardware
+    package into `rl-hardware` (CHANGELOG.md, 2026-12-03); next PR 1, the pin map and a `gpiod` backend (`gpiod>=2.6`
+    as `rl-hardware`'s `gpio` extra), then PR 2, the LED layer. Brightness is split off into "LED brightness (PWM)".
   - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output, read
     and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on, off, blink
     patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and `/dev/gpiochip1`, the
@@ -355,6 +358,15 @@ them:
   - **Techniques**: embedded Linux GPIO (the character device that replaced sysfs), pin multiplexing, current
     limits and resistors for LEDs, cleaning up hardware state safely.
   - **Out of scope**: addressable RGB strips (NeoPixels need their own timing or SPI; a follow-up if wanted).
+
+- [ ] **LED brightness (PWM)** (split from "GPIO pins and LED lights", the maintainer's decision, 2026-12-03; after it)
+  - **Description**: an LED's brightness through the header's PWM pins (15, 32 and 33 on this board, `3280000.pwm`,
+    `32e0000.pwm` and `32c0000.pwm` under `/sys/class/pwm`): a `PwmChannel` interface with a fake, a sysfs backend
+    that finds the chip by device name, and `PwmLed` with brightness 0 to 1.
+  - **Blocked on** the pinmux: the pins are probably still in their GPIO function, and switching them (`jetson-io`,
+    then a reboot) is the maintainer's step.
+  - **Acceptance criteria**: the fake records every configure, enable and release; on the robot, brightness rises
+    visibly from 0.1 to 1.0 (a `TESTING.md` row); the channel is disabled and unexported on exit.
 
 - [ ] **Sonar sensor library (HC-SR04)**
   - **Description**: the on-hardware half of the HC-SR04 work. The physical model, the GPIO interface, the fake

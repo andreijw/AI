@@ -59,7 +59,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 
 ## Distributions
 
-The code ships as three distributions under `packages/`, each with its own `pyproject.toml`, version and `CHANGELOG.md`;
+The code ships as four distributions under `packages/`, each with its own `pyproject.toml`, version and `CHANGELOG.md`;
 import names are the same as before the split (2026-11-11). Solid arrows are requirements, dotted ones the
 `rl_core.challenges` entry points that `discover_challenges()` loads (and one import within a distribution). The scripts
 at the repository root (`train.py`, `record.py`, `export.py`, `robustness.py`, `benchmark.py`) and `configs/` are in no
@@ -75,6 +75,9 @@ flowchart LR
         NavGym["rl_navigation.gym_env (extra gym)"]
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
+    subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
+        HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration"]
+    end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
     end
@@ -82,6 +85,7 @@ flowchart LR
     Scripts["train.py, record.py, export.py, robustness.py, benchmark.py"]
 
     NavLib --> NumPy["numpy"]
+    HwLib --> NavLib
     NavGym --> NavLib
     NavGym --> Gymnasium["gymnasium"]
     NavChallenge -. imports .-> NavGym
@@ -100,7 +104,8 @@ flowchart LR
     RlCore -. entry points .-> Game
 ```
 
-A robot imports `rl-navigation` alone and gets NumPy only. A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops
+A robot imports `rl-navigation` alone and gets NumPy only; `rl-hardware` requires `rl-navigation` (never the reverse),
+and adds the robot's parts. A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops
 before 0.2): in 0.x a minor version may break, and `~=0.1` would admit it. Releases and the order of
 tags are in [docs/releasing.md](docs/releasing.md).
 
@@ -221,8 +226,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (turned into encoder readings with `WheelOdometry` noise from the episode's seed). `PlannerRow.map_source` alone
      names a row's controller (`CONTROLLER_FACTORIES`); `play` ends an episode when the controller halts and scores its
      estimate against the true pose.
-   - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
-     against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
+   - `rl_hardware` (the distribution `rl-hardware`, which requires `rl-navigation`) is the robot's side of the sensors:
+     code that talks to pins, run against a fake chip before any wire is connected. `gpio` holds the protocols a
+     driver is written against (`Clock`,
      `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
      lines held from request until `release()` or the chip's `close()`, and `read_edges(timeout_ns)` returning a batch,
      which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test double: `VirtualClock` (virtual nanoseconds, no
@@ -235,7 +241,7 @@ tags are in [docs/releasing.md](docs/releasing.md).
      at or below, `max_range` and `NO_ECHO` at or beyond). `fake_range_finder` is `FakeRangeFinder`, a scripted
      `RangeFinder` (`None` or `inf` for no echo) for testing consumers with no chip. `hcsr04` is the driver for one
      module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written against `gpio` only. `calibration` is a desk tool
-     that nothing imports (`hardware/__init__` does not): it fits a log of pings at measured distances (taken by
+     that nothing imports (`rl_hardware/__init__` does not): it fits a log of pings at measured distances (taken by
      `log_pings` from an `HcSr04` and written by `write_log`) for dropout, scale and offset, and range noise, each with
      a 95 % interval, and suggests values for `HcSr04Settings` and `hc_sr04()` without editing them. It takes the
      driver, not a `RangeFinder`, since it needs each ping's width and air. Swapping works at two levels: code that
@@ -243,14 +249,16 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `GpioChip` and its clock, so the fake chip with the simulated module or a real backend stands in. The driver judges
      deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the kernel
      (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
-     standard library and each other only, so they can move to their own distribution by a rename; `hcsr04_device`
-     imports NumPy and `rl_navigation.sim`, and `hcsr04` imports `sim` (for `hc_sr04()`'s limits and `speed_of_sound`);
-     `calibration` imports `hcsr04`, `sim` and `rl_navigation.stats`. The dependency runs one way: `hardware` imports
-     `sim`, and `sim`, `estimation`, `mapping`, `slam` and `planning` never import `hardware`
-     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing in the package uses it yet. **Move
-     trigger:** `hardware` leaves `rl-navigation` for its own distribution when its first module that is not a range
-     sensor lands (LEDs, motors, voice), or when its first binding extra (`gpio`) would otherwise be an extra of
-     `rl-navigation`.
+     standard library and each other only, so the code beyond them (LEDs, a GPIO backend) needs no NumPy;
+     `hcsr04_device` imports NumPy and `rl_navigation.sim`, and `hcsr04` imports `sim` (for `hc_sr04()`'s limits and
+     `speed_of_sound`); `calibration` imports `hcsr04`, `sim` and `rl_navigation.stats`. The dependency runs one
+     way: `rl_hardware` imports `rl_navigation.sim` and `rl_navigation.stats`, and nothing in `rl_navigation`
+     imports `rl_hardware`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet. **Moved out of
+     `rl-navigation` (before any release; the maintainer, 2026-12-03):** the move trigger (its first module that is
+     not a range sensor, or its first binding extra, `gpio`) was met by the planned LEDs and GPIO backend, so
+     `hardware` is the distribution `rl-hardware` and every module moved with it, so that its dependency on `sim` and
+     `stats` points the one way.
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.
@@ -351,7 +359,10 @@ flowchart TD
         NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap (NumPy + sim + mapping)"]
         NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
-        NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
+    end
+
+    subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

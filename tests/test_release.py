@@ -261,6 +261,7 @@ IMPORT_DISTS = {
     "yaml": "pyyaml",
     "matplotlib": "matplotlib",
     "rl_core": "rl-core",
+    "rl_navigation": "rl-navigation",
 }
 
 

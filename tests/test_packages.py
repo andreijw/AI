@@ -41,9 +41,9 @@ def _in_tree_version(dist):
     raise AssertionError(f"{path} does not set {name}")
 
 
-def test_the_three_distributions_are_found():
+def test_the_four_distributions_are_found():
     """A new distribution adds its name here, so a folder missing its pyproject.toml is noticed."""
-    assert DISTS == ["rl-challenges", "rl-core", "rl-navigation"]
+    assert DISTS == ["rl-challenges", "rl-core", "rl-hardware", "rl-navigation"]
 
 
 @pytest.mark.parametrize("dist", DISTS)
@@ -132,6 +132,7 @@ IMPORT_DISTS = {
     "onnx": "onnx",
     "onnxruntime": "onnxruntime",
     "rl_core": "rl-core",
+    "rl_navigation": "rl-navigation",
     "torch": "torch",
     "yaml": "pyyaml",
 }

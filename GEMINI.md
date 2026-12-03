@@ -97,15 +97,17 @@ To optimize token usage and context window limits:
     `paint_points`, `paint_path` and `paint_pose`), `ultrasound.py` (the physics of an ultrasonic burst:
     speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`) and `echoes.py` (specular echoes
     and `ping`, read by `hc_sr04_physical`).
-  * `rl_navigation/hardware/`: code against a robot's pins, tested on a fake chip (`gpio`, `fake_gpio`,
+  * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
+    of `rl_navigation.hardware` before any release): code against a robot's pins, tested on a fake chip (`gpio`,
+    `fake_gpio`,
     `range_finder` and `fake_range_finder` are standard library only; the device and driver also use `sim`, the
-    device NumPy; nothing in `sim`, `estimation`, `mapping`, `slam` or `planning` imports it): `gpio.py` (the
+    device NumPy; nothing in `rl_navigation` imports it): `gpio.py` (the
     protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
     `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`) and
     `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`) and
-    `calibration.py` (a desk tool, run with `python -m rl_navigation.hardware.calibration`, that fits a log of
+    `calibration.py` (a desk tool, run with `python -m rl_hardware.calibration`, that fits a log of
     pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
@@ -242,7 +244,7 @@ Run these commands in the root workspace directory:
 # (--profile gpu adds PyTorch)
 ./setup.sh
 
-# Any OS, from the repository root inside an activated venv: the three distributions under packages/,
+# Any OS, from the repository root inside an activated venv: the four distributions under packages/,
 # editable, and the dev tools (LunarLander's and BipedalWalker's Box2D needs the extra steps in docs/usage.md,
 # LunarLander (Box2D))
 pip install -r requirements-dev.txt -c requirements-lock.txt
