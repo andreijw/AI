@@ -125,6 +125,7 @@ def test_no_tracked_file_is_left_under_src():
 # Import name -> distribution name, for every third-party import under packages/. A new import
 # fails test_every_import_is_a_declared_requirement until it is listed here and declared.
 IMPORT_DISTS = {
+    "gpiod": "gpiod",
     "gymnasium": "gymnasium",
     "imageio_ffmpeg": "imageio-ffmpeg",
     "matplotlib": "matplotlib",

@@ -27,6 +27,14 @@ dependencies = [
     "numpy>=1.26",
 ]
 
+[project.optional-dependencies]
+# rl_hardware.linux_gpio: the GPIO chip of a Linux board through libgpiod 2.x (the kernel's v2 character
+# device), with edges stamped in the kernel. Linux only; a prebuilt wheel exists for aarch64 and x86-64.
+# 2.6 is the version probed on the Jetson Orin Nano (kernel 6.8), and the oldest tested.
+gpio = [
+    "gpiod>=2.6",
+]
+
 [project.urls]
 Homepage = "https://github.com/andreijw/AI"
 Repository = "https://github.com/andreijw/AI"

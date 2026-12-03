@@ -8,6 +8,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_hardware.pin_map` (`Pin`, `PinMap`, `PinError`): a header's pins looked up by header pin, board name or
+  kernel name, with what a non-GPIO pin is; `rl_hardware.orin_nano_pins`: the Jetson Orin Nano's 22 GPIO pins and 18
+  others as data (from Jetson.GPIO 2.1.13, checked against `gpioinfo` on the robot), `check_board()`, which refuses
+  any other board.
+- `rl_hardware.linux_gpio`: `GpiodChip`, a `GpioChip` over libgpiod 2.x with edges stamped in the kernel on
+  `CLOCK_MONOTONIC`; `MonotonicClock`; `open_chip(label)`; `exit_on_signals()`, which turns SIGTERM and SIGHUP into
+  `SystemExit` so a `with` block releases its lines. A line is given back as an input before it is released, every
+  line is released on close, on an exception and at exit, and a line another holder has raises `LineBusyError`.
+  `gpiod` is imported only when a chip is opened. New extra `gpio` (`gpiod>=2.6`).
+- `python -m rl_hardware.gpio_cli list`: the header's pins and what holds them, read-only (it requests no line).
 - A new distribution, `rl-hardware`, with `rl_hardware` moved out of `rl-navigation`'s unreleased
   `rl_navigation.hardware` as it was (a move, no behaviour change; ARCHITECTURE.md's move trigger). It requires
   `rl-navigation` (for `rl_navigation.sim` and `rl_navigation.stats`), and `rl-navigation` does not import it. Not

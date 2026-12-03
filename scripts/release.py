@@ -73,7 +73,10 @@ FOOTPRINT: dict[str, frozenset[str]] = {
 }
 
 #: Distributions a plain install must not contain: an extra's, which no base requirement may pull in.
-NOT_INSTALLED: dict[str, tuple[str, ...]] = {"rl-core": ("matplotlib",)}
+NOT_INSTALLED: dict[str, tuple[str, ...]] = {
+    "rl-core": ("matplotlib",),
+    "rl-hardware": ("gpiod",),
+}
 
 
 class ReleaseError(Exception):
