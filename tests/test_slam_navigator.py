@@ -345,3 +345,18 @@ def test_a_lidar_that_reads_no_echo_halts_the_real_loop_without_moving():
     assert commands == [STOP] * 5
     assert loop.halted and loop.navigator.plans == 0
     assert not loop.slam.grid.observed.any(), "no scan was mapped"
+
+
+def test_the_builder_crops_the_planner_to_a_given_box_of_whole_cells():
+    loop = SlamNavigator.build(
+        lidar(36),
+        WheelOdometry(),
+        START,
+        GOAL,
+        PARAMS,
+        FOLLOWER,
+        (5.0, 5.0),
+        planning_box=(-0.25, -0.1, 5.2, 5.05),
+    )
+    assert loop.world_map.origin == pytest.approx((-0.25, -0.1))
+    assert loop.world_map.grid(0.1).blocked.shape == (103, 109)

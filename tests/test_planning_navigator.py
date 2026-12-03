@@ -504,3 +504,22 @@ def test_invalidate_before_the_first_plan_plans_once():
     navigator.command([1.0, 2.5, 0.0], world_map)
     navigator.command([1.05, 2.5, 0.0], world_map)
     assert navigator.plans == 1, "an invalidate before any plan only asks for the first one"
+
+
+def test_a_new_map_that_blocks_the_last_point_of_the_path_replans_without_error():
+    """At the path's end the rest is one point; when a new map version puts it in the band, the
+    navigator replans (it once indexed the rest's second point; found by S-slam-c-noisy)."""
+    occupied = np.zeros((60, 60), dtype=bool)
+    inflation = 0.1 + RES / 2 + 0.05
+    world_map = FakeMap(np.zeros((60, 60), dtype=bool), occupied)
+    navigator = Navigator([1.025, 0.525], NavigatorParams(margin=0.05, replan_every=100), FOLLOWER)
+    for x in (0.525, 0.675, 0.825, 0.975, 1.1, 1.2):
+        navigator.command([x, 0.525, 0.0], world_map)
+    assert navigator.plans == 1, "past the goal: the rest of the path is its last point"
+    near = occupied.copy()
+    near[12, 20] = True  # 0.1 m above the goal at (1.025, 0.525)
+    grid = from_occupied(near, RES, inflation)
+    world_map.set(grid.blocked, grid.occupied)
+    world_map.version = 1
+    navigator.command([1.2, 0.525, 0.0], world_map)
+    assert navigator.plans == 2

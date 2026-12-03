@@ -547,18 +547,28 @@ PLANNING_COMPARISON_MODULES = (
     "rl_navigation.planning_comparison.metrics",
     "rl_navigation.planning_comparison.records",
     "rl_navigation.planning_comparison.report",
+    "rl_navigation.planning_comparison.slam_controller",
 )
 
 
 def test_the_planning_comparison_desk_tool_imports_no_rl_core():
     """The harness plays planners and policies through the Gymnasium layer: it may load the
     planner, the mapper, the simulator, the shared statistics, the Gymnasium environment and
-    gymnasium, never rl_core
+    gymnasium, and for its SLAM rows the robot-side loop (autonomy) with the SLAM front end and
+    the estimation core under it, never rl_core
     (compare_planner.py at the root holds every rl_core use). A fresh process."""
     loaded = _loaded_navigation_packages(", ".join(PLANNING_COMPARISON_MODULES))
-    assert loaded == ["gym_env", "mapping", "planning", "planning_comparison", "sim", "stats"], (
-        f"the planning comparison loaded rl_navigation.{loaded}"
-    )
+    assert loaded == [
+        "autonomy",
+        "estimation",
+        "gym_env",
+        "mapping",
+        "planning",
+        "planning_comparison",
+        "sim",
+        "slam",
+        "stats",
+    ], f"the planning comparison loaded rl_navigation.{loaded}"
     code = (
         "import sys; "
         f"import {', '.join(PLANNING_COMPARISON_MODULES)}; "
