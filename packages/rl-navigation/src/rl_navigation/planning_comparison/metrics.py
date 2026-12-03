@@ -10,13 +10,17 @@
 - :func:`summarize`, :data:`GATE_SETS` and :func:`gate_verdicts`: each planner family's
   registered gates, judged on its nominal rows: the HC-SR04 rows' G1 to G3d (registered with the
   plan, 2026-11-13, before any judged run; :data:`GATES`) and the lidar rows' L1 to L3d
-  (registered after their tuning run, before theirs), and :func:`speed_verdict` for G4 and L4.
+  (registered after their tuning run, before theirs), and :func:`speed_verdict` for G4 and L4;
+  the SLAM rows' family, whose gates are not registered yet, is reported only.
+- The SLAM rows' pose errors: each episode's RMSE over its acts, their mean and 95th percentile
+  over the episodes, the largest single error, and the undetected divergences (an episode whose
+  error passed :data:`DIVERGENCE_M` at an act before its halting act, if it halted).
 """
 
 import dataclasses
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -30,6 +34,15 @@ REPLAN_PERIOD = NavigatorParams().replan_every
 
 #: Slack for comparing a measurement with a bound that is a sum of decimals (0.1 + 0.01).
 _TOLERANCE = 1e-9
+
+#: The position error in metres past which a SLAM row's estimate has diverged: the robot's radius
+#: (0.1 m) plus the continuous rows' margin (0.05 m). Past it, a plan inflated for the estimate no
+#: longer keeps the true robot clear, even with no follower error.
+DIVERGENCE_M = 0.15
+
+#: G4's bounds in milliseconds (the maintainer's decision, 2026-11-13; L4's too): the 99th
+#: percentile of the sliding mean over one replan period, and every single step.
+SLIDING_P99_MS, STEP_MAX_MS = 15.0, 100.0
 
 
 def spl(records: Sequence[EpisodeRecord]) -> float:
@@ -113,7 +126,8 @@ def sliding_means(step_ms: Sequence[float], period: int = REPLAN_PERIOD) -> list
 
 @dataclass(frozen=True)
 class RowSummary:
-    """One row's outcomes, clearance and step times."""
+    """One row's outcomes, clearance and step times, and (for a SLAM row) its halts and pose
+    errors: NaN and 0 for a row with no estimate."""
 
     episodes: int
     successes: int
@@ -126,6 +140,12 @@ class RowSummary:
     step_ms_max: float
     sliding_ms_p99: float
     time_to_goal_median: float
+    halted: int = 0
+    divergences: int = 0
+    pose_rmse_mean: float = math.nan
+    pose_rmse_p95: float = math.nan
+    pose_error_max: float = math.nan
+    heading_rmse_mean: float = math.nan
 
     @property
     def success_rate(self) -> float:
@@ -141,10 +161,25 @@ class RowSummary:
         return wilson_interval(self.successes, self.episodes)
 
 
+def _rms(values: Sequence[float]) -> float:
+    return math.sqrt(float(np.mean(np.square(values))))
+
+
+def _diverged(record: EpisodeRecord) -> bool:
+    """Whether the position error passed :data:`DIVERGENCE_M` undetected: at an act before the
+    halting one (the detector's own act aside), or at any act of an episode that did not halt."""
+    errors = record.position_error[:-1] if record.halted else record.position_error
+    return any(e > DIVERGENCE_M for e in errors)
+
+
 def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> RowSummary:
     """A row's summary. ``reduced_margin`` counts the episodes whose plans stepped down the
     margin ladder; the sliding means of every episode are pooled before their 99th percentile;
-    ``time_to_goal_median`` is over the successes only (NaN without one).
+    ``time_to_goal_median`` is over the successes only (NaN without one). The pose errors are over
+    the episodes that have them, every outcome included (a lost episode's errors up to its halt):
+    each one's RMSE over its acts, then their mean and 95th percentile; ``divergences`` counts
+    those whose error passed :data:`DIVERGENCE_M` before any halt: at an act before the halting
+    act, so an episode that diverged and later halted counts too.
 
     Raises:
         ValueError: If there are no records.
@@ -154,6 +189,8 @@ def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> 
     clearances = [r.min_clearance for r in records]
     means = [m for r in records for m in sliding_means(r.step_ms, period)]
     times = [r.time for r in records if r.success]
+    estimated = [r for r in records if r.position_error]
+    rmse = [_rms(r.position_error) for r in estimated]
     return RowSummary(
         episodes=len(records),
         successes=sum(r.success for r in records),
@@ -166,6 +203,14 @@ def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> 
         step_ms_max=max(r.plan_ms_max for r in records),
         sliding_ms_p99=float(np.quantile(means, 0.99)),
         time_to_goal_median=float(np.median(times)) if times else math.nan,
+        halted=sum(r.halted for r in records),
+        divergences=sum(_diverged(r) for r in estimated),
+        pose_rmse_mean=float(np.mean(rmse)) if rmse else math.nan,
+        pose_rmse_p95=float(np.quantile(rmse, 0.95)) if rmse else math.nan,
+        pose_error_max=max((max(r.position_error) for r in estimated), default=math.nan),
+        heading_rmse_mean=(
+            float(np.mean([_rms(r.heading_error) for r in estimated])) if estimated else math.nan
+        ),
     )
 
 
@@ -181,6 +226,10 @@ class Gate:
         min_clearance: The least clearance over the robot's radius in metres, or None.
         same_as: A planner row the judged row must equal episode by episode, step times aside
             (both played in the run), or None.
+        reference: A planner row the judged row is measured against (played in the run), or
+            None.
+        max_time_ratio: The largest ratio of the judged row's median time to goal over the
+            reference's, both on the layouts both reached, or None.
     """
 
     name: str
@@ -189,6 +238,8 @@ class Gate:
     max_collision_rate: float
     min_clearance: float | None
     same_as: str | None = None
+    reference: str | None = None
+    max_time_ratio: float | None = None
 
     def bound_text(self) -> str:
         parts = [
@@ -199,6 +250,10 @@ class Gate:
         ]
         if self.min_clearance is not None:
             parts.append(f"min clearance ≥ r + {self.min_clearance:g} m")
+        if self.max_time_ratio is not None:
+            parts.append(
+                f"median time ≤ {self.max_time_ratio:g} × {self.reference}'s on common successes"
+            )
         return ", ".join(parts)
 
 
@@ -221,8 +276,14 @@ class GateSet:
         label: What its rows are, for the report's sub-heading.
         registered: When and how the gates were registered, opening the report's gate list.
         gates: The gates on its nominal rows.
-        speed_gate: The name of its speed gate (G4's bounds on its nominal rows).
+        speed_gate: The name of its speed gate (on its nominal rows).
         time_to_goal: Whether a report holding its rows gives each row's median time to goal.
+        speed_bounds: The speed gate's bounds in milliseconds, the 99th percentile of the sliding
+            mean and every step (G4's by default), or None while they are not registered: its
+            rows' step times are then reported only.
+        references: Each of its rows' reference row (a row of another family, the same
+            navigator on the truth), which the report pairs it with; a run that plays a family's
+            rows only as these references does not judge that family.
     """
 
     family: str
@@ -231,6 +292,8 @@ class GateSet:
     gates: tuple[Gate, ...]
     speed_gate: str
     time_to_goal: bool = False
+    speed_bounds: tuple[float, float] | None = (SLIDING_P99_MS, STEP_MAX_MS)
+    references: Mapping[str, str] = field(default_factory=dict)
 
 
 #: Each planner family's gates, in the report's order.
@@ -252,18 +315,39 @@ GATE_SETS = {
         "L4",
         time_to_goal=True,
     ),
+    "S": GateSet(
+        "S",
+        "SLAM rows",
+        "Not registered yet: reported only (the maintainer registers the SLAM rows' gates after "
+        "their tuning run on layouts 10000 to 10199, before the judged run)",
+        (),
+        "S4",
+        time_to_goal=True,
+        speed_bounds=None,
+        # Once the S gates are registered with their reference rows (Gate.reference), derive
+        # these from the gates instead, so that each pairing is named once.
+        references={
+            "S-slam-c": "L-true-c",
+            "S-slam-d": "L-true-d",
+            "S-slam-c-noisy": "L-true-c",
+        },
+    ),
 }
 
 
 @dataclass(frozen=True)
 class GateVerdict:
     """A gate on its row. ``same`` is whether the row equals the gate's ``same_as`` row episode
-    by episode: None when the gate has none or that row was not played (the gate then fails)."""
+    by episode: None when the gate has none or that row was not played (the gate then fails).
+    ``time_ratio`` is the row's median time to goal over its ``reference``'s on the layouts both
+    reached: None when the gate has no reference, the reference was not played or no layout was
+    reached by both (a gate with a ``max_time_ratio`` then fails)."""
 
     gate: Gate
     summary: RowSummary
     passed: bool
     same: bool | None = None
+    time_ratio: float | None = None
 
 
 def _played_alike(first: Row, second: Row) -> bool:
@@ -285,6 +369,10 @@ def gate_verdicts(nominal: Mapping[str, Row]) -> list[GateVerdict]:
         same = None
         if gate.same_as is not None and gate.same_as in nominal:
             same = _played_alike(row, nominal[gate.same_as])
+        ratio = None
+        if gate.reference is not None and gate.reference in nominal:
+            common = common_successes(row.episodes, nominal[gate.reference].episodes)
+            ratio = common.first_time / common.second_time if common.count else None
         passed = (
             summary.success_rate >= gate.min_success
             and summary.collision_rate <= gate.max_collision_rate
@@ -293,14 +381,14 @@ def gate_verdicts(nominal: Mapping[str, Row]) -> list[GateVerdict]:
                 or summary.min_clearance >= row.robot_radius + gate.min_clearance - _TOLERANCE
             )
             and (gate.same_as is None or same is True)
+            and (
+                gate.max_time_ratio is None
+                or (ratio is not None and ratio <= gate.max_time_ratio + _TOLERANCE)
+            )
         )
-        verdicts.append(GateVerdict(gate, summary, passed, same))
+        verdicts.append(GateVerdict(gate, summary, passed, same, ratio))
     return verdicts
 
-
-#: G4's bounds in milliseconds (the maintainer's decision, 2026-11-13; L4's too): the 99th
-#: percentile of the sliding mean over one replan period, and every single step.
-SLIDING_P99_MS, STEP_MAX_MS = 15.0, 100.0
 
 #: The rows G4 judges: ``"nominal"``, each planner's nominal row, or ``"every"``, every planner row
 #: of the sweep too. Nominal: the four planner rows at nominal sensors, the perturbed rows' timings
@@ -316,9 +404,10 @@ class SpeedVerdict:
     passed: bool
 
 
-def speed_verdict(summary: RowSummary) -> SpeedVerdict:
-    """G4 on one planner row."""
-    passed = (
-        summary.sliding_ms_p99 <= SLIDING_P99_MS + _TOLERANCE and summary.step_ms_max <= STEP_MAX_MS
-    )
+def speed_verdict(
+    summary: RowSummary, bounds: tuple[float, float] = (SLIDING_P99_MS, STEP_MAX_MS)
+) -> SpeedVerdict:
+    """A speed gate on one planner row: G4's bounds, or a family's ``speed_bounds``."""
+    sliding_p99, step_max = bounds
+    passed = summary.sliding_ms_p99 <= sliding_p99 + _TOLERANCE and summary.step_ms_max <= step_max
     return SpeedVerdict(summary.sliding_ms_p99, summary.step_ms_max, passed)

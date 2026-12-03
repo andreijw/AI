@@ -398,6 +398,8 @@ class Navigator:
         rest = self._follower.remaining()
         start = grid.cell_of(rest[0])
         if grid.blocked[start]:
+            if len(rest) == 1:
+                return True  # the path's last point, in the band: nothing left to follow
             # The robot's own place may lie in the band: check the first segment from where it
             # leaves the inflation around the robot.
             step = rest[1] - rest[0]

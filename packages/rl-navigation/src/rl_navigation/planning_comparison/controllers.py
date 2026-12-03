@@ -1,12 +1,14 @@
 """What drives the robot in a comparison episode: a trained policy, or the planner on a map.
 
 A controller is reset with the raw :class:`~rl_navigation.gym_env.NavigationGymEnv` of each
-episode, then gives one action per observation. :class:`PolicyController` hands the observation
+episode and its reset seed, then gives one action per observation. :class:`PolicyController` hands the observation
 to a :class:`Policy` (any object with ``select_action(observation, training=False)``, such as an
 ``rl_core`` agent, which this module never imports). :class:`PlannerController` runs a
 :class:`~rl_navigation.planning.Navigator` on the true map (an oracle: it sees every obstacle) or
 on an online log-odds map built from the readings already in the observation; both read the
-robot's true pose, as the policies read the goal from it.
+robot's true pose, as the policies read the goal from it. The ``S`` rows'
+:class:`~rl_navigation.planning_comparison.slam_controller.SlamController` reads no truth after its
+reset: it steers on SLAM's own pose and map.
 
 A planner row plays one sensor of :data:`SENSOR_PRESETS`, the one table that names both the
 environment settings its rows play and its online map's log-odds model: the ``P`` rows the five
@@ -16,7 +18,7 @@ forces ``sensor: hc_sr04`` even on a config that names the lidar (before the pre
 played whatever sensor its config named).
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
@@ -78,13 +80,29 @@ POLICY_SENSOR = "hc_sr04"
 
 
 class PlannerRow(NamedTuple):
-    """A planner row: its map source, action kind, sensor (a :data:`SENSOR_PRESETS` name) and
-    family (the prefix of its name, which names its gates)."""
+    """A planner row: its map source, which alone names its controller (``"true"`` and
+    ``"online"`` a :class:`PlannerController`, ``"slam"`` a ``SlamController``:
+    :data:`CONTROLLER_FACTORIES`), action kind, sensor (a :data:`SENSOR_PRESETS` name), family
+    (the prefix of its name, which names its gates) and the start a SLAM row's estimate is given:
+    ``"true"``, the layout's start pose, or ``"noisy"``, that pose plus ``SLAM-4``'s start error.
+    """
 
     map_source: str
     actions: str
     sensor: str
     family: str
+    start: str = "true"
+
+    @property
+    def gated(self) -> bool:
+        """Whether its family's gates judge it: a row from a noisy start is reported only (the
+        maintainer's decision for the SLAM rows), so no gate names it and its family's solo
+        timing run need not play it."""
+        return self.start == "true"
+
+    def make_controller(self) -> "Controller":
+        """A new controller for this row, from :data:`CONTROLLER_FACTORIES`."""
+        return CONTROLLER_FACTORIES[self.map_source](self)
 
 
 #: Each planner row by name.
@@ -97,6 +115,9 @@ PLANNER_ROWS = {
     "L-true-d": PlannerRow("true", "discrete", "lidar360", "L"),
     "L-online-c": PlannerRow("online", "continuous", "lidar360", "L"),
     "L-online-d": PlannerRow("online", "discrete", "lidar360", "L"),
+    "S-slam-c": PlannerRow("slam", "continuous", "lidar360", "S"),
+    "S-slam-d": PlannerRow("slam", "discrete", "lidar360", "S"),
+    "S-slam-c-noisy": PlannerRow("slam", "continuous", "lidar360", "S", start="noisy"),
 }
 
 
@@ -113,14 +134,49 @@ class Policy(Protocol):
 
 
 class Controller(Protocol):
-    """One action per observation, reset at the start of every episode."""
+    """One action per observation, reset at the start of every episode with its reset seed.
 
-    def reset(self, env: NavigationGymEnv) -> None: ...
+    ``estimated_pose`` is the pose the controller steers from when it estimates its own (else
+    None), and ``halted`` whether it has stopped for good: the episode then ends."""
+
+    def reset(self, env: NavigationGymEnv, *, seed: int | None = None) -> None: ...
 
     def act(self, observation: Any) -> Any: ...
 
     @property
     def ladder_level(self) -> int | None: ...
+
+    @property
+    def estimated_pose(self) -> NDArray[np.float64] | None: ...
+
+    @property
+    def halted(self) -> bool: ...
+
+
+class MarginLadder:
+    """The deepest margin-ladder level an episode's plans used: 0 at the full margin, 1 at half,
+    2 at none; None while no plan was found."""
+
+    def __init__(self, params: NavigatorParams, resolution: float) -> None:
+        self._inflations = params.inflations(resolution)
+        self.deepest: int | None = None
+
+    def note(self, navigator: Navigator) -> None:
+        """Take the inflation of ``navigator``'s current plan."""
+        if navigator.inflation is not None:
+            level = self._inflations.index(navigator.inflation)
+            self.deepest = level if self.deepest is None else max(self.deepest, level)
+
+
+def navigation_settings(env: NavigationGymEnv) -> tuple[NavigatorParams, FollowerParams]:
+    """The navigator's and the follower's settings on ``env``: its robot radius, ``v_max``,
+    ``omega_max`` and ``dt``, and its action kind's :data:`~rl_navigation.planning.TUNED_SETTINGS`."""
+    settings = TUNED_SETTINGS["continuous" if env.continuous else "discrete"]
+    params = NavigatorParams(robot_radius=env.layout_params.robot_radius, margin=settings.margin)
+    follower = FollowerParams(
+        env.v_max, env.omega_max, env.dt, turn_in_place=settings.turn_in_place
+    )
+    return params, follower
 
 
 def navigation_env(env: Any) -> NavigationGymEnv:
@@ -146,7 +202,7 @@ class PolicyController:
     def __init__(self, policy: Policy) -> None:
         self.policy = policy
 
-    def reset(self, env: NavigationGymEnv) -> None:
+    def reset(self, env: NavigationGymEnv, *, seed: int | None = None) -> None:
         """Nothing to reset: the policy keeps no episode state here."""
 
     def act(self, observation: Any) -> Any:
@@ -156,6 +212,16 @@ class PolicyController:
     def ladder_level(self) -> int | None:
         """None: a policy has no margin ladder."""
         return None
+
+    @property
+    def estimated_pose(self) -> None:
+        """None: a policy estimates no pose."""
+        return None
+
+    @property
+    def halted(self) -> bool:
+        """False: a policy never halts."""
+        return False
 
 
 class PlannerController:
@@ -204,8 +270,7 @@ class PlannerController:
         self._env: NavigationGymEnv | None = None
         self._map: PlanningMap | None = None
         self._navigator: Navigator | None = None
-        self._ladder: tuple[float, ...] = ()
-        self._deepest: int | None = None
+        self._ladder: MarginLadder | None = None
 
     @property
     def navigator(self) -> Navigator:
@@ -233,24 +298,29 @@ class PlannerController:
     def ladder_level(self) -> int | None:
         """The deepest margin-ladder level a plan of this episode used: 0 at the full margin, 1 at
         half, 2 at none; None when no plan was found."""
-        return self._deepest
+        return None if self._ladder is None else self._ladder.deepest
 
-    def reset(self, env: NavigationGymEnv) -> None:
+    @property
+    def estimated_pose(self) -> None:
+        """None: it reads the true pose."""
+        return None
+
+    @property
+    def halted(self) -> bool:
+        """False: it never halts."""
+        return False
+
+    def reset(self, env: NavigationGymEnv, *, seed: int | None = None) -> None:
+        """Build this episode's map and navigator; ``seed`` is not used (nothing is drawn)."""
         if env.layout is None:
             raise RuntimeError("reset the environment before the controller")
         preset = SENSOR_PRESETS[self.sensor]
-        if not _same_sensor(env.sensor, preset.sensor()):
+        if not same_sensor(env.sensor, preset.sensor()):
             raise ValueError(
                 f"this planner plays the {self.sensor} sensor ({preset.describe()}), and the "
                 f"environment's has {env.sensor.num_readings} readings"
             )
-        settings = TUNED_SETTINGS["continuous" if env.continuous else "discrete"]
-        params = NavigatorParams(
-            robot_radius=env.layout_params.robot_radius, margin=settings.margin
-        )
-        follower = FollowerParams(
-            env.v_max, env.omega_max, env.dt, turn_in_place=settings.turn_in_place
-        )
+        params, follower = navigation_settings(env)
         world_map: PlanningMap
         if self.map_source == "true":
             world_map = TrueMap(env.layout.arena, self.resolution)
@@ -264,8 +334,7 @@ class PlannerController:
         self._env, self._map = env, world_map
         self._navigator = Navigator(env.layout.goal, params, follower)
         self._navigator.prepare(world_map)
-        self._ladder = params.inflations(self.resolution)
-        self._deepest = None
+        self._ladder = MarginLadder(params, self.resolution)
 
     def act(self, observation: Any) -> Any:
         env, world_map, navigator = self._env, self._map, self.navigator
@@ -280,9 +349,8 @@ class PlannerController:
                 )
             world_map.update(pose, obs[GOAL_AND_COMMAND:] * env.sensor.max_range)
         command = navigator.command(pose, world_map)
-        if navigator.inflation is not None:
-            level = self._ladder.index(navigator.inflation)
-            self._deepest = level if self._deepest is None else max(self._deepest, level)
+        assert self._ladder is not None
+        self._ladder.note(navigator)
         if env.continuous:
             return continuous_action(command, env.v_max, env.omega_max)
         grid = navigator.safety_grid(world_map)
@@ -291,7 +359,22 @@ class PlannerController:
         )
 
 
-def _same_sensor(a: RangeSensor, b: RangeSensor) -> bool:
+def _slam_controller(row: PlannerRow) -> Controller:
+    # Imported here: slam_controller imports this module.
+    from rl_navigation.planning_comparison.slam_controller import SlamController
+
+    return SlamController(row.sensor, noisy_start=row.start == "noisy")
+
+
+#: The controller of each map source, built from its row (:meth:`PlannerRow.make_controller`).
+CONTROLLER_FACTORIES: dict[str, Callable[[PlannerRow], Controller]] = {
+    "true": lambda row: PlannerController("true", sensor=row.sensor),
+    "online": lambda row: PlannerController("online", sensor=row.sensor),
+    "slam": _slam_controller,
+}
+
+
+def same_sensor(a: RangeSensor, b: RangeSensor) -> bool:
     """The same mounts and cones; noise and dropout may differ (the sweeps change them)."""
     return (
         a.num_readings == b.num_readings

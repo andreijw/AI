@@ -206,15 +206,21 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `OccupancyMap` that its own `update` writes from the robot's scans). `Navigator.invalidate` makes the next command
      plan again. It imports NumPy, `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the
      Gymnasium layer or the planning comparison (`rl_navigation.planning_comparison`, the desk harness that imports it).
-   - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan
-     per step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the
-     front end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped,
-     halts for good when `LostDetector` sees `lost_after` updates in a row without an accepted match, and replans
-     when the estimate moves farther from the last one than the follower's projection window, `lookahead + v_max dt`.
-     The front end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on
-     the `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`,
-     `stats`), never the Gymnasium layer or a desk tool that scores against the simulator's truth
-     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state.
+   - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
+     step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
+     end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
+     good when `LostDetector` sees `lost_after` updates in a row without an accepted match, and replans when the
+     estimate moves farther from the last one than the follower's projection window, `lookahead + v_max dt`. The front
+     end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the
+     `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`),
+     never the Gymnasium layer or a desk tool that scores against the simulator's truth
+     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. The planning comparison plays
+     it as its `S` rows (`S-slam-c`, `S-slam-d`; `S-slam-c-noisy` from a noisy start, with the goal and arena handed
+     over in the frame it defines, reported only) through `planning_comparison.SlamController`, which copies the goal,
+     the start and the robot's configuration at reset and then reads only the observation's scan and executed command
+     (turned into encoder readings with `WheelOdometry` noise from the episode's seed). `PlannerRow.map_source` alone
+     names a row's controller (`CONTROLLER_FACTORIES`); `play` ends an episode when the controller halts and scores its
+     estimate against the true pose.
    - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
      against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
      `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,

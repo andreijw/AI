@@ -190,10 +190,12 @@ class SlamNavigator:
         start_covariance: ArrayLike = START_COVARIANCE,
         settings: ScanMatchSettings | None = None,
         params: SlamNavigatorParams | None = None,
+        planning_box: tuple[float, float, float, float] | None = None,
     ) -> "SlamNavigator":
         """The loop on a :class:`ScanMatchingSlam` at ``start``, its grid and bounds on the arena
         of ``arena_size`` (``(width, height)`` in metres, from ``(0, 0)``) grown by
-        :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`, the planner on the arena itself.
+        :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`, the planner on the arena itself, or on
+        ``planning_box`` (whole cells of the grid, inside it) when given.
 
         Raises:
             ValueError: A bad start, covariance, sensor or arena (see :class:`ScanMatchingSlam`),
@@ -219,7 +221,7 @@ class SlamNavigator:
             goal,
             navigator_params,
             follower,
-            planning_box=(0.0, 0.0, width, height),
+            planning_box=(0.0, 0.0, width, height) if planning_box is None else planning_box,
             params=params,
         )
 

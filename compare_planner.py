@@ -5,10 +5,12 @@ The rows: ``P-true-c`` and ``P-true-d`` plan on the true map (an oracle, nominal
 ignore the sensors), ``P-online-c`` and ``P-online-d`` on a map built from the observation's own
 readings (the like-for-like rows), with continuous and discrete actions, on the HC-SR04 sonars;
 ``L-true-c`` to ``L-online-d`` the same on the robot's 360-beam lidar (the sensor preset of
-``rl_navigation.planning_comparison.SENSOR_PRESETS`` over the config's environment); and each
-``--agent`` checkpoint, played greedily (an HC-SR04 policy, paired with the HC-SR04 rows).
-Every row plays layouts ``--first-seed`` to ``--first-seed + --episodes - 1``; each ``--sweep``
-value is played by the online planners and the agents. The harness is
+``rl_navigation.planning_comparison.SENSOR_PRESETS`` over the config's environment);
+``S-slam-c`` and ``S-slam-d`` the navigator on SLAM's own pose and map from that lidar and the
+encoders (``S-slam-c-noisy`` from a noisy start, reported only), paired with ``L-true-c`` and
+``L-true-d``; and each ``--agent`` checkpoint, played greedily (an HC-SR04 policy, paired with the
+HC-SR04 rows). Every row plays layouts ``--first-seed`` to ``--first-seed + --episodes - 1``; each
+``--sweep`` value is played by the online planners and the agents (not by the SLAM rows). The harness is
 ``rl_navigation.planning_comparison``; this script holds every ``rl_core`` and ``train.py`` use:
 the configs, the checkpoints and the robustness sweep's settings.
 
@@ -25,10 +27,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 import run_provenance
 from rl_core.challenges import discover_challenges
 from rl_core.robustness import Perturbation, parse_sweep, perturbed_section
 from rl_core.training.checkpoints import file_sha256
+from rl_navigation.autonomy import START_COVARIANCE
 from rl_navigation.gym_env import MAX_EPISODE_STEPS
 from rl_navigation.planning import DEFAULT_MAP_RANGE, TUNED_SETTINGS
 from rl_navigation.planning_comparison import (
@@ -38,9 +43,9 @@ from rl_navigation.planning_comparison import (
     SENSOR_PRESETS,
     Controller,
     EpisodeRecord,
-    PlannerController,
     PolicyController,
     Row,
+    SlamController,
     load_records,
     merge_records,
     navigation_env,
@@ -148,7 +153,7 @@ def _parse_args():
         choices=list(PLANNER_ROWS),
         default=_POLICY_SENSOR_ROWS,
         help="Planner rows to play (default: the four HC-SR04 rows, P-*; the L-* rows play the "
-        "robot's lidar; give none for the agents only)",
+        "robot's lidar, the S-* rows SLAM on it; give none for the agents only)",
     )
     parser.add_argument(
         "--agent",
@@ -225,8 +230,8 @@ def _plan(parser, args, sweeps):
     plan, header = [], []
     configs = {}
     for name in args.planners:
-        map_source, actions, sensor, _ = PLANNER_ROWS[name]
-        path = getattr(args, f"{actions}_config")
+        row = PLANNER_ROWS[name]
+        path = getattr(args, f"{row.actions}_config")
         if path not in configs:
             config, agent_type = load_run_config(path)
             configs[path] = (config, select_run_challenge(config, agent_type))
@@ -236,17 +241,22 @@ def _plan(parser, args, sweeps):
             challenge,
             config,
             sweeps,
-            swept=map_source == "online",
-            overrides=SENSOR_PRESETS[sensor].env,
+            swept=row.map_source == "online",
+            overrides=SENSOR_PRESETS[row.sensor].env,
         )
+        if row.map_source == "slam" and sections[0][2].get("obs_noise_std"):
+            parser.error(
+                f"{name} reads its encoders from the observation's command slots: {path} adds "
+                "obs_noise_std to the whole observation, which no encoder has; play it without"
+            )
         plan.append(
             PlannedRow(
                 name,
                 "planner",
-                actions,
+                row.actions,
                 challenge,
                 sections,
-                lambda m=map_source, s=sensor: PlannerController(m, sensor=s),
+                row.make_controller,
                 MAX_EPISODE_STEPS,
                 radius,
             )
@@ -254,6 +264,7 @@ def _plan(parser, args, sweeps):
     for path in sorted({getattr(args, f"{PLANNER_ROWS[n].actions}_config") for n in args.planners}):
         header.append(("Planner environment", f"`{path}`"))
     header += _sensor_lines(args.planners)
+    header += _slam_lines(args.planners)
     for config_path, checkpoint in args.agent:
         config, agent_type = load_run_config(config_path)
         sensor = config["environment"].get("sensor", POLICY_SENSOR)
@@ -313,6 +324,27 @@ def _sensor_lines(planners):
             ),
         )
     ]
+
+
+def _slam_lines(planners):
+    """The "SLAM settings" and "SLAM start" header lines when a SLAM row is played, else none: the
+    other runs' headers are as they were, so their records resume and merge as before."""
+    slam = [name for name in planners if PLANNER_ROWS[name].map_source == "slam"]
+    if not slam:
+        return []
+    noisy = [name for name in slam if PLANNER_ROWS[name].start == "noisy"]
+    stds = ", ".join(f"{std:g}²" for std in np.sqrt(np.diag(START_COVARIANCE)))
+    start = (
+        "the layout's true start pose (defines the map frame), with SLAM-4's covariance "
+        f"diag({stds}); nothing of the truth after it"
+    )
+    if noisy:
+        start += (
+            f"; {', '.join(noisy)}: that pose plus N(0, the same covariance), SLAM-4's start "
+            "error, with the goal and the arena's box handed over in the frame it defines and "
+            "the error scored after removing that known start transform; reported only"
+        )
+    return [("SLAM settings", SlamController().describe()), ("SLAM start", start)]
 
 
 def _load_average() -> str:
@@ -449,7 +481,8 @@ _TIMING_KEYS = ("Commit", "Working tree", "Seeds")
 
 def _timing(parser, path, header):
     """The solo timing run's rows and header: the same code and seeds as ``header``'s run, and
-    every planner row of one or more families at nominal sensors, nothing else."""
+    every gated planner row of one or more families at nominal sensors, nothing else (a row
+    reported only, such as S-slam-c-noisy, has no speed gate to judge)."""
     try:
         rows, timing_header = load_records(path)
     except (OSError, ValueError) as error:
@@ -463,7 +496,7 @@ def _timing(parser, path, header):
     )
     played = sorted(((r.name, r.kind, r.setting) for r in rows), key=str)
     families = {PLANNER_ROWS[r.name].family for r in rows if r.name in PLANNER_ROWS}
-    whole = [name for name, row in PLANNER_ROWS.items() if row.family in families]
+    whole = [name for name, row in PLANNER_ROWS.items() if row.family in families and row.gated]
     if not rows or played != sorted(((name, "planner", None) for name in whole), key=str):
         parser.error(
             f"{path} must hold every planner row of a family at nominal sensors only (such as "
