@@ -166,6 +166,37 @@ def test_free_is_strict_and_passable_lenient(point, free, passable, why):
     assert bool(frozen.passable(points, 0.1)[0]) is passable, f"passable at {point}: {why}"
 
 
+def _started_at(start, std=0.01):
+    return MclLocalizer(
+        _frozen(),
+        WheelOdometry(noise_per_metre=0.0),
+        np.array([*start, 0.0]),
+        np.diag([std**2, std**2, 0.01**2]),
+        rng=np.random.default_rng(0),
+        settings=MclSettings(num_particles=200),
+    )
+
+
+def test_a_given_start_close_to_a_mapped_surface_draws_its_particles_where_passable():
+    """A start 0.15 m from the wall (margin 0.1): not strictly free, since the grid cannot rule a
+    collision out, but passable. The caller says the robot is there, so the start is drawn where
+    the robot may be: before, every draw was refused and the filter could not start (judged seed
+    366 of the 10 m 64-beam frozen-map row)."""
+    mcl = _started_at((1.375, 1.0))
+    particles = mcl.particles
+    assert _frozen().passable(particles[:, :2], MclSettings().robot_radius).all()
+    assert not _frozen().free(particles[:, :2], MclSettings().robot_radius).all(), (
+        "the test needs a start the strict test refuses"
+    )
+
+
+def test_a_given_start_inside_a_mapped_wall_is_still_refused():
+    """A start inside an occupied cell with a 1 cm spread: no draw is passable, so the filter
+    refuses to start rather than put its particles in a wall."""
+    with pytest.raises(ValueError, match="could not draw its particles"):
+        _started_at((1.51, 1.0), std=0.001)
+
+
 @pytest.mark.parametrize("margin", [0.05, 0.1, 0.15, 0.2])
 def test_the_grids_outer_half_cell_reads_as_its_interior(margin):
     """Beside the wall, a point in the bottom row's outer half-cell (y = 0.01, where the bilinear

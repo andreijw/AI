@@ -85,6 +85,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- `MclLocalizer` draws a start around a given pose where the map calls it `passable`, not strictly `free`, so a
+  frozen grid's doubt about a surface beside the robot no longer refuses the start (judged seeds 366 and 391 of the
+  10 m 64-beam frozen-map row). Global starts and injected particles still draw where `free` holds; on the true arena
+  the two are the same, so the default filter is unchanged.
 - `OnlineMap` also frees the cell its `map_range` falls in when a far reading's rays leave that cell at least a cell
   before the reading, so a false wall there is cleared (tuning layout 10116 reaches the goal). Judged on 500 fresh
   layouts (TESTING.md `PLAN-5`), the discrete online planner reached the goal on 494 (98.8 %), below its 99 % gate,

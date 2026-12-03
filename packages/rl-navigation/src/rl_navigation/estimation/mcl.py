@@ -95,7 +95,7 @@ CLUSTER_RADIUS = 0.5
 CLUSTER_HEADING_RADIUS = 0.5
 
 # Batches of candidate poses that sample_free_poses draws before it gives up, and redraws of the
-# particles of a Gaussian start that are not in free space.
+# particles of a Gaussian start that are not passable.
 FREE_SAMPLE_ATTEMPTS = 100
 GAUSSIAN_START_ATTEMPTS = 100
 
@@ -488,7 +488,7 @@ class MclLocalizer:
 
     Raises:
         ValueError: A covariance without a pose or a pose without one, an invalid pose or
-            covariance, or a start whose particles cannot be drawn in free space.
+            covariance, or a start whose particles cannot be drawn where passable.
     """
 
     def __init__(
@@ -528,18 +528,21 @@ class MclLocalizer:
         self._estimate: tuple[FloatArray, FloatArray, float] | None = None
 
     def _gaussian_particles(self, pose: FloatArray, covariance: FloatArray) -> FloatArray:
-        """Particles drawn from ``N(pose, covariance)``, those outside free space redrawn."""
+        """Particles drawn from ``N(pose, covariance)``, those the map makes impassable redrawn.
+
+        Passable, not strictly free: the caller says the robot is there, so a grid's doubt about a
+        surface close to it does not refuse the start (global and injected draws stay strict)."""
         particles = np.empty((self.settings.num_particles, 3))
         missing = np.ones(len(particles), dtype=bool)
         for _ in range(GAUSSIAN_START_ATTEMPTS):
             draws = self._rng.multivariate_normal(pose, covariance, size=int(missing.sum()))
             draws[:, 2] = wrap_angle(draws[:, 2])
             particles[missing] = draws
-            missing[missing] = ~self.range_map.free(draws[:, :2], self.settings.robot_radius)
+            missing[missing] = ~self.range_map.passable(draws[:, :2], self.settings.robot_radius)
             if not missing.any():
                 return particles
         raise ValueError(
-            f"MclLocalizer could not draw its particles in free space around {pose.tolist()} in "
+            f"MclLocalizer could not draw its particles in passable space around {pose.tolist()} in "
             f"{GAUSSIAN_START_ATTEMPTS} attempts: is the start pose within robot_radius "
             f"{self.settings.robot_radius} m of an obstacle?"
         )

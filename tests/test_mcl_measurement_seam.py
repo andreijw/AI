@@ -23,7 +23,7 @@ TIGHT = np.diag([1e-8, 1e-8, 1e-8])
 class _ResidualMap:
     """A 10 x 10 m square seen through one beam whose residual is ``reading + x - 3``: a reading of
     1 m is explained exactly by a particle at x = 2. It has no ``expected_ranges`` or
-    ``expected_beam_ranges``, so a filter that casts rays fails on it. Poses are ``free`` (the
+    ``expected_beam_ranges``, so a filter that casts rays fails on it. Poses are ``free`` (a global
     start, injection) left of ``free_below`` and ``passable`` (motion, jitter) left of
     ``passable_below``, each at least ``margin`` inside."""
 
@@ -154,13 +154,11 @@ def test_motion_asks_passable_not_free(free_below, passable_below, moves):
 def test_the_jitter_after_resampling_asks_passable(passable_below):
     """Resampling copies parents and jitters them; a jittered particle the map does not call
     passable falls back to its parent. With nothing passable every particle is a parent exactly;
-    with everything passable (``free`` the same either way) none is."""
-    mcl = _mcl(
-        _ResidualMap(free_below=10.0, passable_below=passable_below),
-        [2.0, 5.0, 0.0],
-        np.diag([0.01, 0.01, 0.01]),
-        resample_threshold=1.0,
-    )
+    with everything passable (``free`` the same either way) none is. The start is drawn with
+    everything passable, since a start around a given pose asks it too."""
+    range_map = _ResidualMap(free_below=10.0, passable_below=10.0)
+    mcl = _mcl(range_map, [2.0, 5.0, 0.0], np.diag([0.01, 0.01, 0.01]), resample_threshold=1.0)
+    range_map.passable_below = passable_below
     before = mcl.particles
     assert mcl.update(np.array([1.0])).resampled, "The test needs a resampling."
     is_parent = (mcl.particles[:, None, :] == before[None, :, :]).all(axis=2).any(axis=1)
@@ -168,6 +166,18 @@ def test_the_jitter_after_resampling_asks_passable(passable_below):
         assert is_parent.all(), "Jitter into a pose that is not passable should be undone."
     else:
         assert not is_parent.any(), "Jitter into passable poses should be kept."
+
+
+def test_a_start_around_a_given_pose_asks_passable_not_free():
+    """A Gaussian start at x = 4.8 with a 0.3 m spread: only x < 4 is free, everything passable.
+    The caller vouches for the pose, so the particles spread past x = 4 instead of being refused
+    or bunched on the free side."""
+    mcl = _mcl(
+        _ResidualMap(free_below=4.0, passable_below=10.0),
+        [4.8, 5.0, 0.0],
+        np.diag([0.09, 0.09, 0.01]),
+    )
+    assert (mcl.particles[:, 0] > 4.0).mean() > 0.9, "the start should ignore strict free space"
 
 
 def test_a_global_start_draws_only_where_free():

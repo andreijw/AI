@@ -144,7 +144,8 @@ tags are in [docs/releasing.md](docs/releasing.md).
      Its seam to the map is the `RangeMap` protocol in `maps` (`min_range`, `max_range`, `noise_std`,
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
      EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, which casts no ray: a
-     `ParticleSpace` (`bounds`, a strict `free` for drawing particles, a `passable` for moving them) and a
+     `ParticleSpace` (`bounds`, a strict `free` for drawing particles anywhere, a `passable` for moving them and
+     drawing a start around a given pose) and a
      `BeamMeasurement` (the sensor's limits and noise, `num_readings`, and `beam_residuals` from `(P, 3)` poses to
      `(P, M)` residuals in metres, which the filter turns into likelihoods).
      `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
