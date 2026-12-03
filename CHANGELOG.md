@@ -12,6 +12,34 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-03
+
+### Added
+
+- **Frozen-map MCL, PR 3 of 3: judged on a map the SLAM front end built, completing "Localise on a frozen SLAM-built
+  map with a likelihood-field measurement model"** (`feature/frozen-map-mcl-eval`, stacked on PR 2).
+  `rl_navigation.slam.frozen_map_evaluation` maps a layout once with the scan-matching front end, freezes its grid
+  (`FrozenGridMap`) and localizes a second pass of the same layout, with other scans and another start error, with MCL
+  at `FROZEN_MAP_SETTINGS` (`model_std` 0.10 m, 16 beams, beam skip at 0.2 m), against the same filter on the truth
+  rasterised on that grid's frame. A step is scored only where the true pose lies in the map's observed cells.
+  - **Judged** on fresh seeds 401 to 450 against gates the maintainer registered on 2026-12-02 (TESTING.md `FMAP-1`,
+    `FMAP-2`); `slam` lost of 50, RMSE excess over the true map, NEES ratio: `360` 0, +0.9 mm, 1.39, passes; `drop30`
+    0, passes; `big360` (10 m arena) 11, +5.8 mm, 2.29, passes; `64` 0, -0.3 mm, 2.22, **fails** its ratio gate
+    (2.0); `big64` 13, +20.6 mm, 9.98, **fails** its error and ratio gates (+11.4 mm, 3.68), on a map whose mean ATE
+    is 65 mm, three times big360's. The true-map filter lost no run on any row. The update takes 9.6 ms median and
+    11.8 ms p99 on one Jetson core (gates 15 and 30 ms), passes. Both failures are recorded with no retune and no gate
+    change (the maintainer's decision), and become roadmap follow-ups ("Loop closure and SLAM follow-ups").
+  - **First run** on seeds 351 to 400, before the start fix: `big360` lost 15 of 50 and **failed** its lost gate (14),
+    recorded as failed; the other three complete rows passed. `big64` stopped at seed 366, where MCL refused its start.
+  - **Fixed**: a start around a given pose now draws its particles where the map is `passable`, not strictly `free`.
+    On a SLAM grid a start within a cell of a mapped surface can read occupied (seed 366) or too close (seed 391,
+    0.057 m from a wall); the caller says the robot is there, so the start no longer fails. A global start and
+    injected particles still draw where `free`, and a start inside a mapped wall is still refused. On the true arena
+    `free` and `passable` agree, so the default filter is unchanged. The fix changes start draws near a surface on
+    every row, so every row was rerun on fresh seeds.
+  - Tests: `tests/test_frozen_map_evaluation.py`; start tests in `tests/test_likelihood_field.py` and
+    `tests/test_mcl_measurement_seam.py`.
+
 ## 2026-12-02
 
 ### Added

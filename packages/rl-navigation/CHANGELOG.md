@@ -13,6 +13,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
   `RowSummary.time_to_goal_median`; `PlannerController(map_source, sensor=...)`. `rl_navigation.sim.ROBOT_LIDAR_BEAMS`.
   An HC-SR04-only report is unchanged, byte for byte.
+- `rl_navigation.slam.frozen_map_evaluation`, a desk tool that scores MCL on a frozen map the SLAM front end built: a
+  map pass, then a second pass on the same layout with other streams, MCL on the SLAM grid against the same filter on
+  the truth rasterised on that grid (`frozen_map_trial`, `summarize_frozen_map`, `frozen_map_row`, `frozen_map_timing`,
+  `map_factory`, `localization_pass`, `MapFrame`, `FROZEN_MAP_SETTINGS`). Also `run_trial(trajectory_seed=...)` (None,
+  the default, runs as before, bit for bit), `sim.geometry.surface_distance` and `InstrumentedLocalizer.step_seconds`.
 - `rl_navigation.mapping.likelihood_field`: `FrozenGridMap.from_grid(grid, reach=...)`, a frozen occupancy grid that
   MCL can localize on. Each beam is scored by the distance field at its end point (Thrun's likelihood field) instead of
   a cast ray; `free` is strict (observed, unoccupied and clear of the margin), `passable` lets particles cross unknown
@@ -80,6 +85,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- `MclLocalizer` draws a start around a given pose where the map calls it `passable`, not strictly `free`, so a
+  frozen grid's doubt about a surface beside the robot no longer refuses the start (judged seeds 366 and 391 of the
+  10 m 64-beam frozen-map row). Global starts and injected particles still draw where `free` holds; on the true arena
+  the two are the same, so the default filter is unchanged.
 - `OnlineMap` also frees the cell its `map_range` falls in when a far reading's rays leave that cell at least a cell
   before the reading, so a false wall there is cleared (tuning layout 10116 reaches the goal). Judged on 500 fresh
   layouts (TESTING.md `PLAN-5`), the discrete online planner reached the goal on 494 (98.8 %), below its 99 % gate,

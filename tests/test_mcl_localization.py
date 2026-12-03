@@ -607,7 +607,7 @@ def test_an_initial_heading_out_of_range_is_wrapped():
 
 
 def test_a_start_inside_an_obstacle_is_refused():
-    with pytest.raises(ValueError, match="free"):
+    with pytest.raises(ValueError, match="passable"):
         _mcl(SensorMap(ROOM, lidar()), [1.4, 3.6, 0.0], TIGHT)
 
 

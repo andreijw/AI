@@ -144,11 +144,12 @@ tags are in [docs/releasing.md](docs/releasing.md).
      Its seam to the map is the `RangeMap` protocol in `maps` (`min_range`, `max_range`, `noise_std`,
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
      EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, which casts no ray: a
-     `ParticleSpace` (`bounds`, a strict `free` for drawing particles, a `passable` for moving them) and a
+     `ParticleSpace` (`bounds`, a strict `free` for drawing particles anywhere, a `passable` for moving them and
+     drawing a start around a given pose) and a
      `BeamMeasurement` (the sensor's limits and noise, `num_readings`, and `beam_residuals` from `(P, 3)` poses to
      `(P, M)` residuals in metres, which the filter turns into likelihoods).
-     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built is meant to
-     plug in the same way (the open item "Localise on a frozen SLAM-built map"), so the filters never name the map's
+     `SensorMap` implements both with the simulator's ray casts on a known `Arena`; a map the robot built plugs in the
+     same way (`mapping.likelihood_field.FrozenGridMap`; CHANGELOG.md, 2026-12-03), so the filters never name the map's
      type. The encoders are a simulator object,
      `WheelOdometry`, which the filter also uses as its motion model; it draws from its own generator, so adding it
      changed no seeded trajectory of the environment (`tests/test_env_golden.py`).
@@ -166,7 +167,7 @@ tags are in [docs/releasing.md](docs/releasing.md).
      not import, and the only module of `mapping` that imports `estimation`;
      neither `estimation` nor the challenge imports `mapping`. The grid is not a `RangeMap`: a ray-cast one for the EKF
      was probed and dropped (CHANGELOG.md, 2026-11-29); MCL localizes on a frozen grid through `FrozenGridMap`, a
-     likelihood-field measurement instead of ray casting (the roadmap item "Localise on a frozen SLAM-built map").
+     likelihood-field measurement instead of ray casting (CHANGELOG.md, 2026-12-01 and 2026-12-03).
    - `rl_navigation.slam` is a layer above `estimation`: simultaneous localization and mapping. `features` cuts a
      lidar scan into segments (bridging up to 3° of dropped beams) and fits circles to them (an algebraic start, a
      geometric Gauss-Newton fit weighted by each beam's incidence, a residual test, a two-line test against box
@@ -186,7 +187,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (`OccupancyGrid`, `DistanceField`), never `estimation`'s or `mapping`'s desk tools
      (`tests/test_import_footprint.py`). `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle,
      the aligned scoring, `arena_bounds`) and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`,
-     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) are desk tools the package's `__init__` does not import;
+     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) and `frozen_map_evaluation` (`FMAP-1` and `FMAP-2`: MCL on
+     the frozen map of a `SLAM-4` map pass, scored on a second pass, `run_trial`'s `trajectory_seed`, in the map's
+     `MapFrame`) are desk tools the package's `__init__` does not import;
      they take their scans and true poses from `estimation.runs.record_run`, and `scan_evaluation` scores maps with
      `mapping.evaluation` (`map_from_poses`, `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium
      layer, the challenge) imports it. **Move triggers:** when a third package needs `predict_pose` and `kalman_update`,

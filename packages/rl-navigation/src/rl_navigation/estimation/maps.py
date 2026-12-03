@@ -55,8 +55,9 @@ class ParticleSpace(Protocol):
 
     ``free`` is strict and ``passable`` may be lenient: a map that knows its obstacles only
     roughly (a grid) blocks a move only where a collision is certain, so that particles follow a
-    robot passing close to a surface, but draws a start or an injected particle only where a robot
-    certainly fits. On the true arena the two are the same.
+    robot passing close to a surface, but draws a global start or an injected particle only where a
+    robot certainly fits. A start around a given pose is drawn where passable: the caller vouches
+    for it. On the true arena the two are the same.
     """
 
     @property
@@ -65,14 +66,15 @@ class ParticleSpace(Protocol):
         ...
 
     def free(self, points: ArrayLike, margin: float) -> NDArray[np.bool_]:
-        """``(P,)``: :meth:`RangeMap.free`. The filter draws its start and injected particles
-        only where this holds."""
+        """``(P,)``: :meth:`RangeMap.free`. The filter draws its global start and injected
+        particles only where this holds."""
         ...
 
     def passable(self, points: ArrayLike, margin: float) -> NDArray[np.bool_]:
         """``(P,)``: whether a robot of radius ``margin`` may move to each of the ``(P, 2)``
-        points. Never stricter than :meth:`free`; the filter's motion and the jitter after
-        resampling ask this, and a particle whose move it refuses stays where it was."""
+        points. Never stricter than :meth:`free`; the filter's motion, the jitter after
+        resampling and a start around a given pose ask this, and a particle whose move it refuses
+        stays where it was."""
         ...
 
 

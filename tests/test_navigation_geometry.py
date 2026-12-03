@@ -346,3 +346,17 @@ def test_cast_rays_in_chunks_matches_one_pass():
 def test_segment_hits_a_move_that_ends_inside_a_box_or_outside_the_arena(arena, start, end):
     # Both ends are more than the radius from every edge, so no edge or distance check sees it.
     assert segment_hits(arena, np.array(start), np.array(end), 0.1)
+
+
+def test_surface_distance_is_unsigned_inside_and_outside():
+    """The distance to the nearest surface from either side: 0.5 m past the east wall, 0.1 m
+    inside a box from its edge, 0.1 m inside a circle from its rim, and 1 m from the west wall in
+    the open; where clearance reads 0 for the first three."""
+    from rl_navigation.sim.geometry import surface_distance
+
+    arena = Arena(
+        5.0, 5.0, circle_centers=[[3.5, 3.5]], circle_radii=[0.4], boxes=[[1.0, 3.0, 2.0, 4.0]]
+    )
+    points = np.array([[5.5, 2.0], [1.1, 3.5], [3.5, 3.2], [1.0, 1.5]])
+    np.testing.assert_allclose(surface_distance(arena, points), [0.5, 0.1, 0.1, 1.0], atol=1e-12)
+    np.testing.assert_allclose(clearance(arena, points[:3]), 0.0)
