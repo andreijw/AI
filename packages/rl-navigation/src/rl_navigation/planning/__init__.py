@@ -6,7 +6,7 @@ margin; ``reachable``), ``astar`` (``astar``, ``GridPath``, ``octile_distance``)
 (``shortcut``, ``segment_free``, ``segments_free``, ``polyline_free``, ``polyline_length``),
 ``follower`` (``PurePursuit``, ``FollowerParams``, ``Command``, and the navigation environment's
 action mappings ``continuous_action`` and ``safe_discrete_action``) and ``navigator``
-(``Navigator``, ``NavigatorParams``, the maps ``TrueMap`` and ``OnlineMap``, and
+(``Navigator``, ``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
 ``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind) import NumPy,
 ``rl_navigation.sim`` and ``rl_navigation.mapping`` only, so the planner runs on the robot: a layer
 above the mapper, never importing the estimators, SLAM, the Gymnasium layer or a desk tool (the
@@ -36,6 +36,7 @@ from rl_navigation.planning.navigator import (
     TUNED_SETTINGS,
     Navigator,
     NavigatorParams,
+    OccupancyMap,
     OnlineMap,
     PlannerSettings,
     PlanningMap,
@@ -59,6 +60,7 @@ __all__ = [
     "FollowerParams",
     "Navigator",
     "NavigatorParams",
+    "OccupancyMap",
     "OnlineMap",
     "PlanningMap",
     "PurePursuit",

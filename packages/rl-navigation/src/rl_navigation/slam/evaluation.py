@@ -55,9 +55,8 @@ from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.ekf_slam import EkfSlam, SlamSettings, SlamUpdate
 from rl_navigation.slam.feature_evaluation import MATCH_RADIUS, match_features, visible_circles
 from rl_navigation.slam.features import CircleFeature
-
-# The filter's pose must stay within the arena grown by this many metres.
-BOUNDS_MARGIN = 1.0
+from rl_navigation.slam.frames import BOUNDS_MARGIN as BOUNDS_MARGIN  # re-exported
+from rl_navigation.slam.frames import arena_bounds
 
 # A circle is mapped when an assigned landmark's centre lies within this many metres of it.
 MAPPED_RADIUS = 0.05
@@ -79,12 +78,6 @@ LOW_MEAN_NEES = 0.5
 
 # A run whose mean pose NEES exceeds this is in the overconfident tail (3 is consistent).
 HIGH_MEAN_NEES = 6.0
-
-
-def arena_bounds(arena: Arena, margin: float = BOUNDS_MARGIN) -> tuple[float, float, float, float]:
-    """``(x_min, y_min, x_max, y_max)`` of the arena grown by ``margin``: where a SLAM filter's
-    pose must stay."""
-    return (-margin, -margin, arena.width + margin, arena.height + margin)
 
 
 def oracle_labels(
@@ -134,7 +127,8 @@ class _RecordedSlam:
 
 class SlamFactory:
     """A ``run_trial`` factory of :class:`EkfSlam` at the trial's noisy start and covariance,
-    bounded to the arena grown by :data:`BOUNDS_MARGIN`. It keeps the filter it built.
+    bounded to the arena grown by :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`. It keeps the
+    filter it built.
 
     Args:
         settings: The filter's settings; None uses the defaults.

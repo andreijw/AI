@@ -433,3 +433,12 @@ def test_run_ates_are_each_runs_aligned_error_by_seed(short_run, lockout_runs):
         assert ates[run.seed] == score_scan_slam(run)["ate"]
     with pytest.raises(ValueError, match="seed"):
         run_ates([short_run, short_run])
+
+
+def test_the_slam_frame_helpers_are_still_exported_by_the_evaluation_modules():
+    """They moved to the core module ``rl_navigation.slam.frames``; old imports keep working."""
+    from rl_navigation.slam import evaluation, frames, scan_evaluation
+
+    assert evaluation.BOUNDS_MARGIN == scan_evaluation.BOUNDS_MARGIN == frames.BOUNDS_MARGIN
+    assert evaluation.arena_bounds is frames.arena_bounds is scan_evaluation.arena_bounds
+    assert scan_evaluation.arena_frame is frames.arena_frame

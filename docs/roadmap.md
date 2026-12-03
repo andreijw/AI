@@ -222,7 +222,14 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **A faster search for bigger arenas**: a pathological serpentine makes the fill 106 ms, and a 400 × 400 grid is
     about 16 times slower; a vectorised wavefront if bigger arenas come.
 
-- [ ] **Navigation without ground truth (proposed)**: the whole stack in one loop in simulation
+- [~] **Navigation without ground truth**: the whole stack in one loop in simulation (picked 2026-12-03)
+  - **Progress**: three stacked PRs (`feature/navigation-without-ground-truth`; the maintainer's approval of the plan,
+    2026-12-03). PR 1, the robot-side loop (`rl_navigation.autonomy`: `SlamNavigator`, `LostDetector`) with
+    `OccupancyMap` and `Navigator.invalidate()` (CHANGELOG.md, 2026-12-03), is done; next PR 2, the `S-slam-c` and
+    `S-slam-d` rows in `compare_planner` with a tuning run on layouts 10000 to 10199, then PR 3, the gates the
+    maintainer registers after tuning and the judged run on fresh layouts 70000 to 70499. The maintainer's choices:
+    undetected divergence (a position error over 0.15 m with no halt) is a gate, S6; a noisy-start row
+    `S-slam-c-noisy` is played, reported only; the S rows play no noise or dropout sweep.
   - **Description**: today each layer is judged with the others given the truth: the planner rows use the true pose
     (`Navigator` with `TrueMap` or `OnlineMap`), and SLAM is scored while a wanderer drives on the simulator's state,
     never with the planner steering on SLAM's own estimate. Here the scan-matching SLAM front end gives both the pose

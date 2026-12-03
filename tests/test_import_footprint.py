@@ -212,6 +212,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.slam.scan_matching",
         "rl_navigation.slam.scan_evaluation",
         "rl_navigation.slam.frozen_map_evaluation",
+        "rl_navigation.slam.frames",
         "rl_navigation.mapping.fields",
         "rl_navigation.mapping.likelihood_field",
         "rl_navigation.planning",
@@ -220,6 +221,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.planning.smoothing",
         "rl_navigation.planning.follower",
         "rl_navigation.planning.navigator",
+        "rl_navigation.autonomy",
+        "rl_navigation.autonomy.slam_navigator",
     ],
 )
 def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
@@ -505,6 +508,36 @@ def test_the_planning_core_imports_only_the_simulator_and_the_mapping_core():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "False", "the planning core imported the mapping desk tool"
+
+
+def test_the_autonomy_loop_runs_on_the_robot_cores_only():
+    """The robot-side loop plans and drives on SLAM's own estimate: it may load the robot cores
+    (the simulator's geometry, estimation, mapping, planning, SLAM and the statistics), never the
+    Gymnasium layer, the planning comparison or a desk tool that scores against the truth. A fresh
+    process."""
+    loaded = _loaded_navigation_packages("rl_navigation.autonomy")
+    assert loaded == [
+        "autonomy",
+        "estimation",
+        "mapping",
+        "planning",
+        "sim",
+        "slam",
+        "stats",
+    ], f"rl_navigation.autonomy loaded rl_navigation.{loaded}"
+    code = (
+        "import sys; import rl_navigation.autonomy; "
+        "print(sorted(m for m in sys.modules if m.startswith('rl_navigation.') and "
+        "(m.endswith('evaluation') or m.split('.')[-1] in ('runs', 'recording', 'comparison'))))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", (
+        f"rl_navigation.autonomy loaded the desk tools {result.stdout.strip()}: the loop must not "
+        "import what scores against the simulator's truth"
+    )
 
 
 PLANNING_COMPARISON_MODULES = (
