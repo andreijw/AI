@@ -420,6 +420,30 @@ needs_pygame = pytest.mark.skipif(
 )
 
 
+# The robot's GPIO chip. This machine is also the robot, so the tests that touch it run only when asked:
+# RL_GPIO_HARDWARE=1 (read-only: chip and line information, nothing requested), and for the tests that
+# drive a line RL_GPIO_LED_PIN and RL_GPIO_LOOPBACK_PIN too, the header pins of a wired LED and of a
+# jumper from it (TESTING.md GPIO-3). CI sets none of them (test_gpio_contract.test_ci_has_no_gpio_hardware).
+GPIO_HARDWARE_ENV = "RL_GPIO_HARDWARE"
+GPIO_LED_PIN_ENV = "RL_GPIO_LED_PIN"
+GPIO_LOOPBACK_PIN_ENV = "RL_GPIO_LOOPBACK_PIN"
+NEEDS_GPIO_HARDWARE_REASON = (
+    f"the robot's GPIO chip is read only when {GPIO_HARDWARE_ENV}=1 is set, gpiod is installed "
+    "(the gpio extra of rl-hardware) and /dev/gpiochip0 is readable"
+)
+needs_gpio_hardware = pytest.mark.skipif(
+    os.environ.get(GPIO_HARDWARE_ENV) != "1"
+    or importlib.util.find_spec("gpiod") is None
+    or not os.access("/dev/gpiochip0", os.R_OK | os.W_OK),
+    reason=NEEDS_GPIO_HARDWARE_REASON,
+)
+NEEDS_GPIO_WIRING_REASON = f"a wired LED and loopback are named by {GPIO_LED_PIN_ENV} and {GPIO_LOOPBACK_PIN_ENV} (header pins)"
+needs_gpio_wiring = pytest.mark.skipif(
+    not (os.environ.get(GPIO_LED_PIN_ENV) and os.environ.get(GPIO_LOOPBACK_PIN_ENV)),
+    reason=NEEDS_GPIO_WIRING_REASON,
+)
+
+
 def uses_onnx(item: pytest.Item) -> bool:
     """Whether a collected test is marked ``needs_onnx``."""
     return any(m.kwargs.get("reason") == NEEDS_ONNX_REASON for m in item.iter_markers("skipif"))
@@ -546,3 +570,24 @@ class RecordingController:
     @property
     def halted(self):
         return self.inner.halted
+
+
+def wired_header_pins() -> tuple[int, int]:
+    """The header pin numbers of the wired LED and of the loopback pin, from the environment.
+
+    Raises:
+        ValueError: A value is not a header pin number, or both name the same pin.
+    """
+    numbers = []
+    for name in (GPIO_LED_PIN_ENV, GPIO_LOOPBACK_PIN_ENV):
+        value = os.environ.get(name, "")
+        try:
+            numbers.append(int(value))
+        except ValueError:
+            raise ValueError(f"{name} must be a header pin number, got {value!r}.") from None
+    if numbers[0] == numbers[1]:
+        raise ValueError(
+            f"{GPIO_LED_PIN_ENV} and {GPIO_LOOPBACK_PIN_ENV} must be two different pins, "
+            f"both are {numbers[0]}."
+        )
+    return numbers[0], numbers[1]

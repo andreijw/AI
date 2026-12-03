@@ -16,6 +16,22 @@ Acrobot-v1) and
 
 ### Added
 
+- **The Jetson's GPIO header from Python: a pin map and a `gpiod` backend** (`feature/gpio-pin-map-backend`, stacked on
+  the `rl-hardware` move; PR 1 of "GPIO pins and LED lights"). `rl_hardware.linux_gpio.GpiodChip` implements the
+  existing `GpioChip` interface over the kernel's GPIO character device with libgpiod's binding, `gpiod` 2.6, the new
+  `rl-hardware[gpio]` extra (not installed by CI). Edges carry kernel timestamps on CLOCK_MONOTONIC.
+  - `rl_hardware.pin_map` (`Pin`, `PinMap`) and `orin_nano_pins` name each header pin three ways (header number,
+    board name, kernel line name) for the Jetson Orin Nano and NX header: 22 GPIO pins, cross-checked against this
+    board's line names, and the non-GPIO pins refused with the reason. `python -m rl_hardware.gpio_cli list` prints
+    them with whether each line is free, without requesting any.
+  - Safety: lines are inputs unless asked; a line another process holds raises `LineBusyError` naming its holder; an
+    output is set back to an input before release, every line is released on close, on an exception and at exit,
+    and `exit_on_signals()` (opt-in) lets SIGTERM and SIGHUP unwind the same way. What the kernel leaves on a pin
+    after SIGKILL is a measured `TESTING.md` row, not assumed.
+  - Tests: one contract suite runs over the fake chip, a stub of `gpiod` built from the probed behaviour, and, with
+    `RL_GPIO_HARDWARE=1`, the real chip; 23 mutations, all killed. The read-only checks passed on the robot; the
+    wired ones (`GPIO-3` to `GPIO-5`) are not run yet.
+
 - **Navigation without ground truth, PR 2 of 3: SLAM rows in the planning comparison, tuned**
   (`feature/nogt-slam-rows`, stacked on PR 1). `compare_planner.py` plays `S-slam-c` and `S-slam-d`: the navigator
   driven on the scan-matching SLAM front end's own pose and map through `SlamController`, which reads only the lidar

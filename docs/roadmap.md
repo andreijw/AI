@@ -339,9 +339,11 @@ them:
   part to buy.
 
 - [~] **GPIO pins and LED lights** (picked 2026-12-03)
-  - **Progress**: four stacked PRs (the maintainer's approval of the plan, 2026-12-03): PR 0 moves the hardware
-    package into `rl-hardware` (CHANGELOG.md, 2026-12-03); next PR 1, the pin map and a `gpiod` backend (`gpiod>=2.6`
-    as `rl-hardware`'s `gpio` extra), then PR 2, the LED layer. Brightness is split off into "LED brightness (PWM)".
+  - **Progress**: three stacked PRs (the maintainer's approval of the plan, 2026-12-03). PR 0 moved the hardware
+    package into `rl-hardware`, and PR 1 adds the header's pin map and a `gpiod` backend (`gpiod>=2.6` as
+    `rl-hardware`'s `gpio` extra) (CHANGELOG.md, 2026-12-03); next PR 2, the LED layer. Brightness is split off into
+    "LED brightness (PWM)". The wired checks (TESTING.md `GPIO-3` to `GPIO-5`: a jumper from pin 29 to pin 31) wait
+    on the maintainer's wiring.
   - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output, read
     and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on, off, blink
     patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and `/dev/gpiochip1`, the

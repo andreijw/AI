@@ -182,6 +182,10 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.range_finder",
         "rl_hardware.fake_range_finder",
         "rl_hardware.calibration",
+        "rl_hardware.pin_map",
+        "rl_hardware.orin_nano_pins",
+        "rl_hardware.linux_gpio",
+        "rl_hardware.gpio_cli",
         "rl_navigation.stats",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",
@@ -241,6 +245,26 @@ def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
         f"Importing {module} loaded {result.stdout.strip()}: rl_navigation.sim may import only "
         "NumPy and the standard library, and rl_navigation/__init__.py nothing."
     )
+
+
+@pytest.mark.parametrize(
+    "module", ["rl_hardware.linux_gpio", "rl_hardware.gpio_cli", "rl_hardware.orin_nano_pins"]
+)
+def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(module):
+    """gpiod is the gpio extra: a robot without it imports the backend, the pin table and the listing
+    tool, and gets an error naming the extra only when it opens a chip. A fresh process, with gpiod
+    made unimportable so that an import of it fails loudly even where it is installed."""
+    code = (
+        "import sys; sys.modules['gpiod'] = None; "
+        f"import {module}; "
+        "print(sorted(m for m, mod in sys.modules.items() if mod is not None "
+        "and m.split('.')[0] in ('gpiod', 'gymnasium', 'rl_core')))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"Importing {module} loaded {result.stdout.strip()}"
 
 
 def test_navigation_estimation_imports_only_the_simulator():

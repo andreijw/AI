@@ -260,6 +260,7 @@ IMPORT_DISTS = {
     "gymnasium": "gymnasium",
     "yaml": "pyyaml",
     "matplotlib": "matplotlib",
+    "gpiod": "gpiod",
     "rl_core": "rl-core",
     "rl_navigation": "rl-navigation",
 }
@@ -522,6 +523,15 @@ def test_smoke_refuses_an_rl_core_whose_plain_install_brings_matplotlib(tmp_path
         release.smoke("rl-core", [tmp_path / "rl_core-0.2.0-py3-none-any.whl"])
     (child,) = [c for c in calls if "-I" in c]
     assert "matplotlib" in json.loads(child[-1])
+
+
+def test_smoke_refuses_an_rl_hardware_whose_plain_install_brings_gpiod(tmp_path, monkeypatch):
+    """gpiod is rl-hardware's gpio extra: the child is asked for it, and finding it fails."""
+    calls = _fake_smoke_run(monkeypatch, installed=["gpiod"])
+    with pytest.raises(release.ReleaseError, match="gpiod"):
+        release.smoke("rl-hardware", [tmp_path / "rl_hardware-0.1.0-py3-none-any.whl"])
+    (child,) = [c for c in calls if "-I" in c]
+    assert "gpiod" in json.loads(child[-1])
 
 
 def test_smoke_refuses_to_run_without_the_lock(tmp_path, monkeypatch):

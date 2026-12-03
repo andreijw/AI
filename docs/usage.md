@@ -92,6 +92,23 @@ since 0.2.0: without it the plot functions, `train.py --plot` and `benchmark.py`
 with `pip install 'rl-core[plot]'` (in a checkout: `pip install -e './packages/rl-core[plot]' -c
 requirements-lock.txt`).
 
+### On the robot: the GPIO header
+
+The robot's GPIO code is the `rl-hardware` distribution. Its `gpio` extra installs `gpiod` 2.x (libgpiod's Python
+binding, Linux only; a prebuilt wheel exists for aarch64 and x86-64), which `rl_hardware.linux_gpio` uses for the GPIO
+chip, with edges stamped in the kernel. Install it where the robot runs, with the lock as constraints:
+
+```bash
+.venv/bin/python -m pip install -c requirements-lock.txt -e "./packages/rl-hardware[gpio]"
+id -nG | grep -w gpio     # the user must be in the gpio group to open /dev/gpiochip*
+.venv/bin/python -m rl_hardware.gpio_cli list    # read-only: every header pin, its line, and what holds it
+```
+
+CI and `./setup.sh` do not install the extra. The tests that touch the chip skip unless asked
+(`RL_GPIO_HARDWARE=1`, and `RL_GPIO_LED_PIN` and `RL_GPIO_LOOPBACK_PIN` for the ones that drive a pin: TESTING.md
+`GPIO-1` and `GPIO-3`). The header's pins are 3.3 V: never connect a 5 V signal to one, and never drive a line another
+process holds.
+
 ## Training
 
 ### Quick Start: Train Your First Agent
