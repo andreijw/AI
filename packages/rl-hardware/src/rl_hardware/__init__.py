@@ -11,6 +11,10 @@ written and tested before anything is wired.
   simulated at its pins, and its driver.
 
 - :mod:`~rl_hardware.calibration`: a desk tool that fits an HC-SR04's log of pings.
+- :mod:`~rl_hardware.pin_map` and :mod:`~rl_hardware.orin_nano_pins`: a header's pins by number and by
+  name, and the Jetson Orin Nano's table, with a guard that the board is one.
+- :mod:`~rl_hardware.linux_gpio`: the real chip, through libgpiod (the ``gpio`` extra), with edges stamped
+  in the kernel; :mod:`~rl_hardware.gpio_cli` lists the header's pins and what holds them, read-only.
 
 The package imports nothing at load time. The four interface and fake modules import the standard
 library and each other only; the simulated devices, drivers and the calibration build on

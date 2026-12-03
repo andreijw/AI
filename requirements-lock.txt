@@ -29,6 +29,8 @@ farama-notifications==0.0.6
 filelock==4.2.10
 flatbuffers==25.12.19
 fonttools==4.68.0
+# The gpio extra of rl-hardware (libgpiod's Python binding); Linux only, as is the board's GPIO.
+gpiod==2.6.0 ; sys_platform == "linux"
 gymnasium==1.4.0
 identify==2.6.20
 imageio-ffmpeg==0.6.0
