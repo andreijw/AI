@@ -1,0 +1,347 @@
+"""rl_navigation.autonomy: the robot-side loop that plans and drives on the SLAM front end's own
+pose and map, its lost detector, its not-ready rule and its replanning after a pose jump."""
+
+import math
+
+import numpy as np
+import pytest
+
+from rl_navigation.autonomy import (
+    LostDetector,
+    SlamNavigator,
+    SlamNavigatorParams,
+)
+from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
+from rl_navigation.planning import Command, FollowerParams, Navigator, NavigatorParams
+from rl_navigation.sim import Arena, WheelOdometry, World, lidar
+from rl_navigation.slam import ScanMatch, ScanMatchingSlam, ScanMatchUpdate
+from rl_navigation.slam.frames import BOUNDS_MARGIN
+
+V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
+FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
+PARAMS = NavigatorParams()
+STOP = Command(0.0, 0.0)
+GOAL = np.array([4.0, 2.5])
+START = np.array([1.0, 2.5, 0.0])
+
+
+def _match(accepted, pose=START, reason=None):
+    return ScanMatch(
+        pose=np.asarray(pose, dtype=float),
+        covariance=np.eye(3) * 1e-4,
+        accepted=accepted,
+        reason=reason or ("accepted" if accepted else "residual_rms"),
+        termination="converged",
+        iterations=1,
+        beams=10,
+        inliers=np.ones(10, dtype=bool),
+        residual_rms=0.01,
+        gate_distance=0.1,
+        costs=(1.0,),
+    )
+
+
+def _none(mapped):
+    """An update with nothing matched: the first mapped scan, or a scan without a usable reading."""
+    return ScanMatchUpdate(np.zeros(4, dtype=bool), None, mapped)
+
+
+def _accepted(pose=START):
+    return ScanMatchUpdate(np.ones(4, dtype=bool), _match(True, pose), True)
+
+
+def _rejected(reason="residual_rms"):
+    return ScanMatchUpdate(np.zeros(4, dtype=bool), _match(False, reason=reason), True)
+
+
+# ---------------------------------------------------------------------------
+# LostDetector
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "updates, lost_at",
+    [
+        ([_rejected()] * 5, 4),
+        ([_rejected()] * 4 + [_accepted()] + [_rejected()] * 4, None),
+        ([_none(mapped=False)] * 5, 4),
+        ([_none(mapped=True)] + [_none(mapped=False)] * 5, 5),
+        ([_rejected(), _rejected(), _none(mapped=True), _rejected(), _rejected(), _rejected()], 5),
+        ([_rejected("off_bounds")] * 5, 4),
+    ],
+    ids=[
+        "five-rejected",
+        "an-accepted-match-resets-the-count",
+        "five-scans-without-a-usable-reading",
+        "the-first-mapped-scan-does-not-count",
+        "the-first-mapped-scan-neither-counts-nor-resets",
+        "off-bounds-counts",
+    ],
+)
+def test_the_detector_is_lost_after_n_updates_in_a_row_without_an_accepted_match(updates, lost_at):
+    detector = LostDetector(after=5)
+    states = [detector.observe(update) for update in updates]
+    expected = [lost_at is not None and i >= lost_at for i in range(len(updates))]
+    assert states == expected, f"lost from update {lost_at}, got {states}"
+
+
+def test_lost_is_latched():
+    detector = LostDetector(after=2)
+    detector.observe(_rejected())
+    assert detector.count == 1 and not detector.lost
+    assert detector.observe(_rejected())
+    assert detector.observe(_accepted()) and detector.lost, "an accepted match does not undo lost"
+
+
+@pytest.mark.parametrize("after", [0, -1, 2.0, True])
+def test_the_detector_and_the_params_refuse_a_count_below_one(after):
+    with pytest.raises(ValueError, match="lost_after|after"):
+        LostDetector(after=after)
+    with pytest.raises(ValueError, match="lost_after"):
+        SlamNavigatorParams(lost_after=after)
+
+
+# ---------------------------------------------------------------------------
+# SlamNavigator through its SLAM seam
+# ---------------------------------------------------------------------------
+
+
+class ScriptedSlam:
+    """A SLAM front end whose updates and poses the test scripts. ``predict`` moves the pose by the
+    travel's mean as a straight line along x; ``update`` returns the next scripted update and, when
+    it holds an accepted match, takes its pose. Its grid stays empty (every cell unknown)."""
+
+    def __init__(self, updates, start=START):
+        self._pose = np.array(start, dtype=float)
+        self._updates = list(updates)
+        self.predicted = []
+        self.updated = 0
+        self.grid = OccupancyGrid(
+            lidar(num_beams=4), (140, 140), RES, LIDAR_LOG_ODDS, origin=(-1.0, -1.0)
+        )
+
+    @property
+    def pose(self):
+        return self._pose.copy()
+
+    @property
+    def covariance(self):
+        return np.eye(3) * 1e-4
+
+    def predict(self, wheel_travel):
+        self.predicted.append(np.asarray(wheel_travel, dtype=float))
+        self._pose = self._pose + [float(np.mean(wheel_travel)), 0.0, 0.0]
+
+    def update(self, readings):
+        del readings
+        self.updated += 1
+        update = self._updates.pop(0)
+        if update.match is not None and update.match.accepted:
+            self._pose = update.match.pose.copy()
+        return update
+
+
+def _navigator(slam, lost_after=5):
+    return SlamNavigator(
+        slam,
+        GOAL,
+        PARAMS,
+        FOLLOWER,
+        planning_box=(0.0, 0.0, 5.0, 5.0),
+        params=SlamNavigatorParams(lost_after=lost_after),
+    )
+
+
+TRAVEL = np.array([0.05, 0.05])
+SCAN = np.ones(4)
+
+
+def test_the_first_step_maps_and_does_not_predict():
+    slam = ScriptedSlam([_none(mapped=True), _accepted([1.05, 2.5, 0.0])])
+    loop = _navigator(slam)
+    assert loop.last_update is None
+    loop.step(TRAVEL, SCAN)
+    assert slam.predicted == [] and slam.updated == 1, (
+        "step 0 updates only: the robot has not moved"
+    )
+    assert loop.last_update is not None and loop.last_update.mapped
+    loop.step(TRAVEL, SCAN)
+    assert len(slam.predicted) == 1 and slam.updated == 2
+
+
+def test_it_commands_zero_until_the_first_scan_is_mapped():
+    slam = ScriptedSlam([_none(mapped=False), _none(mapped=False), _none(mapped=True)])
+    loop = _navigator(slam)
+    for _ in range(2):
+        assert loop.step(TRAVEL, SCAN) == STOP and not loop.ready
+        assert loop.navigator.plans == 0, "no plan on an empty map"
+    command = loop.step(TRAVEL, SCAN)
+    assert loop.ready and loop.navigator.plans == 1 and command.v > 0.0, (
+        "once a scan is mapped it plans and drives"
+    )
+
+
+def test_a_robot_that_never_maps_a_scan_halts_after_n_steps():
+    slam = ScriptedSlam([_none(mapped=False)] * 10)
+    loop = _navigator(slam, lost_after=3)
+    halted = []
+    for _ in range(4):
+        assert loop.step(TRAVEL, SCAN) == STOP
+        halted.append(loop.halted)
+    assert halted == [False, False, True, True]
+    assert slam.updated == 3, "a halted loop runs SLAM no more"
+
+
+def test_it_halts_after_n_rejected_matches_and_stays_halted():
+    slam = ScriptedSlam([_none(mapped=True)] + [_rejected()] * 3 + [_accepted()] * 3)
+    loop = _navigator(slam, lost_after=3)
+    commands = [loop.step(TRAVEL, SCAN) for _ in range(7)]
+    assert commands[0] != STOP and commands[1] != STOP and commands[2] != STOP
+    assert commands[3:] == [STOP] * 4 and loop.halted, "lost at the third rejection, for good"
+
+
+def test_the_command_is_the_navigators_on_the_estimated_pose():
+    """The estimate is 0.11 m and 0.5 rad from the prediction: no jump, but another command."""
+    estimate = [1.1, 2.4, 0.5]
+    slam = ScriptedSlam([_none(mapped=True), _accepted(estimate)])
+    loop = _navigator(slam)
+    loop.step(TRAVEL, SCAN)
+    command = loop.step(TRAVEL, SCAN)
+
+    def reference(pose):
+        navigator = Navigator(GOAL, PARAMS, FOLLOWER)
+        navigator.command(START, loop.world_map)
+        return navigator.command(pose, loop.world_map)
+
+    assert command == reference(estimate), "the loop must steer from SLAM's estimate"
+    # The path runs along y = 2.5. From the estimate, 0.1 m below it, the lookahead point lies at
+    # a bearing of atan2(0.1, 0.111) = 0.73 rad, left of the 0.5 rad heading: a left turn. From
+    # the prediction, on the path and facing along it, the command is straight ahead.
+    assert command.omega > 0.0, "below the path and facing less steeply than its target, turn left"
+    assert command != reference([1.1, 2.5, 0.0]), "the prediction would give another command"
+    np.testing.assert_array_equal(loop.pose, estimate)
+
+
+@pytest.mark.parametrize(
+    "move, replans",
+    [(0.35, True), (0.21, True), (0.19, False), (0.12, False)],
+    ids=["far-past", "just-past", "just-inside", "well-inside"],
+)
+def test_a_jump_past_the_followers_window_replans_from_the_new_pose(move, replans):
+    """The follower projects the robot onto its path within ``[progress, progress + lookahead +
+    v_max dt]``, 0.15 + 0.05 = 0.20 m, where ``progress`` is the projection of the pose it was
+    last given, the estimate before this step. An estimate that moves farther than that from the
+    last one leaves the window and is replanned from; a nearer one is followed. The prediction is
+    0.05 m ahead of the last estimate, so at 0.21 m the correction from the prediction is only
+    0.16 m: measured from the prediction, or against a larger window, the jump would be missed."""
+    poses = [[1.0 + 0.05 * k, 2.5, 0.0] for k in range(1, 4)]
+    jumped = [poses[-1][0] + move, 2.5, 0.0]
+    slam = ScriptedSlam([_none(mapped=True)] + [_accepted(p) for p in poses] + [_accepted(jumped)])
+    loop = _navigator(slam)
+    for _ in range(4):
+        loop.step(TRAVEL, SCAN)
+    plans = loop.navigator.plans
+    command = loop.step(TRAVEL, SCAN)
+    assert (loop.navigator.plans == plans + 1) is replans, (
+        f"an estimate {move} m from the last one {'replans' if replans else 'keeps the plan'}"
+    )
+    if replans:
+        np.testing.assert_allclose(loop.navigator.path[0], jumped[:2])
+    assert command.v > 0.0 and abs(command.omega) < OMEGA_MAX, "it drives on, not turning back"
+
+
+def test_a_rejected_match_never_replans_for_a_jump():
+    """A rejected match keeps the prediction: there is no jump to replan from."""
+    slam = ScriptedSlam([_none(mapped=True), _accepted([1.05, 2.5, 0.0]), _rejected()])
+    loop = _navigator(slam)
+    loop.step(TRAVEL, SCAN)
+    loop.step(TRAVEL, SCAN)
+    plans = loop.navigator.plans
+    loop.step(TRAVEL, SCAN)
+    assert loop.navigator.plans == plans
+
+
+def test_the_loop_plans_in_the_arena_box_not_on_the_whole_slam_grid():
+    loop = _navigator(ScriptedSlam([]))
+    grid = loop.world_map.grid(0.15)
+    assert grid.shape == (100, 100) and grid.origin == (0.0, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# The default builder, and the loop closed on a simulated robot
+# ---------------------------------------------------------------------------
+
+
+def test_build_makes_a_scan_matching_front_end_on_the_arena_grown_by_the_slam_margin():
+    loop = SlamNavigator.build(
+        lidar(num_beams=360), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0)
+    )
+    assert isinstance(loop.slam, ScanMatchingSlam)
+    margin = BOUNDS_MARGIN
+    assert loop.slam.grid.origin == (-margin, -margin)
+    assert loop.slam.grid.shape == (140, 140)
+    assert loop.slam.bounds == (-margin, -margin, 5.0 + margin, 5.0 + margin)
+    np.testing.assert_array_equal(loop.pose, START)
+    np.testing.assert_allclose(np.diag(loop.covariance), [0.05**2] * 3)
+    assert loop.world_map.grid(0.15).shape == (100, 100)
+
+
+def test_the_loop_drives_a_simulated_robot_round_a_box_on_its_own_estimate():
+    """The whole loop on the simulator, with the world only stepped and read by the test: noisy
+    encoders from the executed command, the lidar's scans, and nothing else reaches the loop."""
+    arena = Arena(5.0, 5.0, boxes=[[2.0, 1.5, 2.6, 3.5]])
+    sensor = lidar(num_beams=360)
+    world = World(arena, sensor, START, GOAL, dt=DT)
+    odometry = WheelOdometry()
+    loop = SlamNavigator.build(sensor, odometry, START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0))
+    # With this seed the estimate's position error has a median of 25 mm and a maximum of 52 mm
+    # over the 82 steps to the goal (2026-12-03), the same as the S-row probes' 24 mm mean RMSE.
+    rng = np.random.default_rng(7)
+    travel = np.zeros(2)
+    errors = []
+    for _ in range(300):
+        readings, _ = world.read_sensors(rng)
+        command = loop.step(travel, readings)
+        errors.append(math.hypot(*(loop.pose[:2] - world.pose[:2])))
+        motion = world.step(command.v, command.omega, rng)
+        assert not motion.collided, "the loop drove into an obstacle"
+        travel = odometry.read(motion.v, motion.omega, DT, rng)
+        if world.at_goal:
+            break
+    assert world.at_goal, "the loop did not reach the goal in 300 steps"
+    assert not loop.halted
+    assert max(errors) < 0.10, (
+        f"the estimate strayed {max(errors):.3f} m from the truth, more than the robot's radius"
+    )
+
+
+def test_build_refuses_an_arena_that_is_not_whole_cells():
+    """The planner's walls are its window's edges, which lie on the grid's cell lines."""
+    with pytest.raises(ValueError, match="box"):
+        SlamNavigator.build(
+            lidar(num_beams=360), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.02, 5.0)
+        )
+
+
+def test_a_lidar_that_reads_no_echo_halts_the_real_loop_without_moving():
+    """Every reading at the lidar's maximum range is unusable: nothing is ever mapped, so the loop
+    commands zero and halts after ``lost_after`` steps, through the real front end."""
+    sensor = lidar(num_beams=360)
+    loop = SlamNavigator.build(
+        sensor,
+        WheelOdometry(),
+        START,
+        GOAL,
+        PARAMS,
+        FOLLOWER,
+        (5.0, 5.0),
+        params=SlamNavigatorParams(lost_after=3),
+    )
+    scan = np.full(sensor.num_readings, sensor.max_range)
+    commands = []
+    for _ in range(5):
+        commands.append(loop.step(np.zeros(2), scan))
+        assert not loop.ready
+    assert commands == [STOP] * 5
+    assert loop.halted and loop.navigator.plans == 0
+    assert not loop.slam.grid.observed.any(), "no scan was mapped"

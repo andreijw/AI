@@ -138,12 +138,16 @@ To optimize token usage and context window limits:
     EKF2's gauge-free `second_order_covariance`: landmark EKF-SLAM with first-estimate Jacobians) and
     `scan_matching.py` (`ScanMatchSettings`, `match_points`, `match_scan`, `match_residuals`, `ScanMatch` and
     `ScanMatchingSlam`: lidar scan-to-map matching on the grid's distance field, and a front end that keeps one pose and
-    the grid by it) import NumPy, `rl_navigation.sim` and the `estimation` and `mapping` cores;
+    the grid by it) and `frames.py` (`BOUNDS_MARGIN`, `arena_bounds`, `arena_frame`: the SLAM grid on the arena grown
+    by 1 m) import NumPy, `rl_navigation.sim` and the `estimation` and `mapping` cores;
     `feature_evaluation.py` (`feature_trial`, `summarize_features`: `TESTING.md` `CIRC-1` and `CIRC-2`),
-    `evaluation.py` (`slam_trial`, `SlamFactory`, `align_se2`, `arena_bounds`, `score_landmarks`, `loop_closures`,
+    `evaluation.py` (`slam_trial`, `SlamFactory`, `align_se2`, `score_landmarks`, `loop_closures`,
     `summarize_slam`, `collapsed`: `TESTING.md` `SLAM-1` and `SLAM-3`) and `scan_evaluation.py` (`scan1_trials`,
     `scan_slam_trial`, `summarize_scan1`, `summarize_scan_slam`, the frozen `SCAN1_ROWS` and `SLAM4_ROWS`:
     `TESTING.md` `SCAN-1`, `SLAM-4` and `SLAM-5`) are desk tools the package does not import.
+  * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
+    `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
+    scan per step; it imports the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
   * `rl_navigation/localization_video.py`: `python -m rl_navigation.localization_video`, which writes a
     `recording` to an MP4 (imageio-ffmpeg, the `video` extra) and PNG stills (matplotlib); never overwrites a file.
   * `rl_navigation/gym_env.py`: `NavigationGymEnv`, the Gymnasium environment; importing it registers both ids.

@@ -8,6 +8,15 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.autonomy`: `SlamNavigator`, the navigation loop on the scan-matching front end's own pose and map
+  (one encoder reading and one lidar scan in, one `Command` out; zero until a scan is mapped; replans when the
+  estimate moves more than the follower's projection window, `lookahead + v_max dt` (0.20 m), from the last estimate
+  in one step), `LostDetector` (halts after `lost_after` updates in a row without an
+  accepted match, latched), `SlamNavigatorParams`, the `Slam` protocol it takes a front end through and
+  `SlamNavigator.build`. `rl_navigation.planning.OccupancyMap`, a view of a log-odds grid another object writes,
+  optionally cropped to a box (`OnlineMap` is now one, playing as before), and `Navigator.invalidate()`.
+  `rl_navigation.slam.frames` (`BOUNDS_MARGIN`, `arena_bounds`, `arena_frame`), moved from the SLAM evaluation
+  modules, which still export them.
 - `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
   the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and

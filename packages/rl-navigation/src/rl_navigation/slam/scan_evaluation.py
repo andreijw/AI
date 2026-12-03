@@ -13,7 +13,7 @@ before any gate is registered; a change after registration is the maintainer's d
   *converged* (the step fell under the tolerance) and *accepted* are separate shares.
 - **``SLAM-4``, the front end** (:func:`scan_slam_trial`): ``run_trial``'s wandering robot with
   :class:`~rl_navigation.slam.scan_matching.ScanMatchingSlam` as its filter, its grid on the
-  arena grown by :data:`~rl_navigation.slam.evaluation.BOUNDS_MARGIN`. The trajectory is aligned
+  arena grown by :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`. The trajectory is aligned
   to the truth (Umeyama without scale, as ``SLAM-1``), and the map is scored by rebuilding it
   from the aligned estimates (:func:`~rl_navigation.mapping.evaluation.map_from_poses`) and
   scoring it as ``MAP-1`` does. The pose NEES is reported, aligned and not; it is not a gate:
@@ -61,11 +61,11 @@ from rl_navigation.sim.layouts import LayoutParams
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, RangeSensor, lidar
 from rl_navigation.slam.evaluation import (
     ALIGNED_FAILURE_ATE,
-    BOUNDS_MARGIN,
     align_se2,
     aligned_trajectory_error,
-    arena_bounds,
 )
+from rl_navigation.slam.frames import BOUNDS_MARGIN as BOUNDS_MARGIN  # re-exported
+from rl_navigation.slam.frames import arena_bounds, arena_frame
 from rl_navigation.slam.scan_matching import (
     REJECTION_REASONS,
     ScanMatchingSlam,
@@ -135,15 +135,6 @@ SLAM4_ROWS: dict[str, Row] = {
     "big64": Row(lidar, layout_params=BIG_ARENA, steps=BIG_STEPS),
     "big360": Row(_LIDAR_360, layout_params=BIG_ARENA, steps=BIG_STEPS),
 }
-
-
-def arena_frame(
-    arena: Arena, resolution: float, margin: float = BOUNDS_MARGIN
-) -> tuple[tuple[int, int], tuple[float, float]]:
-    """``(shape, origin)`` of a grid covering the arena grown by ``margin`` on every side."""
-    rows = math.ceil((arena.height + 2.0 * margin) / resolution - 1e-9)
-    cols = math.ceil((arena.width + 2.0 * margin) / resolution - 1e-9)
-    return (rows, cols), (-margin, -margin)
 
 
 # SCAN-1 -------------------------------------------------------------------------------------------
@@ -337,7 +328,8 @@ class _RecordedScanSlam:
 
 class ScanSlamFactory:
     """A ``run_trial`` factory of :class:`ScanMatchingSlam` at the trial's noisy start, its grid
-    and bounds on the arena grown by :data:`BOUNDS_MARGIN`. It keeps what it built."""
+    and bounds on the arena grown by :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`. It keeps
+    what it built."""
 
     def __init__(self, settings: ScanMatchSettings | None = None) -> None:
         self.settings = ScanMatchSettings() if settings is None else settings

@@ -71,7 +71,7 @@ flowchart LR
         RlCore["rl_core: agents, training, challenges registry, export"]
     end
     subgraph Nav ["rl-navigation (packages/rl-navigation)"]
-        NavLib["rl_navigation.sim, estimation, mapping, slam (NumPy only)"]
+        NavLib["rl_navigation.sim, estimation, mapping, slam, planning, autonomy (NumPy only)"]
         NavGym["rl_navigation.gym_env (extra gym)"]
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
@@ -185,11 +185,13 @@ tags are in [docs/releasing.md](docs/releasing.md).
      them like the localizers. Its core imports NumPy, `rl_navigation.sim`, `rl_navigation.stats` (`chi2_quantile`), the
      `estimation` core (`kalman_update`, `symmetrized`, `predict_pose`, the pose checks) and the `mapping` core
      (`OccupancyGrid`, `DistanceField`), never `estimation`'s or `mapping`'s desk tools
-     (`tests/test_import_footprint.py`). `feature_evaluation`, `evaluation` (`slam_trial`, `SlamFactory`, the oracle,
-     the aligned scoring, `arena_bounds`) and `scan_evaluation` (`SCAN-1`, `SLAM-4` and `SLAM-5`: `scan1_trials`,
-     `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) and `frozen_map_evaluation` (`FMAP-1` and `FMAP-2`: MCL on
-     the frozen map of a `SLAM-4` map pass, scored on a second pass, `run_trial`'s `trajectory_seed`, in the map's
-     `MapFrame`) are desk tools the package's `__init__` does not import;
+     (`tests/test_import_footprint.py`). `frames` (`BOUNDS_MARGIN`, `arena_bounds`, `arena_frame`) is the core's
+     grid frame: the arena grown by 1 m, shared by the robot-side loop and the desk tools. `feature_evaluation`,
+     `evaluation` (`slam_trial`, `SlamFactory`, the oracle, the aligned scoring) and `scan_evaluation` (`SCAN-1`,
+     `SLAM-4` and `SLAM-5`: `scan1_trials`, `scan_slam_trial`, `ScanSlamFactory`, the frozen rows) and
+     `frozen_map_evaluation` (`FMAP-1` and `FMAP-2`: MCL on the frozen map of a `SLAM-4` map pass, scored on a second
+     pass, `run_trial`'s `trajectory_seed`, in the map's `MapFrame`) are desk tools the package's `__init__` does not
+     import;
      they take their scans and true poses from `estimation.runs.record_run`, and `scan_evaluation` scores maps with
      `mapping.evaluation` (`map_from_poses`, `score_map`). Nothing below it (`estimation`, `mapping`, the Gymnasium
      layer, the challenge) imports it. **Move triggers:** when a third package needs `predict_pose` and `kalman_update`,
@@ -197,6 +199,22 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `rl_navigation.stats`, with a new `t_quantile`, ahead of the sensor calibration, their next user (CHANGELOG.md,
      2026-11-30); `record_run` moved to `estimation.runs` when `slam` became its second user, and the filter factories
      take one `FactoryContext` instead of six keywords when `SlamFactory` became the fourth (CHANGELOG.md, 2026-11-20).
+   - `rl_navigation.planning` plans and follows on a map: `grid` (the configuration space), `astar`, `smoothing`,
+     `follower` (`PurePursuit` and the environment's action mappings) and `navigator` (`Navigator`, which replans on a
+     margin ladder, and its maps: `TrueMap`, the arena as an oracle; `OccupancyMap`, a view of a log-odds grid another
+     object writes, optionally cropped to the arena's box, whose edges are then the walls; and `OnlineMap`, an
+     `OccupancyMap` that its own `update` writes from the robot's scans). `Navigator.invalidate` makes the next command
+     plan again. It imports NumPy, `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the
+     Gymnasium layer or the planning comparison (`rl_navigation.planning_comparison`, the desk harness that imports it).
+   - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan
+     per step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the
+     front end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped,
+     halts for good when `LostDetector` sees `lost_after` updates in a row without an accepted match, and replans
+     when the estimate moves farther from the last one than the follower's projection window, `lookahead + v_max dt`.
+     The front end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on
+     the `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`,
+     `stats`), never the Gymnasium layer or a desk tool that scores against the simulator's truth
+     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state.
    - `rl_navigation.hardware` is the robot's side of the sensors, a peer of `estimation`: code that talks to pins, run
      against a fake chip before any wire is connected. `gpio` holds the protocols a driver is written against (`Clock`,
      `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
@@ -324,6 +342,8 @@ flowchart TD
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
+        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap (NumPy + sim + mapping)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavHw["rl_navigation.hardware: gpio, fake_gpio, range_finder, fake_range_finder (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
