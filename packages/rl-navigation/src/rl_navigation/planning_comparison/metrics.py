@@ -10,8 +10,10 @@
 - :func:`summarize`, :data:`GATE_SETS` and :func:`gate_verdicts`: each planner family's
   registered gates, judged on its nominal rows: the HC-SR04 rows' G1 to G3d (registered with the
   plan, 2026-11-13, before any judged run; :data:`GATES`) and the lidar rows' L1 to L3d
-  (registered after their tuning run, before theirs), and :func:`speed_verdict` for G4 and L4;
-  the SLAM rows' family, whose gates are not registered yet, is reported only.
+  (registered after their tuning run, before theirs), the SLAM rows' S1c to S6d (registered
+  after theirs, 2026-12-03), and :func:`speed_verdict` for G4, L4 and S4. A gate holds any of
+  :class:`Gate`'s bounds: success, collisions, clearance, episodes equal to another row's, the
+  time ratio against a reference row, the pose RMSE's mean and 95th percentile, divergences.
 - The SLAM rows' pose errors: each episode's RMSE over its acts, their mean and 95th percentile
   over the episodes, the largest single error, and the undetected divergences (an episode whose
   error passed :data:`DIVERGENCE_M` at an act before its halting act, if it halted).
@@ -216,13 +218,14 @@ def summarize(records: Sequence[EpisodeRecord], period: int = REPLAN_PERIOD) -> 
 
 @dataclass(frozen=True)
 class Gate:
-    """A registered gate on one planner row's nominal episodes.
+    """A registered gate on one planner row's nominal episodes: every bound it gives must hold
+    (a bound left None is not part of the gate).
 
     Args:
         name: The gate's name.
         row: The planner row it judges.
-        min_success: The least success rate.
-        max_collision_rate: The largest share of episodes ending in a collision.
+        min_success: The least success rate, or None.
+        max_collision_rate: The largest share of episodes ending in a collision, or None.
         min_clearance: The least clearance over the robot's radius in metres, or None.
         same_as: A planner row the judged row must equal episode by episode, step times aside
             (both played in the run), or None.
@@ -230,31 +233,66 @@ class Gate:
             None.
         max_time_ratio: The largest ratio of the judged row's median time to goal over the
             reference's, both on the layouts both reached, or None.
+        max_pose_rmse_mean: The largest mean over episodes of each episode's position RMSE in
+            metres, or None (a row with no pose errors fails it).
+        max_pose_rmse_p95: The largest 95th percentile over episodes of that RMSE, or None.
+        max_divergences: The most undetected divergences (:data:`DIVERGENCE_M`), or None.
     """
 
     name: str
     row: str
-    min_success: float
-    max_collision_rate: float
-    min_clearance: float | None
+    min_success: float | None = None
+    max_collision_rate: float | None = None
+    min_clearance: float | None = None
     same_as: str | None = None
     reference: str | None = None
     max_time_ratio: float | None = None
+    max_pose_rmse_mean: float | None = None
+    max_pose_rmse_p95: float | None = None
+    max_divergences: int | None = None
 
     def bound_text(self) -> str:
-        parts = [
-            f"success ≥ {self.min_success * 100:g}%",
-            "no collision"
-            if self.max_collision_rate == 0
-            else f"collisions ≤ {self.max_collision_rate * 100:g}%",
-        ]
+        parts = []
+        if self.min_success is not None:
+            parts.append(f"success ≥ {self.min_success * 100:g}%")
+        if self.max_collision_rate is not None:
+            parts.append(
+                "no collision"
+                if self.max_collision_rate == 0
+                else f"collisions ≤ {self.max_collision_rate * 100:g}%"
+            )
         if self.min_clearance is not None:
             parts.append(f"min clearance ≥ r + {self.min_clearance:g} m")
         if self.max_time_ratio is not None:
             parts.append(
                 f"median time ≤ {self.max_time_ratio:g} × {self.reference}'s on common successes"
             )
+        if self.max_pose_rmse_mean is not None:
+            parts.append(f"pose RMSE mean ≤ {self.max_pose_rmse_mean * 1e3:g} mm")
+        if self.max_pose_rmse_p95 is not None:
+            parts.append(f"its 95th percentile ≤ {self.max_pose_rmse_p95 * 1e3:g} mm")
+        if self.max_divergences is not None:
+            parts.append(f"undetected divergences ≤ {self.max_divergences}")
         return ", ".join(parts)
+
+    def passes(self, summary: "RowSummary", robot_radius: float) -> bool:
+        """Whether ``summary``'s own measures hold every bound of the gate (``same_as`` and the
+        time ratio, which need a second row, aside)."""
+
+        def at_most(value: float, bound: float | None) -> bool:
+            return bound is None or value <= bound + _TOLERANCE  # NaN fails
+
+        return (
+            (self.min_success is None or summary.success_rate >= self.min_success)
+            and at_most(summary.collision_rate, self.max_collision_rate)
+            and (
+                self.min_clearance is None
+                or summary.min_clearance >= robot_radius + self.min_clearance - _TOLERANCE
+            )
+            and at_most(summary.pose_rmse_mean, self.max_pose_rmse_mean)
+            and at_most(summary.pose_rmse_p95, self.max_pose_rmse_p95)
+            and (self.max_divergences is None or summary.divergences <= self.max_divergences)
+        )
 
 
 #: The HC-SR04 rows' gates, registered with the plan (2026-11-13), judged on layouts 30000 to
@@ -281,9 +319,13 @@ class GateSet:
         speed_bounds: The speed gate's bounds in milliseconds, the 99th percentile of the sliding
             mean and every step (G4's by default), or None while they are not registered: its
             rows' step times are then reported only.
-        references: Each of its rows' reference row (a row of another family, the same
-            navigator on the truth), which the report pairs it with; a run that plays a family's
-            rows only as these references does not judge that family.
+        reported_references: The reference row of each of its rows no gate measures against one
+            (a row reported only), which the report pairs it with as it pairs the gated rows with
+            their gates' ``reference``.
+
+    Raises:
+        ValueError: A row with two references: two gates naming different ones, or a reported
+            reference for a row a gate already gives one.
     """
 
     family: str
@@ -293,7 +335,28 @@ class GateSet:
     speed_gate: str
     time_to_goal: bool = False
     speed_bounds: tuple[float, float] | None = (SLIDING_P99_MS, STEP_MAX_MS)
-    references: Mapping[str, str] = field(default_factory=dict)
+    reported_references: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        named: dict[str, str] = {}
+        for gate in self.gates:
+            if gate.reference is None:
+                continue
+            if named.setdefault(gate.row, gate.reference) != gate.reference:
+                raise ValueError(
+                    f"{gate.row} has two references: {named[gate.row]} and {gate.reference}"
+                )
+        both = sorted(set(named) & set(self.reported_references))
+        if both:
+            raise ValueError(f"{both[0]} has a gate's reference and a reported reference")
+
+    @property
+    def references(self) -> dict[str, str]:
+        """Each of its rows' reference row (a row of another family, the same navigator on the
+        truth): its gates' ``reference``, then the reported rows'. A run that plays a family's
+        rows only as these references does not judge that family."""
+        gated = {g.row: g.reference for g in self.gates if g.reference is not None}
+        return {**gated, **self.reported_references}
 
 
 #: Each planner family's gates, in the report's order.
@@ -318,19 +381,41 @@ GATE_SETS = {
     "S": GateSet(
         "S",
         "SLAM rows",
-        "Not registered yet: reported only (the maintainer registers the SLAM rows' gates after "
-        "their tuning run on layouts 10000 to 10199, before the judged run)",
-        (),
+        "Registered by the maintainer (2026-12-03) after the tuning run on layouts 10000 to "
+        "10199 (S-slam-c and S-slam-d 199 of 200 each, no collision, none lost, no divergence; "
+        "the solo S4 run on one core at most 20.55 ms), before layouts 70000 to 70499 were read: "
+        "S1 and S6 at the bound a run of 500 passes with probability at least 0.95 at the tuning "
+        "rate (count + 1) / 200 (SLAM-4's rule), S3 and S5 at the 95th percentile of 20,000 "
+        "simulated 500-layout runs resampled from the tuning layouts (FMAP-1's rule), S2 at the "
+        "navigator's margin, S4 on one core",
+        tuple(
+            gate
+            for kind, ratio, mean, p95 in (
+                ("c", 1.016, 0.0232, 0.0356),
+                ("d", 1.043, 0.0233, 0.0330),
+            )
+            for gate in (
+                Gate(f"S1{kind}", f"S-slam-{kind}", min_success=0.982),
+                Gate(f"S2{kind}", f"S-slam-{kind}", max_collision_rate=0.0, min_clearance=0.05),
+                Gate(
+                    f"S3{kind}",
+                    f"S-slam-{kind}",
+                    reference=f"L-true-{kind}",
+                    max_time_ratio=ratio,
+                ),
+                Gate(
+                    f"S5{kind}",
+                    f"S-slam-{kind}",
+                    max_pose_rmse_mean=mean,
+                    max_pose_rmse_p95=p95,
+                ),
+                Gate(f"S6{kind}", f"S-slam-{kind}", max_divergences=5),
+            )
+        ),
         "S4",
         time_to_goal=True,
-        speed_bounds=None,
-        # Once the S gates are registered with their reference rows (Gate.reference), derive
-        # these from the gates instead, so that each pairing is named once.
-        references={
-            "S-slam-c": "L-true-c",
-            "S-slam-d": "L-true-d",
-            "S-slam-c-noisy": "L-true-c",
-        },
+        speed_bounds=(22.0, STEP_MAX_MS),
+        reported_references={"S-slam-c-noisy": "L-true-c"},
     ),
 }
 
@@ -374,12 +459,7 @@ def gate_verdicts(nominal: Mapping[str, Row]) -> list[GateVerdict]:
             common = common_successes(row.episodes, nominal[gate.reference].episodes)
             ratio = common.first_time / common.second_time if common.count else None
         passed = (
-            summary.success_rate >= gate.min_success
-            and summary.collision_rate <= gate.max_collision_rate
-            and (
-                gate.min_clearance is None
-                or summary.min_clearance >= row.robot_radius + gate.min_clearance - _TOLERANCE
-            )
+            gate.passes(summary, row.robot_radius)
             and (gate.same_as is None or same is True)
             and (
                 gate.max_time_ratio is None
