@@ -24,8 +24,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `PlannerRow.gated` and `PlannerRow.make_controller` (`CONTROLLER_FACTORIES`, by map source); `EpisodeRecord.halted`,
   `position_error` and `heading_error` (older records load with their defaults); `play` ends an episode when the
   controller halts; `RowSummary`'s lost, divergence (`DIVERGENCE_M`) and pose-error fields; `Gate.reference` and
-  `max_time_ratio`, `GateSet.speed_bounds` and `references`, and `speed_verdict(summary, bounds)`. The `S` gates are not
-  registered yet: their rows are reported only. HC-SR04-only and lidar-only reports are unchanged, byte for byte.
+  `max_time_ratio`, `GateSet.speed_bounds`, and `speed_verdict(summary, bounds)`. The `S` gates as the maintainer
+  registered them after the tuning run (S1c to S6d, S4 at a sliding p99 of 22 ms), with the bounds they need on
+  `Gate` (`max_pose_rmse_mean`, `max_pose_rmse_p95`, `max_divergences`; every bound optional, `Gate.passes`);
+  `GateSet.references` derived from the gates' `reference` and `reported_references` (one reference per row).
+  HC-SR04-only and lidar-only reports are unchanged, byte for byte.
 - `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
   the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and

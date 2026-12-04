@@ -1076,14 +1076,32 @@ def test_the_slam_rows_are_paired_with_the_true_pose_and_map_rows_of_their_actio
     ]
 
 
+def _unregistered(monkeypatch):
+    """The S family as PR 2 had it: no gate and no speed bound, its rows reported only."""
+    unregistered = dataclasses.replace(
+        GATE_SETS["S"],
+        registered="Not registered yet: reported only",
+        gates=(),
+        speed_bounds=None,
+        reported_references={"S-slam-c": "L-true-c", "S-slam-c-noisy": "L-true-c"},
+    )
+    monkeypatch.setitem(GATE_SETS, "S", unregistered)
+
+
 def test_true_rows_played_as_slam_references_are_not_judged_by_the_lidar_gates():
     report = render_report(_slam_rows(), title="t", header=[])
     gates = report.split("## Gates", 1)[1].split("\n## ", 1)[0]
     assert "L-true-c played as references only" in gates
     assert "| L1 |" not in gates and "| L4 Row |" not in gates and "### " not in gates
-    assert "Not registered yet" in gates
+    assert "S-slam-c-noisy" not in gates, "the noisy start is reported only: no gate, no S4 row"
+
+
+def test_a_family_without_registered_gates_is_reported_only(monkeypatch):
+    _unregistered(monkeypatch)
+    report = render_report(_slam_rows(), title="t", header=[])
+    gates = report.split("## Gates", 1)[1].split("\n## ", 1)[0]
+    assert "Not registered yet: reported only." in gates and "| Gate |" not in gates
     assert "| S-slam-c | nominal | – | 1.00 | 1.0 | reported only |" in gates
-    assert "S-slam-c-noisy" not in gates, "the noisy start is reported only: no S4 row"
 
 
 def test_without_slam_rows_the_report_has_no_slam_columns_or_section():
@@ -1091,15 +1109,171 @@ def test_without_slam_rows_the_report_has_no_slam_columns_or_section():
     assert "Pose RMSE" not in report and "SLAM against" not in report
 
 
-def test_the_slam_family_registers_no_gates_yet_and_pairs_each_row_with_a_reference():
+#: The S gates as the maintainer registered them (2026-12-03, after the tuning run on layouts
+#: 10000 to 10199, before layouts 70000 to 70499 were read; ~/rl-experiments/nogt/GATES-REGISTERED.md).
+REGISTERED_S_GATES = tuple(
+    gate
+    for kind, ratio, mean, p95 in (("c", 1.016, 0.0232, 0.0356), ("d", 1.043, 0.0233, 0.0330))
+    for gate in (
+        Gate(f"S1{kind}", f"S-slam-{kind}", min_success=0.982),
+        Gate(f"S2{kind}", f"S-slam-{kind}", max_collision_rate=0.0, min_clearance=0.05),
+        Gate(
+            f"S3{kind}",
+            f"S-slam-{kind}",
+            reference=f"L-true-{kind}",
+            max_time_ratio=ratio,
+        ),
+        Gate(f"S5{kind}", f"S-slam-{kind}", max_pose_rmse_mean=mean, max_pose_rmse_p95=p95),
+        Gate(f"S6{kind}", f"S-slam-{kind}", max_divergences=5),
+    )
+)
+
+
+def test_the_slam_gates_are_the_registered_ones():
     s = GATE_SETS["S"]
-    assert (s.gates, s.speed_gate, s.speed_bounds, s.time_to_goal) == ((), "S4", None, True)
-    assert s.references == {
+    assert s.gates == REGISTERED_S_GATES
+    assert (s.speed_gate, s.speed_bounds, s.time_to_goal) == ("S4", (22.0, 100.0), True)
+    assert "2026-12-03" in s.registered and "10000 to 10199" in s.registered
+
+
+def test_a_familys_references_come_from_its_gates_and_its_reported_rows():
+    assert GATE_SETS["S"].references == {
         "S-slam-c": "L-true-c",
         "S-slam-d": "L-true-d",
         "S-slam-c-noisy": "L-true-c",
     }
+    assert GATE_SETS["S"].reported_references == {"S-slam-c-noisy": "L-true-c"}
     assert GATE_SETS["P"].references == GATE_SETS["L"].references == {}
+    with pytest.raises(ValueError, match="S-slam-c"):
+        dataclasses.replace(GATE_SETS["S"], reported_references={"S-slam-c": "L-true-d"})
+    two = (Gate("A", "S-slam-c", reference="L-true-c"), Gate("B", "S-slam-c", reference="P-true-c"))
+    with pytest.raises(ValueError, match="S-slam-c"):
+        dataclasses.replace(GATE_SETS["S"], gates=two)
+
+
+def _verdict(name, rows):
+    (verdict,) = [v for v in gate_verdicts(rows) if v.gate.name == name]
+    return verdict
+
+
+@pytest.mark.parametrize(
+    ("successes", "passed"), [(500, True), (491, True), (490, False)], ids=["all", "491", "490"]
+)
+def test_s1_bounds_the_success_rate_whatever_the_failures(successes, passed):
+    """Lost, timed-out and collided episodes all fail S1 (it bounds no collision itself)."""
+    failures = 500 - successes
+    lost = [_record(i, success=False, halted=True) for i in range(failures // 2)]
+    collided = [_record(i, success=False, collision=True) for i in range(failures // 2, failures)]
+    reached = [_record(i) for i in range(failures, 500)]
+    row = Row("S-slam-c", "planner", "continuous", None, None, (*lost, *collided, *reached), 0.1)
+    assert _verdict("S1c", {"S-slam-c": row}).passed is passed
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "clearance_value", "passed"),
+    [("ssss", 0.15, True), ("ssss", 0.1499, False), ("sssc", 0.2, False), ("sstt", 0.15, True)],
+    ids=["at r + 0.05", "below", "a collision", "timeouts are S1's"],
+)
+def test_s2_asks_for_no_collision_and_a_clearance_of_r_plus_the_margin(
+    outcomes, clearance_value, passed
+):
+    row = _row("S-slam-d", outcomes, actions="discrete", min_clearance=clearance_value)
+    assert _verdict("S2d", {"S-slam-d": row}).passed is passed
+
+
+@pytest.mark.parametrize(
+    ("kind", "time", "passed"),
+    [("c", 3.048, True), ("c", 3.051, False), ("d", 3.129, True), ("d", 3.132, False)],
+)
+def test_s3_bounds_the_median_time_ratio_against_the_true_pose_and_map_row(kind, time, passed):
+    rows = {
+        f"S-slam-{kind}": _row(f"S-slam-{kind}", "ssss", time=time),
+        f"L-true-{kind}": _row(f"L-true-{kind}", "ssss", time=3.0),
+    }
+    verdict = _verdict(f"S3{kind}", rows)
+    assert verdict.time_ratio == pytest.approx(time / 3.0)
+    assert verdict.passed is passed
+    assert not _verdict(f"S3{kind}", {f"S-slam-{kind}": rows[f"S-slam-{kind}"]}).passed, (
+        "the reference not played: the gate fails"
+    )
+
+
+def _rmse_row(name, rmses):
+    """Episodes of one act each, so each episode's RMSE is its one error."""
+    episodes = tuple(_record(i, position_error=(e,)) for i, e in enumerate(rmses))
+    return Row(name, "planner", "continuous", None, None, episodes, 0.1)
+
+
+@pytest.mark.parametrize(
+    ("rmses", "passed"),
+    [
+        ([0.0232] * 100, True),  # mean at the bound (and p95 below 35.6 mm)
+        ([0.02321] * 100, False),  # mean over
+        ([0.01] * 90 + [0.0356] * 10, True),  # p95 at the bound
+        ([0.01] * 90 + [0.0357] * 10, False),  # p95 over
+        ([], False),  # no estimate: nothing to judge, so no pass
+    ],
+    ids=["mean at", "mean over", "p95 at", "p95 over", "no errors"],
+)
+def test_s5_bounds_the_mean_and_95th_percentile_of_the_per_episode_position_rmse(rmses, passed):
+    row = _rmse_row("S-slam-c", rmses) if rmses else _row("S-slam-c", "ss")
+    assert _verdict("S5c", {"S-slam-c": row}).passed is passed
+
+
+@pytest.mark.parametrize(("diverged", "passed"), [(5, True), (6, False)])
+def test_s6_allows_at_most_five_undetected_divergences(diverged, passed):
+    episodes = [
+        _record(i, position_error=(0.2 if i < diverged else 0.02,), halted=False)
+        for i in range(500)
+    ]
+    row = Row("S-slam-d", "planner", "discrete", None, None, tuple(episodes), 0.1)
+    assert _verdict("S6d", {"S-slam-d": row}).passed is passed
+
+
+@pytest.mark.parametrize(
+    ("step_ms", "passed"),
+    [((22.0,) * 10, True), ((22.01,) * 10, False), ((1.0,) * 9 + (100.0,), True),
+     ((1.0,) * 9 + (100.5,), False)],
+)  # fmt: skip
+def test_s4_bounds_the_sliding_p99_at_22_ms_and_every_step_at_100_ms(step_ms, passed):
+    summary = summarize([_record(0, step_ms=step_ms)])
+    assert speed_verdict(summary, GATE_SETS["S"].speed_bounds).passed is passed
+
+
+def test_the_report_judges_the_slam_gates_with_their_measures():
+    rows = [
+        _row("L-true-c", "ssss", time=3.0),
+        _rmse_row("S-slam-c", [0.02, 0.02, 0.02, 0.2]),
+    ]
+    report = render_report(rows, title="t", header=[])
+    gates = report.split("## Gates", 1)[1].split("\n## ", 1)[0]
+    assert "Not registered yet" not in gates
+    assert "- **S5c** (S-slam-c): pose RMSE mean ≤ 23.2 mm, its 95th percentile ≤ 35.6 mm" in gates
+    assert "- **S6c** (S-slam-c): undetected divergences ≤ 5" in gates
+    assert "- **S1c** (S-slam-c): success ≥ 98.2%" in gates
+    assert "- **S2c** (S-slam-c): no collision, min clearance ≥ r + 0.05 m" in gates
+    assert (
+        "- **S4** (each planner's nominal row): the 99th percentile of the 10-step sliding mean "
+        "≤ 22 ms and every step ≤ 100 ms"
+    ) in gates
+    header = (
+        "| Gate | Row | Success | Collisions | Min Clearance (m) | Time Ratio "
+        "| Pose RMSE Mean / p95 (mm) | Undetected Divergences | Verdict |"
+    )
+    assert header in gates
+    mean = (0.06 + 0.2) / 4 * 1e3
+    p95 = np.quantile([0.02, 0.02, 0.02, 0.2], 0.95) * 1e3
+    assert (
+        f"| S5c | S-slam-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | – | {mean:.2f} / {p95:.2f} "
+        "| 1 | FAIL |"
+    ) in gates
+    assert (
+        f"| S6c | S-slam-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | – | {mean:.2f} / {p95:.2f} "
+        "| 1 | pass |"
+    ) in gates
+    assert "| S3c | S-slam-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | 0.333 |" in gates
+    assert "| S1d | S-slam-d | – | – | – | – | – | – | not played |" in gates
+    assert "| S-slam-c | nominal | – | 1.00 | 1.0 | pass |" in gates
 
 
 def test_each_family_has_its_own_speed_bounds():
