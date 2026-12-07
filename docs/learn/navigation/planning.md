@@ -140,6 +140,16 @@ discrete planner most: at noise 0.2 it reached 78.8 and 17.4 %, at 0.4 43.4 and 
 one hit makes a lidar cell occupied, so a noisy scan writes many short false hits where the sonar's five cones write
 few.
 
+Then the truth was taken away: the `S` rows drive the same navigator through `rl_navigation.autonomy.SlamNavigator`,
+on the pose and map the scan-matching SLAM builds from the lidar and noisy wheel encoders, given only the start pose
+(TESTING.md `PLAN-7`). On fresh layouts both action kinds reached the goal on 99.8 % with no collision, never lost
+track and never diverged, their pose about 2 cm from the truth on average. Two of the registered gates failed and are
+recorded as failed. The continuous row's median time to goal was 3.1 % above the true-pose row's against a bound of
+1.6 %: times count in 0.1 s steps, the medians were 6.7 and 6.5 s, and SLAM was about 0.16 s slower on average. The
+discrete row's pose error had a heavier tail than tuning predicted, its 95th percentile 33.8 mm against 33.0. Given a
+start pose with a random error (standard deviation 5 cm and 0.05 rad) and the goal in that start's frame, the
+continuous row did as well, with half the pose error (reported only, not yet explained).
+
 What the comparison suggests (the author's reading, not a measured claim):
 
 - The planner on the true map shows what a perfect map and pose allow; the online-map rows add the effect of building
@@ -155,8 +165,8 @@ occupied cell is inflated as a whole square: tuning layout 10042, 1 of 200 tunin
 a limit rather than fixed (CHANGELOG.md, 2026-11-29). The clearing trusts that a far reading means its rays are free up
 to it, which holds in the simulator, where a cone reads its nearest range; a real sonar's specular misses at slanted
 walls are not modelled and would erode the edge cell as they already erode the nearer ones. The rest is open work,
-listed in the "Planning follow-ups" item of [docs/roadmap.md](../../roadmap.md): every planner row uses the true pose,
-as the policies do, where the robot will have the EKF's; the lidar rows are not played; and a bigger arena needs a
+listed in the "Planning follow-ups" item of [docs/roadmap.md](../../roadmap.md): every planner row but the `S` rows
+uses the true pose, as the policies do; the lidar rows are not played; and a bigger arena needs a
 faster search (CHANGELOG.md, 2026-11-19 and 2026-11-22, and the roadmap item).
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.

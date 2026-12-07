@@ -28,7 +28,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   registered them after the tuning run (S1c to S6d, S4 at a sliding p99 of 22 ms), with the bounds they need on
   `Gate` (`max_pose_rmse_mean`, `max_pose_rmse_p95`, `max_divergences`; every bound optional, `Gate.passes`);
   `GateSet.references` derived from the gates' `reference` and `reported_references` (one reference per row).
-  HC-SR04-only and lidar-only reports are unchanged, byte for byte.
+  HC-SR04-only and lidar-only reports are unchanged, byte for byte. Judged once on fresh layouts 70000 to 70499
+  (TESTING.md `PLAN-7`; `docs/benchmarks/planning_results.md`): `S-slam-c` and `S-slam-d` 499 of 500 each, no
+  collision, none lost, no divergence; S3c (time ratio 1.031 against 1.016) and S5d (pose RMSE 95th percentile
+  33.84 mm against 33.0) fail and are recorded as failed, the other gates and S4 pass.
 - `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
   the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
