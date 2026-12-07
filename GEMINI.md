@@ -99,9 +99,9 @@ To optimize token usage and context window limits:
     and `ping`, read by `hc_sr04_physical`).
   * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
     of `rl_navigation.hardware` before any release): code against a robot's pins, tested on a fake chip (`gpio`,
-    `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map` and `orin_nano_pins` are standard library only;
+    `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins` and `led` are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened) and
-    `gpio_cli` a read-only pin lister; the device and driver also use `sim`, the device NumPy; nothing in
+    `gpio_cli` a pin lister and LED blinker; the device and driver also use `sim`, the device NumPy; nothing in
     `rl_navigation` imports it): `gpio.py` (the
     protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the

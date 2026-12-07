@@ -18,6 +18,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   line is released on close, on an exception and at exit, and a line another holder has raises `LineBusyError`.
   `gpiod` is imported only when a chip is opened. New extra `gpio` (`gpiod>=2.6`).
 - `python -m rl_hardware.gpio_cli list`: the header's pins and what holds them, read-only (it requests no line).
+- `rl_hardware.led`: `Led`, an LED on any `OutputLine` (`on`, `off`, `set`, `toggle`, `state`, `active_low`; `close`
+  drives the dark level, then releases the line; `Led.on_chip` requests the line dark), and `Pattern` with
+  `Pattern.blink(hz, duty)`. `Led.play` runs a pattern against the clock it is given to absolute deadlines, so the
+  time a write takes does not add up, and skips steps a stall made late instead of replaying them; `Led.start` and
+  `stop` run one on a daemon thread that leaves the LED dark however it ends, and `close` releases the line before
+  it raises the thread's error (chained, if another exception is already propagating). Standard library only.
+  Brightness (PWM) is not here.
+- `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
+  one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
+  and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.
 - A new distribution, `rl-hardware`, with `rl_hardware` moved out of `rl-navigation`'s unreleased
   `rl_navigation.hardware` as it was (a move, no behaviour change; ARCHITECTURE.md's move trigger). It requires
   `rl-navigation` (for `rl_navigation.sim` and `rl_navigation.stats`), and `rl-navigation` does not import it. Not

@@ -338,30 +338,9 @@ them:
 - **New dependencies are the maintainer's decision** when each item is planned (CLAUDE.md), and so is any wiring or
   part to buy.
 
-- [~] **GPIO pins and LED lights** (picked 2026-12-03)
-  - **Progress**: three stacked PRs (the maintainer's approval of the plan, 2026-12-03). PR 0 moved the hardware
-    package into `rl-hardware`, and PR 1 adds the header's pin map and a `gpiod` backend (`gpiod>=2.6` as
-    `rl-hardware`'s `gpio` extra) (CHANGELOG.md, 2026-12-03); next PR 2, the LED layer. Brightness is split off into
-    "LED brightness (PWM)". The wired checks (TESTING.md `GPIO-3` to `GPIO-5`: a jumper from pin 29 to pin 31) wait
-    on the maintainer's wiring.
-  - **Description**: a module that drives the Jetson's 40-pin header: name a pin, set it as an input or an output, read
-    and write it, wait for an edge with a timestamp, and release every pin on exit. On top of it, LEDs: on, off, blink
-    patterns and, on the header's PWM pins, brightness. This board has `/dev/gpiochip0` and `/dev/gpiochip1`, the
-    libgpiod 1.6.3 tools and `python3-jetson-gpio` 2.1.13 in the system Python, neither binding in `.venv` (checked
-    2026-11-30); the candidates are libgpiod's Python binding (`gpiod`, with kernel timestamps on edges) and
-    `Jetson.GPIO` (edges waited on with epoll in a Python thread, with no kernel timestamp).
-  - **Acceptance criteria**: the fake backend records every write and edge, so the tests check the pin logic and the
-    blink timing without hardware; on the robot, an LED blinks at the set rate (a `TESTING.md` row); no pin is left
-    driven after an exception or Ctrl-C.
-  - **Edge cases**: the header's pins are 3.3 V, and a 5 V signal into one can damage the board; header pin numbers,
-    the chip's line offsets and the board's pin names are three different numberings; PWM on the header needs the
-    pinmux configured (`jetson-io`); a pin another process already holds; a timing loop in Python jitters by
-    milliseconds, so blinking uses timers or the PWM hardware.
-  - **Techniques**: embedded Linux GPIO (the character device that replaced sysfs), pin multiplexing, current
-    limits and resistors for LEDs, cleaning up hardware state safely.
-  - **Out of scope**: addressable RGB strips (NeoPixels need their own timing or SPI; a follow-up if wanted).
-
-- [ ] **LED brightness (PWM)** (split from "GPIO pins and LED lights", the maintainer's decision, 2026-12-03; after it)
+- [ ] **LED brightness (PWM)** (split from "GPIO pins and LED lights", the maintainer's decision, 2026-12-03; that
+  item is done, CHANGELOG.md, 2026-12-03)
+  done, CHANGELOG.md, 2026-12-03)
   - **Description**: an LED's brightness through the header's PWM pins (15, 32 and 33 on this board, `3280000.pwm`,
     `32e0000.pwm` and `32c0000.pwm` under `/sys/class/pwm`): a `PwmChannel` interface with a fake, a sysfs backend
     that finds the chip by device name, and `PwmLed` with brightness 0 to 1.
@@ -371,13 +350,16 @@ them:
     visibly from 0.1 to 1.0 (a `TESTING.md` row); the channel is disabled and unexported on exit.
 
 - [ ] **Sonar sensor library (HC-SR04)**
-  - **Description**: the on-hardware half of the HC-SR04 work. The physical model, the GPIO interface, the fake
-    backend, the `RangeFinder` interface, the driver, the calibration and `hc_sr04_physical()` are built and tested in
-    simulation (CHANGELOG.md, 2026-11-30 and 2026-12-01). Here: a libgpiod backend for the GPIO interface (with the
-    GPIO item), the wiring with a level shifter or divider on the 5 V echo line, and one calibration run at measured
-    distances that replaces the placeholders in `rl_navigation.sim.sensors.hc_sr04` and in the physical model.
-    Later, the readings feed the existing estimation, mapping and SLAM code in place of the simulated `RangeSensor`
-    (in "Hardware and ROS 2").
+  - **Description**: the on-hardware half of the HC-SR04 work. The physical model, the GPIO interface, the fake backend,
+    the `RangeFinder` interface, the driver, the calibration and `hc_sr04_physical()` are built and tested in simulation
+    (CHANGELOG.md, 2026-11-30 and 2026-12-01), and the libgpiod backend (`rl_hardware.linux_gpio`) with the header's pin
+    map is built (CHANGELOG.md, 2026-12-03). Here: the first wiring session, which also runs the GPIO item's wired rows
+    (TESTING.md `GPIO-2` to `GPIO-5`: an LED with a series resistor on pin 29 blinking at the set rate, a jumper from
+    pin 29 to pin 31 for kernel edge timestamps and jitter, the release and busy checks; written, not yet run; they
+    replace `TimestampModel`'s placeholder spreads), the wiring with a level shifter or divider on the 5 V echo line,
+    and one calibration run at measured distances that replaces the placeholders in `rl_navigation.sim.sensors.hc_sr04`
+    and in the physical model. Later, the readings feed the existing estimation, mapping and SLAM code in place of the
+    simulated `RangeSensor` (in "Hardware and ROS 2").
   - **Acceptance criteria**: on the robot, readings at measured distances from 0.1 to 3 m are within the datasheet's
     accuracy, and the fitted noise and dropout are reported with the number of readings behind them.
   - **Edge cases**: the echo pin is 5 V and needs a level shifter or divider for the 3.3 V header; Linux scheduling

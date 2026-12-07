@@ -19,7 +19,10 @@ pip install $R/rl-navigation-vX.Y.Z/rl_navigation-X.Y.Z-py3-none-any.whl \
 
 On a Jetson (or any Linux board with a GPIO character device) add the extra, `rl-hardware[gpio]`, which installs
 `gpiod` 2.x, and join the `gpio` group to open the chip; `python -m rl_hardware.gpio_cli list` prints the header's
-pins and what holds them without requesting any (the repository's `docs/usage.md`).
+pins and what holds them without requesting any, and `python -m rl_hardware.gpio_cli blink --pin N --hz H` blinks an LED
+wired to one (the repository's `docs/usage.md`). In code, `rl_hardware.led.Led` drives a line as an LED (`on`, `off`,
+`toggle`, `active_low`; closing drives it dark, then releases it) and plays a `Pattern` (`Pattern.blink(hz, duty)`)
+against the clock it is given, on the calling thread (`play`) or a daemon thread (`start` and `stop`).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

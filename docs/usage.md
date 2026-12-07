@@ -104,9 +104,29 @@ id -nG | grep -w gpio     # the user must be in the gpio group to open /dev/gpio
 .venv/bin/python -m rl_hardware.gpio_cli list    # read-only: every header pin, its line, and what holds it
 ```
 
+To light an LED from Python, wire it from a GPIO pin through a series resistor to ground (or, with `active_low=True`,
+from 3.3 V into the pin), and give an `Led` the chip and the pin's line offset (from `ORIN_NANO_HEADER`):
+
+```python
+from rl_hardware.led import Led, Pattern
+from rl_hardware.linux_gpio import MonotonicClock, open_chip
+from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
+
+line = ORIN_NANO_HEADER.by_header(29).offset
+with open_chip(CHIP_LABEL) as chip, Led.on_chip(chip, line, MonotonicClock()) as led:
+    led.play(Pattern.blink(2.0, repeat=20))  # 10 s, then dark; or led.start(...) and led.stop()
+```
+
+The same from the shell, which needs `--pin` (there is no default pin), refuses a pin that is not a GPIO or a line
+something holds, and leaves the LED dark and the line released on Ctrl-C, `SIGTERM` and `SIGHUP`:
+
+```bash
+.venv/bin/python -m rl_hardware.gpio_cli blink --pin 29 --hz 2 --seconds 10
+```
+
 CI and `./setup.sh` do not install the extra. The tests that touch the chip skip unless asked
 (`RL_GPIO_HARDWARE=1`, and `RL_GPIO_LED_PIN` and `RL_GPIO_LOOPBACK_PIN` for the ones that drive a pin: TESTING.md
-`GPIO-1` and `GPIO-3`). The header's pins are 3.3 V: never connect a 5 V signal to one, and never drive a line another
+`GPIO-1` to `GPIO-5`). The header's pins are 3.3 V: never connect a 5 V signal to one, and never drive a line another
 process holds.
 
 ## Training

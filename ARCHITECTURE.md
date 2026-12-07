@@ -250,10 +250,11 @@ tags are in [docs/releasing.md](docs/releasing.md).
      deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the kernel
      (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
      standard library and each other only, so the code beyond them (LEDs, a GPIO backend) needs no NumPy; `pin_map`
-     (a header's pins by number and name) and `orin_nano_pins` (the Orin Nano's table and a guard that the board is
-     one) are standard library too; `linux_gpio` is the real chip (`GpiodChip`, `MonotonicClock`), standard library
-     plus `gpiod` imported only when a chip is opened (the `gpio` extra, `tests/test_source_conventions.py`), and
-     `gpio_cli` lists the header read-only. `hcsr04_device` imports NumPy and `rl_navigation.sim`, and `hcsr04`
+     (a header's pins by number and name), `orin_nano_pins` (the Orin Nano's table and a guard that the board is
+     one) and `led` (an LED and its blink patterns over any `OutputLine`) are standard library too; `linux_gpio` is
+     the real chip (`GpiodChip`, `MonotonicClock`), standard library plus `gpiod` imported only when a chip is opened
+     (the `gpio` extra, `tests/test_source_conventions.py`), and `gpio_cli` lists the header read-only and blinks an
+     LED on one pin. `hcsr04_device` imports NumPy and `rl_navigation.sim`, and `hcsr04`
      imports `sim` (for `hc_sr04()`'s limits and `speed_of_sound`); `calibration` imports `hcsr04`, `sim` and
      `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim` and
      `rl_navigation.stats`, and nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
@@ -364,7 +365,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins (stdlib); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led (stdlib); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

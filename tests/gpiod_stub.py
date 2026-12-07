@@ -161,6 +161,8 @@ class Kernel:
         self.events: list[tuple] = []
         self.waits: list[float | timedelta | None] = []
         self.denied: set[str] = set()
+        self.sets: list[tuple[int, bool]] = []  # every set_value: (offset, level)
+        self.on_set: Callable[[int, bool], None] | None = None  # called after each one
         self.broken_info: set[str] = set()  # paths whose chip opens but cannot say what it is
         self.opened: list[Any] = []  # every chip object opened, to see which were closed
         # offset -> how many get_line_info calls still report the line unused although it is held: the
@@ -352,6 +354,9 @@ class Request:
     def set_value(self, line: int | str, value: Value) -> None:
         self._check_released()
         self._kernel.lines[self._path][line].level = bool(value)
+        self._kernel.sets.append((int(line), bool(value)))
+        if self._kernel.on_set is not None:
+            self._kernel.on_set(int(line), bool(value))
 
     def reconfigure_lines(self, config: dict) -> None:
         self._check_released()

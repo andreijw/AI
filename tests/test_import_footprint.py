@@ -184,6 +184,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.calibration",
         "rl_hardware.pin_map",
         "rl_hardware.orin_nano_pins",
+        "rl_hardware.led",
         "rl_hardware.linux_gpio",
         "rl_hardware.gpio_cli",
         "rl_navigation.stats",
