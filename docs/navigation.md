@@ -3,9 +3,9 @@
 The navigation half of the project: a NumPy robot simulator with Gymnasium environments to train agents in, and a
 state-estimation, mapping, SLAM and planning library meant to run on a robot's own board, such as a Jetson. Phase 8 of
 [roadmap.md](roadmap.md) holds what is still open (the state-estimation and planning follow-ups, the real robot); the
-planner's judged comparison with the trained policies, and its rows on the robot's lidar, are
-[benchmarks/planning_results.md](benchmarks/planning_results.md). How to train and benchmark the navigation agents is in
-[usage.md](usage.md); their numbers are in [results.md](results.md).
+planner's judged comparison with the trained policies, its rows on the robot's lidar and its rows on SLAM's own pose
+and map are [benchmarks/planning_results.md](benchmarks/planning_results.md). How to train and benchmark the navigation
+agents is in [usage.md](usage.md); their numbers are in [results.md](results.md).
 
 The explanations, the measurements and the history of each step moved to the navigation track of the teaching pages,
 [docs/learn/navigation/](learn/navigation/sim-and-sensors.md). This page keeps what a developer of `rl_navigation` or a

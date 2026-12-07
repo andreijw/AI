@@ -80,8 +80,10 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   failing the same layouts as before the edge-cell fix), and on about 95 % at heavy range noise, where it collides about
   as often as TD3 (CHANGELOG.md, 2026-11-29). On the robot's 360-beam lidar it reaches 99.8 % at nominal sensors with no
   collision, but stalls under range noise more than on the sonars, the discrete planner most (TESTING.md `PLAN-6`).
-  Next, proposed: the SLAM pose and map in the loop in place of the true pose, then frontier exploration of an unknown
-  arena, a behaviour layer for tasks, and camera perception.
+  Driving on the scan-matching SLAM's own pose and map instead of the truth, it reaches 99.8 % of fresh layouts with no
+  collision and no divergence, about 2 cm from the true pose, but misses two of its registered gates: a little slower
+  than on the true pose (continuous) and a heavier pose-error tail (discrete) (TESTING.md `PLAN-7`). Next, proposed:
+  frontier exploration of an unknown arena, a behaviour layer for tasks, and camera perception.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
   Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.

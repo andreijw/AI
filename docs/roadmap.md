@@ -21,7 +21,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Navigation without ground truth", then "Frontier exploration" and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
@@ -172,6 +172,14 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **A `deep` false-free metric** for the mapping gates, whose neighbours lie in one obstacle: one seed's 2 false-free
     cells straddle a real 2 cm gap between two boxes (CHANGELOG.md, 2026-11-09).
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
+  - **Relocalisation after a lost SLAM run** (from "Navigation without ground truth", CHANGELOG.md, 2026-12-03):
+    `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
+    the SLAM grid with the frozen-map tooling), judged on layouts where SLAM is made to lose track: no judged episode
+    of `PLAN-7` ever halted, so that run does not exercise it.
+  - **Grid alignment and the pose error**: the noisy-start row `S-slam-c-noisy`, whose map frame is rotated against the
+    arena, scores about half the true-start rows' position error (11 against 22 mm, in tuning and judged; TESTING.md
+    `PLAN-7`). Hypothesis, not tested: walls aligned with the 5 cm grid's axes quantise worse. Test it by rotating the
+    map frame with no start error; if it holds, part of the true-start rows' error is a grid artefact.
   - **Map coverage for localising on a frozen map** (from "Localise on a frozen SLAM-built map", CHANGELOG.md,
     2026-12-03): on the 10 m arena the second pass leaves the area the map pass observed (coverage share about 0.9) and
     MCL comes back lost (big360 lost 11 and 15 of 50 on two judged seed blocks; the true-map filter none). A map pass
@@ -221,38 +229,19 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     model; judged on the sweep's lidar rows against the published ones.
   - **A faster search for bigger arenas**: a pathological serpentine makes the fill 106 ms, and a 400 × 400 grid is
     about 16 times slower; a vectorised wavefront if bigger arenas come.
+  - **SLAM's time cost** (from "Navigation without ground truth", TESTING.md `PLAN-7`, CHANGELOG.md, 2026-12-03): gate
+    S3c failed, the continuous navigator's median time to goal on SLAM's pose 1.031 times the true pose's (6.7 against
+    6.5 s; bound 1.016). Layout by layout the median ratio is 1.000, but SLAM is slower on 34 % of layouts, by about
+    0.16 s on average. Find where the time goes (replans after pose jumps, reduced-margin plans, a slower approach to
+    the goal); the 0.1 s time steps make a median-ratio gate coarse, so a mean or per-layout statistic may suit the
+    next registration better.
+  - **The discrete SLAM row's pose-error tail** (same source): gate S5d failed, `S-slam-d`'s per-episode position RMSE
+    p95 33.84 mm against 33.0 (the mean, 22.4 mm, passes); 29 of 500 episodes are over 33 mm and the worst 99 mm. Find
+    what the tail episodes share (spins in place, long corridors, few features) and whether the discrete action set's
+    turns degrade scan matching.
+  - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
 
-- [~] **Navigation without ground truth**: the whole stack in one loop in simulation (picked 2026-12-03)
-  - **Progress**: three stacked PRs (`feature/navigation-without-ground-truth`; the maintainer's approval of the plan,
-    2026-12-03). PR 1, the robot-side loop (`rl_navigation.autonomy`: `SlamNavigator`, `LostDetector`) with
-    `OccupancyMap` and `Navigator.invalidate()` (CHANGELOG.md, 2026-12-03), and PR 2, the `S-slam-c` and
-    `S-slam-d` rows in `compare_planner` with their tuning on layouts 10000 to 10199 (TESTING.md `PLAN-7`), are done;
-    the maintainer registered the S gates on 2026-12-03, before the judged layouts were read. Next PR 3: the gates in
-    `GATE_SETS` and the judged run on fresh layouts 70000 to 70499. The maintainer's choices:
-    undetected divergence (a position error over 0.15 m with no halt) is a gate, S6; a noisy-start row
-    `S-slam-c-noisy` is played, reported only, with the goal and arena given in SLAM's start frame and the error scored
-    with that known start transform removed; the S rows play no noise or dropout sweep.
-  - **Description**: today each layer is judged with the others given the truth: the planner rows use the true pose
-    (`Navigator` with `TrueMap` or `OnlineMap`), and SLAM is scored while a wanderer drives on the simulator's state,
-    never with the planner steering on SLAM's own estimate. Here the scan-matching SLAM front end gives both the pose
-    and the map (a `PlanningMap` over its grid), the `Navigator` plans on them, and `PurePursuit` drives from the
-    estimated pose. Nothing in the loop reads the simulator's state.
-  - **Acceptance criteria**: judged on fresh layouts against gates registered after tuning: the share of goals reached,
-    collisions and time to goal, each against the same navigator on the true pose and map (the lidar rows `L-true-c`
-    and `L-true-d` of TESTING.md `PLAN-6` are that baseline: 500 of 500 on layouts 60000 to 60499); the pose error while
-    driving; the time one loop step takes on one Jetson core. From the lidar rows' review: compare time to goal over the
-    layouts both rows reach (`common_successes`), not each row's own median; and a SLAM-driven controller will need
-    `PlannerRow` to name its controller (a factory or kind field), since `compare_planner._plan` builds a
-    `PlannerController` for every row today.
-  - **Edge cases**: a SLAM pose that jumps after a scan match moves the robot along its path in one step; a wall the map
-    has not seen yet; a goal in space no scan has reached; a lost SLAM run (detected, for example, by N consecutive
-    updates without an accepted match: `ScanMatchUpdate.match` None or not `accepted`) must stop the robot, not drive it
-    on a wrong pose.
-  - **Techniques**: closing the estimation and control loop, separation of estimation and control in practice.
-  - **Out of scope**: the HC-SR04 (the front end is lidar only), exploration (the next item), real hardware.
-  - **Replaces** the planning follow-up "The EKF pose in the loop".
-
-- [ ] **Frontier exploration (proposed; after "Navigation without ground truth")**
+- [ ] **Frontier exploration (proposed; "Navigation without ground truth" is done, CHANGELOG.md, 2026-12-03)**
   - **Description**: the robot starts in an unknown arena with no goal and maps it by itself. The frontiers are the
     free cells of the SLAM grid next to unknown ones; the explorer picks one (by distance and the unknown area it
     may reveal), drives there through the `Navigator`, and stops when no reachable frontier is left.

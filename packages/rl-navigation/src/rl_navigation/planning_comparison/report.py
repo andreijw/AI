@@ -142,6 +142,10 @@ def _family_gates(
     speed = gate_set.speed_gate
     same = any(g.same_as is not None for g in gate_set.gates)
     ratio = any(g.max_time_ratio is not None for g in gate_set.gates)
+    pose = any(
+        g.max_pose_rmse_mean is not None or g.max_pose_rmse_p95 is not None for g in gate_set.gates
+    )
+    diverged = any(g.max_divergences is not None for g in gate_set.gates)
     scope = "each planner's nominal row" if G4_SCOPE == "nominal" else "every planner row"
 
     def bound(gate) -> str:
@@ -168,10 +172,14 @@ def _family_gates(
             "| Gate | Row | Success | Collisions | Min Clearance (m) |"
             + (" Same Episodes |" if same else "")
             + (" Time Ratio |" if ratio else "")
+            + (" Pose RMSE Mean / p95 (mm) |" if pose else "")
+            + (" Undetected Divergences |" if diverged else "")
             + " Verdict |",
             "| :--- | :--- | :---: | :---: | :---: |"
             + (" :---: |" if same else "")
             + (" :---: |" if ratio else "")
+            + (" :---: |" if pose else "")
+            + (" :---: |" if diverged else "")
             + " :---: |",
         ]
     for gate in gate_set.gates:
@@ -180,6 +188,8 @@ def _family_gates(
                 f"| {gate.name} | {gate.row} | – | – | – |"
                 + (" – |" if same else "")
                 + (" – |" if ratio else "")
+                + (" – |" if pose else "")
+                + (" – |" if diverged else "")
                 + " not played |"
             )
             continue
@@ -191,6 +201,12 @@ def _family_gates(
             f"| {s.min_clearance:.3f} |"
             + (f" {_same_text(v)} |" if same else "")
             + (f" {'–' if v.time_ratio is None else f'{v.time_ratio:.3f}'} |" if ratio else "")
+            + (
+                f" {_number(s.pose_rmse_mean * 1e3, 2)} / {_number(s.pose_rmse_p95 * 1e3, 2)} |"
+                if pose
+                else ""
+            )
+            + (f" {s.divergences} |" if diverged else "")
             + f" {'pass' if v.passed else 'FAIL'} |"
         )
     if timed is None:

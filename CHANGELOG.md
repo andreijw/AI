@@ -16,6 +16,22 @@ Acrobot-v1) and
 
 ### Added
 
+- **Navigation without ground truth, PR 3 of 3: judged, completing the item** (`feature/nogt-judged`, stacked on PR 2).
+  The navigator steered on the scan-matching SLAM front end's own pose and map, with nothing in the loop reading the
+  simulator, judged once on fresh layouts 70000 to 70499 from a frozen clean checkout of `052090d` against gates S1 to
+  S6 the maintainer registered on 2026-12-03 from the tuning, before those layouts were read (TESTING.md `PLAN-7`;
+  `docs/benchmarks/planning_results.md`, "SLAM rows").
+  - `S-slam-c` and `S-slam-d` each reach 499 of 500 (both time out on 70087, which the true-pose rows reach; McNemar
+    p 1.0), with no collision, none lost and no undetected divergence; least clearance 0.187 and 0.178 m; position
+    RMSE 22.1 and 22.4 mm on average; one loop step 18.9 and 20.2 ms sliding p99 alone on one Jetson core, worst step
+    48 ms (gate 22 and 100 ms). S1, S2, S4 and S6 pass on both rows, S3d and S5c pass.
+  - **Two gates fail**, recorded as failed with no retune and no gate change (the maintainer's decision, after FMAP-1
+    and PLAN-5): S3c, the continuous row's median time to goal 1.031 times the true pose's (6.7 against 6.5 s; bound
+    1.016; per layout the median ratio is 1.000, SLAM about 0.16 s slower on average); S5d, the discrete row's p95 of
+    per-episode position RMSE 33.84 mm against 33.0. Both, layout 70087, relocalisation after a halt and a
+    grid-alignment question from the noisy-start row become roadmap follow-ups.
+  - Reported only: `S-slam-c-noisy`, starting 5 cm and 0.05 rad off with the goal in that frame, 499 of 500, 11.0 mm.
+
 - **LEDs on the GPIO header, completing "GPIO pins and LED lights"** (`feature/gpio-led-layer`, stacked on the
   `gpiod` backend; PR 2 of the item). `rl_hardware.led.Led` drives an LED on any output line, active-high or
   active-low: on, off, toggle, and `Pattern` blinks (`Pattern.blink(hz, duty, repeat)`) played against absolute
