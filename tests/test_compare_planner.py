@@ -394,7 +394,9 @@ def test_cli_plays_lidar_rows_on_the_robots_lidar_and_says_so_in_the_header(tmp_
 def test_an_hc_sr04_run_writes_no_sensor_line_so_its_records_read_as_before(tmp_path, monkeypatch):
     records = tmp_path / "records.json"
     _planner_run(tmp_path, monkeypatch, records, planners=("P-true-c",))
-    assert "Planner sensors" not in dict(load_records(records)[1])
+    header = dict(load_records(records)[1])
+    assert "Planner sensors" not in header
+    assert "SLAM settings" not in header and "SLAM start" not in header
 
 
 def test_the_default_planners_are_the_four_hc_sr04_rows(tmp_path, monkeypatch):
@@ -431,6 +433,78 @@ def test_an_agent_that_does_not_read_the_hc_sr04_is_refused(tmp_path, monkeypatc
         module.main()
     assert "hc_sr04" in capsys.readouterr().err
     assert not played
+
+
+SLAM_PLANNERS = ("S-slam-c", "S-slam-d")
+
+
+def test_cli_plays_a_slam_row_and_names_its_settings_and_start_in_the_header(tmp_path, monkeypatch):
+    records = tmp_path / "records.json"
+    _planner_run(tmp_path, monkeypatch, records, planners=("S-slam-c",))
+    rows, header = load_records(records)
+    (row,) = rows
+    assert (row.name, row.actions, row.setting) == ("S-slam-c", "continuous", None)
+    assert len(row.episodes[0].position_error) == len(row.episodes[0].step_ms) > 0
+    header = dict(header)
+    assert header["Planner sensors"] == "lidar360: sensor lidar, lidar_beams 360 (S-slam-c)"
+    assert "lost after 5 updates" in header["SLAM settings"]
+    assert "min_inliers 30" in header["SLAM settings"]
+    assert "2.5e-04" in header["SLAM settings"], "the encoders' noise"
+    assert header["SLAM start"].startswith("the layout's true start pose (defines the map frame)")
+
+
+def test_a_slam_row_plays_no_sweep(tmp_path, monkeypatch):
+    records = tmp_path / "records.json"
+    _planner_run(
+        tmp_path, monkeypatch, records, "--sweep", "dropout_prob=0.4",
+        planners=("S-slam-c", "L-online-c"),
+    )  # fmt: skip
+    assert [(r.name, r.setting) for r in load_records(records)[0]] == [
+        ("S-slam-c", None),
+        ("L-online-c", None),
+        ("L-online-c", "dropout_prob"),
+    ]
+
+
+def test_a_slam_row_on_a_noisy_observation_is_refused(tmp_path, monkeypatch, capsys):
+    """The wrapper's obs_noise_std would corrupt the command slots the encoders read."""
+    config, path = _config(tmp_path)
+    config["environment"]["obs_noise_std"] = 0.01
+    Path(path).write_text(yaml.safe_dump(config), encoding="utf-8")
+    module = _module()
+    played = []
+    monkeypatch.setattr(module, "play", lambda *a, **k: played.append(a))
+    argv = [
+        "--first-seed", str(FIRST), "--episodes", "1", "--planners", "S-slam-c",
+        "--continuous-config", path,
+    ]  # fmt: skip
+    monkeypatch.setattr(sys, "argv", ["compare_planner.py", *argv])
+    with pytest.raises(SystemExit):
+        module.main()
+    assert "obs_noise_std" in capsys.readouterr().err
+    assert not played
+
+
+def test_cli_judges_s4_from_solo_timing_records_of_the_gated_slam_rows(
+    tmp_path, monkeypatch, fixed_code
+):
+    comparison, timing = tmp_path / "a.json", tmp_path / "s4-solo.json"
+    _planner_run(tmp_path, monkeypatch, comparison, planners=("S-slam-c", "L-true-c"))
+    _planner_run(tmp_path, monkeypatch, timing, planners=SLAM_PLANNERS)
+    report = tmp_path / "report.md"
+    run_main(
+        [
+            "--from-records", str(comparison), "--timing-records", str(timing),
+            "--report", str(report),
+        ],
+        monkeypatch,
+        module="compare_planner",
+    )  # fmt: skip
+    md = report.read_text(encoding="utf-8")
+    assert f"S4 is judged from the solo timing run, `{timing}`" in md
+    assert "- **S4 timing: Load average at start (s4-solo.json)**" in md
+    assert "L-true-c played as references only" in md
+    assert "## SLAM against the true pose and map" in md
 
 
 def test_cli_judges_l4_from_solo_timing_records_of_the_lidar_rows(

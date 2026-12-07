@@ -1,7 +1,8 @@
 """The comparison's Markdown report: every row, the registered gates of each planner family the
-run played, and each policy paired with each planner of its sensor on the same setting, the
-like-for-like pairings (a policy against the online planner of its own action kind) marked
-primary."""
+run played, each SLAM row paired with its reference on the true pose and map, and each policy
+paired with each planner of its sensor on the same setting, the like-for-like pairings (a policy
+against the online planner of its own action kind) marked primary. The SLAM rows' columns and
+section appear only in a report that holds SLAM rows, so the others read as before."""
 
 import math
 from collections.abc import Sequence
@@ -15,8 +16,6 @@ from rl_navigation.planning_comparison.metrics import (
     G4_SCOPE,
     GATE_SETS,
     REPLAN_PERIOD,
-    SLIDING_P99_MS,
-    STEP_MAX_MS,
     GateSet,
     GateVerdict,
     common_successes,
@@ -29,6 +28,9 @@ from rl_navigation.planning_comparison.records import Row
 
 #: The family a planner row of no known name is judged with.
 _DEFAULT_FAMILY = "P"
+
+#: The family of the rows that steer on SLAM's own estimate.
+_SLAM_FAMILY = "S"
 
 
 def _setting(row: Row) -> str:
@@ -51,16 +53,38 @@ def _families(planners: Sequence[Row]) -> list[str]:
     return [f for f in GATE_SETS if f in present] or [_DEFAULT_FAMILY]
 
 
+def _slam_cells(row: Row) -> str:
+    """A row's lost, divergence and pose-error cells (dashes for a row with no estimate)."""
+    if _family(row) != _SLAM_FAMILY or row.kind != "planner":
+        return " – | – | – | – | – | – |"
+    s = summarize(row.episodes)
+    return (
+        f" {s.halted} | {s.divergences} | {_number(s.pose_rmse_mean, 3)} "
+        f"| {_number(s.pose_rmse_p95, 3)} | {_number(s.pose_error_max, 3)} "
+        f"| {_number(s.heading_rmse_mean, 3)} |"
+    )
+
+
 def _rows_table(rows: Sequence[Row]) -> list[str]:
     planners = [r for r in rows if r.kind == "planner"]
-    with_time = any(GATE_SETS[f].time_to_goal for f in _families(planners))
+    families = _families(planners)
+    with_time = any(GATE_SETS[f].time_to_goal for f in families)
+    with_slam = _SLAM_FAMILY in families
     lines = [
         "| Row | Setting | Value | Episodes | Success (95% CI) | Collisions | Timeouts | SPL "
         "| Min Clearance (m) | Clearance p5 (m) | Reduced Margin | Step Max (ms) "
         f"| Sliding {REPLAN_PERIOD}-Step p99 (ms) |"
-        + (" Time to Goal, median (s) |" if with_time else ""),
+        + (" Time to Goal, median (s) |" if with_time else "")
+        + (
+            " Lost | Undetected Divergences | Pose RMSE, mean (m) | Pose RMSE p95 (m) "
+            "| Pose Error Max (m) | Heading RMSE, mean (rad) |"
+            if with_slam
+            else ""
+        ),
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: "
-        "| :---: | :---: |" + (" :---: |" if with_time else ""),
+        "| :---: | :---: |"
+        + (" :---: |" if with_time else "")
+        + (" :---: |" * 6 if with_slam else ""),
     ]
     for row in rows:
         s = summarize(row.episodes)
@@ -72,6 +96,7 @@ def _rows_table(rows: Sequence[Row]) -> list[str]:
             f"| {s.min_clearance:.3f} | {s.clearance_p5:.3f} | {reduced} | {s.step_ms_max:.1f} "
             f"| {s.sliding_ms_p99:.2f} |"
             + (f" {_number(s.time_to_goal_median, 1)} |" if with_time else "")
+            + (_slam_cells(row) if with_slam else "")
         )
     return lines
 
@@ -85,12 +110,12 @@ def _robot_radius(rows: Sequence[Row]) -> float:
 
 def _g4_rows(planners: Sequence[Row], family: str = _DEFAULT_FAMILY) -> list[Row | str]:
     """The planner rows of ``family`` its speed gate judges, by :data:`~.metrics.G4_SCOPE`: each
-    of the family's nominal rows in :data:`PLANNER_ROWS` order, or its name where the run has
+    of the family's gated nominal rows in :data:`PLANNER_ROWS` order, or its name where the run has
     none, then any nominal planner row of no known name (default family), then (``"every"``)
     the perturbed rows."""
     planners = [r for r in planners if _family(r) == family]
     nominal = {r.name: r for r in planners if r.setting is None}
-    names = [name for name, row in PLANNER_ROWS.items() if row.family == family]
+    names = [name for name, row in PLANNER_ROWS.items() if row.family == family and row.gated]
     judged: list[Row | str] = [nominal.get(name, name) for name in names]
     judged += [r for r in nominal.values() if r.name not in PLANNER_ROWS]
     if G4_SCOPE == "every":
@@ -116,29 +141,45 @@ def _family_gates(
     judged on ``timed`` (the solo run's rows of this family) when given, else on ``planners``."""
     speed = gate_set.speed_gate
     same = any(g.same_as is not None for g in gate_set.gates)
+    ratio = any(g.max_time_ratio is not None for g in gate_set.gates)
     scope = "each planner's nominal row" if G4_SCOPE == "nominal" else "every planner row"
 
     def bound(gate) -> str:
         text = gate.bound_text()
         return text if gate.same_as is None else f"{text}, every episode as {gate.same_as}'s"
 
-    lines = [
-        f"{gate_set.registered} on the nominal rows, with r = {radius:g} m:",
-        "",
-        *(f"- **{g.name}** ({g.row}): {bound(g)}" for g in gate_set.gates),
-        f"- **{speed}** ({scope}): the 99th percentile of the {REPLAN_PERIOD}-step sliding mean "
-        f"≤ {SLIDING_P99_MS:g} ms and every step ≤ {STEP_MAX_MS:g} ms",
-        "",
-        "| Gate | Row | Success | Collisions | Min Clearance (m) |"
-        + (" Same Episodes |" if same else "")
-        + " Verdict |",
-        "| :--- | :--- | :---: | :---: | :---: |" + (" :---: |" if same else "") + " :---: |",
-    ]
+    if not gate_set.gates and gate_set.speed_bounds is None:
+        lines = [f"{gate_set.registered}."]
+    else:
+        lines = [
+            f"{gate_set.registered} on the nominal rows, with r = {radius:g} m:",
+            "",
+            *(f"- **{g.name}** ({g.row}): {bound(g)}" for g in gate_set.gates),
+        ]
+    if gate_set.speed_bounds is not None:
+        sliding_p99, step_max = gate_set.speed_bounds
+        lines.append(
+            f"- **{speed}** ({scope}): the 99th percentile of the {REPLAN_PERIOD}-step sliding "
+            f"mean ≤ {sliding_p99:g} ms and every step ≤ {step_max:g} ms"
+        )
+    if gate_set.gates:
+        lines += [
+            "",
+            "| Gate | Row | Success | Collisions | Min Clearance (m) |"
+            + (" Same Episodes |" if same else "")
+            + (" Time Ratio |" if ratio else "")
+            + " Verdict |",
+            "| :--- | :--- | :---: | :---: | :---: |"
+            + (" :---: |" if same else "")
+            + (" :---: |" if ratio else "")
+            + " :---: |",
+        ]
     for gate in gate_set.gates:
         if gate.name not in verdicts:
             lines.append(
                 f"| {gate.name} | {gate.row} | – | – | – |"
                 + (" – |" if same else "")
+                + (" – |" if ratio else "")
                 + " not played |"
             )
             continue
@@ -149,6 +190,7 @@ def _family_gates(
             f"({s.successes}/{s.episodes}) | {s.collisions} ({s.collision_rate * 100:.1f}%) "
             f"| {s.min_clearance:.3f} |"
             + (f" {_same_text(v)} |" if same else "")
+            + (f" {'–' if v.time_ratio is None else f'{v.time_ratio:.3f}'} |" if ratio else "")
             + f" {'pass' if v.passed else 'FAIL'} |"
         )
     if timed is None:
@@ -176,10 +218,14 @@ def _family_gates(
         if isinstance(row, str):
             lines.append(f"| {row} | nominal | – | – | – | not played |")
             continue
-        verdict = speed_verdict(summarize(row.episodes))
+        summary = summarize(row.episodes)
+        if gate_set.speed_bounds is None:
+            text = "reported only"
+        else:
+            text = "pass" if speed_verdict(summary, gate_set.speed_bounds).passed else "FAIL"
         lines.append(
-            f"| {row.name} | {_setting(row)} | {verdict.sliding_ms_p99:.2f} "
-            f"| {verdict.step_ms_max:.1f} | {'pass' if verdict.passed else 'FAIL'} |"
+            f"| {row.name} | {_setting(row)} | {summary.sliding_ms_p99:.2f} "
+            f"| {summary.step_ms_max:.1f} | {text} |"
         )
     return lines
 
@@ -189,7 +235,8 @@ def _gates(
 ) -> list[str]:
     """The gates of every family the run or the solo timing run played, each family under its
     own sub-heading when there are several. A family whose rows the run played only as another
-    family's references (``same_as``, such as P-true-c for L1) is not judged: its gates were
+    family's references (``same_as``, such as P-true-c for L1, a gate's ``reference``, or a
+    family's ``references``, such as L-true-c for S-slam-c) is not judged: its gates were
     registered for other layouts, so a line names the rows instead of a block."""
     planners = [r for r in rows if r.kind == "planner"]
     timed_all = [r for r in timing_rows or () if r.kind == "planner"]
@@ -198,7 +245,16 @@ def _gates(
     }
     radius = _robot_radius(rows)
     present = _families([*planners, *timed_all])
-    references = {g.same_as for f in present for g in GATE_SETS[f].gates if g.same_as}
+    references = {
+        name
+        for f in present
+        for name in (
+            *(g.same_as for g in GATE_SETS[f].gates),
+            *(g.reference for g in GATE_SETS[f].gates),
+            *GATE_SETS[f].references.values(),
+        )
+        if name
+    }
     reference_only = [
         f
         for f in present
@@ -229,6 +285,46 @@ def _gates(
             radius,
         )
     return lines
+
+
+def _slam_pairings(rows: Sequence[Row]) -> list[str]:
+    """Each nominal SLAM row against its reference (the same navigator on the true pose and map,
+    :attr:`~.metrics.GateSet.references`), or nothing when the run has no SLAM row."""
+    nominal = {r.name: r for r in rows if r.kind == "planner" and r.setting is None}
+    slam = [r for r in nominal.values() if _family(r) == _SLAM_FAMILY]
+    if not slam:
+        return []
+    references = GATE_SETS[_SLAM_FAMILY].references
+    lines = [
+        "## SLAM against the true pose and map",
+        "",
+        "Each SLAM row against the row that drives the same navigator and action kind on the "
+        "true pose and map, layout by layout: both reached the goal, only the SLAM row, only the "
+        "reference; the exact McNemar test on the discordant pairs; the median times to goal on "
+        "the layouts both reached, and their ratio (SLAM over reference). SLAM is given the "
+        "layout's true start pose, which defines its map frame, and nothing of the truth after "
+        "it. S-slam-c-noisy is given that pose plus SLAM-4's start error, with the goal and the "
+        "arena's box in the frame that start defines; its pose error is scored after removing "
+        "that known start transform.",
+        "",
+        "| SLAM Row | Reference | Both | SLAM Only | Reference Only | McNemar p "
+        "| Median Time (s), SLAM / Reference | Time Ratio |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for row in slam:
+        name = references.get(row.name, "–")
+        if name not in nominal:
+            lines.append(f"| {row.name} | {name} | – | – | – | – | – | not played |")
+            continue
+        test = mcnemar(row.episodes, nominal[name].episodes)
+        both = common_successes(row.episodes, nominal[name].episodes)
+        ratio = both.first_time / both.second_time if both.count else math.nan
+        lines.append(
+            f"| {row.name} | {name} | {both.count} | {test.first_only} | {test.second_only} "
+            f"| {test.p_value:.3f} | {_number(both.first_time, 1)} / {_number(both.second_time, 1)} "
+            f"| {_number(ratio, 3)} |"
+        )
+    return [*lines, ""]
 
 
 def _primary(policy: Row, planner: Row) -> bool:
@@ -352,6 +448,7 @@ def render_report(
             "",
             *_gates(rows, timing_rows, timing_source),
             "",
+            *_slam_pairings(rows),
             *_pairings(rows),
             "",
             *_spread(rows),

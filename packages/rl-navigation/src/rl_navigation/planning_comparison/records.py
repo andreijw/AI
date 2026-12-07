@@ -15,7 +15,8 @@ from typing import Any
 
 from rl_navigation.planning_comparison.episodes import EpisodeRecord
 
-FORMAT = 2  # 2 (2026-11-15): each row holds its robot_radius
+FORMAT = 2  # 2 (2026-11-15): each row holds its robot_radius; the halt and pose-error fields are
+# optional, so the files before them still load
 
 Header = list[tuple[str, str]]
 
@@ -47,9 +48,16 @@ class Row:
         return [r.seed for r in self.episodes]
 
 
+#: The episode fields JSON gives back as lists; a file written before the pose errors has none.
+_TUPLES = ("step_ms", "position_error", "heading_error")
+
+
 def _row(data: dict[str, Any]) -> Row:
+    # Tuples, as played: a list would differ from the tuple of a row played in this run, so a
+    # resumed run's episode checks (L1's same_as) would fail.
     episodes = tuple(
-        EpisodeRecord(**{**e, "step_ms": tuple(e["step_ms"])}) for e in data["episodes"]
+        EpisodeRecord(**{**e, **{key: tuple(e[key]) for key in _TUPLES if key in e}})
+        for e in data["episodes"]
     )
     return Row(**{**data, "episodes": episodes})
 

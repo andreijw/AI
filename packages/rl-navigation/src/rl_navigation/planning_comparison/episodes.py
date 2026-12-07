@@ -4,7 +4,11 @@
 generator, so every controller sees the same layout for the same seed), steps it until it ends
 or ``max_steps`` pass, and returns an :class:`EpisodeRecord`. An episode ends as the trainer's
 evaluation ends one: on ``terminated`` (the goal or a collision), on ``truncated`` (the wrapper's
-time limit) or after ``max_steps``.
+time limit) or after ``max_steps``; and when the controller halts (a SLAM row that is lost), at
+once, without another step.
+
+The truth is read here only to score: for a controller that estimates its own pose (a SLAM row),
+each act's estimate is compared with the pose the scan it was given was taken at.
 """
 
 import time
@@ -23,6 +27,10 @@ from rl_navigation.planning import (
 )
 from rl_navigation.planning_comparison.controllers import RESOLUTION, Controller, navigation_env
 from rl_navigation.sim import Layout, clearance
+from rl_navigation.sim.kinematics import wrap_angle
+
+#: Decimals the pose errors are kept to: a micrometre and a microradian.
+_ERROR_DECIMALS = 6
 
 
 @dataclass(frozen=True)
@@ -33,7 +41,7 @@ class EpisodeRecord:
         seed: The reset seed, which names the layout.
         success: Ended at the goal.
         collision: Ended in a collision.
-        timeout: Neither: cut by the time limit.
+        timeout: None of these: cut by the time limit.
         steps: Steps played.
         reward: The environment's reward, summed.
         time: Seconds driven (``steps * dt``).
@@ -45,6 +53,11 @@ class EpisodeRecord:
             to the microsecond.
         ladder_level: The deepest margin-ladder level a plan used (0 full margin, 1 half, 2
             none), or None for a policy or a planner that found no path.
+        halted: Ended because the controller halted (a SLAM row that lost its pose): neither a
+            success nor a collision.
+        position_error: For a controller that estimates its pose, each act's distance in metres
+            from its estimate to the true position; empty for the others.
+        heading_error: The same acts' absolute heading error in radians, wrapped to ``[0, pi]``.
     """
 
     seed: int
@@ -59,6 +72,9 @@ class EpisodeRecord:
     min_clearance: float
     step_ms: tuple[float, ...]
     ladder_level: int | None
+    halted: bool = False
+    position_error: tuple[float, ...] = ()
+    heading_error: tuple[float, ...] = ()
 
     @property
     def plan_ms_max(self) -> float:
@@ -94,7 +110,9 @@ def play(
     max_steps: int = MAX_EPISODE_STEPS,
     shortest_cache: dict[int, float] | None = None,
 ) -> EpisodeRecord:
-    """Play one episode of ``controller`` from ``env.reset(seed=seed)``.
+    """Play one episode of ``controller`` from ``env.reset(seed=seed)``, which the controller is
+    reset with too (a SLAM row draws its encoder noise from it). After each act, a controller that
+    has halted ends the episode before the environment is stepped again.
 
     Args:
         env: A :class:`~rl_navigation.gym_env.NavigationGymEnv` or a wrapper of one (any object
@@ -117,15 +135,25 @@ def play(
         shortest = shortest_length(raw.layout, raw.layout_params.robot_radius)
         if shortest_cache is not None:
             shortest_cache[seed] = shortest
-    controller.reset(raw)
+    controller.reset(raw, seed=seed)
     positions = [raw.world.pose[:2].copy()]
     step_ms: list[float] = []
-    reward, steps = 0.0, 0
+    position_error: list[float] = []
+    heading_error: list[float] = []
+    reward, steps, halted = 0.0, 0, False
     info: dict[str, Any] = {}
     while True:
         start = time.perf_counter()
         action = controller.act(observation)
         step_ms.append(round(1e3 * (time.perf_counter() - start), 3))
+        estimate = controller.estimated_pose
+        if estimate is not None:
+            error = np.asarray(estimate, dtype=np.float64) - raw.world.pose
+            position_error.append(round(float(np.hypot(*error[:2])), _ERROR_DECIMALS))
+            heading_error.append(round(abs(float(wrap_angle(error[2]))), _ERROR_DECIMALS))
+        if controller.halted:
+            halted = True
+            break
         observation, step_reward, terminated, truncated, info = env.step(action)
         reward += float(step_reward)
         steps += 1
@@ -133,12 +161,14 @@ def play(
         if terminated or truncated or steps >= max_steps:
             break
     path = np.array(positions)
-    success, collision = bool(info["is_success"]), bool(info["collision"])
+    # A halt at the first act leaves no step's info: a halted episode is neither outcome.
+    success = not halted and bool(info["is_success"])
+    collision = not halted and bool(info["collision"])
     return EpisodeRecord(
         seed=seed,
         success=success,
         collision=collision,
-        timeout=not success and not collision,
+        timeout=not success and not collision and not halted,
         steps=steps,
         reward=reward,
         time=steps * raw.dt,
@@ -147,4 +177,7 @@ def play(
         min_clearance=float(clearance(raw.world.arena, path).min()),
         step_ms=tuple(step_ms),
         ladder_level=controller.ladder_level,
+        halted=halted,
+        position_error=tuple(position_error),
+        heading_error=tuple(heading_error),
     )

@@ -16,6 +16,41 @@ Acrobot-v1) and
 
 ### Added
 
+- **Navigation without ground truth, PR 2 of 3: SLAM rows in the planning comparison, tuned**
+  (`feature/nogt-slam-rows`, stacked on PR 1). `compare_planner.py` plays `S-slam-c` and `S-slam-d`: the navigator
+  driven on the scan-matching SLAM front end's own pose and map through `SlamController`, which reads only the lidar
+  scan and an encoder reading drawn from the executed command, never the simulator's state (a blind test swaps every
+  truth source for one that fails when read). Beside them, reported only, `S-slam-c-noisy` starts from a pose 5 cm and
+  0.05 rad off, with the goal and arena given in that start frame.
+  - The report adds lost, pose-error and undetected-divergence columns (a position error over 0.15 m before any halt)
+    and a section pairing each S row with `L-true-c` or `L-true-d` on the same layouts. `Gate` gains a reference row
+    and a time-ratio bound, and each family its own speed bounds; P and L reports are unchanged byte for byte.
+  - **Breaking** for code outside the repository that implements the `Controller` protocol: `reset(env, *, seed)`, and
+    the `estimated_pose` and `halted` properties.
+  - **Fixed**: `Navigator` raised `IndexError` when the robot had passed its path's end and a new map put that last
+    point in the inflation band; it now replans (found by the tuning run).
+  - **Tuning** (layouts 10000 to 10199, TESTING.md `PLAN-7`; not a judgment): `S-slam-c` and `S-slam-d` reach 199 of
+    200 each (only 10042, the known cell-inflation gap), with no collision, none lost and no undetected divergence;
+    position RMSE 22.6 and 22.8 mm on average; median time to goal 1.000 and 1.014 times the true pose and map's; one
+    loop step 13.4 and 14.8 ms median, 19.0 and 20.6 ms sliding p99, alone on one Jetson core. `S-slam-c-noisy`: 199
+    of 200, 11.5 mm. The maintainer registered the S gates from these before the judged layouts were read; PR 3 judges.
+  - Tests: `tests/test_slam_controller.py` and the comparison tests; 41 mutations, all killed.
+
+- **Navigation without ground truth, PR 1 of 3: the robot-side loop** (`feature/navigation-without-ground-truth`).
+  `rl_navigation.autonomy.SlamNavigator` runs one control step from plain sensor data, `step(wheel_travel, readings)`:
+  the scan-matching SLAM front end's predict and update, a lost check, the planner's map refreshed from SLAM's grid, and
+  the `Navigator`'s command at SLAM's pose. Nothing in it reads the simulator (an import whitelist and tests hold it).
+  - It commands zero until its first scan is mapped. `LostDetector` halts the robot, latched, after 5 consecutive
+    updates without an accepted match (`SlamNavigatorParams.lost_after`). An estimate more than the follower's
+    projection window (lookahead plus one step at full speed, 0.20 m) from the one the navigator was last given
+    replans.
+  - `rl_navigation.planning.OccupancyMap` is the planner's read-only view of an occupancy grid someone else writes,
+    cropped to the arena box, so the grid's edge stays the walls; `OnlineMap` is built on it, and its P and L episodes
+    are unchanged (a parity test against values recorded before the change). `Navigator.invalidate()` forces a plan on
+    the next command. `rl_navigation.slam.frames` holds the arena-frame helpers the SLAM desk tools shared.
+  - No harness or report change yet: PR 2 adds the rows and the tuning run, PR 3 the gates and the judged run.
+  - Tests: `tests/test_slam_navigator.py`, `tests/test_online_map_parity.py`; 20 mutations, all killed.
+
 - **Frozen-map MCL, PR 3 of 3: judged on a map the SLAM front end built, completing "Localise on a frozen SLAM-built
   map with a likelihood-field measurement model"** (`feature/frozen-map-mcl-eval`, stacked on PR 2).
   `rl_navigation.slam.frozen_map_evaluation` maps a layout once with the scan-matching front end, freezes its grid

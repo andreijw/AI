@@ -8,6 +8,24 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.autonomy`: `SlamNavigator`, the navigation loop on the scan-matching front end's own pose and map
+  (one encoder reading and one lidar scan in, one `Command` out; zero until a scan is mapped; replans when the
+  estimate moves more than the follower's projection window, `lookahead + v_max dt` (0.20 m), from the last estimate
+  in one step), `LostDetector` (halts after `lost_after` updates in a row without an
+  accepted match, latched), `SlamNavigatorParams`, the `Slam` protocol it takes a front end through and
+  `SlamNavigator.build`. `rl_navigation.planning.OccupancyMap`, a view of a log-odds grid another object writes,
+  optionally cropped to a box (`OnlineMap` is now one, playing as before), and `Navigator.invalidate()`.
+  `rl_navigation.slam.frames` (`BOUNDS_MARGIN`, `arena_bounds`, `arena_frame`), moved from the SLAM evaluation
+  modules, which still export them.
+- `rl_navigation.planning_comparison`: the SLAM rows `S-slam-c`, `S-slam-d` and `S-slam-c-noisy` (family `S`, the
+  robot's lidar), played by `SlamController` on `SlamNavigator` from the observation's scan and executed command alone
+  (`S-slam-c-noisy`: SLAM-4's start error, the goal and arena box in the frame that start defines, scored after removing
+  the known start transform, `StartFrame`); `SlamNavigator.build(planning_box=...)`; `PlannerRow.start`,
+  `PlannerRow.gated` and `PlannerRow.make_controller` (`CONTROLLER_FACTORIES`, by map source); `EpisodeRecord.halted`,
+  `position_error` and `heading_error` (older records load with their defaults); `play` ends an episode when the
+  controller halts; `RowSummary`'s lost, divergence (`DIVERGENCE_M`) and pose-error fields; `Gate.reference` and
+  `max_time_ratio`, `GateSet.speed_bounds` and `references`, and `speed_verdict(summary, bounds)`. The `S` gates are not
+  registered yet: their rows are reported only. HC-SR04-only and lidar-only reports are unchanged, byte for byte.
 - `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
   the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
@@ -63,6 +81,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- **Breaking:** `planning_comparison`'s `Controller.reset` takes the episode's reset seed, `reset(env, *, seed)`
+  (`play` passes it; `PolicyController` and `PlannerController` ignore it), and a controller has `estimated_pose`
+  and `halted` (None and False for those two). An episode record's `timeout` excludes a halt.
 - **Breaking:** `MclLocalizer` reads a scan through the map's `beam_residuals` (per particle and beam, in metres)
   and moves particles through `passable`; the start and injection still draw where `free` holds. `ParticleMap` is
   now the `ParticleSpace` (`bounds`, strict `free`, lenient `passable`) and `BeamMeasurement` (limits, noise,
@@ -85,6 +106,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- `Navigator` no longer raises an `IndexError` when a new map version puts the last point of its path, the only one
+  left once the robot has passed the path's end, inside the inflation band: it replans. Found by the noisy-start SLAM
+  row on tuning layouts; any run that did not raise plays as before.
 - `MclLocalizer` draws a start around a given pose where the map calls it `passable`, not strictly `free`, so a
   frozen grid's doubt about a surface beside the robot no longer refuses the start (judged seeds 366 and 391 of the
   10 m 64-beam frozen-map row). Global starts and injected particles still draw where `free` holds; on the true arena

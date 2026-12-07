@@ -17,12 +17,14 @@ from rl_navigation.gym_env import DISCRETE_ACTIONS, NavigationGymEnv
 from rl_navigation.mapping import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS
 from rl_navigation.planning import DEFAULT_MAP_RANGE, TUNED_SETTINGS
 from rl_navigation.planning_comparison import (
+    DIVERGENCE_M,
     G4_SCOPE,
     GATE_SETS,
     GATES,
     PLANNER_ROWS,
     SENSOR_PRESETS,
     EpisodeRecord,
+    Gate,
     PlannerController,
     PolicyController,
     Row,
@@ -43,6 +45,7 @@ from rl_navigation.planning_comparison import (
 )
 from rl_navigation.planning_comparison import report as report_module
 from rl_navigation.sim import ROBOT_LIDAR_BEAMS, Arena, Layout, clearance
+from tests.helpers import RecordingController
 
 SEED = 10000  # a tuning layout
 
@@ -63,7 +66,7 @@ def _record(seed, success=True, collision=False, **fields):
         seed=seed,
         success=success,
         collision=collision,
-        timeout=not success and not collision,
+        timeout=not success and not collision and not values.get("halted", False),
         **values,
     )
 
@@ -176,7 +179,7 @@ def test_the_time_to_goal_is_the_median_over_successes_only():
 
 def _row(name, outcomes, setting=None, value=None, kind=None, actions=None, radius=0.1, **fields):
     """A row of hand-made records; a planner row's kind and action kind follow its name."""
-    kind = kind or ("planner" if name.startswith(("P-", "L-")) else "policy")
+    kind = kind or ("planner" if name.startswith(("P-", "L-", "S-")) else "policy")
     actions = actions or (
         "discrete" if name.endswith("-d") or name.startswith("DQN") else "continuous"
     )
@@ -316,27 +319,6 @@ def test_the_speed_gate_g4_bounds_the_sliding_mean_and_every_step(step_ms, passe
 # ---------------------------------------------------------------------------
 
 
-class Recording:
-    """A controller that hands each action on and keeps it, with the pose it was chosen at."""
-
-    def __init__(self, inner):
-        self.inner = inner
-        self.actions = []
-
-    def reset(self, env):
-        self.env = env
-        self.inner.reset(env)
-
-    def act(self, observation):
-        action = self.inner.act(observation)
-        self.actions.append(action)
-        return action
-
-    @property
-    def ladder_level(self):
-        return self.inner.ladder_level
-
-
 def _replay(actions, seed, continuous):
     """The observations, rewards and positions of a plain run of ``actions`` from ``seed``."""
     env = NavigationGymEnv(continuous=continuous)
@@ -353,16 +335,6 @@ def _replay(actions, seed, continuous):
         env.close()
 
 
-class ObservationLog(Recording):
-    def __init__(self, inner):
-        super().__init__(inner)
-        self.observations = []
-
-    def act(self, observation):
-        self.observations.append(np.array(observation))
-        return super().act(observation)
-
-
 @pytest.mark.parametrize(
     ("map_source", "continuous", "seed"),
     [("online", True, 10003), ("online", False, 10003), ("true", True, SEED)],
@@ -371,7 +343,7 @@ def test_an_episode_record_is_what_a_plain_run_of_its_actions_gives(map_source, 
     """The online controller builds its map from the readings in the observation and reads no
     scan of its own: a second read would draw the episode generator's noise and dropout, and a
     plain run of the same actions would then see other observations."""
-    controller = ObservationLog(PlannerController(map_source))
+    controller = RecordingController(PlannerController(map_source))
     env = NavigationGymEnv(continuous=continuous)
     try:
         record = play(env, controller, seed)
@@ -494,7 +466,7 @@ def test_the_tuned_settings_are_pr_2s_and_live_on_the_robot_side():
 
 
 def test_the_planner_rows_name_their_map_action_kind_sensor_and_family():
-    assert {name: tuple(row) for name, row in PLANNER_ROWS.items()} == {
+    assert {name: tuple(row)[:4] for name, row in PLANNER_ROWS.items() if row.family != "S"} == {
         "P-true-c": ("true", "continuous", "hc_sr04", "P"),
         "P-true-d": ("true", "discrete", "hc_sr04", "P"),
         "P-online-c": ("online", "continuous", "hc_sr04", "P"),
@@ -894,6 +866,46 @@ def test_an_hc_sr04_only_report_is_byte_for_byte_what_it_was(case):
     )
 
 
+# sha256 of the lidar-only reports as the code rendered them before the SLAM rows (07879b4): a run
+# of L rows reports byte for byte as it did. Produced by 07879b4's render_report on these fixtures
+# (the cases below, title "t"); to regenerate, check out that commit and print
+# hashlib.sha256(report.encode()).hexdigest() for each case.
+L_ONLY_REPORTS = {
+    "no timing": "e8f074521024e628c21b08745f01932c84d5173deaae8014cb40008ca0837259",
+    "solo timing": "6c31cb33e83d4496be72e87d5061b31c89ea765766501d4be268098cd91b0e13",
+}
+
+
+def _l_only_rows():
+    return [
+        _row("L-true-c", "ssss", time=3.0),
+        _row("L-true-d", "ssss", time=3.2),
+        _row("L-online-c", "ssst", time=4.0),
+        _row("L-online-c", "sttt", "sensor_noise_std", 0.4, time=6.0),
+        _row("L-online-d", "sstt", time=4.5),
+    ]
+
+
+@pytest.mark.parametrize("case", list(L_ONLY_REPORTS))
+def test_a_lidar_only_report_is_byte_for_byte_what_it_was(case):
+    timing = {
+        "timing_rows": [
+            _row(n, "s", step_ms=(2.0,) * 10)
+            for n in ("L-true-c", "L-true-d", "L-online-c", "L-online-d")
+        ],
+        "timing_source": "`l4-solo.json`",
+    }
+    report = render_report(
+        _l_only_rows(),
+        title="t",
+        header=[("Seeds", "0 to 3")],
+        **(timing if case == "solo timing" else {}),
+    )
+    assert hashlib.sha256(report.encode()).hexdigest() == L_ONLY_REPORTS[case], (
+        "the published lidar report format changed"
+    )
+
+
 def _section(report, start):
     """The lines of ``report`` from the line starting with ``start`` to the next blank line."""
     lines = report.splitlines()
@@ -974,3 +986,148 @@ def test_hc_sr04_true_rows_played_as_l1_l2_references_are_not_judged_by_their_ow
     assert "| L1 | L-true-c | 100.0% (4/4) | 0 (0.0%) | 0.200 | yes | pass |" in report
     with_online = render_report([*rows, _row("P-online-c", "ssss")], title="t", header=[])
     assert "| G1 | P-true-c |" in with_online, "a P row of its own makes the family judged"
+
+
+# ---------------------------------------------------------------------------
+# the SLAM rows in the report
+# ---------------------------------------------------------------------------
+
+
+def _slam_episodes():
+    """Four S episodes: two reached (one diverged past 0.15 m), one lost, one timed out at
+    exactly 0.15 m (not a divergence)."""
+    return (
+        _record(0, time=3.3, position_error=(0.03, 0.04), heading_error=(0.1, 0.1)),
+        _record(1, time=3.3, position_error=(0.10, 0.16), heading_error=(0.0, 0.2)),
+        _record(2, success=False, halted=True, position_error=(0.2,), heading_error=(0.3,)),
+        _record(3, success=False, position_error=(DIVERGENCE_M,), heading_error=(0.0,)),
+    )
+
+
+def _slam_rows():
+    return [
+        _row("L-true-c", "ssss", time=3.0),
+        Row("S-slam-c", "planner", "continuous", None, None, _slam_episodes(), 0.1),
+    ]
+
+
+def test_the_divergence_threshold_is_the_radius_plus_the_continuous_margin():
+    assert pytest.approx(0.1 + TUNED_SETTINGS["continuous"].margin) == DIVERGENCE_M
+
+
+def test_a_summary_counts_lost_and_undetected_divergences_and_pools_pose_errors():
+    s = summarize(_slam_episodes())
+    rmse = [math.sqrt((0.03**2 + 0.04**2) / 2), math.sqrt((0.1**2 + 0.16**2) / 2), 0.2, 0.15]
+    assert (s.halted, s.divergences, s.timeouts) == (1, 1, 1), "the halting act is not counted"
+    assert s.pose_rmse_mean == pytest.approx(np.mean(rmse))
+    assert s.pose_rmse_p95 == pytest.approx(np.quantile(rmse, 0.95))
+    assert s.pose_error_max == pytest.approx(0.2)
+    heading = [0.1, math.sqrt(0.2**2 / 2), 0.3, 0.0]
+    assert s.heading_rmse_mean == pytest.approx(np.mean(heading))
+    plain = summarize(_records("ss"))
+    assert (plain.halted, plain.divergences) == (0, 0)
+    assert math.isnan(plain.pose_rmse_mean) and math.isnan(plain.pose_error_max)
+
+
+@pytest.mark.parametrize(
+    ("errors", "counted"),
+    [((0.2, 0.05), True), ((0.05, 0.2), False), ((0.1, 0.16, 0.05), True)],
+    ids=["diverged, then halted", "diverged at the halting act", "diverged mid-episode"],
+)
+def test_a_halted_episode_counts_as_undetected_when_it_diverged_before_its_halting_act(
+    errors, counted
+):
+    record = _record(0, success=False, halted=True, position_error=errors)
+    assert summarize([record]).divergences == int(counted)
+
+
+def test_a_report_with_slam_rows_gives_their_lost_divergences_and_pose_errors():
+    report = render_report(_slam_rows(), title="t", header=[])
+    table = _section(report, "| Row |")
+    assert table[0].endswith(
+        "| Time to Goal, median (s) | Lost | Undetected Divergences | Pose RMSE, mean (m) "
+        "| Pose RMSE p95 (m) | Pose Error Max (m) | Heading RMSE, mean (rad) |"
+    )
+    assert len(table[1].split("|")) == len(table[0].split("|"))
+    s = summarize(_slam_episodes())
+    assert table[2].startswith("| L-true-c |") and table[2].endswith("| – | – | – | – | – | – |")
+    assert table[3].startswith("| S-slam-c | nominal | – | 4 | 50.0% ")
+    assert table[3].endswith(
+        f"| 3.3 | 1 | 1 | {s.pose_rmse_mean:.3f} | {s.pose_rmse_p95:.3f} | 0.200 "
+        f"| {s.heading_rmse_mean:.3f} |"
+    )
+    assert "| 0 | 1 |" in table[3], "no collision, one timeout: the lost episode is not one"
+
+
+def test_the_slam_rows_are_paired_with_the_true_pose_and_map_rows_of_their_action_kind():
+    rows = [
+        *_slam_rows(),
+        _row("S-slam-d", "stts", actions="discrete", time=4.0),
+        _row("S-slam-c-noisy", "ssss", time=3.0),
+    ]
+    report = render_report(rows, title="t", header=[])
+    assert "## SLAM against the true pose and map" in report
+    assert "SLAM is given the layout's true start pose, which defines its map frame" in report
+    table = _section(report, "| SLAM Row | Reference |")
+    assert table[2:] == [
+        "| S-slam-c | L-true-c | 2 | 0 | 2 | 0.500 | 3.3 / 3.0 | 1.100 |",
+        "| S-slam-d | L-true-d | – | – | – | – | – | not played |",
+        "| S-slam-c-noisy | L-true-c | 4 | 0 | 0 | 1.000 | 3.0 / 3.0 | 1.000 |",
+    ]
+
+
+def test_true_rows_played_as_slam_references_are_not_judged_by_the_lidar_gates():
+    report = render_report(_slam_rows(), title="t", header=[])
+    gates = report.split("## Gates", 1)[1].split("\n## ", 1)[0]
+    assert "L-true-c played as references only" in gates
+    assert "| L1 |" not in gates and "| L4 Row |" not in gates and "### " not in gates
+    assert "Not registered yet" in gates
+    assert "| S-slam-c | nominal | – | 1.00 | 1.0 | reported only |" in gates
+    assert "S-slam-c-noisy" not in gates, "the noisy start is reported only: no S4 row"
+
+
+def test_without_slam_rows_the_report_has_no_slam_columns_or_section():
+    report = render_report(_lidar_rows(), title="t", header=[])
+    assert "Pose RMSE" not in report and "SLAM against" not in report
+
+
+def test_the_slam_family_registers_no_gates_yet_and_pairs_each_row_with_a_reference():
+    s = GATE_SETS["S"]
+    assert (s.gates, s.speed_gate, s.speed_bounds, s.time_to_goal) == ((), "S4", None, True)
+    assert s.references == {
+        "S-slam-c": "L-true-c",
+        "S-slam-d": "L-true-d",
+        "S-slam-c-noisy": "L-true-c",
+    }
+    assert GATE_SETS["P"].references == GATE_SETS["L"].references == {}
+
+
+def test_each_family_has_its_own_speed_bounds():
+    assert GATE_SETS["P"].speed_bounds == GATE_SETS["L"].speed_bounds == (15.0, 100.0)
+    summary = summarize([_record(0, step_ms=(20.0,) * 10)])
+    assert not speed_verdict(summary).passed, "G4 and L4: 15 ms"
+    assert speed_verdict(summary, (25.0, 100.0)).passed
+    assert not speed_verdict(summarize([_record(0, step_ms=(101.0,))]), (25.0, 100.0)).passed
+
+
+def test_a_gate_with_a_reference_bounds_the_median_time_ratio_on_common_successes(monkeypatch):
+    gate = Gate("X3", "S-slam-c", 0.5, 0.0, None, reference="L-true-c", max_time_ratio=1.1)
+    assert gate.bound_text() == (
+        "success ≥ 50%, no collision, median time ≤ 1.1 × L-true-c's on common successes"
+    )
+    monkeypatch.setitem(GATE_SETS, "S", dataclasses.replace(GATE_SETS["S"], gates=(gate,)))
+    reference = _row("L-true-c", "ssss", time=3.0)
+
+    def verdict(time, played=True):
+        rows = {"S-slam-c": _row("S-slam-c", "ssst", time=time)}
+        if played:
+            rows["L-true-c"] = reference
+        (v,) = [v for v in gate_verdicts(rows) if v.gate.name == "X3"]
+        return v
+
+    assert verdict(3.3).passed and verdict(3.3).time_ratio == pytest.approx(1.1)
+    assert not verdict(3.4).passed
+    assert verdict(3.0, played=False).time_ratio is None and not verdict(3.0, False).passed
+    report = render_report([reference, _row("S-slam-c", "ssst", time=3.4)], title="t", header=[])
+    assert "| X3 | S-slam-c | 75.0% (3/4) | 0 (0.0%) | 0.200 | 1.133 | FAIL |" in report
+    assert "L-true-c played as references only" in report

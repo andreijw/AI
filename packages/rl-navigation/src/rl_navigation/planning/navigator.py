@@ -1,8 +1,10 @@
 """The robot-side navigation loop: plan on a map, follow the plan, replan when it goes stale.
 
 A :class:`Navigator` turns a pose and a map into one :class:`~rl_navigation.planning.follower.Command`
-per control step. The map is a :class:`PlanningMap`: :class:`TrueMap` (the arena itself, an oracle)
-or :class:`OnlineMap` (a log-odds grid built from the robot's own scans). A plan is:
+per control step. The map is a :class:`PlanningMap`: :class:`TrueMap` (the arena itself, an oracle),
+:class:`OnlineMap` (a log-odds grid built from the robot's own scans) or :class:`OccupancyMap` (a
+view, optionally cropped to the arena, of a grid another object writes, such as a SLAM front
+end's). A plan is:
 
 1. **Margin ladder.** The map inflated by ``robot_radius + resolution / 2 + m`` for ``m`` in
    ``(margin, margin / 2, 0)``, the first that holds a path; the last is where
@@ -17,12 +19,13 @@ or :class:`OnlineMap` (a log-odds grid built from the robot's own scans). A plan
    :func:`~rl_navigation.planning.smoothing.shortcut`, then a new
    :class:`~rl_navigation.planning.follower.PurePursuit`.
 
-Replanning happens every ``replan_every`` steps, and earlier when the map's ``version`` changed and
-the rest of the path crosses a blocked cell. When no level holds a path the status is
-``"no_path"`` and the robot turns on the spot to rescan: in one direction, chosen when
-``"no_path"`` begins (towards the goal's bearing then) and held, whole turns at a time, until a
-path is found, since turning towards the goal's bearing at every step only dithers about it (its
-sign flips as the heading passes it). The search is retried only when the map's version changes
+Replanning happens every ``replan_every`` steps, earlier when the map's ``version`` changed and
+the rest of the path crosses a blocked cell, and on the next step after
+:meth:`Navigator.invalidate`. When no level holds a path the status is ``"no_path"`` and the
+robot turns on the spot to rescan: in one direction, chosen when ``"no_path"`` begins (towards
+the goal's bearing then) and held, whole turns at a time, until a path is found, since turning
+towards the goal's bearing at every step only dithers about it (its sign flips as the heading
+passes it). The search is retried only when the map's version changes
 or ``replan_every`` steps have passed. A retry looks at the smallest inflation first and stops there if it holds no
 path, so a failing retry costs one grid and one flood fill: an online map changes at almost every
 scan while the robot turns, and retrying the whole ladder each time cost up to 20 ms a step over
@@ -94,10 +97,118 @@ class TrueMap:
         return self._grids[inflation]
 
 
-class OnlineMap:
-    """A map built from the robot's own scans: an :class:`~rl_navigation.mapping.OccupancyGrid`
-    whose occupied cells (``l > 0``; unknown cells free) are inflated by
-    :func:`~rl_navigation.planning.grid.from_occupied`.
+class OccupancyMap:
+    """A map over a log-odds grid that another object writes, such as a SLAM front end: the
+    grid's occupied cells (``l > 0``; unknown cells free) inflated by
+    :func:`~rl_navigation.planning.grid.from_occupied`, within an optional window.
+
+    The view reads the grid only in :meth:`refresh`, which bumps the version when the set of
+    occupied cells in the window changed; the grids are kept per inflation until then.
+
+    **The window.** ``from_occupied`` treats a grid's edges as the arena's walls. A grid larger
+    than the arena (a SLAM grid grown by a margin, so that a drifting pose stays inside it) would
+    leave the walls unknown, and so free, until scanned, and a path could leave the arena. ``box``
+    crops the grid to the arena's own box, whose edges are then its walls, as for the
+    :class:`OnlineMap` of an arena-sized grid.
+
+    Args:
+        occupancy: The log-odds grid; this view never writes it.
+        box: ``(x_min, y_min, x_max, y_max)`` in metres, whole cells of the grid and inside it, or
+            None for the whole grid.
+
+    Raises:
+        ValueError: A box that is empty, outside the grid or not on its cell lines.
+    """
+
+    def __init__(
+        self,
+        occupancy: OccupancyGrid,
+        box: tuple[float, float, float, float] | None = None,
+    ) -> None:
+        self._occupancy = occupancy
+        self._window = _window(occupancy, box)
+        row0, col0, _, _ = self._window
+        x0, y0 = occupancy.origin
+        self._origin = (
+            x0 + col0 * occupancy.resolution,
+            y0 + row0 * occupancy.resolution,
+        )
+        self._occupied = self._cropped()
+        self._version = 0
+        self._grids: dict[float, PlanningGrid] = {}
+
+    @property
+    def occupancy(self) -> OccupancyGrid:
+        """The log-odds grid."""
+        return self._occupancy
+
+    @property
+    def origin(self) -> tuple[float, float]:
+        """``(x0, y0)``, the window's lower-left corner in metres."""
+        return self._origin
+
+    @property
+    def resolution(self) -> float:
+        return self._occupancy.resolution
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def _cropped(self) -> NDArray[np.bool_]:
+        row0, col0, rows, cols = self._window
+        occupied: NDArray[np.bool_] = self._occupancy.occupied()[
+            row0 : row0 + rows, col0 : col0 + cols
+        ]
+        return occupied
+
+    def refresh(self) -> bool:
+        """Read the grid again; whether the occupied cells in the window changed (and so the
+        version)."""
+        occupied = self._cropped()
+        if np.array_equal(occupied, self._occupied):
+            return False
+        self._occupied = occupied
+        self._version += 1
+        self._grids = {}
+        return True
+
+    def grid(self, inflation: float) -> PlanningGrid:
+        if inflation not in self._grids:
+            self._grids[inflation] = from_occupied(
+                self._occupied, self.resolution, inflation, self._origin
+            )
+        return self._grids[inflation]
+
+
+def _window(
+    occupancy: OccupancyGrid, box: tuple[float, float, float, float] | None
+) -> tuple[int, int, int, int]:
+    """``(row0, col0, rows, cols)`` of ``box`` in ``occupancy``, the whole grid for None."""
+    rows, cols = occupancy.shape
+    if box is None:
+        return 0, 0, rows, cols
+    x_min, y_min, x_max, y_max = (float(v) for v in box)
+    x0, y0 = occupancy.origin
+    res = occupancy.resolution
+    edges = np.array([y_min - y0, x_min - x0, y_max - y0, x_max - x0]) / res
+    cells = np.round(edges)
+    first_row, first_col, end_row, end_col = (int(c) for c in cells)
+    if (
+        not np.allclose(edges, cells, rtol=0.0, atol=1e-6)
+        or not 0 <= first_row < end_row <= rows
+        or not 0 <= first_col < end_col <= cols
+    ):
+        raise ValueError(
+            f"OccupancyMap box {box} must be whole, non-empty cells of the {rows} x {cols} grid "
+            f"at origin {occupancy.origin} and {res:g} m"
+        )
+    return first_row, first_col, end_row - first_row, end_col - first_col
+
+
+class OnlineMap(OccupancyMap):
+    """A map built from the robot's own scans: an :class:`OccupancyMap` of the whole grid that
+    :meth:`update` writes.
 
     Only readings up to ``map_range`` mark hits (the grid's ``hit_range``): a sonar's 15-degree cone
     puts a far or oblique hit's whole arc at the nearest range, marking free space as occupied. A
@@ -120,45 +231,18 @@ class OnlineMap:
     def __init__(self, occupancy: OccupancyGrid, map_range: float = DEFAULT_MAP_RANGE) -> None:
         if not (math.isfinite(map_range) and map_range > 0.0):
             raise ValueError(f"OnlineMap map_range must be positive, got {map_range}.")
-        self._occupancy = occupancy
+        super().__init__(occupancy)
         self._map_range = float(map_range)
-        self._occupied = occupancy.occupied()
-        self._version = 0
-        self._grids: dict[float, PlanningGrid] = {}
-
-    @property
-    def occupancy(self) -> OccupancyGrid:
-        """The log-odds grid."""
-        return self._occupancy
 
     @property
     def map_range(self) -> float:
         """The farthest reading that marks a hit, in metres; farther ones only clear."""
         return self._map_range
 
-    @property
-    def resolution(self) -> float:
-        return self._occupancy.resolution
-
-    @property
-    def version(self) -> int:
-        return self._version
-
     def update(self, pose: ArrayLike, readings: ArrayLike) -> None:
         """Add one scan taken at ``pose``; readings beyond ``map_range`` clear but mark no hit."""
         self._occupancy.update(pose, readings, hit_range=self._map_range)
-        occupied = self._occupancy.occupied()
-        if not np.array_equal(occupied, self._occupied):
-            self._occupied = occupied
-            self._version += 1
-            self._grids = {}
-
-    def grid(self, inflation: float) -> PlanningGrid:
-        if inflation not in self._grids:
-            self._grids[inflation] = from_occupied(
-                self._occupied, self.resolution, inflation, self._occupancy.origin
-            )
-        return self._grids[inflation]
+        self.refresh()
 
 
 @dataclass(frozen=True)
@@ -267,6 +351,12 @@ class Navigator:
         """The current plan's polyline, or None."""
         return None if self._follower is None else self._follower.path
 
+    def invalidate(self) -> None:
+        """Plan again on the next :meth:`command`, as if the replan period were up: for a pose
+        estimate that jumped, so that the next plan starts where the robot now is. Nothing else
+        changes: the plan after that is kept for a replan period as any other."""
+        self._since = self.params.replan_every
+
     def prepare(self, world_map: PlanningMap) -> tuple[PlanningGrid, ...]:
         """Build the map's grid at every level of the ladder now, before the first step, so that
         a fixed map's set-up (about 20 ms a level for the true map at 5 cm) is not paid inside a
@@ -308,6 +398,8 @@ class Navigator:
         rest = self._follower.remaining()
         start = grid.cell_of(rest[0])
         if grid.blocked[start]:
+            if len(rest) == 1:
+                return True  # the path's last point, in the band: nothing left to follow
             # The robot's own place may lie in the band: check the first segment from where it
             # leaves the inflation around the robot.
             step = rest[1] - rest[0]

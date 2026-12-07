@@ -514,3 +514,35 @@ def resolved_imports(source: str, package: list[str]) -> list[tuple[int, str]]:
                 (node.lineno, f"{module}.{alias.name}") for alias in node.names if alias.name != "*"
             )
     return found
+
+
+class RecordingController:
+    """A planning-comparison controller that hands each observation to ``inner`` and keeps the
+    environment it was reset with, each observation (a copy) and each action."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.env = None
+        self.observations, self.actions = [], []
+
+    def reset(self, env, *, seed=None):
+        self.env = env
+        self.inner.reset(env, seed=seed)
+
+    def act(self, observation):
+        self.observations.append(np.array(observation, copy=True))
+        action = self.inner.act(observation)
+        self.actions.append(action)
+        return action
+
+    @property
+    def ladder_level(self):
+        return self.inner.ladder_level
+
+    @property
+    def estimated_pose(self):
+        return self.inner.estimated_pose
+
+    @property
+    def halted(self):
+        return self.inner.halted

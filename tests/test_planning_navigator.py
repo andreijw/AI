@@ -6,17 +6,18 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.mapping.grid import HC_SR04_LOG_ODDS, OccupancyGrid
+from rl_navigation.mapping.grid import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning.follower import Command, FollowerParams
 from rl_navigation.planning.grid import PlanningGrid, from_occupied, reachable
 from rl_navigation.planning.navigator import (
     NO_PATH,
     Navigator,
     NavigatorParams,
+    OccupancyMap,
     OnlineMap,
     TrueMap,
 )
-from rl_navigation.sim import Arena, World, hc_sr04
+from rl_navigation.sim import Arena, World, hc_sr04, lidar
 
 V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
 FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
@@ -381,3 +382,144 @@ def test_a_successful_retry_searches_the_smallest_level_once():
     navigator.command([0.5, 0.5, 0.0], narrow)
     assert navigator.status == "following" and navigator.inflation == pytest.approx(small)
     assert navigator.searches == 1, f"{navigator.searches} A* searches: the retry's result is kept"
+
+
+# ---------------------------------------------------------------------------
+# OccupancyMap: a view of a grid another object writes, and its arena window
+# ---------------------------------------------------------------------------
+
+
+def _slam_like_grid():
+    """A 7 x 7 m lidar grid at origin (-1, -1): a 5 m arena grown by 1 m, as a SLAM front end
+    keeps it."""
+    return OccupancyGrid(lidar(num_beams=4), (140, 140), RES, LIDAR_LOG_ODDS, origin=(-1.0, -1.0))
+
+
+def _forward_scan(distance):
+    """A 4-beam scan whose forward beam reads ``distance``; the others read nothing."""
+    sensor = lidar(num_beams=4)
+    return np.array([distance] + [sensor.max_range] * 3)
+
+
+def test_an_occupancy_map_follows_the_grid_another_object_writes_only_on_refresh():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy)
+    first = view.grid(0.2)
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))
+    assert view.version == 0 and view.grid(0.2) is first, "nothing changes before refresh()"
+    assert view.refresh() and view.version == 1, "a new occupied cell bumps the version"
+    assert view.grid(0.2) is not first and view.grid(0.2).occupied.any()
+    kept = view.grid(0.2)
+    assert not view.refresh() and view.version == 1 and view.grid(0.2) is kept, (
+        "a refresh with no change in the occupied cells keeps the version and the grids"
+    )
+
+
+def test_a_windowed_map_is_the_arena_box_whose_edges_are_the_walls():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    assert view.origin == (0.0, 0.0)
+    grid = view.grid(0.15)
+    assert grid.shape == (100, 100) and grid.origin == (0.0, 0.0), "the arena's 5 m at 5 cm"
+    assert grid.blocked[50, 0] and grid.blocked[0, 50] and grid.blocked[99, 50], (
+        "the window's edges stand for the arena's walls, scanned or not"
+    )
+    assert not grid.blocked[50, 50]
+    unwindowed = OccupancyMap(occupancy).grid(0.15)
+    assert not unwindowed.blocked[unwindowed.cell_of([2.5, -0.02])], (
+        "without the window, the unscanned wall at y = 0 is free space"
+    )
+
+
+def test_a_windowed_map_ignores_cells_outside_the_window():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    occupancy.update([4.5, 2.5, 0.0], _forward_scan(0.9))  # a hit near x = 5.4, outside
+    assert occupancy.occupied().any(), "the grid holds the outside hit"
+    assert not view.refresh() and view.version == 0, "a hit outside the window changes nothing"
+    occupancy.update([4.0, 2.5, 0.0], _forward_scan(0.5))  # a hit near x = 4.5, inside
+    assert view.refresh() and view.version == 1
+    np.testing.assert_array_equal(
+        view.grid(0.15).occupied,
+        occupancy.occupied()[20:120, 20:120],
+        err_msg="the window is the grid's rows and columns 20 to 119",
+    )
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        (0.02, 0.0, 5.0, 5.0),
+        (0.0, 0.0, 5.03, 5.0),
+        (-2.0, 0.0, 5.0, 5.0),
+        (0.0, 0.0, 6.5, 5.0),
+        (1.0, 0.0, 1.0, 5.0),
+    ],
+    ids=["off-cell-corner", "off-cell-size", "below-the-grid", "beyond-the-grid", "empty"],
+)
+def test_an_occupancy_map_refuses_a_box_that_is_not_whole_cells_of_the_grid(box):
+    with pytest.raises(ValueError, match="box"):
+        OccupancyMap(_slam_like_grid(), box=box)
+
+
+def test_an_online_map_update_is_the_grid_update_then_a_refresh():
+    sensor = hc_sr04()
+    scans = [np.full(sensor.num_readings, d) for d in (2.0, 1.0, 0.7, np.nan, 1.2)]
+    poses = [[2.5, 2.5, 0.0], [2.5, 2.5, 0.3], [2.0, 2.4, 1.0], [2.0, 2.4, 1.0], [3.0, 3.0, -2.0]]
+    online = OnlineMap(OccupancyGrid(sensor, (100, 100), RES, HC_SR04_LOG_ODDS), map_range=1.0)
+    occupancy = OccupancyGrid(sensor, (100, 100), RES, HC_SR04_LOG_ODDS)
+    view = OccupancyMap(occupancy)
+    for pose, scan in zip(poses, scans, strict=True):
+        online.update(pose, scan)
+        occupancy.update(pose, scan, hit_range=1.0)
+        view.refresh()
+        assert online.version == view.version
+        np.testing.assert_array_equal(online.grid(0.15).blocked, view.grid(0.15).blocked)
+
+
+# ---------------------------------------------------------------------------
+# Navigator.invalidate
+# ---------------------------------------------------------------------------
+
+
+def test_invalidate_forces_a_plan_on_the_next_command_and_nothing_more():
+    world_map = FakeMap(np.zeros((100, 100), dtype=bool))
+    navigator = Navigator([4.0, 2.5], NavigatorParams(), FOLLOWER)
+    navigator.command([1.0, 2.5, 0.0], world_map)
+    navigator.command([1.05, 2.5, 0.0], world_map)
+    assert navigator.plans == 1, "the plan is kept between replan periods"
+    navigator.invalidate()
+    navigator.command([1.6, 2.6, 0.0], world_map)
+    assert navigator.plans == 2, "an invalidated plan is replaced on the next command"
+    np.testing.assert_allclose(navigator.path[0], [1.6, 2.6], err_msg="from the pose given")
+    for x in (1.65, 1.7, 1.75):
+        navigator.command([x, 2.6, 0.0], world_map)
+    assert navigator.plans == 2, "and the plan after it is kept for a replan period again"
+
+
+def test_invalidate_before_the_first_plan_plans_once():
+    world_map = FakeMap(np.zeros((100, 100), dtype=bool))
+    navigator = Navigator([4.0, 2.5], NavigatorParams(), FOLLOWER)
+    navigator.invalidate()
+    navigator.command([1.0, 2.5, 0.0], world_map)
+    navigator.command([1.05, 2.5, 0.0], world_map)
+    assert navigator.plans == 1, "an invalidate before any plan only asks for the first one"
+
+
+def test_a_new_map_that_blocks_the_last_point_of_the_path_replans_without_error():
+    """At the path's end the rest is one point; when a new map version puts it in the band, the
+    navigator replans (it once indexed the rest's second point; found by S-slam-c-noisy)."""
+    occupied = np.zeros((60, 60), dtype=bool)
+    inflation = 0.1 + RES / 2 + 0.05
+    world_map = FakeMap(np.zeros((60, 60), dtype=bool), occupied)
+    navigator = Navigator([1.025, 0.525], NavigatorParams(margin=0.05, replan_every=100), FOLLOWER)
+    for x in (0.525, 0.675, 0.825, 0.975, 1.1, 1.2):
+        navigator.command([x, 0.525, 0.0], world_map)
+    assert navigator.plans == 1, "past the goal: the rest of the path is its last point"
+    near = occupied.copy()
+    near[12, 20] = True  # 0.1 m above the goal at (1.025, 0.525)
+    grid = from_occupied(near, RES, inflation)
+    world_map.set(grid.blocked, grid.occupied)
+    world_map.version = 1
+    navigator.command([1.2, 0.525, 0.0], world_map)
+    assert navigator.plans == 2
