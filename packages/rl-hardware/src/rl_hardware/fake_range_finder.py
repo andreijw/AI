@@ -1,11 +1,11 @@
-"""A scripted :class:`~rl_navigation.hardware.range_finder.RangeFinder`, for testing code that consumes
+"""A scripted :class:`~rl_hardware.range_finder.RangeFinder`, for testing code that consumes
 ranges without a driver, a chip or a simulated module.
 
 Each :meth:`FakeRangeFinder.measure` takes the next scripted range (``None`` or ``inf`` for no echo)
-through :func:`~rl_navigation.hardware.range_finder.classify`, the same contract a real driver's
-readings follow, or returns a scripted :class:`~rl_navigation.hardware.range_finder.Reading` as it
+through :func:`~rl_hardware.range_finder.classify`, the same contract a real driver's
+readings follow, or returns a scripted :class:`~rl_hardware.range_finder.Reading` as it
 is, to test how a consumer handles ``STUCK``, ``OVERFLOW`` or any other status. To test the driver itself, use it on the fake chip with the simulated module
-(:mod:`~rl_navigation.hardware.fake_gpio`, :mod:`~rl_navigation.hardware.hcsr04_device`).
+(:mod:`~rl_hardware.fake_gpio`, :mod:`~rl_hardware.hcsr04_device`).
 
 Standard library only, and nothing of ``rl_navigation`` but the hardware interfaces.
 """
@@ -15,8 +15,8 @@ import math
 from collections.abc import Iterable
 from typing import Self
 
-from rl_navigation.hardware.gpio import Clock
-from rl_navigation.hardware.range_finder import Reading, classify
+from rl_hardware.gpio import Clock
+from rl_hardware.range_finder import Reading, classify
 
 
 class FakeRangeFinder:
@@ -24,7 +24,7 @@ class FakeRangeFinder:
 
     Args:
         ranges: The ranges to read, in order, in metres; ``None`` or ``inf`` for no echo; a
-            :class:`~rl_navigation.hardware.range_finder.Reading` is returned as it is.
+            :class:`~rl_hardware.range_finder.Reading` is returned as it is.
         min_range: Nearest range reported.
         max_range: Farthest range reported.
         clock: Timestamps readings, and is advanced ``period_ns`` after each; None stamps each

@@ -205,22 +205,31 @@ def test_environment_packages_do_not_import_the_agents_package():
 
 
 NAVIGATION_SRC = REPO_ROOT / "packages" / "rl-navigation" / "src" / "rl_navigation"
+HARDWARE_SRC = REPO_ROOT / "packages" / "rl-hardware" / "src" / "rl_hardware"
 # The hardware interfaces (GPIO, range finder) and their fakes depend on nothing of rl_navigation, so
 # they move to a distribution of their own by a rename (ARCHITECTURE.md, the move trigger).
-PORTABLE_HARDWARE_MODULES = ("gpio.py", "fake_gpio.py", "range_finder.py", "fake_range_finder.py")
+PORTABLE_HARDWARE_MODULES = (
+    "gpio.py",
+    "fake_gpio.py",
+    "range_finder.py",
+    "fake_range_finder.py",
+    "pin_map.py",
+    "orin_nano_pins.py",
+    "led.py",
+)
 PORTABLE_HARDWARE_IMPORTS = tuple(
-    f"rl_navigation.hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
+    f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
 )
 
 
 def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_library_and_each_other():
-    files = [NAVIGATION_SRC / "hardware" / name for name in PORTABLE_HARDWARE_MODULES]
+    files = [HARDWARE_SRC / name for name in PORTABLE_HARDWARE_MODULES]
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
         for path in files
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
         if module.split(".")[0] not in sys.stdlib_module_names
-        and module.split(".")[:3] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
+        and module.split(".")[:2] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
     ]
     assert offenders == [], (
         f"{', '.join(PORTABLE_HARDWARE_MODULES)} may import the standard library and each other "
@@ -228,9 +237,63 @@ def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_librar
     )
 
 
+def _module_level_imports(path):
+    """(line, module) of the imports that run when a file is imported: not those inside a function."""
+    found = []
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        for inner in ast.walk(node) if isinstance(node, ast.If | ast.Try) else [node]:
+            if isinstance(inner, ast.Import):
+                found.extend((inner.lineno, alias.name) for alias in inner.names)
+            elif isinstance(inner, ast.ImportFrom) and inner.module:
+                found.append((inner.lineno, inner.module))
+    return found
+
+
+def test_the_gpiod_backend_imports_gpiod_only_inside_functions():
+    """The backend imports the standard library and the GPIO interface, and gpiod (the gpio extra) only
+    when a chip is opened: importing the module, and the CLI that lists pins, needs no gpiod."""
+    path = HARDWARE_SRC / "linux_gpio.py"
+    source = path.read_text(encoding="utf-8")
+    everything = {m.split(".")[0] for _, m in resolved_imports(source, package_of(path))}
+    allowed = {"gpiod", "rl_hardware", *sys.stdlib_module_names}
+    assert everything <= allowed, f"linux_gpio.py imports {sorted(everything - allowed)}"
+    own = {
+        ".".join(m.split(".")[:2])
+        for _, m in resolved_imports(source, package_of(path))
+        if m.startswith("rl_hardware")
+    }
+    assert own <= {"rl_hardware.gpio"}, f"linux_gpio.py may import rl_hardware.gpio only: {own}"
+    top = [m for _, m in _module_level_imports(path) if m.split(".")[0] == "gpiod"]
+    assert top == [], f"linux_gpio.py imports gpiod when imported: {top}"
+    assert "gpiod" in everything, "the scan found no gpiod import to guard"
+
+
+def test_the_pin_listing_tool_imports_no_third_party_package():
+    path = HARDWARE_SRC / "gpio_cli.py"
+    modules = {
+        m.split(".")[0]
+        for _, m in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+    }
+    assert modules <= {"rl_hardware", *sys.stdlib_module_names}, sorted(modules)
+    assert not any(m.split(".")[0] == "gpiod" for _, m in _module_level_imports(path)), (
+        "gpio_cli.py reaches gpiod through linux_gpio, lazily"
+    )
+
+
+def test_nothing_imports_the_pin_listing_tool():
+    """gpio_cli is run as a module (python -m rl_hardware.gpio_cli), like calibration."""
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line}"
+        for path in sorted((REPO_ROOT / "packages").glob("*/src/**/*.py"))
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.startswith("rl_hardware.gpio_cli") and path.name != "gpio_cli.py"
+    ]
+    assert offenders == [], offenders
+
+
 def test_the_library_below_hardware_does_not_import_it():
-    """The simulator, estimation, mapping, SLAM and planning run without any device code; hardware
-    builds on them, never the reverse."""
+    """The simulator, estimation, mapping, SLAM and planning run without any device code; rl-hardware
+    builds on rl-navigation, never the reverse."""
     files = [
         path
         for package in ("sim", "estimation", "mapping", "slam", "planning")
@@ -240,10 +303,10 @@ def test_the_library_below_hardware_does_not_import_it():
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
         for path in files
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
-        if module.startswith("rl_navigation.hardware")
+        if module.startswith("rl_hardware")
     ]
     assert files, "The scan found no navigation modules to check."
-    assert offenders == [], f"Only code above rl_navigation.hardware may import it: {offenders}"
+    assert offenders == [], f"Only code above rl_hardware may import it: {offenders}"
 
 
 def test_resolved_imports_see_every_way_of_naming_the_agents_package():

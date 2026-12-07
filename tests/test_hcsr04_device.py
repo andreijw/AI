@@ -1,4 +1,4 @@
-"""rl_navigation.hardware.hcsr04_device: an HC-SR04 module simulated at its trigger and echo pins."""
+"""rl_hardware.hcsr04_device: an HC-SR04 module simulated at its trigger and echo pins."""
 
 import dataclasses
 import math
@@ -6,9 +6,9 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.fake_gpio import FakeChip, VirtualClock
-from rl_navigation.hardware.gpio import Edge, EdgeEvent, InputLine, OutputLine
-from rl_navigation.hardware.hcsr04_device import (
+from rl_hardware.fake_gpio import FakeChip, VirtualClock
+from rl_hardware.gpio import Edge, EdgeEvent, InputLine, OutputLine
+from rl_hardware.hcsr04_device import (
     ECHO_LATENCY_NS,
     ECHO_TIMEOUT_NS,
     TRIGGER_MIN_NS,

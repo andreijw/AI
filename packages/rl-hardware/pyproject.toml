@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=82.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rl-hardware"
+dynamic = ["version"]
+description = "Drivers and fakes for a small robot's parts: a GPIO interface, a fake chip and the HC-SR04 sonar"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "andreijw"}]
+keywords = ["robotics", "gpio", "hardware", "hc-sr04", "sonar"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+# What its modules import directly: the sonar's model and driver build on rl-navigation's simulator and statistics
+# (rl_navigation.sim, rl_navigation.stats). rl-navigation never imports this package.
+dependencies = [
+    "rl-navigation~=0.3.0",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# rl_hardware.linux_gpio: the GPIO chip of a Linux board through libgpiod 2.x (the kernel's v2 character
+# device), with edges stamped in the kernel. Linux only; a prebuilt wheel exists for aarch64 and x86-64.
+# 2.6 is the version probed on the Jetson Orin Nano (kernel 6.8), and the oldest tested.
+gpio = [
+    "gpiod>=2.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/andreijw/AI"
+Repository = "https://github.com/andreijw/AI"
+Issues = "https://github.com/andreijw/AI/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "rl_hardware.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# PEP 561: a project type-checking against these packages uses their annotations.
+[tool.setuptools.package-data]
+"*" = ["py.typed"]

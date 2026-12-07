@@ -9,6 +9,7 @@
 -e ./packages/rl-core[onnx,plot]
 -e ./packages/rl-navigation[gym,challenge]
 -e ./packages/rl-challenges
+-e ./packages/rl-hardware
 pytest
 pytest-cov
 mypy

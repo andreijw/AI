@@ -31,7 +31,7 @@ From PowerShell in the repository root, run:
 ```
 
 The script installs Git and Python 3.12 via `winget` if they are missing, creates a `.venv` virtual environment,
-installs `requirements-dev.txt` (the three distributions, editable, with the dev tools) and the video extras, and runs
+installs `requirements-dev.txt` (the four distributions, editable, with the dev tools) and the video extras, and runs
 the same checks as CI (Ruff, mypy, pytest). Flags: `-NonInteractive` (no prompts), `-SkipChecks`, `-Update` (upgrade Git
 and Python with winget, and re-sync the packages to `requirements-lock.txt`), and `-InstallHooks` (`pre-commit
 install`). Activate the environment afterwards with `.\.venv\Scripts\Activate.ps1`.
@@ -79,7 +79,7 @@ git clone https://github.com/andreijw/AI.git
 cd AI
 ```
 
-2. Install the three distributions under `packages/` in development mode, with the dev tools, from the
+2. Install the four distributions under `packages/` in development mode, with the dev tools, from the
    repository root (pip reads the `./packages/...` paths relative to the current directory):
 
 ```bash
@@ -91,6 +91,43 @@ rl-core with its `onnx` and `plot` extras. Plots need the `plot` extra (matplotl
 since 0.2.0: without it the plot functions, `train.py --plot` and `benchmark.py` (unless `--no-plot`) stop at once
 with `pip install 'rl-core[plot]'` (in a checkout: `pip install -e './packages/rl-core[plot]' -c
 requirements-lock.txt`).
+
+### On the robot: the GPIO header
+
+The robot's GPIO code is the `rl-hardware` distribution. Its `gpio` extra installs `gpiod` 2.x (libgpiod's Python
+binding, Linux only; a prebuilt wheel exists for aarch64 and x86-64), which `rl_hardware.linux_gpio` uses for the GPIO
+chip, with edges stamped in the kernel. Install it where the robot runs, with the lock as constraints:
+
+```bash
+.venv/bin/python -m pip install -c requirements-lock.txt -e "./packages/rl-hardware[gpio]"
+id -nG | grep -w gpio     # the user must be in the gpio group to open /dev/gpiochip*
+.venv/bin/python -m rl_hardware.gpio_cli list    # read-only: every header pin, its line, and what holds it
+```
+
+To light an LED from Python, wire it from a GPIO pin through a series resistor to ground (or, with `active_low=True`,
+from 3.3 V into the pin), and give an `Led` the chip and the pin's line offset (from `ORIN_NANO_HEADER`):
+
+```python
+from rl_hardware.led import Led, Pattern
+from rl_hardware.linux_gpio import MonotonicClock, open_chip
+from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
+
+line = ORIN_NANO_HEADER.by_header(29).offset
+with open_chip(CHIP_LABEL) as chip, Led.on_chip(chip, line, MonotonicClock()) as led:
+    led.play(Pattern.blink(2.0, repeat=20))  # 10 s, then dark; or led.start(...) and led.stop()
+```
+
+The same from the shell, which needs `--pin` (there is no default pin), refuses a pin that is not a GPIO or a line
+something holds, and leaves the LED dark and the line released on Ctrl-C, `SIGTERM` and `SIGHUP`:
+
+```bash
+.venv/bin/python -m rl_hardware.gpio_cli blink --pin 29 --hz 2 --seconds 10
+```
+
+CI and `./setup.sh` do not install the extra. The tests that touch the chip skip unless asked
+(`RL_GPIO_HARDWARE=1`, and `RL_GPIO_LED_PIN` and `RL_GPIO_LOOPBACK_PIN` for the ones that drive a pin: TESTING.md
+`GPIO-1` to `GPIO-5`). The header's pins are 3.3 V: never connect a 5 V signal to one, and never drive a line another
+process holds.
 
 ## Training
 
@@ -728,7 +765,7 @@ Every pull request runs two jobs in `ci.yml`, which are the required status chec
   source and docs-media check (`scripts/check_doc_sources.py`), and a check that the workflow list in the README is
   current
 - **Unit Tests**: pytest with branch coverage (90% minimum) and the Codecov upload
-- **Packages** (not required): builds the three distributions, installs each wheel in a fresh environment and
+- **Packages** (not required): builds the four distributions, installs each wheel in a fresh environment and
   imports it (`scripts/release.py smoke-all`; `rl-navigation` may load only NumPy), and runs the robot-side tests
   from the rl-navigation wheel alone on its NumPy floor (1.26)
 - **CodeQL**: security analysis, also on every push to `develop` and weekly

@@ -7,11 +7,13 @@ updates:
       - "/"
       - "/packages/rl-core"
       - "/packages/rl-navigation"
+      - "/packages/rl-hardware"
       - "/packages/rl-challenges"
     # This repository's own distributions: not on PyPI, where anyone could register the names.
     ignore:
       - dependency-name: "rl-core"
       - dependency-name: "rl-navigation"
+      - dependency-name: "rl-hardware"
       - dependency-name: "rl-challenges"
     schedule:
       interval: "weekly"

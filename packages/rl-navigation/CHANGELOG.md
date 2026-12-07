@@ -47,17 +47,6 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   beam skip with AMCL's rule, off by default (the default filter is unchanged, bit for bit). A beam is kept when more
   than `skip_share` of the settled particle weight explains it (AMCL counts particles; here freshly injected particles
   do not vote), and every beam is kept when at least `skip_error_share` of them would be skipped.
-- `rl_navigation.hardware`: a GPIO interface (`hardware.gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
-  `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`hardware.fake_gpio`:
-  `VirtualClock`, `FakeChip`, `TimestampModel`) and an HC-SR04 simulated at its pins (`hardware.hcsr04_device`:
-  `HcSr04Device`, `ScriptedEcho`, `EchoScene`). `gpio` and `fake_gpio` use the standard library only.
-- `rl_navigation.hardware.range_finder` (`RangeFinder`, `Reading`, `Status`, `classify`) and
-  `rl_navigation.hardware.fake_range_finder.FakeRangeFinder`: the interface a range sensor's users depend on, and a
-  scripted stand-in. `rl_navigation.hardware.hcsr04`: `HcSr04` and `HcSr04Settings`, a `RangeFinder` driver for one
-  HC-SR04 whose readings follow `RangeSensor`'s contract (`max_range` when lost, `min_range` when too close).
-- `rl_navigation.hardware.calibration`: a desk tool and `python -m rl_navigation.hardware.calibration` that fit an
-  HC-SR04's scale, offset, noise and dropout from a log of pings with 95 % intervals (`log_pings`, `write_log`,
-  `read_log`, `calibrate`, `render_report`).
 - `rl_navigation.sim.ultrasound` (speed of sound, ISO 9613-1 absorption, piston directivity, `TransducerModel`,
   `HC_SR04_MODEL`, threshold `detection`) and `rl_navigation.sim.echoes` (`Echo`, `EchoKind`, `echoes`, `ping`): a
   physical model of a pulse-echo ultrasonic range sensor. NumPy only; existing sensors are unchanged.
@@ -84,6 +73,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - **Breaking:** `planning_comparison`'s `Controller.reset` takes the episode's reset seed, `reset(env, *, seed)`
   (`play` passes it; `PolicyController` and `PlannerController` ignore it), and a controller has `estimated_pose`
   and `halted` (None and False for those two). An episode record's `timeout` excludes a halt.
+- The robot's hardware code (a GPIO interface, a fake chip, the HC-SR04 model, driver and calibration) is the new
+  distribution [`rl-hardware`](../rl-hardware/CHANGELOG.md), not a package of this one; it was never in a release of
+  `rl-navigation`. `rl-hardware` requires `rl-navigation`, never the reverse.
 - **Breaking:** `MclLocalizer` reads a scan through the map's `beam_residuals` (per particle and beam, in metres)
   and moves particles through `passable`; the start and injection still draw where `free` holds. `ParticleMap` is
   now the `ParticleSpace` (`bounds`, strict `free`, lenient `passable`) and `BeamMeasurement` (limits, noise,

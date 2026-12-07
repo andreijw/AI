@@ -16,6 +16,37 @@ Acrobot-v1) and
 
 ### Added
 
+- **LEDs on the GPIO header, completing "GPIO pins and LED lights"** (`feature/gpio-led-layer`, stacked on the
+  `gpiod` backend; PR 2 of the item). `rl_hardware.led.Led` drives an LED on any output line, active-high or
+  active-low: on, off, toggle, and `Pattern` blinks (`Pattern.blink(hz, duty, repeat)`) played against absolute
+  deadlines on the clock it is given, so they do not drift; a step a stall made late is skipped, not replayed, keeping
+  the phase. `start()` and `stop()` play on a daemon thread; `close()` and leaving a `with` block always leave the LED
+  dark and the line released, and report a pattern error without hiding the exception already propagating.
+  `python -m rl_hardware.gpio_cli blink --pin N --hz H` blinks one, after checking the board and that no other
+  process holds the line; Ctrl-C, SIGTERM and SIGHUP leave it dark.
+  - The item's code is complete. Its wired rows (TESTING.md `GPIO-2` to `GPIO-5`: the blink rate on a real LED, kernel
+    edge timing on a loopback, release on exit and a busy line) are written and not yet run; they move to the first
+    wiring session, in "Sonar sensor library (HC-SR04)" (the maintainer's decision). Brightness through the PWM pins is
+    its own item, "LED brightness (PWM)", blocked on the pinmux.
+  - Tests: `tests/test_led.py`, the CLI tests on a virtual clock (stable under CPU load, 6 of 6 loaded runs); 40
+    mutations, all killed.
+
+- **The Jetson's GPIO header from Python: a pin map and a `gpiod` backend** (`feature/gpio-pin-map-backend`, stacked on
+  the `rl-hardware` move; PR 1 of "GPIO pins and LED lights"). `rl_hardware.linux_gpio.GpiodChip` implements the
+  existing `GpioChip` interface over the kernel's GPIO character device with libgpiod's binding, `gpiod` 2.6, the new
+  `rl-hardware[gpio]` extra (not installed by CI). Edges carry kernel timestamps on CLOCK_MONOTONIC.
+  - `rl_hardware.pin_map` (`Pin`, `PinMap`) and `orin_nano_pins` name each header pin three ways (header number,
+    board name, kernel line name) for the Jetson Orin Nano and NX header: 22 GPIO pins, cross-checked against this
+    board's line names, and the non-GPIO pins refused with the reason. `python -m rl_hardware.gpio_cli list` prints
+    them with whether each line is free, without requesting any.
+  - Safety: lines are inputs unless asked; a line another process holds raises `LineBusyError` naming its holder; an
+    output is set back to an input before release, every line is released on close, on an exception and at exit,
+    and `exit_on_signals()` (opt-in) lets SIGTERM and SIGHUP unwind the same way. What the kernel leaves on a pin
+    after SIGKILL is a measured `TESTING.md` row, not assumed.
+  - Tests: one contract suite runs over the fake chip, a stub of `gpiod` built from the probed behaviour, and, with
+    `RL_GPIO_HARDWARE=1`, the real chip; 23 mutations, all killed. The read-only checks passed on the robot; the
+    wired ones (`GPIO-3` to `GPIO-5`) are not run yet.
+
 - **Navigation without ground truth, PR 2 of 3: SLAM rows in the planning comparison, tuned**
   (`feature/nogt-slam-rows`, stacked on PR 1). `compare_planner.py` plays `S-slam-c` and `S-slam-d`: the navigator
   driven on the scan-matching SLAM front end's own pose and map through `SlamController`, which reads only the lidar
@@ -74,6 +105,16 @@ Acrobot-v1) and
     every row, so every row was rerun on fresh seeds.
   - Tests: `tests/test_frozen_map_evaluation.py`; start tests in `tests/test_likelihood_field.py` and
     `tests/test_mcl_measurement_seam.py`.
+
+### Changed
+
+- **The hardware package is its own distribution, `rl-hardware`** (`refactor/rl-hardware-distribution`; PR 0 of "GPIO
+  pins and LED lights"). `rl_navigation.hardware`'s eight modules moved, with their history, to `rl_hardware` in
+  `packages/rl-hardware` (0.1.0, unreleased), as ARCHITECTURE.md's move trigger asked once the GPIO item would add LEDs
+  and a binding extra. `rl-hardware` depends on `rl-navigation` (the sonar's simulated module and calibration import
+  `sim` and `stats`), and nothing in `rl-navigation` imports it. No behaviour changes: imports read `rl_hardware.*`
+  instead of `rl_navigation.hardware.*`, and no release contained the old path. `rl-hardware` is tagged after
+  `rl-navigation`, whose wheel it requires (`docs/releasing.md`).
 
 ## 2026-12-02
 

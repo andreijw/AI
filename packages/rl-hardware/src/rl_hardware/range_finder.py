@@ -2,9 +2,9 @@
 :class:`Status`, and :func:`classify`, the one rule that turns a range into a reading.
 
 Code that uses ranges to navigate (a control loop, a mapper fed with readings) takes a
-:class:`RangeFinder`, so a real driver (:class:`~rl_navigation.hardware.hcsr04.HcSr04` on a GPIO
+:class:`RangeFinder`, so a real driver (:class:`~rl_hardware.hcsr04.HcSr04` on a GPIO
 backend), the same driver on the fake chip with a simulated module, or the scripted
-:class:`~rl_navigation.hardware.fake_range_finder.FakeRangeFinder` can stand in for one another. A
+:class:`~rl_hardware.fake_range_finder.FakeRangeFinder` can stand in for one another. A
 calibration is not such a user: it needs each ping's echo width and the driver's air and calibration
 settings, so it logs from the driver itself, with ``median_of=1``, ``scale=1`` and ``offset_m=0``.
 
@@ -14,7 +14,7 @@ a reading carries a range only when ``min_range < range < max_range``, the rule
 ``max_range``, and one at or below ``min_range`` reads ``min_range``. A :class:`RangeFinder` has
 ``min_range`` and ``max_range``, so it can be passed to ``usable_readings`` as the limits.
 
-Standard library only, and nothing of ``rl_navigation``, like :mod:`~rl_navigation.hardware.gpio`.
+Standard library only, and nothing of ``rl_navigation``, like :mod:`~rl_hardware.gpio`.
 """
 
 import math

@@ -12,8 +12,8 @@ runs these steps for it, and the ``Packages`` CI job runs ``smoke-all`` on every
         The tags of the in-repo distributions <dist> requires, one a line (for `gh release download`).
     python scripts/release.py smoke <dist> <wheel> [<dependency wheel> ...]
         Install the wheels in a fresh virtual environment (dependencies from PyPI) and import every module of
-        the distribution except those its extras need; for rl-navigation, assert only NumPy is loaded,
-        and for rl-core, that matplotlib (its plot extra) is not installed.
+        the distribution except those its extras need; for rl-navigation, assert only NumPy is loaded
+        (rl-hardware: NumPy and rl_navigation), and for rl-core, that matplotlib (its plot extra) is not installed.
     python scripts/release.py smoke-all <wheel dir>
         ``smoke`` for every distribution under packages/, each with the wheels of the in-repo
         distributions it requires from the same directory (the CI job, on code not yet released).
@@ -63,13 +63,20 @@ EXTRA_ONLY: dict[str, tuple[str, ...]] = {
         "rl_navigation.planning_comparison",
     ),
     "rl-challenges": (),
+    "rl-hardware": (),
 }
 
 #: Third-party top-level modules a plain install may load, where the footprint is a promise.
-FOOTPRINT: dict[str, frozenset[str]] = {"rl-navigation": frozenset({"numpy"})}
+FOOTPRINT: dict[str, frozenset[str]] = {
+    "rl-navigation": frozenset({"numpy"}),
+    "rl-hardware": frozenset({"numpy", "rl_navigation"}),
+}
 
 #: Distributions a plain install must not contain: an extra's, which no base requirement may pull in.
-NOT_INSTALLED: dict[str, tuple[str, ...]] = {"rl-core": ("matplotlib",)}
+NOT_INSTALLED: dict[str, tuple[str, ...]] = {
+    "rl-core": ("matplotlib",),
+    "rl-hardware": ("gpiod",),
+}
 
 
 class ReleaseError(Exception):

@@ -10,8 +10,8 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from rl_navigation.hardware.hcsr04_device import ECHO_LATENCY_NS, ECHO_TIMEOUT_NS
-from rl_navigation.hardware.range_finder import Status
+from rl_hardware.hcsr04_device import ECHO_LATENCY_NS, ECHO_TIMEOUT_NS
+from rl_hardware.range_finder import Status
 from rl_navigation.sim.echoes import EchoKind
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL
 from tests.helpers import load_script

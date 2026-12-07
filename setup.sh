@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create a virtual environment for this project on Linux or macOS (Windows: setup.ps1).
 #
-# Both install requirements-dev.txt (the three distributions under packages/, editable, and the dev tools) plus:
+# Both install requirements-dev.txt (the four distributions under packages/, editable, and the dev tools) plus:
 #   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d], rl-navigation[video]
 #                             No PyTorch: the default environment for every tool.
 #   gpu            .venv-gpu  the same and rl-core[torch]: PyTorch for the optional DDPG, TD3 and SAC backend

@@ -1,0 +1,25 @@
+"""Code for a robot's devices: a small GPIO interface and a fake backend on a virtual clock, devices
+simulated at their pins, their drivers, and the interfaces their users depend on, so that drivers are
+written and tested before anything is wired.
+
+- :mod:`~rl_hardware.gpio` and :mod:`~rl_hardware.fake_gpio`: what a driver is
+  written against, and the fake chip it is tested on.
+- :mod:`~rl_hardware.range_finder` and :mod:`~rl_hardware.fake_range_finder`:
+  the :class:`~rl_hardware.range_finder.RangeFinder` interface code that uses ranges
+  depends on, and a scripted stand-in.
+- :mod:`~rl_hardware.hcsr04_device` and :mod:`~rl_hardware.hcsr04`: an HC-SR04
+  simulated at its pins, and its driver.
+
+- :mod:`~rl_hardware.calibration`: a desk tool that fits an HC-SR04's log of pings.
+- :mod:`~rl_hardware.pin_map` and :mod:`~rl_hardware.orin_nano_pins`: a header's pins by number and by
+  name, and the Jetson Orin Nano's table, with a guard that the board is one.
+- :mod:`~rl_hardware.linux_gpio`: the real chip, through libgpiod (the ``gpio`` extra), with edges stamped
+  in the kernel; :mod:`~rl_hardware.gpio_cli` lists the header's pins and what holds them, read-only.
+
+The package imports nothing at load time. The four interface and fake modules import the standard
+library and each other only; the simulated devices, drivers and the calibration build on
+:mod:`rl_navigation.sim` (and, for the calibration, :mod:`rl_navigation.stats`), and nothing in
+rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.
+"""
+
+__version__ = "0.1.0"
