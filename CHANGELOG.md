@@ -47,10 +47,13 @@ Acrobot-v1) and
     runs without a window. `--robot-xml` takes another model with the same named elements.
   - Measured on the packaged base: a straight run follows the drive's own ramped speeds within `v·tau` + 1 mm
     (tau about 1.5 ms), the wheels roll without slip at a steady speed (under 0.5 %), a turn loses about 2 % of its
-    heading to wheel scrub. The viewer itself was not run here (TESTING.md `VR-1`).
+    heading to wheel scrub. The viewer was run on a virtual screen (Xvfb) with keys sent by `xdotool` (TESTING.md
+    `VR-1`); that run found two exit bugs, fixed: drivers closed after the robot's chip had released their lines, and
+    leaving before MuJoCo's render thread had stopped, which hung or crashed the process (3 of 3 closes while driving
+    before, 0 of 10 after). The camera follows the robot; Ctrl-C exits with 130.
   - New optional dependency (the maintainer's decision, 2026-12-07): rl-hardware's `virtual` extra, `mujoco>=4.1`,
     pinned with what it pulls in; `./setup.sh` installs it, CI does not (`needs_mujoco`).
-  - Tests: `tests/test_virtual_robot.py` (55), an import scan and a footprint test without MuJoCo; 26 mutations, all
+  - Tests: `tests/test_virtual_robot.py` (60), an import scan and a footprint test without MuJoCo; 30 mutations, all
     killed.
 
 ### Changed

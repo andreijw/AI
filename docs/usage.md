@@ -191,8 +191,15 @@ keys nudge a target that is sent to the drive every frame, which keeps its watch
 | End | Blink the LED on top of the robot (`Led.play`, 5 Hz, twice) |
 
 Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87 m, left 4.00 m (no_echo), ...`).
-The viewer is paced to the wall clock at 60 frames a second; `--headless` runs as fast as it can. One quirk: the
-viewer itself still steps a paused simulation on Left and Right.
+The viewer's camera follows the robot (the mouse still orbits and zooms) and is paced to the wall clock at 60 frames a
+second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM and Ctrl-C all stop
+the motors and end the command; Ctrl-C exits with 130. One quirk: the viewer itself still steps a paused simulation on
+Left and Right.
+
+Without a monitor (over SSH, say), the viewer runs on a virtual screen: `sudo apt install xvfb`, start
+`Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with `DISPLAY=:99`. It renders in software
+there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`) sends it keys and `xwd -root` takes
+a screenshot.
 
 In code, `VirtualRobot(arena, start)` gives the hardware as the robot would: `board` (a `FakeMotorBoard`, left on
 channel `LEFT_CHANNEL` and right on `RIGHT_CHANNEL`), `chip` (a `FakeChip`; `sonar_pins[name]` is a sonar's trigger

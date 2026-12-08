@@ -19,9 +19,11 @@ import argparse
 import contextlib
 import queue
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Protocol, TextIO
+from functools import partial
+from typing import TYPE_CHECKING, Any, Protocol, TextIO
 
 import numpy as np
 
@@ -31,6 +33,9 @@ from rl_hardware.linux_gpio import exit_on_signals
 from rl_hardware.range_finder import Reading, Status
 from rl_hardware.virtual.robot import VirtualRobot
 from rl_navigation.sim.layouts import generate_layout
+
+if TYPE_CHECKING:
+    import mujoco
 
 # GLFW key codes, as the viewer's key callback receives them.
 KEYS = {
@@ -43,6 +48,7 @@ KEYS = {
     "blink": 269,  # End
 }
 FRAME_NS = 16_666_667  # 60 frames a second
+INTERRUPTED = 130  # the shell's code for Ctrl-C
 SONAR_PERIOD_NS = 250_000_000
 BLINK = Pattern.blink(5.0, repeat=2)
 
@@ -115,16 +121,21 @@ class Teleop:
 
 @contextlib.contextmanager
 def _drivers(robot: VirtualRobot) -> Iterator[tuple[dict[str, HcSr04], Led | None]]:
-    """The robot code's own drivers on the robot's hardware, released afterwards."""
+    """The robot code's own drivers on the robot's hardware, released afterwards, unless the robot
+    closed first (an error or a stop in :meth:`VirtualRobot.advance`): its chip released their lines."""
+
+    def unless_closed(close: Callable[[], None]) -> Callable[[], None]:
+        return lambda: None if robot.closed else close()
+
     with contextlib.ExitStack() as stack:
         sonars = {}
         for name, (trigger, echo) in robot.sonar_pins.items():
             sonars[name] = HcSr04(robot.chip, robot.clock, HcSr04Settings(trigger, echo))
-            stack.callback(sonars[name].close)
+            stack.callback(unless_closed(sonars[name].close))
         led = None
         if robot.led_pins:
             led = Led.on_chip(robot.chip, next(iter(robot.led_pins.values())), robot.clock)
-            stack.callback(led.close)
+            stack.callback(unless_closed(led.close))
         yield sonars, led
 
 
@@ -184,6 +195,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+FOLLOW_DISTANCE = 1.2  # metres from the robot
+FOLLOW_ELEVATION = -35.0  # degrees: looking down at it
+
+
+def follow(camera: mujoco.MjvCamera, model: mujoco.MjModel) -> None:
+    """Point the viewer's ``camera`` at the robot's base and keep it there as it drives (the mouse
+    still orbits and zooms)."""
+    import mujoco
+
+    camera.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    camera.trackbodyid = model.body("base").id
+    camera.distance = FOLLOW_DISTANCE
+    camera.elevation = FOLLOW_ELEVATION
+
+
 class Viewer(Protocol):
     """What :func:`paced` needs of MuJoCo's passive viewer."""
 
@@ -210,6 +236,30 @@ def paced(
     return show
 
 
+VIEWER_JOIN_S = 5.0  # how long to wait for the viewer's thread to finish after closing it
+
+
+@contextlib.contextmanager
+def viewer_session[Session: contextlib.AbstractContextManager[Any]](
+    launch: Callable[[], Session],
+) -> Iterator[Session]:
+    """Open the viewer with ``launch`` and, after closing it, wait for the threads the launch started.
+
+    MuJoCo's passive viewer renders on a thread of its own, and closing its handle only asks that
+    thread to stop. Returning before it has stopped lets the interpreter's exit (``glfw.terminate``)
+    race the render loop, which hangs or crashes the process.
+    """
+    before = set(threading.enumerate())
+    handle = launch()
+    started = set(threading.enumerate()) - before
+    try:
+        with handle:
+            yield handle
+    finally:
+        for thread in started:
+            thread.join(VIEWER_JOIN_S)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the virtual robot; returns the exit code."""
     args = _parser().parse_args(argv)
@@ -217,21 +267,28 @@ def main(argv: list[str] | None = None) -> int:
         _parser().error("--headless needs --seconds")
     layout_seed, robot_seed = np.random.SeedSequence(args.seed).spawn(2)
     layout = generate_layout(np.random.default_rng(layout_seed))
-    with (
-        exit_on_signals(),
-        VirtualRobot(
-            layout.arena, layout.start, robot_xml=args.robot_xml, seed=robot_seed
-        ) as robot,
-    ):
-        if args.headless:
-            run(robot, args.seconds, queue.SimpleQueue(), out=sys.stdout)
-            return 0
-        import mujoco.viewer
+    try:
+        with (
+            exit_on_signals(),
+            VirtualRobot(
+                layout.arena, layout.start, robot_xml=args.robot_xml, seed=robot_seed
+            ) as robot,
+        ):
+            if args.headless:
+                run(robot, args.seconds, queue.SimpleQueue(), out=sys.stdout)
+                return 0
+            import mujoco.viewer
 
-        pressed: queue.SimpleQueue[int] = queue.SimpleQueue()
-        with mujoco.viewer.launch_passive(
-            robot.model, robot.data, key_callback=pressed.put
-        ) as viewer:
-            robot.every(FRAME_NS, paced(viewer, robot))
-            run(robot, args.seconds, pressed, running=viewer.is_running, out=sys.stdout)
+            pressed: queue.SimpleQueue[int] = queue.SimpleQueue()
+            launch = partial(
+                mujoco.viewer.launch_passive, robot.model, robot.data, key_callback=pressed.put
+            )
+            with viewer_session(launch) as viewer:
+                with viewer.lock():
+                    follow(viewer.cam, robot.model)
+                robot.every(FRAME_NS, paced(viewer, robot))
+                run(robot, args.seconds, pressed, running=viewer.is_running, out=sys.stdout)
+    except KeyboardInterrupt:
+        print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)
+        return INTERRUPTED
     return 0

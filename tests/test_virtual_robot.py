@@ -685,3 +685,77 @@ def test_the_same_seed_gives_the_same_sonar_readings():
             return [(reading.range_m, reading.status, reading.timestamp_ns) for reading in measured]
 
     assert readings(7) == readings(7)
+
+
+@needs_mujoco
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_a_stop_during_the_run_surfaces_as_itself_with_the_robot_closed(stop):
+    # Ctrl-C, or SIGTERM through exit_on_signals: advance() closes the robot (its lines with it),
+    # and the run's own drivers must not then fail to close on those lines.
+    def interrupt():
+        raise stop
+
+    with robot() as bot:
+        bot.every(300 * MS, interrupt)
+        with pytest.raises(stop):
+            cli.run(bot, 1.0, keys("forward"))  # the stop lands in advance(), between frames
+        assert bot.closed
+
+
+@needs_mujoco
+def test_the_viewer_camera_follows_the_robot():
+    mj = mujoco()
+    with robot() as bot:
+        camera = mj.MjvCamera()
+        cli.follow(camera, bot.model)
+        assert camera.type == mj.mjtCamera.mjCAMERA_TRACKING
+        assert camera.trackbodyid == bot.model.body("base").id
+        assert 0.5 <= camera.distance <= 3.0, "close enough to see the robot and the LED"
+        assert camera.elevation < 0, "looking down at it"
+
+
+def test_the_viewer_session_waits_for_the_viewers_thread_before_returning():
+    # MuJoCo's passive viewer renders on its own thread and close() only asks it to stop; leaving
+    # before it has stopped lets interpreter exit (glfw.terminate) race it: a hang or a segfault.
+    import threading
+    import time
+
+    stop = threading.Event()
+    finished = threading.Event()
+
+    class Handle:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            stop.set()  # asks, does not wait
+
+    def launch():
+        def render():
+            stop.wait()
+            time.sleep(0.2)  # the render loop's last frame and teardown
+            finished.set()
+
+        threading.Thread(target=render, daemon=True).start()
+        return Handle()
+
+    with cli.viewer_session(launch) as handle:
+        assert isinstance(handle, Handle)
+    assert finished.is_set(), "the session returned while the viewer was still tearing down"
+
+
+@needs_mujoco
+def test_ctrl_c_ends_the_command_line_quietly_with_the_motors_stopped(monkeypatch, capsys):
+    stopped = []
+
+    def interrupted(bot, *args, **kwargs):
+        bot.drive.command(0.3, 0.0)
+        bot.advance(100 * MS)
+        stopped.append(bot)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "run", interrupted)
+    assert cli.main(["--headless", "--seconds", "1"]) == 130
+    err = capsys.readouterr().err
+    assert "interrupted" in err and "Traceback" not in err
+    assert stopped[0].closed and stopped[0].board.held == frozenset(), "the motors were released"
