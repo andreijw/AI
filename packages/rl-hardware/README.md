@@ -24,5 +24,11 @@ wired to one (the repository's `docs/usage.md`). In code, `rl_hardware.led.Led` 
 `toggle`, `active_low`; closing drives it dark, then releases it) and plays a `Pattern` (`Pattern.blink(hz, duty)`)
 against the clock it is given, on the calling thread (`play`) or a daemon thread (`start` and `stop`).
 
+For the wheels, `rl_hardware.motors` is the interface a motor board implements (channels that take a signed duty in
+[-1, 1]), `rl_hardware.fake_motors.FakeMotorBoard` a board in memory that records every write, and
+`rl_hardware.drive.DifferentialDrive` turns `(v, omega)` commands into the two duties, with a ramp, a latched `halt()`
+and a watchdog that stops the motors when commands stop coming (the repository's `docs/usage.md`). No real board's
+backend is here yet.
+
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

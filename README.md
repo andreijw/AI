@@ -6,10 +6,18 @@ https://github.com/andreijw/AI/actions/workflows/ci.yml)
 A pure-NumPy reinforcement-learning framework and a NumPy robot navigation library for embedded boards,
 developed and tested on a Jetson Orin.
 
-**Works:** ten benchmark challenges with agents from REINFORCE to SAC, and localization (EKF and Monte Carlo) in
-simulation, and SLAM on a lidar in simulation (scan matching passes its judged gates, about 1 cm aligned error in 5 m
-rooms and 2 to 4 cm on a 10 m arena; landmark EKF-SLAM failed 2 of its 9). **Not yet:** nothing has run on a real robot;
-loop closure is open, A\* planning with a path follower passed its judged gates in simulation, and the hardware is open.
+![A trained TD3 agent driving a disc robot through a random room to its goal in NavigationContinuous-v0](
+docs/images/navigation_continuous_td3.gif)
+
+- **499 of 500** fresh layouts reached by the A\* navigator driving on its own lidar SLAM pose and map, with no
+  collision ([planning report, SLAM rows](docs/benchmarks/planning_results.md#slam-rows-plan-7))
+- **96 %** of evaluation rooms reached by TD3, a learned policy, after 100,000 steps (100 greedy episodes on each of
+  5 seeds)
+  ([NavigationContinuous report](docs/benchmarks/navigation_continuous_results.md))
+- **5 of 5** seeds solve CartPole-v1 with PPO within 200,000 steps, and all 5 hold it
+  ([CartPole report](docs/benchmarks/cartpole_results.md))
+
+All three are measured in simulation; nothing has run on a real robot yet ([Status and limits](#status-and-limits)).
 
 New to reinforcement learning or to robot navigation? Start with the
 [learning track](docs/learn/README.md): foundations, a page for each challenge and each algorithm, and the
@@ -88,6 +96,16 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
   Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.
 
+## Status and limits
+
+**Works:** ten benchmark challenges with agents from REINFORCE to SAC, and localization (EKF and Monte Carlo) in
+simulation, and SLAM on a lidar in simulation (scan matching passes its judged gates, about 1 cm aligned error in 5 m
+rooms and 2 to 4 cm on a 10 m arena; landmark EKF-SLAM failed 2 of its 9). **Not yet:** nothing has run on a real robot;
+loop closure is open, A\* planning with a path follower passed its judged gates in simulation, and the hardware is open.
+Driving on its own SLAM, the navigator misses two of its registered gates (see the planning step of
+[the robotics ladder](#the-robotics-ladder)), and the challenge table's caveats are in
+[docs/results.md](docs/results.md).
+
 ## Quick start
 
 Requirements: Python 3.12. The setup scripts install the four distributions under `packages/` in editable mode
@@ -138,7 +156,7 @@ The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-
 | :--- | :--- | :--- |
 | `rl-core` | the framework: agents, trainer, challenge interface, export | Gymnasium, NumPy, PyYAML (Matplotlib as the extra `plot`) |
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
-| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration | `rl-navigation` (NumPy) |
+| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board and a differential drive | `rl-navigation` (NumPy) |
 | `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another

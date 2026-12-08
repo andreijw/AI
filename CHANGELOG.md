@@ -12,6 +12,38 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-07
+
+### Added
+
+- **Motor driving, PR 1 of 3: the motor interface and a differential drive** (`feature/motor-driving`).
+  `rl_hardware.motors` is the interface a motor board implements (`MotorBoard`, `MotorChannel`: a signed duty in
+  [-1, 1] per channel); `rl_hardware.fake_motors.FakeMotorBoard` records every duty and refuses a held channel, a duty
+  outside [-1, 1] or NaN. `rl_hardware.drive.DifferentialDrive` turns the navigation stack's `(v, omega)` into two
+  duties with `WheelOdometry`'s kinematics, the model the simulator and the estimators use.
+  - A command beyond `max_wheel_speed` is scaled down on both wheels together, keeping the arc; the wheels ramp by at
+    most `max_accel` with one shared fraction, so they arrive on the same tick (from rest the arc is kept), and a
+    reversal stops at exactly 0 first; then each side's gain, the dead zone, a clamp to [-1, 1] and the side's
+    inversion.
+  - Safety: `halt()` writes 0 at once and ignores commands until `resume()`; a watchdog writes 0 on the first tick
+    `watchdog_ns` after the last command (not latched); `start()` ticks on a daemon thread so the watchdog runs when the
+    command source stalls; one lock, so a halt cannot be overwritten by a tick in flight; `close()`, a `with` block and
+    an exit hook write 0 and release both channels whatever fails. The watchdog is in-process: after `SIGKILL` or a
+    crash it is the board's failsafe, to be measured in PR 3.
+  - No new dependency. PR 2 is a virtual robot in MuJoCo that these drivers run on unchanged; PR 3 the Pi-Plates
+    MOTORplate backend.
+  - Tests: `tests/test_motors.py`, `tests/test_drive.py` (the thread tests stable under full CPU load, 6 of 6 runs);
+    25 mutations, all killed.
+
+### Changed
+
+- **README front page: a clip and three headline numbers first** (`docs/readme-headline`, stacked on the motor PR).
+  The README opens with the TD3 navigation clip and three measured results, each linked to its report: 499 of 500 fresh
+  layouts reached by the A\* navigator driving on its own lidar SLAM pose and map, with no collision (TESTING.md
+  `PLAN-7`); 96 % of evaluation rooms reached by TD3 after 100,000 steps (100 greedy episodes on each of 5 seeds); and
+  CartPole-v1 solved by PPO on 5 of 5 seeds within 200,000 steps, all 5 holding. The caveats moved, unchanged, to a new
+  "Status and limits" section, which adds that the SLAM-driven navigator misses two of its registered gates.
+
 ## 2026-12-03
 
 ### Added

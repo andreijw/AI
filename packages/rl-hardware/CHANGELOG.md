@@ -25,6 +25,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `stop` run one on a daemon thread that leaves the LED dark however it ends, and `close` releases the line before
   it raises the thread's error (chained, if another exception is already propagating). Standard library only.
   Brightness (PWM) is not here.
+- `rl_hardware.motors`: the `MotorBoard` and `MotorChannel` protocols (a channel takes a signed duty in [-1, 1] and is
+  held from `request_channel(index, consumer)` until `release()` or the board's `close()`), `MotorError` and
+  `ChannelBusyError`; `rl_hardware.fake_motors`: `FakeMotorBoard`, which records every `DutyWrite(time_ns, channel,
+  duty)`, refuses a held channel and a duty outside [-1, 1] or NaN, and stops a motor on release. Standard library
+  only.
+- `rl_hardware.drive`: `DifferentialDrive` drives two channels from `command(v, omega)` with `DriveParams`
+  (`max_wheel_speed`, `max_accel`, `watchdog_ns`, `period_ns`, `odometry`, `dead_zone`, per-side `inverted` and
+  `gain`). The wheel speeds come from `rl_navigation.sim.odometry.WheelOdometry` (`wheel_speeds`), scaled down
+  together past `max_wheel_speed` so the curvature is kept; `tick()` ramps both wheels by one shared fraction, stops
+  a reversing wheel at 0 for a tick and caps its time step at two periods; `halt()` writes 0 at once and ignores
+  commands until `resume()`; the watchdog writes 0 on the first tick `watchdog_ns` after the last command, without
+  latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
+  release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
+  motors. No real board's backend yet.
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
   one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
   and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.

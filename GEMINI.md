@@ -98,18 +98,22 @@ To optimize token usage and context window limits:
     speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`) and `echoes.py` (specular echoes
     and `ping`, read by `hc_sr04_physical`).
   * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
-    of `rl_navigation.hardware` before any release): code against a robot's pins, tested on a fake chip (`gpio`,
-    `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins` and `led` are standard library only;
+    of `rl_navigation.hardware` before any release): code against a robot's pins and motor boards, tested on fakes
+    (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors` and
+    `fake_motors` are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened) and
-    `gpio_cli` a pin lister and LED blinker; the device and driver also use `sim`, the device NumPy; nothing in
+    `gpio_cli` a pin lister and LED blinker; the device, driver and drive also use `sim`, the device NumPy; nothing in
     `rl_navigation` imports it): `gpio.py` (the
     protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
-    `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`) and
-    `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`) and
+    `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`),
+    `hcsr04.py` (`HcSr04`, the `RangeFinder` driver for one module, with `HcSr04Settings`),
     `calibration.py` (a desk tool, run with `python -m rl_hardware.calibration`, that fits a log of
-    pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`).
+    pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`), `motors.py` (the `MotorBoard`
+    and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]), `fake_motors.py` (`FakeMotorBoard`,
+    which records every duty written) and `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
+    duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
