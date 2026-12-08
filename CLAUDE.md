@@ -120,8 +120,11 @@ changes under `.github/`, and anything destructive, which includes the git-ignor
   and the `plot` extra (`requirements-dev.txt`), so the plotting tests (`needs_matplotlib`; `test_ci_has_matplotlib`)
   run there too.
   `tests/conftest.py` runs the ONNX tests after every other test, and the tests that render through pygame (fixture
-  `clear_sdl`) just before them: importing onnxruntime or starting SDL starts a native thread, and a fork after it (an
-  async vector environment) may deadlock.
+  `clear_sdl`) or open a MuJoCo GL context (fixture `mujoco_gl`) just before them: importing onnxruntime, starting SDL
+  or a GL driver starts a native thread, and a fork after it (an async vector environment) may deadlock. A new
+  fixture that starts one joins `NATIVE_THREADS` there. On Linux the same file sets `MUJOCO_GL=egl` unless the caller
+  set it, before MuJoCo is imported (MuJoCo picks its GL backend at import), so the rendering tests need no display;
+  `mujoco_gl` skips them where no GL driver works.
 
 ## Tool Mapping (GEMINI.md → Claude Code)
 
