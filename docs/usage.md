@@ -196,10 +196,10 @@ second; `--headless` runs as fast as it can. Closing the window, the viewer's Qu
 the motors and end the command; Ctrl-C exits with 130. One quirk: the viewer itself still steps a paused simulation on
 Left and Right.
 
-Without a monitor (over SSH, say), the viewer runs on a virtual screen: `sudo apt install xvfb`, start
-`Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with `DISPLAY=:99`. It renders in software
-there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`) sends it keys and `xwd -root` takes
-a screenshot.
+Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
+`sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
+`DISPLAY=:99`. It renders in software there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`)
+sends it keys and `xwd -root` takes a screenshot.
 
 In code, `VirtualRobot(arena, start)` gives the hardware as the robot would: `board` (a `FakeMotorBoard`, left on
 channel `LEFT_CHANNEL` and right on `RIGHT_CHANNEL`), `chip` (a `FakeChip`; `sonar_pins[name]` is a sonar's trigger

@@ -759,3 +759,13 @@ def test_ctrl_c_ends_the_command_line_quietly_with_the_motors_stopped(monkeypatc
     err = capsys.readouterr().err
     assert "interrupted" in err and "Traceback" not in err
     assert stopped[0].closed and stopped[0].board.held == frozenset(), "the motors were released"
+
+
+@needs_mujoco
+def test_without_a_display_the_viewer_says_what_to_do(monkeypatch, capsys):
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert cli.main(["--seed", "1"]) == 2
+    err = capsys.readouterr().err
+    assert "no display" in err and "--headless" in err and "Xvfb" in err

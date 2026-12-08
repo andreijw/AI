@@ -53,7 +53,7 @@ Acrobot-v1) and
     before, 0 of 10 after). The camera follows the robot; Ctrl-C exits with 130.
   - New optional dependency (the maintainer's decision, 2026-12-07): rl-hardware's `virtual` extra, `mujoco>=4.1`,
     pinned with what it pulls in; `./setup.sh` installs it, CI does not (`needs_mujoco`).
-  - Tests: `tests/test_virtual_robot.py` (60), an import scan and a footprint test without MuJoCo; 30 mutations, all
+  - Tests: `tests/test_virtual_robot.py` (61), an import scan and a footprint test without MuJoCo; 31 mutations, all
     killed.
 
 ### Changed

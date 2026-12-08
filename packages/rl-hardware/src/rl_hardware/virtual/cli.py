@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import queue
 import sys
 import threading
@@ -260,11 +261,30 @@ def viewer_session[Session: contextlib.AbstractContextManager[Any]](
             thread.join(VIEWER_JOIN_S)
 
 
+NO_DISPLAY_EXIT = 2
+NO_DISPLAY = (
+    "no display: the viewer needs a desktop session (DISPLAY or WAYLAND_DISPLAY is not set, as over SSH). "
+    "Run it from a terminal on the desktop, use --headless --seconds N, or start a virtual screen "
+    "(Xvfb :99 -screen 0 1280x800x24 +extension GLX &) and run with DISPLAY=:99."
+)
+
+
+def _has_display() -> bool:
+    """Whether a window can open: always on Windows and macOS; on Linux, an X or Wayland display.
+    Without one MuJoCo's viewer ends the process from C, with no exception to catch."""
+    if not sys.platform.startswith("linux"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the virtual robot; returns the exit code."""
     args = _parser().parse_args(argv)
     if args.headless and args.seconds is None:
         _parser().error("--headless needs --seconds")
+    if not args.headless and not _has_display():
+        print(NO_DISPLAY, file=sys.stderr)
+        return NO_DISPLAY_EXIT
     layout_seed, robot_seed = np.random.SeedSequence(args.seed).spawn(2)
     layout = generate_layout(np.random.default_rng(layout_seed))
     try:
