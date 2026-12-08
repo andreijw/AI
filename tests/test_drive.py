@@ -70,6 +70,9 @@ def duties(board):
         ("dead_zone", -0.1),
         ("dead_zone", 1.0),
         ("dead_zone", math.nan),
+        ("left_dead_zone", 1.0),
+        ("right_dead_zone", -0.01),
+        ("right_dead_zone", math.nan),
         ("max_accel", 0.0),
         ("max_accel", math.nan),
         ("watchdog_ns", 0),
@@ -141,6 +144,27 @@ def test_the_dead_zone_lifts_every_nonzero_speed_above_it_with_its_sign():
     assert speed_to_duty(-0.25, p) == pytest.approx(-(0.2 + 0.8 * 0.5))
     assert speed_to_duty(1e-9, p) > 0.2
     assert speed_to_duty(0.5, p) == pytest.approx(1.0)
+
+
+def test_a_side_s_own_dead_zone_overrides_the_shared_one():
+    p = params(max_wheel_speed=0.5, dead_zone=0.2, right_dead_zone=0.3)
+    assert p.dead_zones == (0.2, 0.3)
+    assert speed_to_duty(0.25, p, dead_zone=0.3) == pytest.approx(0.3 + 0.7 * 0.5)
+    assert speed_to_duty(0.25, p) == pytest.approx(0.2 + 0.8 * 0.5)
+
+
+def test_without_per_side_dead_zones_both_sides_use_the_shared_one():
+    assert params(dead_zone=0.15).dead_zones == (0.15, 0.15)
+
+
+def test_each_wheel_is_driven_with_its_own_dead_zone():
+    clock, board, drive = make_drive(max_wheel_speed=0.5, left_dead_zone=0.1, right_dead_zone=0.25)
+    drive.command(0.25, 0.0)
+    step(clock, drive)
+    assert duties(board) == (
+        pytest.approx(0.1 + 0.9 * 0.5),
+        pytest.approx(0.25 + 0.75 * 0.5),
+    )
 
 
 def test_a_speed_past_full_is_clamped_to_full_duty():

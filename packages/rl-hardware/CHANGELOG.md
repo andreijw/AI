@@ -32,13 +32,15 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   only.
 - `rl_hardware.drive`: `DifferentialDrive` drives two channels from `command(v, omega)` with `DriveParams`
   (`max_wheel_speed`, `max_accel`, `watchdog_ns`, `period_ns`, `odometry`, `dead_zone`, per-side `inverted` and
-  `gain`). The wheel speeds come from `rl_navigation.sim.odometry.WheelOdometry` (`wheel_speeds`), scaled down
-  together past `max_wheel_speed` so the curvature is kept; `tick()` ramps both wheels by one shared fraction, stops
+  `gain`, and per-side `left_dead_zone` and `right_dead_zone` that override `dead_zone`, with a `dead_zones`
+  property; each wheel is driven with its own, through `speed_to_duty`'s optional `dead_zone`). The wheel speeds
+  come from `rl_navigation.sim.odometry.WheelOdometry` (`wheel_speeds`), scaled down together past `max_wheel_speed` so
+  the curvature is kept; `tick()` ramps both wheels by one shared fraction, stops
   a reversing wheel at 0 for a tick and caps its time step at two periods; `halt()` writes 0 at once and ignores
   commands until `resume()`; the watchdog writes 0 on the first tick `watchdog_ns` after the last command, without
   latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
   release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
-  motors. No real board's backend yet.
+  motors.
 - `rl_hardware.motorplate`: `MotorPlate`, a `MotorBoard` for the Pi-Plates MOTORplate's four DC motors (channels 0-3
   are its motors 1-4) over SPI with a FRAME line, following the pi-plates library 11.0. Opening checks the address
   and resets the board; the board's acceleration is always 0; SPEED (or STOP for 0) is resent on every write while a
@@ -50,6 +52,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   at its pins). `python -m rl_hardware.motorplate_cli probe|stop [--address 0-7] [--bus 0] [--cs 1]`: finds the plate
   (FRAME on header pin 22, `/dev/spidev0.1`) and prints its ID and revisions, or stops all four motors. Standard
   library only; no new dependency or extra (FRAME uses `gpio`).
+- `python -m rl_hardware.motorplate_cli spin --channel 0-3 --duty D --seconds S --yes-wheels-lifted [--ramp 0.5]
+  [--settle 1.0]`: drives one channel for counting its revolutions, ramping up from rest, settling, then printing
+  when to start and stop counting (at most 60 s); `spin --breakaway --duty D [--step 0.01] [--hold 0.5]` steps the
+  duty up from 0 until Ctrl-C and prints the breakaway duty. The duty is written every 20 ms and the motor is stopped
+  however it ends; it refuses to run without `--yes-wheels-lifted`.
+- `python -m rl_hardware.drive_calibration --spins spins.csv --wheel-diameter M`: a desk tool that fits a log of spins
+  (`kind,wheel,duty,seconds,revolutions`, `spin` or `breakaway`, revolutions positive the way that moves the robot
+  forward) for each wheel's and each duty sign's dead zone and top speed with 95 % intervals, its breakaway and
+  whether it is inverted, and prints the `[drive]` lines (`max_wheel_speed`, per-wheel dead zone, inversion and gain).
+  It edits no file.
+- `rl_hardware.drive_config` (`load_drive_config`, `parse_drive_config`, `DriveConfig`): the robot's drive settings
+  from a TOML file kept outside the repository, `[drive]` (`max_wheel_speed`, `max_accel`, `watchdog_ms`,
+  `period_ms`; optional dead zones, inversions and gains), `[odometry]` (`wheel_base`, optional `noise_per_metre`)
+  and `[motorplate]` (`left_channel`, `right_channel`, optional `address`). Both wheels must be on one pair of the
+  plate's outputs (channels 0 and 1, or 2 and 3), a watchdog must be longer than the period, and a missing, unknown
+  or wrongly typed key is refused by name.
+- `rl_hardware.line_fit` (`fit_line`, `LineFit` with `at` and `root`, the delta method's interval for the zero
+  crossing, `Interval`, `sd_interval`, `varies`): the least-squares line with t intervals, taken out of
+  `rl_hardware.calibration`, which now uses it. `rl_hardware.cli_args` (`bounded`, `POSITIVE`): the tools' argparse
+  types, moved out of `gpio_cli`.
 - `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
   functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
   with the same named elements) inside a navigation `Arena`, in the arena's frame; `VirtualRobot` emulates its motor

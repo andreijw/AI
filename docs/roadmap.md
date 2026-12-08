@@ -374,10 +374,11 @@ them:
     recording it to an MP4 from a key script (`--record`, `--keys`, `--demo`). Follow-ups noted: a real-time
     runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3 is two: PR 3a,
     the Pi-Plates MOTORplate driver (DC motors over SPI, `rl_hardware.motorplate`, `probe` and `stop`), is done
-    (CHANGELOG.md, 2026-12-08); PR 3b, next, adds `spin` and `drive` with the wheels-lifted calibration (`MOT-2`:
-    duty to wheel speed, giving the robot's `DriveParams`; whether a CONFIG sent while running changes direction live,
-    which decides whether running writes resend it) and the floor runs (`MOT-3`: speed scale, then
-    `wheel_base`). The board has no failsafe of its own.
+    (CHANGELOG.md, 2026-12-08). PR 3b is two: PR 3b-1, `spin` and the wheels-lifted calibration (duty to wheel
+    speed, giving the robot's `DriveParams` in a TOML file), is done (CHANGELOG.md, 2026-12-08); PR 3b-2, after
+    `MOT-2` has run on the robot, adds `drive` and the floor runs (`MOT-3`: speed scale, then `wheel_base` and
+    `noise_per_metre`), and resends CONFIG while running if `MOT-2` shows the plate takes it live. The board has no
+    failsafe of its own.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from

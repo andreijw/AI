@@ -20,11 +20,10 @@ Standard library only; gpiod (the gpio extra) is imported when the chip is opene
 """
 
 import argparse
-import math
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
+from rl_hardware.cli_args import POSITIVE, bounded
 from rl_hardware.gpio import Clock, GpioError
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import GpiodChip, MonotonicClock, exit_on_signals, open_chip
@@ -55,20 +54,7 @@ def render(pins: PinMap, chip: GpiodChip) -> str:
     return "\n".join(lines)
 
 
-def _bounded(low: float, high: float, what: str) -> Callable[[str], float]:
-    """An argparse type: a number strictly between ``low`` and ``high`` (NaN is neither)."""
-
-    def parse(text: str) -> float:
-        value = float(text)
-        if not low < value < high:
-            raise argparse.ArgumentTypeError(f"must be {what}, got {text!r}")
-        return value
-
-    return parse
-
-
-_POSITIVE = _bounded(0, math.inf, "a positive finite number")
-_FRACTION = _bounded(0, 1, "strictly between 0 and 1")
+_FRACTION = bounded(0, 1, "strictly between 0 and 1")
 
 
 def _blink(args: argparse.Namespace, dev_dir: str, clock: Clock) -> int:
@@ -126,9 +112,9 @@ def main(
     commands.add_parser("list", help="every header pin, its line and what holds it (read-only)")
     blink = commands.add_parser("blink", help="blink an LED wired to one header pin")
     blink.add_argument("--pin", type=int, required=True, help="the header pin number (1-40)")
-    blink.add_argument("--hz", type=_POSITIVE, required=True, help="blinks a second")
+    blink.add_argument("--hz", type=POSITIVE, required=True, help="blinks a second")
     blink.add_argument("--duty", type=_FRACTION, default=0.5, help="the share of a blink lit")
-    blink.add_argument("--seconds", type=_POSITIVE, default=10.0, help="how long to blink")
+    blink.add_argument("--seconds", type=POSITIVE, default=10.0, help="how long to blink")
     blink.add_argument("--active-low", action="store_true", help="the LED is lit by a low level")
     args = parser.parse_args(argv)
     try:

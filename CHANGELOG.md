@@ -16,6 +16,22 @@ Acrobot-v1) and
 
 ### Added
 
+- **Motor driving, PR 3b-1: spinning the lifted wheels and fitting the drive** (`feature/motorplate-spin`).
+  `python -m rl_hardware.motorplate_cli spin` runs one motor at a duty for a set time while you count wheel
+  revolutions (`--yes-wheels-lifted` is required; it ramps up, settles, then says when to start and stop counting), or
+  with `--breakaway` steps the duty up until Ctrl-C says the wheel turned. `python -m rl_hardware.drive_calibration
+  --spins <csv> --wheel-diameter <m>` fits each wheel and direction (wheel speed against duty, by least squares, with
+  95% intervals) and prints the `[drive]` settings: dead zones, gains, `max_wheel_speed` and inversion
+  (`TESTING.md` `MOT-2`).
+  - `DriveParams` takes a dead zone per wheel (`left_dead_zone`, `right_dead_zone`; unset means `dead_zone`).
+  - `rl_hardware.drive_config` reads a robot's drive settings from a TOML file (`[drive]`, `[odometry]`,
+    `[motorplate]`) and refuses an unknown key, a wrong type or range, a watchdog no longer than the period, and
+    left and right channels that are the same or not one pair.
+  - The straight-line fit and its intervals moved from the sonar calibration to `rl_hardware.line_fit`, shared by
+    both. The tools' argument checks moved to `rl_hardware.cli_args`.
+  - 55 tests in four new files and 35 more in the drive, tool and convention tests; 34 mutations, all caught. Not
+    yet run on the robot; the floor runs (`drive`, `MOT-3`) are PR 3b-2.
+
 - **Motor driving, PR 3a: the Pi-Plates MOTORplate driver** (`feature/motorplate-driver`). `rl_hardware.motorplate`
   drives the plate's four DC motors as a `MotorBoard`, so `DifferentialDrive` runs on it unchanged; the protocol is
   that of the pi-plates library 11.0 (FRAME on header pin 22, SPI0 chip select 1, four-byte commands with the

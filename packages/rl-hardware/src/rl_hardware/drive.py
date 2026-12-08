@@ -16,7 +16,7 @@ right :class:`~rl_hardware.motors.MotorChannel`. Each :meth:`~DifferentialDrive.
    current spike). The tick's time step is capped at two periods, so a tick after a stall does not
    jump.
 4. **Duty.** Each side's gain (trim for mismatched motors) scales its speed, then
-   :func:`speed_to_duty` lifts a nonzero speed past the dead zone and clamps it to [-1, 1], then an
+   :func:`speed_to_duty` lifts a nonzero speed past the side's dead zone and clamps it to [-1, 1], then an
    inverted side (a motor mounted mirrored) flips the sign.
 
 **Safety.** :meth:`~DifferentialDrive.halt` writes 0 to both motors at once, with no ramp, and every
@@ -84,6 +84,9 @@ class DriveParams:
             estimators read encoders with, so a fitted wheel base reaches both.
         dead_zone: The duty in [0, 1) below which a wheel does not turn; a nonzero speed is lifted
             past it.
+        left_dead_zone: The left wheel's own dead zone, when it differs from ``dead_zone`` (None:
+            ``dead_zone``). Two motors rarely share one, and a shared value is exact only when they do.
+        right_dead_zone: The same for the right wheel.
         left_inverted: The left motor turns the wheel backward for a positive duty.
         right_inverted: The same for the right motor.
         left_gain: Trim on the left wheel's speed before its duty (> 0), for mismatched motors.
@@ -99,6 +102,8 @@ class DriveParams:
     period_ns: int
     odometry: WheelOdometry = field(default_factory=WheelOdometry)
     dead_zone: float = 0.0
+    left_dead_zone: float | None = None
+    right_dead_zone: float | None = None
     left_inverted: bool = False
     right_inverted: bool = False
     left_gain: float = 1.0
@@ -109,8 +114,19 @@ class DriveParams:
             _check_positive(name, getattr(self, name))
         for name in ("watchdog_ns", "period_ns"):
             _check_positive_int(name, getattr(self, name))
-        if not (_is_number(self.dead_zone) and 0.0 <= self.dead_zone < 1.0):
-            raise ValueError(f"DriveParams dead_zone must be in [0, 1), got {self.dead_zone!r}.")
+        for name in ("dead_zone", "left_dead_zone", "right_dead_zone"):
+            value = getattr(self, name)
+            if value is None and name != "dead_zone":
+                continue
+            if not (_is_number(value) and 0.0 <= value < 1.0):
+                raise ValueError(f"DriveParams {name} must be in [0, 1), got {value!r}.")
+
+    @property
+    def dead_zones(self) -> tuple[float, float]:
+        """The ``(left, right)`` dead zones: each side's own, or the shared one."""
+        left = self.dead_zone if self.left_dead_zone is None else self.left_dead_zone
+        right = self.dead_zone if self.right_dead_zone is None else self.right_dead_zone
+        return left, right
 
 
 def wheel_speeds(v: float, omega: float, params: DriveParams) -> tuple[float, float]:
@@ -129,12 +145,13 @@ def wheel_speeds(v: float, omega: float, params: DriveParams) -> tuple[float, fl
     return left, right
 
 
-def speed_to_duty(speed: float, params: DriveParams) -> float:
-    """The duty in [-1, 1] for a wheel speed: 0 for 0, a nonzero speed lifted past the dead zone,
-    ``max_wheel_speed`` and faster at full duty."""
+def speed_to_duty(speed: float, params: DriveParams, dead_zone: float | None = None) -> float:
+    """The duty in [-1, 1] for a wheel speed: 0 for 0, a nonzero speed lifted past the dead zone
+    (``dead_zone``, a side's own, or the shared one), ``max_wheel_speed`` and faster at full duty."""
     if speed == 0.0:
         return 0.0
-    size = params.dead_zone + (1.0 - params.dead_zone) * abs(speed) / params.max_wheel_speed
+    zone = params.dead_zone if dead_zone is None else dead_zone
+    size = zone + (1.0 - zone) * abs(speed) / params.max_wheel_speed
     return math.copysign(min(size, 1.0), speed)
 
 
@@ -308,14 +325,15 @@ class DifferentialDrive:
                 self._speeds = _ramp(self._speeds, self._target, params.max_accel * dt_ns / 1e9)
             self._write()
 
-    def _duty(self, speed: float, gain: float, inverted: bool) -> float:
-        duty = speed_to_duty(gain * speed, self._params)
+    def _duty(self, speed: float, gain: float, dead_zone: float, inverted: bool) -> float:
+        duty = speed_to_duty(gain * speed, self._params, dead_zone)
         return -duty if inverted else duty
 
     def _write(self) -> None:
         params = self._params
-        left = self._duty(self._speeds[0], params.left_gain, params.left_inverted)
-        right = self._duty(self._speeds[1], params.right_gain, params.right_inverted)
+        left_zone, right_zone = params.dead_zones
+        left = self._duty(self._speeds[0], params.left_gain, left_zone, params.left_inverted)
+        right = self._duty(self._speeds[1], params.right_gain, right_zone, params.right_inverted)
         self._left.set_duty(left)
         self._right.set_duty(right)
 

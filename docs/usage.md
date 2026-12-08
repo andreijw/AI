@@ -229,6 +229,89 @@ killed with `SIGKILL`, or one that hangs, leaves the motors running until a STOP
 `.venv/bin/python -m rl_hardware.motorplate_cli stop` (the kernel frees the FRAME line when the process dies), or cut
 the motor supply. Lift the wheels off the ground for the first runs.
 
+##### Calibrating the drive, wheels lifted
+
+The drive needs each wheel's top speed, dead zone and direction (`DriveParams`). They are measured with the robot on
+a stand, its wheels off the ground, the motor supply's switch within reach and `motorplate_cli stop` typed in a second
+terminal (TESTING.md `MOT-2`). `spin` drives one channel at one duty and says when to count the wheel's revolutions;
+`spin --breakaway` finds the duty at which a wheel starts from rest:
+
+```bash
+# Channel 2 at duty 0.5: ramps up over --ramp 0.5 s, holds --settle 1.0 s, then 10 s to count (at most 60)
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty 0.5 --seconds 10 --yes-wheels-lifted
+# Steps the duty from 0 by --step 0.01 every --hold 0.5 s towards -0.6; press Ctrl-C when the wheel starts
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty -0.6 --breakaway --yes-wheels-lifted
+```
+
+`spin` refuses to run without `--yes-wheels-lifted`. It ramps up from rest rather than starting at full duty, whose
+stall current is the largest, writes the duty every 20 ms so a lost frame is put right at once, and always ends with
+the motor stopped (also on Ctrl-C, `SIGTERM` and `SIGHUP`). It prints `Spinning channel 2 at duty 0.5: count from now
+for 10 s.` when the count starts and `Now stop counting: the motor is stopped.` when it ends; a slow-motion phone video
+of a mark on the tyre makes the count easier. `--breakaway` prints each duty as it steps and, on Ctrl-C, `breakaway at
+duty <d>: the motor is stopped.`: the duty the wheel started on, give or take a step for your reaction.
+
+Find each wheel's breakaway each way first, then spin it each way at duties from there up to 1.0, every 0.1 (at
+least five that turn it: the fit's intervals need five), and log every result as a row of a CSV file (the start of
+one):
+
+```text
+kind,wheel,duty,seconds,revolutions
+spin,left,0.5,10,14.5
+spin,left,-0.5,10,-14.0
+spin,left,0.3,10,0
+breakaway,left,0.31,,
+spin,right,0.5,10,-15.0
+breakaway,right,-0.29,,
+```
+
+`kind` is `spin` or `breakaway`, `wheel` is `left` or `right`, and `duty` is the duty written, with its sign. A spin
+row has the counted window in `seconds` and the `revolutions` counted in it, **positive when the wheel turned the way
+that moves the robot forward**, whatever the sign of the duty: above, the right wheel goes backward for a positive duty,
+so it is inverted. A spin that did not turn the wheel has 0 revolutions; a breakaway row leaves both empty. Then fit
+the log on the desk (no hardware, no extra), with the wheels' diameter in metres:
+
+```bash
+.venv/bin/python -m rl_hardware.drive_calibration --spins spins.csv --wheel-diameter 0.065
+```
+
+`rl_hardware.drive_calibration` fits each wheel's speed against the duties that turned it, each sign of duty apart,
+and prints, for each wheel and direction, the dead zone and the top speed with their 95 % intervals (from five
+turning duties), the largest duty that did not turn it and its breakaway, which static friction puts above the dead
+zone of a turning wheel. It says when the two directions differ, then prints the `[drive]` lines: the slower wheel's
+top speed as `max_wheel_speed`, each wheel's own dead zone, whether it is inverted, and a gain that trims the faster
+wheel down. These are speeds with no load; the runs on the floor check them. The tool never edits a file: copy the
+lines into the robot's drive settings, a TOML file kept on the robot outside the repository. Its keys are those of
+`DriveParams` and `WheelOdometry`, times in milliseconds:
+
+```toml
+[drive]
+max_wheel_speed = 0.42   # m/s at full duty: the slower wheel's, from drive_calibration
+max_accel = 1.0          # m/s^2
+watchdog_ms = 250        # a command lasts 0.25 s; must be longer than period_ms
+period_ms = 20           # the control thread's tick
+left_dead_zone = 0.18    # optional: dead_zone (default 0) for both, or each wheel's own
+right_dead_zone = 0.2
+left_inverted = false    # optional, default false
+right_inverted = true
+left_gain = 1.0          # optional, default 1.0
+right_gain = 0.95
+
+[odometry]
+wheel_base = 0.2         # metres between the wheels' contact points
+noise_per_metre = 2.5e-4 # optional, the default
+
+[motorplate]
+left_channel = 2         # both wheels on one pair: channels 0 and 1, or 2 and 3
+right_channel = 3
+address = 0              # optional, the plate's jumpers, default 0
+```
+
+`rl_hardware.drive_config.load_drive_config(path)` reads it into a `DriveConfig` (`params`, a `DriveParams`;
+`address`, `left_channel`, `right_channel`), and `parse_drive_config(text)` does the same from a string. A missing,
+unknown or wrongly typed key is refused by name, and so is a watchdog no longer than the period. The wheels must be on
+one pair of outputs because the plate sends five eighths of the duty on channels 0 and 1: a wheel there would top out
+at five eighths of the other's speed, and the drive's top speed with it.
+
 ### The virtual robot
 
 `rl_hardware.virtual` puts the drivers above on a generic two-wheeled base in MuJoCo, in a navigation room, so that

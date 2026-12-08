@@ -21,14 +21,14 @@ robot's installer needs: the install, the module map and the environment's stand
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
 | Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
 | A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
-| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, for testing before wiring; an SPI interface with a fake and a spidev backend, and the Pi-Plates MOTORplate's backend with the plate simulated at its pins ([docs/usage.md](usage.md#the-pi-plates-motorplate)); a virtual robot in MuJoCo that runs them ([docs/usage.md](usage.md#the-virtual-robot)) | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibration also `stats`; the MOTORplate's tool the `gpio` extra; the virtual robot also MuJoCo (the `virtual` extra) |
+| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, its settings file and a calibration of its wheels' spins, for testing before wiring; an SPI interface with a fake and a spidev backend, and the Pi-Plates MOTORplate's backend with the plate simulated at its pins ([docs/usage.md](usage.md#the-pi-plates-motorplate)); a virtual robot in MuJoCo that runs them ([docs/usage.md](usage.md#the-virtual-robot)) | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibrations' line fit also `stats`; the MOTORplate's tool the `gpio` extra; the virtual robot also MuJoCo (the `virtual` extra) |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 
 The desk tools are not imported by the libraries: `rl_navigation.estimation.comparison`,
 `rl_navigation.estimation.runs`, `rl_navigation.mapping.evaluation`, `rl_navigation.slam.evaluation`,
 `rl_navigation.slam.feature_evaluation`, `rl_navigation.slam.scan_evaluation`, `rl_navigation.localization_video`,
-`rl_hardware.calibration` and `rl_navigation.planning_comparison` (which imports the Gymnasium layer but
-never `rl_core`).
+`rl_hardware.calibration`, `rl_hardware.drive_calibration` and `rl_navigation.planning_comparison` (which imports
+the Gymnasium layer but never `rl_core`).
 
 ## Installing on the robot
 

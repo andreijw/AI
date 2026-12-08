@@ -52,9 +52,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from rl_hardware.hcsr04 import HcSr04
+from rl_hardware.line_fit import Interval, fit_line, sd_interval, varies
 from rl_hardware.range_finder import Status
 from rl_navigation.sim.ultrasound import speed_of_sound
-from rl_navigation.stats import chi2_quantile, t_quantile, wilson_interval
+from rl_navigation.stats import wilson_interval
 
 LOG_FIELDS = (
     "true_distance_m",
@@ -68,8 +69,6 @@ DEFAULT_HUMIDITY = 50.0
 NS_PER_S = 1_000_000_000
 # Statuses that are a fault of the module or the wiring, not the target failing to echo.
 FAULTS = (Status.NO_RESPONSE, Status.BUSY, Status.STUCK, Status.OVERFLOW, Status.TOO_CLOSE)
-MIN_T_DOF = 3  # t_quantile's floor
-MIN_CHI2_DOF = 10  # where chi2_quantile's lower quantile holds
 
 
 class LogRow(NamedTuple):
@@ -89,15 +88,6 @@ class LogRow(NamedTuple):
             return None
         speed = speed_of_sound(self.temperature_c, self.relative_humidity)
         return speed * self.width_ns / (2.0 * NS_PER_S)
-
-
-class Interval(NamedTuple):
-    """An estimate, its 95 % interval (None when too few readings), and the readings behind it."""
-
-    value: float
-    low: float | None
-    high: float | None
-    readings: int
 
 
 class DistanceFit(NamedTuple):
@@ -256,16 +246,6 @@ def _parse_row(record: dict[str, str], statuses: dict[str, Status]) -> LogRow:
     return LogRow(distance, incidence, temperature, humidity, width, statuses[status])
 
 
-def _sd_interval(sd: float, dof: int, count: int) -> Interval:
-    """A standard deviation with its chi-square 95 % interval, from ``MIN_CHI2_DOF`` up."""
-    if dof < MIN_CHI2_DOF:
-        return Interval(sd, None, None, count)
-    variance = sd * sd * dof
-    low = math.sqrt(variance / chi2_quantile(0.975, dof))
-    high = math.sqrt(variance / chi2_quantile(0.025, dof))
-    return Interval(sd, low, high, count)
-
-
 def _share(lost: int, total: int) -> Interval:
     low, high = wilson_interval(lost, total)
     return Interval(lost / total, low, high, total)
@@ -278,23 +258,8 @@ def _distance_fit(distance: float, rows: Sequence[LogRow]) -> DistanceFit:
     dropout = _share(lost, ok + lost) if ok + lost else Interval(math.nan, None, None, 0)
     if not ranges:
         return DistanceFit(distance, ok, lost, dropout, None, None)
-    noise = _sd_interval(statistics.stdev(ranges), ok - 1, ok) if ok >= 2 else None
+    noise = sd_interval(statistics.stdev(ranges), ok - 1, ok) if ok >= 2 else None
     return DistanceFit(distance, ok, lost, dropout, statistics.fmean(ranges), noise)
-
-
-def _varies(intervals: Iterable[Interval | None]) -> bool | None:
-    """Whether some pair of the bounded intervals does not overlap; None with fewer than two."""
-    bounds: list[tuple[float, float]] = []
-    for interval in intervals:
-        if interval is not None and interval.low is not None and interval.high is not None:
-            bounds.append((interval.low, interval.high))
-    if len(bounds) < 2:
-        return None
-    return any(
-        high_a < low_b or high_b < low_a
-        for k, (low_a, high_a) in enumerate(bounds)
-        for low_b, high_b in bounds[k + 1 :]
-    )
 
 
 def calibrate(rows: Iterable[LogRow]) -> Calibration:
@@ -322,25 +287,9 @@ def calibrate(rows: Iterable[LogRow]) -> Calibration:
             "Scale and offset need OK readings at two or more distances; the log has "
             f"{len({x for x, _ in points})}."
         )
-    n = len(points)
-    mean_x = statistics.fmean(x for x, _ in points)
-    mean_y = statistics.fmean(y for _, y in points)
-    sxx = math.fsum((x - mean_x) ** 2 for x, _ in points)
-    sxy = math.fsum((x - mean_x) * (y - mean_y) for x, y in points)
-    slope = sxy / sxx
-    intercept = mean_y - slope * mean_x
-    dof = n - 2
-    ssr = math.fsum((y - intercept - slope * x) ** 2 for x, y in points)
-    residual_sd = math.sqrt(ssr / dof) if dof > 0 else math.nan
-    if dof >= MIN_T_DOF:
-        t = t_quantile(0.975, dof)
-        slope_half = t * residual_sd / math.sqrt(sxx)
-        intercept_half = t * residual_sd * math.sqrt(1.0 / n + mean_x**2 / sxx)
-        scale = Interval(slope, slope - slope_half, slope + slope_half, n)
-        offset = Interval(intercept, intercept - intercept_half, intercept + intercept_half, n)
-    else:
-        scale = Interval(slope, None, None, n)
-        offset = Interval(intercept, None, None, n)
+    line = fit_line(points)
+    n, dof = line.n, line.dof
+    scale, offset, residual_sd = line.slope, line.intercept, line.residual_sd
 
     fitted = [r for r in level if r.status is Status.OK and r.measured_m is not None]
     air = (
@@ -356,10 +305,10 @@ def calibrate(rows: Iterable[LogRow]) -> Calibration:
         dropout=_share(lost_total, ok_total + lost_total),
         scale=scale,
         offset_m=offset,
-        noise_std=_sd_interval(residual_sd, dof, n),
+        noise_std=sd_interval(residual_sd, dof, n),
         residual_dof=dof,
-        noise_varies=_varies(d.noise for d in distances),
-        dropout_varies=_varies(d.dropout for d in distances if d.ok + d.lost),
+        noise_varies=varies(d.noise for d in distances),
+        dropout_varies=varies(d.dropout for d in distances if d.ok + d.lost),
         air=air,
         faults=dict(faults),
         set_aside=len(rows) - len(level),

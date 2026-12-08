@@ -222,6 +222,7 @@ PORTABLE_HARDWARE_MODULES = (
     "fake_spi.py",
     "motorplate.py",
     "motorplate_device.py",
+    "cli_args.py",
 )
 PORTABLE_HARDWARE_IMPORTS = tuple(
     f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
@@ -290,7 +291,7 @@ def test_nothing_imports_the_hardware_tools():
     """The tools are run as modules (python -m rl_hardware.gpio_cli), like calibration."""
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
-        for tool in ("gpio_cli", "motorplate_cli")
+        for tool in ("gpio_cli", "motorplate_cli", "calibration", "drive_calibration")
         for path in sorted((REPO_ROOT / "packages").glob("*/src/**/*.py"))
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
         if module.startswith(f"rl_hardware.{tool}") and path.name != f"{tool}.py"
