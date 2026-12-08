@@ -157,7 +157,7 @@ The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-
 | :--- | :--- | :--- |
 | `rl-core` | the framework: agents, trainer, challenge interface, export | Gymnasium, NumPy, PyYAML (Matplotlib as the extra `plot`) |
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
-| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board and a differential drive, and a virtual robot to run them on | `rl-navigation` (NumPy; MuJoCo as the extra `virtual`, libgpiod as `gpio`) |
+| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board and a differential drive, and a virtual robot to run them on and record to MP4 | `rl-navigation` (NumPy; MuJoCo and imageio-ffmpeg as the extra `virtual`, libgpiod as `gpio`) |
 | `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another

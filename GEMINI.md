@@ -117,8 +117,12 @@ To optimize token usage and context window limits:
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
     (the packaged two-wheeled base, package data; its header lists the names a user's own MJCF needs), `world.py`
     (`build_world`: the robot and a `sim` `Arena` as one MuJoCo model; `robot_geometry`), `robot.py` (`VirtualRobot`:
-    the fake board, chip and drive on one `VirtualClock` that also steps the physics; `MotorModel`) and `cli.py` with
-    `__main__.py` (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, or `--headless --seconds S`).
+    the fake board, chip and drive on one `VirtualClock` that also steps the physics; `MotorModel`), `key_script.py`
+    (`parse_key_script`, `play_keys`, `KEYS`: keys at set virtual times, standard library only) with `demo.keys` (the
+    `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
+    robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`) and `cli.py` with `__main__.py`
+    (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, `--headless --seconds S`, `--keys FILE`,
+    `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
@@ -160,8 +164,12 @@ To optimize token usage and context window limits:
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
     scan per step; it imports the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
+  * `rl_navigation/video.py`: `VideoWriter` (H.264 MP4s pushed frame by frame), `write_video`, `pad_to_even`,
+    `taken` and `require_imageio_ffmpeg`; NumPy and the standard library at import, imageio-ffmpeg (the `video` extra)
+    at the first frame. Used by `localization_video` and by `rl_hardware.virtual`'s recorder.
   * `rl_navigation/localization_video.py`: `python -m rl_navigation.localization_video`, which writes a
-    `recording` to an MP4 (imageio-ffmpeg, the `video` extra) and PNG stills (matplotlib); never overwrites a file.
+    `recording` to an MP4 through `video.py` (imageio-ffmpeg, the `video` extra) and PNG stills (matplotlib); never
+    overwrites a file.
   * `rl_navigation/gym_env.py`: `NavigationGymEnv`, the Gymnasium environment; importing it registers both ids.
     It imports Gymnasium and `rl_navigation.sim` only, never `rl_core`, so it works outside this framework.
   * `rl_navigation/environments/`: `NavigationEnv`, the framework wrapper shared by both ids (action noise,

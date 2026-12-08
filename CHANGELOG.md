@@ -56,6 +56,22 @@ Acrobot-v1) and
   - Tests: `tests/test_virtual_robot.py` (61), an import scan and a footprint test without MuJoCo; 31 mutations, all
     killed.
 
+- **Virtual robot recording: `--record`, key scripts and `--demo`** (`feature/virtual-robot-record`, stacked on
+  `feature/motor-virtual-robot`). `python -m rl_hardware.virtual --record out.mp4 --seconds N` renders the virtual
+  robot offscreen (no display; EGL on Linux unless `MUJOCO_GL` is set) to a new H.264 MP4: a camera following the
+  robot, MuJoCo's text overlay with the time, wheel speeds, halt, LED and latest sonar line, the current key caption,
+  and a map of the room with the robot's path. Frame k is at exactly k / fps virtual seconds.
+  - `--keys FILE` presses keys at set times (`<seconds> <key>[*<count>] ... [# caption]`, refused naming the line)
+    through the queue the viewer's keyboard feeds, so a scripted halt drops motion keys as a pressed one does; it
+    works with the viewer, `--headless` and `--record`. `--demo` plays the packaged `demo.keys` (seed 3, 19.5 s).
+  - The demo recorded at 1280 x 720, 30 fps (585 frames) in 6.6 s on the Jetson Orin Nano, a 0.3 MB MP4.
+  - The MP4 writer moved to `rl_navigation.video` and pushes frames one at a time (`VideoWriter`), so a recording is
+    never held in memory; `localization_video` is unchanged. `rl_hardware` may now import `rl_navigation.video`
+    (a test pins the three modules it may use), and its `virtual` extra adds `imageio-ffmpeg>=0.4.0`, already pinned.
+  - 59 tests in two new files (key scripts, frame times at 30 and 24 fps, the inset, the overlay and its state text,
+    the refusals: an existing output, odd or tiny sizes, a non-positive or non-finite duration or rate, a malformed or
+    late key) and import and packaging checks; 44 mutations, all caught.
+
 ### Changed
 
 - **README front page: a clip and three headline numbers first** (`docs/readme-headline`, stacked on the motor PR).

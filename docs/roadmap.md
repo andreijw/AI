@@ -370,7 +370,8 @@ them:
   - **Progress**: three PRs, the maintainer's choice of 2026-12-07. PR 1, the motor interface, differential-drive
     kinematics, ramping, the watchdog and a fake board (no new dependency), is done (CHANGELOG.md, 2026-12-07). PR 2, a
     virtual robot in MuJoCo (`rl_hardware.virtual`, the `virtual` extra), whose motor board, LEDs and HC-SR04 sonars
-    are emulated so the drivers run on it unchanged, is done (CHANGELOG.md, 2026-12-07). Follow-ups noted: a real-time
+    are emulated so the drivers run on it unchanged, is done (CHANGELOG.md, 2026-12-07), and so is its follow-up,
+    recording it to an MP4 from a key script (`--record`, `--keys`, `--demo`). Follow-ups noted: a real-time
     runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3, next: a
     backend for the Pi-Plates MOTORplate (DC motors over SPI) on the Jetson, with the wheels-lifted and floor runs.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board

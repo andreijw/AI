@@ -35,8 +35,10 @@ gpio = [
     "gpiod>=2.6",
 ]
 # rl_hardware.virtual: the virtual robot in MuJoCo (its MjSpec API and passive viewer). 4.1 is the
-# version probed on the Jetson Orin Nano (aarch64 wheel), and the oldest tested.
+# version probed on the Jetson Orin Nano (aarch64 wheel), and the oldest tested. imageio-ffmpeg
+# writes its --record MP4s, at the floor rl-core's and rl-navigation's video extras declare.
 virtual = [
+    "imageio-ffmpeg>=0.4.0",
     "mujoco>=4.1",
 ]
 
@@ -54,4 +56,4 @@ where = ["src"]
 # PEP 561: a project type-checking against these packages uses their annotations.
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
-"rl_hardware.virtual" = ["robot.xml"]
+"rl_hardware.virtual" = ["robot.xml", "demo.keys"]

@@ -171,7 +171,8 @@ print(board.held)  # frozenset(): closing the drive released both channels
 `rl_hardware.virtual` puts the drivers above on a generic two-wheeled base in MuJoCo, in a navigation room, so that
 robot code runs unchanged before anything is wired: the motor board, the LEDs and three HC-SR04 sonars are emulated
 behind the interfaces the drivers use on the robot, and one virtual clock runs the physics, the drive and the drivers.
-It needs the `virtual` extra, MuJoCo, which `./setup.sh` installs (both profiles) and CI does not; by hand:
+It needs the `virtual` extra (MuJoCo, and imageio-ffmpeg for `--record`), which `./setup.sh` installs (both profiles)
+and CI does not; by hand:
 
 ```bash
 .venv/bin/python -m pip install -c requirements-lock.txt -e "./packages/rl-hardware[virtual]"
@@ -199,7 +200,8 @@ Left and Right.
 Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
 `sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
 `DISPLAY=:99`. It renders in software there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`)
-sends it keys and `xwd -root` takes a screenshot.
+sends it keys and `xwd -root` takes a screenshot. To watch a drive without a display, record it instead (`--record`,
+below).
 
 In code, `VirtualRobot(arena, start)` gives the hardware as the robot would: `board` (a `FakeMotorBoard`, left on
 channel `LEFT_CHANNEL` and right on `RIGHT_CHANNEL`), `chip` (a `FakeChip`; `sonar_pins[name]` is a sonar's trigger
@@ -238,6 +240,64 @@ robot forward. Sites named `sonar_<name>` (a sonar each, along the site's x axis
 each, its authored colour when lit and a fifth of it when dark) are optional. `build_world` refuses a model missing a
 required name, naming it, and a timestep that is not a whole number of nanoseconds. The header of the packaged
 `robot.xml` lists the same names.
+
+#### Recording the virtual robot
+
+`--record OUT.mp4` renders the run offscreen to an H.264 MP4 instead of opening the viewer, so it needs no display.
+It needs `--seconds`, refuses an `OUT.mp4` that already exists (it never overwrites) and prints
+`wrote <n> frames to <path>`. Frame k shows virtual time k/fps, so a run gives `round(seconds * fps)` frames whatever
+the machine's speed:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --demo --record demo.mp4
+.venv/bin/python -m rl_hardware.virtual --keys my_drive.keys --seconds 10 --record drive.mp4 --seed 2
+.venv/bin/python -m rl_hardware.virtual --record small.mp4 --seconds 5 --fps 60 --size 640x360
+```
+
+`--fps` (default 30) and `--size WxH` (default `1280x720`; both sides even, as H.264 needs, and at least 64) set the
+frame rate and size; `--seconds` and `--fps` must be positive. Stopped with Ctrl-C, it says where the part recorded so
+far is, as the file stays (remove it to record again). Each frame shows a camera
+following the robot; MuJoCo's text overlay with the virtual time, the wheel speeds, whether the drive is running or
+halted, the LED on or off and the latest sonar line (top left); the current key caption in a large font (bottom left);
+and a map of the room with the robot's path and pose (top right, a third of the frame's shorter side). The MP4 is
+written by imageio-ffmpeg, which the `virtual` extra installs. Recording the demo (19.5 s at 1280x720 and 30 frames a
+second, 585 frames) took 6.6 s on the Jetson Orin Nano and gave a 0.3 MB file (2026-12-07).
+
+On Linux the command sets `MUJOCO_GL=egl` (EGL renders offscreen on the GPU without a display) unless `MUJOCO_GL` is
+already set. Where no offscreen GL context opens it says so, names `MUJOCO_GL=osmesa` (software rendering,
+which needs the OSMesa library installed) and exits with 2.
+
+To watch an MP4 recorded on the robot over SSH, copy it to your machine (`scp robot:<repo>/demo.mp4 .`), or serve the
+folder from the robot and open it in your browser through a tunnel:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1    # on the robot, in the MP4's folder
+ssh -L 8000:127.0.0.1:8000 robot                 # on your machine; then open http://localhost:8000/
+```
+
+#### Key scripts
+
+`--keys FILE` presses keys at set virtual times, as if typed in the viewer. It works with the viewer, `--headless` and
+`--record` alike: a scripted key goes through the same queue as a pressed one, so a `halt` drops the motion keys after
+it until a `resume`, exactly as Enter does. One event per line:
+
+```text
+# <seconds> <key>[*<count>] ... [# caption]       blank lines and lines starting with # are skipped
+0.5   forward*4            # Up x4: forward at 0.2 m/s
+3     blink
+8.5   halt                 # Enter: halt
+```
+
+The keys are `forward`, `back`, `left`, `right`, `halt`, `resume` and `blink` (Up, Down, Left, Right, Enter, Home and
+End in the viewer); `*<count>` presses a key that many times. Events at the same time apply in the order written. The
+caption after `#` is what a recording shows from that time on; without one it shows the keys as written. A line is
+refused, naming its number, for an unknown key, a bad count, a negative or non-numeric time, a time earlier than the
+line before, or no key; a key later than `--seconds` is refused too.
+
+`--demo` plays the packaged demo script (`packages/rl-hardware/src/rl_hardware/virtual/demo.keys`, which presses
+every key at least once) with seed 3 for 19.5 s; `--seed` and `--seconds` override either, and `--keys` cannot be
+given with it. Without `--demo`, `--seed`
+defaults to 0.
 
 ## Training
 

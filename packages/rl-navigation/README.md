@@ -14,4 +14,5 @@ pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0
 `docs/releasing.md`).
 
 Extras: `gym` (the Gymnasium environments `Navigation-v0` and `NavigationContinuous-v0`), `challenge` (the
-navigation challenge on `rl-core`), `video` (a localization trial as an MP4). Changes: [CHANGELOG.md](CHANGELOG.md).
+navigation challenge on `rl-core`), `video` (a localization trial as an MP4; the MP4 writer, `rl_navigation.video`,
+imports without it and needs it at the first frame). Changes: [CHANGELOG.md](CHANGELOG.md).

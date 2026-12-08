@@ -71,13 +71,13 @@ flowchart LR
         RlCore["rl_core: agents, training, challenges registry, export"]
     end
     subgraph Nav ["rl-navigation (packages/rl-navigation)"]
-        NavLib["rl_navigation.sim, estimation, mapping, slam, planning, autonomy (NumPy only)"]
+        NavLib["rl_navigation.sim, estimation, mapping, slam, planning, autonomy, video (NumPy only at import)"]
         NavGym["rl_navigation.gym_env (extra gym)"]
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
         HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration, motors and drive"]
-        HwVirtual["rl_hardware.virtual: the virtual robot (extra virtual)"]
+        HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
@@ -147,8 +147,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      re-exported by its `__init__`) that the package's `__init__` does not import;
      `recording`: snapshots of both filters on one seeded trial and the frames painted from them, another desk tool the
      package does not import; the `rl_navigation.localization_video` command, outside the package, writes them to an
-     MP4). It imports NumPy and `rl_navigation.sim` only, never `gym_env`, the framework's layer, Gymnasium or
-     `rl_core`, and no environment, wrapper or benchmark challenge calls it (the maintainer's decision, 2026-11-06).
+     MP4 through `rl_navigation.video`). It imports NumPy and `rl_navigation.sim` only, never `gym_env`,
+     the framework's layer, Gymnasium or `rl_core`, and no environment, wrapper or benchmark challenge calls it
+     (the maintainer's decision, 2026-11-06).
      Its seam to the map is the `RangeMap` protocol in `maps` (`min_range`, `max_range`, `noise_std`,
      `expected_ranges` from `(P, 3)` poses to `(P, N)` ranges, `inf` where a beam meets nothing, and `free`, which the
      EKF asks of a blind scan's estimate); the particle filter asks for `ParticleMap`, which casts no ray: a
@@ -267,8 +268,9 @@ tags are in [docs/releasing.md](docs/releasing.md).
      daemon thread under one lock with `halt()`. The watchdog is in the process, so a `SIGKILL` or a crash is left to
      the board's own failsafe. `hcsr04_device` imports NumPy and `rl_navigation.sim`; `hcsr04` and `drive` import `sim`
      (for `hc_sr04()`'s limits and `speed_of_sound`, and for `WheelOdometry`); `calibration` imports `hcsr04`, `sim` and
-     `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim` and
-     `rl_navigation.stats`, and nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
+     `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim`,
+     `rl_navigation.stats` and (for the virtual robot's recordings) `rl_navigation.video`, nothing else of it, and
+     nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
      `tests/test_import_footprint.py`). Nothing uses it yet.
 
      `virtual` is the virtual robot: those fakes and the drive on a generic two-wheeled base in MuJoCo (the `virtual`
@@ -295,6 +297,26 @@ tags are in [docs/releasing.md](docs/releasing.md).
          Driver -. "runs the world on" .-> Clock
          Led["Led.play"] -- "line writes" --> Chip
          Chip -- "lit or dark" --> Geom["led_* geom colour"]
+     ```
+
+     `cli` is `python -m rl_hardware.virtual`: one loop, `run`, reads key codes from a queue and sends the target to
+     the drive every frame. MuJoCo's viewer puts pressed keys on that queue, and `key_script.play_keys` schedules a key
+     script's events (`parse_key_script`; the packaged `demo.keys` for `--demo`) to put theirs on it at their virtual
+     times, so a scripted key takes the path of a pressed one (standard library only). With `--record`,
+     `recording.Recorder` renders a frame offscreen at each exact virtual time k/fps, reading only the robot (pose,
+     drive, LED) and the sonar lines `run` prints, and pushes it to `rl_navigation.video.VideoWriter`; it imports
+     MuJoCo inside its functions, and `gl_backend` picks `MUJOCO_GL` (EGL on Linux) before MuJoCo is imported:
+
+     ```mermaid
+     flowchart LR
+         Viewer["MuJoCo viewer: pressed keys"] --> Queue["key queue"]
+         Script["key_script.play_keys: scripted keys"] -- "clock.schedule, at their times" --> Queue
+         Queue --> Run["cli.run: target to DifferentialDrive"]
+         Run --> Robot["VirtualRobot and its VirtualClock"]
+         Run -- "sonar lines" --> Recorder["recording.Recorder"]
+         Robot -- "every 1/fps virtual s" --> Recorder
+         Script -- "caption" --> Recorder
+         Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
      ```
 
      **Moved out of `rl-navigation` (before any release; the
@@ -401,10 +423,11 @@ flowchart TD
         NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap (NumPy + sim + mapping)"]
         NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
+        NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats); virtual (NumPy + sim + mujoco, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]
@@ -466,6 +489,7 @@ flowchart TD
     NavCmp --> NavSim
     NavMap --> NavSim
     NavHw --> NavSim
+    NavHw --> NavVideo
     NavSlam --> NavEst
     NavSlam --> NavMap
     NavSlam --> NavSim

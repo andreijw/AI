@@ -194,6 +194,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.virtual.world",
         "rl_hardware.virtual.robot",
         "rl_hardware.virtual.cli",
+        "rl_hardware.virtual.key_script",
+        "rl_hardware.virtual.recording",
+        "rl_navigation.video",
         "rl_navigation.stats",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",
@@ -282,6 +285,8 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         "rl_hardware.virtual.world",
         "rl_hardware.virtual.robot",
         "rl_hardware.virtual.cli",
+        "rl_hardware.virtual.key_script",
+        "rl_hardware.virtual.recording",
     ],
 )
 def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):

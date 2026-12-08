@@ -44,9 +44,10 @@ matplotlib==3.11.2
 mccabe==0.7.0
 mdurl==0.1.2
 ml_dtypes==0.6.0
-# The virtual extra of rl-hardware (MuJoCo) and what it pulls in: glfw, mujoco-core, mujoco-studio,
-# mujoco-studio-wasm, pyopengl, websockets. setup.sh installs it; requirements-dev.txt (CI) does not, so
-# test_every_package_the_dev_install_pulls_in_is_locked cannot see a stale or missing pin among these.
+# The virtual extra of rl-hardware (MuJoCo, and imageio-ffmpeg, pinned above) and what MuJoCo pulls in:
+# glfw, mujoco-core, mujoco-studio, mujoco-studio-wasm, pyopengl, websockets. setup.sh installs it;
+# requirements-dev.txt (CI) does not, so test_every_package_the_dev_install_pulls_in_is_locked cannot see a
+# stale or missing pin among these.
 mujoco==4.1.0
 mujoco-core==4.1.0
 mujoco-studio==4.1.0

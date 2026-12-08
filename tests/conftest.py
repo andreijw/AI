@@ -1,8 +1,14 @@
 """Fixtures shared across test files."""
 
+import os
 import sys
 
 import pytest
+
+# MuJoCo chooses its GL backend when it is imported. On Linux the tests render offscreen through EGL,
+# which needs no display; MUJOCO_GL set by the caller (osmesa, glfw) is kept.
+if sys.platform.startswith("linux"):
+    os.environ.setdefault("MUJOCO_GL", "egl")
 
 import rl_core
 from rl_core.challenges import CHALLENGES, registry
@@ -24,13 +30,17 @@ def pytest_configure(config):
     registry.challenge_entry_points = first_party_entry_points(registry.challenge_entry_points)
 
 
+NATIVE_THREADS = {"clear_sdl", "mujoco_gl"}  # fixtures of tests that may start a native thread
+
+
 def pytest_collection_modifyitems(items):
     """Run the tests that start a thread for the rest of the process after all the others: those
-    that render through pygame (they use ``clear_sdl``; SDL starts a native thread), then those that
-    need onnxruntime (importing it starts one). A test that forks afterwards (an async vector
-    environment) could deadlock in the child (Python warns "This process ... is multi-threaded, use
-    of fork() may lead to deadlocks")."""
-    items.sort(key=lambda item: (uses_onnx(item), "clear_sdl" in item.fixturenames))  # stable sort
+    that render through pygame (they use ``clear_sdl``; SDL starts a native thread) or open a MuJoCo
+    GL context (``mujoco_gl``; a GL driver may start one), then those that need onnxruntime
+    (importing it starts one). A test that forks afterwards (an async vector environment) could
+    deadlock in the child (Python warns "This process ... is multi-threaded, use of fork() may lead
+    to deadlocks")."""
+    items.sort(key=lambda item: (uses_onnx(item), bool(NATIVE_THREADS & set(item.fixturenames))))
 
 
 @pytest.fixture(autouse=True)
@@ -76,3 +86,17 @@ def clear_sdl(monkeypatch):
     """Unset the SDL drivers so a test sees what the script's headless rendering sets."""
     monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
     monkeypatch.delenv("SDL_AUDIODRIVER", raising=False)
+
+
+@pytest.fixture
+def mujoco_gl():
+    """Skip unless MuJoCo can open an offscreen GL context here (the virtual extra installed, and an
+    EGL, OSMesa or display GL driver that works)."""
+    try:
+        import mujoco
+
+        context = mujoco.GLContext(16, 16)
+        context.make_current()
+        context.free()
+    except Exception as error:  # ImportError, mujoco.FatalError, or the GL binding's own errors
+        pytest.skip(f"no offscreen MuJoCo rendering here: {error}")

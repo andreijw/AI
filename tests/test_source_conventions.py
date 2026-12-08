@@ -293,6 +293,26 @@ def test_nothing_imports_the_pin_listing_tool():
     assert offenders == [], offenders
 
 
+# What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never
+# the estimators, planners or their command-line tools (ARCHITECTURE.md).
+NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
+
+
+def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_navigation():
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in sorted(HARDWARE_SRC.rglob("*.py"))
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.split(".")[0] == "rl_navigation"
+        and not any(
+            module == name or module.startswith(f"{name}.") for name in NAVIGATION_FOR_HARDWARE
+        )
+    ]
+    assert offenders == [], (
+        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only: {offenders}"
+    )
+
+
 def test_the_library_below_hardware_does_not_import_it():
     """The simulator, estimation, mapping, SLAM and planning run without any device code; rl-hardware
     builds on rl-navigation, never the reverse."""

@@ -1,0 +1,118 @@
+"""The virtual robot's keys, and key scripts: keys at set virtual times, as if pressed.
+
+A key script has one event per line, ``<seconds> <key>[*<count>] ... [# caption]``::
+
+    # Blank lines and lines starting with # are skipped.
+    0.5  forward*4         # Up x4: forward at 0.2 m/s
+    3    blink
+    4.5  left*3            # curve to the left
+
+The keys are the names in :data:`KEYS`. Events at the same time apply in the order written; a time
+earlier than the line before is refused. :func:`play_keys` puts each event's keys on the queue the
+viewer's keyboard feeds, so a scripted key takes the path of a pressed one. Standard library only.
+"""
+
+from __future__ import annotations
+
+import math
+import queue
+from collections.abc import Callable
+from dataclasses import dataclass
+from importlib import resources
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from rl_hardware.virtual.robot import VirtualRobot
+
+# GLFW key codes, as the viewer's key callback receives them.
+KEYS = {
+    "forward": 265,  # Up
+    "back": 264,  # Down
+    "left": 263,  # Left
+    "right": 262,  # Right
+    "halt": 257,  # Enter
+    "resume": 268,  # Home
+    "blink": 269,  # End
+}
+
+DEMO_SEED = 3  # the room demo.keys was written for
+DEMO_SECONDS = 19.5
+
+
+@dataclass(frozen=True)
+class KeyEvent:
+    """Keys pressed at ``time_ns`` after the script starts, in order, with a caption to show."""
+
+    time_ns: int
+    keys: tuple[str, ...]
+    caption: str
+
+
+def _keys(token: str, line: int) -> list[str]:
+    name, star, count = token.partition("*")
+    if name not in KEYS:
+        raise ValueError(f"line {line}: unknown key {name!r} (keys: {', '.join(KEYS)}).")
+    if not star:
+        return [name]
+    if not count.isdigit() or int(count) < 1:
+        raise ValueError(f"line {line}: bad count in {token!r} (a whole number from 1).")
+    return [name] * int(count)
+
+
+def parse_key_script(text: str) -> list[KeyEvent]:
+    """The events of a key script; an event's caption is its comment, or its keys as written.
+
+    Raises:
+        ValueError: A malformed line, named by its number from 1.
+    """
+    events: list[KeyEvent] = []
+    for line, raw in enumerate(text.splitlines(), start=1):
+        body, _, comment = raw.partition("#")
+        tokens = body.split()
+        if not tokens:
+            continue
+        try:
+            seconds = float(tokens[0])
+        except ValueError:
+            seconds = math.nan
+        if not math.isfinite(seconds):
+            raise ValueError(f"line {line}: not a time: {tokens[0]!r}.")
+        if seconds < 0:
+            raise ValueError(f"line {line}: negative time, {tokens[0]} s.")
+        if len(tokens) == 1:
+            raise ValueError(f"line {line}: no key after the time.")
+        time_ns = round(seconds * 1e9)
+        if events and time_ns < events[-1].time_ns:
+            raise ValueError(
+                f"line {line}: {tokens[0]} s is earlier than the line before "
+                f"({events[-1].time_ns / 1e9:g} s)."
+            )
+        keys = [key for token in tokens[1:] for key in _keys(token, line)]
+        caption = comment.strip() or " ".join(tokens[1:])
+        events.append(KeyEvent(time_ns, tuple(keys), caption))
+    return events
+
+
+def play_keys(
+    robot: VirtualRobot,
+    events: list[KeyEvent],
+    keys: queue.SimpleQueue[int],
+    on_caption: Callable[[str], None] | None = None,
+) -> None:
+    """Put each event's keys on ``keys`` at its time from now on the robot's clock, and pass its
+    caption to ``on_caption``. The keys are read on the drive loop's next pass, as pressed ones are."""
+    start = robot.clock.now_ns()
+    for event in events:
+
+        def press(event: KeyEvent = event) -> None:
+            for key in event.keys:
+                keys.put(KEYS[key])
+            if on_caption is not None:
+                on_caption(event.caption)
+
+        robot.clock.schedule(start + event.time_ns, press)
+
+
+def demo_script() -> str:
+    """The packaged ``demo.keys``: every key once or more, written for seed :data:`DEMO_SEED`."""
+    return resources.files("rl_hardware.virtual").joinpath("demo.keys").read_text(encoding="utf-8")
