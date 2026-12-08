@@ -19,7 +19,6 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
@@ -39,6 +38,7 @@ from rl_hardware.virtual.world import (
     robot_geometry,
     timestep_ns,
 )
+from rl_hardware.wheel_model import MotorModel
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL, TransducerModel
@@ -56,40 +56,6 @@ DEFAULT_PARAMS = DriveParams(
     period_ns=20_000_000,
     odometry=WheelOdometry(wheel_base=0.2),
 )
-
-
-@dataclass(frozen=True)
-class MotorModel:
-    """The motors' truth: the wheel speed a duty gives, which may differ from what
-    :class:`~rl_hardware.drive.DriveParams` believes (a calibration error to emulate).
-
-    Args:
-        max_wheel_speed: Wheel rim speed at full duty in m/s (> 0, finite).
-        dead_zone: Duty size below which the wheel does not turn, in ``[0, 1)``.
-
-    Raises:
-        ValueError: A speed that is not positive and finite, or a dead zone outside ``[0, 1)``.
-    """
-
-    max_wheel_speed: float
-    dead_zone: float = 0.0
-
-    def __post_init__(self) -> None:
-        if not (math.isfinite(self.max_wheel_speed) and self.max_wheel_speed > 0.0):
-            raise ValueError(
-                f"MotorModel max_wheel_speed must be positive and finite, got {self.max_wheel_speed}."
-            )
-        if not 0.0 <= self.dead_zone < 1.0:
-            raise ValueError(f"MotorModel dead_zone must be in [0, 1), got {self.dead_zone}.")
-
-    def speed(self, duty: float) -> float:
-        """The wheel rim speed in m/s for ``duty`` in [-1, 1]: 0 inside the dead zone, then linear
-        up to ``max_wheel_speed`` at full duty."""
-        size = min(abs(duty), 1.0)
-        if size <= self.dead_zone:
-            return 0.0
-        rim = (size - self.dead_zone) / (1.0 - self.dead_zone) * self.max_wheel_speed
-        return math.copysign(rim, duty)
 
 
 class VirtualRobot:

@@ -26,6 +26,7 @@ Standard library only, and nothing of ``rl_navigation``, as :mod:`~rl_hardware.g
 
 import heapq
 import itertools
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -115,6 +116,49 @@ class VirtualClock:
                 return True
         self._now = max(self._now, deadline_ns)
         return False
+
+
+class PacedClock(VirtualClock):
+    """A :class:`VirtualClock` that keeps pace with the wall clock, for a simulation a person watches:
+    before virtual time reaches a moment (an action's time, or the end of a sleep) it sleeps until
+    the wall clock, since it was made, has caught up with that much virtual time. It never sleeps to
+    catch up a wall clock that is ahead, and it is anchored to its start, so slow work between
+    sleeps does not add up to drift (the rule of the virtual robot's viewer,
+    ``rl_hardware.virtual.cli.paced``). Ctrl-C during its sleep raises as on the robot.
+
+    Args:
+        start_ns: The virtual time it starts at.
+        monotonic: The wall clock in seconds (a test gives a fake one).
+        sleep: How to wait wall-clock seconds.
+    """
+
+    def __init__(
+        self,
+        start_ns: int = 0,
+        *,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        super().__init__(start_ns)
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self._wall_start = monotonic()
+        self._virtual_start = start_ns
+
+    def _pace(self, time_ns: int) -> None:
+        ahead = (time_ns - self._virtual_start) / 1e9 - (self._monotonic() - self._wall_start)
+        if ahead > 0:
+            self._sleep(ahead)
+
+    def run_until(self, deadline_ns: int, stop: Callable[[], bool] | None = None) -> bool:
+        """As :meth:`VirtualClock.run_until`, each action and the deadline met in wall-clock time."""
+        while self._actions and self._actions[0][0] <= deadline_ns:
+            due = self._actions[0][0]
+            self._pace(due)
+            if super().run_until(due, stop):
+                return True
+        self._pace(deadline_ns)
+        return super().run_until(deadline_ns, stop)
 
 
 @dataclass(frozen=True)

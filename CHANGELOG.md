@@ -16,6 +16,27 @@ Acrobot-v1) and
 
 ### Added
 
+- **Motor driving: rehearsing the calibration on a simulated plate** (`feature/motorplate-simulate`). Every
+  `motorplate_cli` command takes `--simulate`: the real driver runs on `rl_hardware.motorplate_sim.SimulatedPlate`
+  (the plate simulated at its pins, with two simulated wheels on channels 2 and 3), touching no pin or SPI device, so
+  `MOT-1` and `MOT-2` can be rehearsed on any machine (`TESTING.md` `MOT-0`). It prints `SIMULATED` first, runs in real
+  time (`rl_hardware.fake_gpio.PacedClock`) unless `--fast`, prints after each `spin` the count a person would make
+  (a quarter turn, give or take, from a printed `--seed`), and presses Ctrl-C itself in `spin --breakaway`.
+  `drive_calibration --compare-simulated` puts each fitted dead zone and top speed beside the truth.
+  - `rl_hardware.wheel_model`: `MotorModel` (moved from the virtual robot, still importable there) and `WheelTruth`,
+    a wheel per sign of duty with its inversion and breakaway (static friction, with hysteresis).
+  - `rl_hardware.drive_config.drive_settings` is now the one rule from per-wheel values to the `[drive]` lines, used
+    by the fit and the truth alike.
+  - **Corrected**: the wheels may be on any two channels. PR 3b-1 refused wheels on different pairs, reading the
+    pi-plates library's `(speed * 5) >> 3` on M1 and M2 as five eighths of the power; the library takes 0 to 100 %
+    on every motor, so it is that pair's full power on a coarser PWM. M3 and M4 are recommended; `MOT-2` checks it.
+  - A teaching page, [Motors](docs/learn/navigation/motors.md), with two figures drawn from the simulation by
+    `scripts/motor_figures.py` (`make_doc_media.py`'s new `motor` recipe; the figures' shared look moved to
+    `scripts/figure_style.py`, the sonar images unchanged byte for byte).
+  - 23 tests in three new files and more in the tool, calibration, settings, clock and media tests; a whole `MOT-2`
+    rehearsed through the tool finds each dead zone within its interval and each top speed within 5 %; 27
+    mutations, all caught. Not yet run by the maintainer.
+
 - **Motor driving, PR 3b-1: spinning the lifted wheels and fitting the drive** (`feature/motorplate-spin`).
   `python -m rl_hardware.motorplate_cli spin` runs one motor at a duty for a set time while you count wheel
   revolutions (`--yes-wheels-lifted` is required; it ramps up, settles, then says when to start and stop counting), or
@@ -26,7 +47,7 @@ Acrobot-v1) and
   - `DriveParams` takes a dead zone per wheel (`left_dead_zone`, `right_dead_zone`; unset means `dead_zone`).
   - `rl_hardware.drive_config` reads a robot's drive settings from a TOML file (`[drive]`, `[odometry]`,
     `[motorplate]`) and refuses an unknown key, a wrong type or range, a watchdog no longer than the period, and
-    left and right channels that are the same or not one pair.
+    left and right channels that are the same.
   - The straight-line fit and its intervals moved from the sonar calibration to `rl_hardware.line_fit`, shared by
     both. The tools' argument checks moved to `rl_hardware.cli_args`.
   - 55 tests in four new files and 35 more in the drive, tool and convention tests; 34 mutations, all caught. Not

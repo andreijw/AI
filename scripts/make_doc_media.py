@@ -12,6 +12,8 @@ command's output) says in ``made_by`` how it was made, and is left alone. A reci
 - ``sonar``: one of the HC-SR04 figures drawn by ``scripts/sonar_figures.py`` (``figure``: ``cone``,
   ``sweep``, ``echoes``, ``timing`` or ``calibration``), with matplotlib, quantized to 64 colours. Only
   ``calibration`` uses the ``seed``.
+- ``motor``: one of the motor figures drawn by ``scripts/motor_figures.py`` (``figure``: ``model`` or
+  ``calibration``), with matplotlib, quantized to 64 colours. Only ``calibration`` uses the ``seed``.
 
 A still or clip builds the environment and agent from ``config`` as ``record.py`` does (with the
 recipe's ``environment`` settings over the config's, and the agent loaded from ``checkpoint`` when
@@ -22,7 +24,7 @@ and only within the manifest's budget. Each entry made gets ``made_by`` (the com
 it) and ``made_with``: the config's SHA-256, the checkpoint's, the commit, the platform and the
 versions of Python, NumPy, Gymnasium, Pillow and pygame-ce.
 
-Run from the repository's own environment (``.venv/bin/python``; Box2D items need ``./setup.sh``, sonar
+Run from the repository's own environment (``.venv/bin/python``; Box2D items need ``./setup.sh``, sonar and motor
 items rl-core's ``plot`` extra, which ``requirements-dev.txt`` installs):
 
     python scripts/make_doc_media.py --all
@@ -62,7 +64,7 @@ from train import (  # noqa: E402
 
 IMAGES_DIR = Path("docs/images")
 MANIFEST = Path("scripts/doc_media.json")
-SUFFIX = {"still": ".png", "mapping": ".png", "sonar": ".png", "clip": ".gif"}
+SUFFIX = {"still": ".png", "mapping": ".png", "sonar": ".png", "motor": ".png", "clip": ".gif"}
 BUDGET_KEY = {".png": "png_kib", ".gif": "gif_kib"}
 CLIP_WIDTH = 300
 CLIP_FPS = (15, 25)
@@ -71,8 +73,12 @@ CLIP_SECONDS = 10
 PALETTE_SAMPLES = 16  # frames a clip's one palette is fitted to
 MAP_GAP = 8  # px of white between the two maps
 SENSORS = ("lidar", "hc_sr04")
-SONAR_FIGURES = Path(__file__).resolve().parent / "sonar_figures.py"
-SONAR_COLOURS = 64
+# The kinds drawn with matplotlib by a figure script, and the script that draws each.
+FIGURE_SCRIPTS = {
+    "sonar": Path(__file__).resolve().parent / "sonar_figures.py",
+    "motor": Path(__file__).resolve().parent / "motor_figures.py",
+}
+FIGURE_COLOURS = 64
 PLOT_EXTRA = 'rl-core[plot] (pip install -e "./packages/rl-core[plot]")'
 # What the tree check leaves out: the script's outputs, its own code (``script_sha256`` records it)
 # and the tests and Markdown, which no image is made from. Anything else changed since the commit
@@ -82,6 +88,7 @@ NOT_INPUTS = (
     f":!{MANIFEST.as_posix()}",
     ":!scripts/make_doc_media.py",
     ":!scripts/sonar_figures.py",  # only sonar items are drawn by it, and they record its hash
+    ":!scripts/motor_figures.py",  # only motor items, likewise
     ":!tests",
     ":!*.md",
 )
@@ -139,8 +146,8 @@ def check_recipe(path: str, recipe: Mapping[str, Any]) -> None:
         _int_in(recipe, "steps", 1, float("inf"), path)
         _int_in(recipe, "scale", 1, 16, path)
         return
-    if kind == "sonar":
-        figures = _sonar_figures().FIGURES
+    if kind in FIGURE_SCRIPTS:
+        figures = _figure_script(kind).FIGURES
         if recipe.get("figure") not in figures:
             raise MediaError(f"{path}: 'figure' must be one of {figures}")
         return
@@ -317,26 +324,30 @@ def _mapping(recipe: Mapping[str, Any]) -> bytes:
 
 
 @functools.cache
-def _sonar_figures() -> Any:
-    """``scripts/sonar_figures.py``, loaded by path once, and only when a sonar item is checked or made."""
-    spec = importlib.util.spec_from_file_location("sonar_figures", SONAR_FIGURES)
+def _figure_script(kind: str) -> Any:
+    """The figure script that draws ``kind``, loaded by path once, and only when such an item is
+    checked or made."""
+    spec = importlib.util.spec_from_file_location(f"{kind}_figures", FIGURE_SCRIPTS[kind])
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def _sonar(path: str, recipe: Mapping[str, Any]) -> bytes:
+def _figure(path: str, recipe: Mapping[str, Any]) -> bytes:
+    kind = recipe["kind"]
     try:
         import matplotlib  # noqa: F401
     except ImportError as error:
         raise MediaError(
-            f"{path}: a sonar figure is drawn with matplotlib: install {PLOT_EXTRA}"
+            f"{path}: a {kind} figure is drawn with matplotlib: install {PLOT_EXTRA}"
         ) from error
-    image = _sonar_figures().render(recipe["figure"], recipe["seed"])
+    image = _figure_script(kind).render(recipe["figure"], recipe["seed"])
     # Maximum coverage, not benchmark.py's median cut: median cut drops a colour few pixels carry, such
     # as one orange marker among blue ones.
-    palette = image.convert("RGB").quantize(colors=SONAR_COLOURS, method=Image.Quantize.MAXCOVERAGE)
+    palette = image.convert("RGB").quantize(
+        colors=FIGURE_COLOURS, method=Image.Quantize.MAXCOVERAGE
+    )
     return _png(palette)
 
 
@@ -370,9 +381,9 @@ def made_with(root: Path, recipe: Mapping[str, Any]) -> dict[str, Any]:
     if "config" in recipe:
         made["config"] = recipe["config"]
         made["config_sha256"] = file_sha256(str(root / recipe["config"]))
-    if recipe.get("kind") == "sonar":
+    if recipe.get("kind") in FIGURE_SCRIPTS:
         made["matplotlib"] = _version("matplotlib")
-        made["figures_sha256"] = file_sha256(str(SONAR_FIGURES))
+        made["figures_sha256"] = file_sha256(str(FIGURE_SCRIPTS[recipe["kind"]]))
     if recipe.get("checkpoint") is not None:
         made["checkpoint_sha256"] = file_sha256(str(root / recipe["checkpoint"]))
         made["release_asset"] = recipe["release_asset"]
@@ -399,8 +410,8 @@ def render_item(root: Path, path: str, recipe: Mapping[str, Any]) -> tuple[bytes
     extra: dict[str, Any] = {}
     if recipe["kind"] == "mapping":
         data = _mapping(recipe)
-    elif recipe["kind"] == "sonar":
-        data = _sonar(path, recipe)
+    elif recipe["kind"] in FIGURE_SCRIPTS:
+        data = _figure(path, recipe)
     elif recipe["kind"] == "still":
         data, extra = _still(root, path, recipe)
     else:

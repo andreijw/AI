@@ -65,9 +65,25 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_hardware.drive_config` (`load_drive_config`, `parse_drive_config`, `DriveConfig`): the robot's drive settings
   from a TOML file kept outside the repository, `[drive]` (`max_wheel_speed`, `max_accel`, `watchdog_ms`,
   `period_ms`; optional dead zones, inversions and gains), `[odometry]` (`wheel_base`, optional `noise_per_metre`)
-  and `[motorplate]` (`left_channel`, `right_channel`, optional `address`). Both wheels must be on one pair of the
-  plate's outputs (channels 0 and 1, or 2 and 3), a watchdog must be longer than the period, and a missing, unknown
-  or wrongly typed key is refused by name.
+  and `[motorplate]` (`left_channel`, `right_channel`, optional `address`). The wheels may be on any two different
+  channels (the library's five eighths on motors 1 and 2 is their full power on a coarser PWM, not a lower top
+  speed), a watchdog must be longer than the period, and a missing, unknown or wrongly typed key is refused by name.
+  `wheel_settings`, `drive_settings` and `DriveSettings` (`.toml()`) are the one rule from each wheel's dead zone, top
+  speed and inversion to the `[drive]` lines, which `drive_calibration` uses.
+- `--simulate` on `python -m rl_hardware.motorplate_cli probe|stop|spin`: the real driver on
+  `rl_hardware.motorplate_sim.SimulatedPlate` (a fake chip and SPI device, the simulated plate and simulated wheels,
+  `DEFAULT_WHEELS`) instead of the header, touching no pin, SPI device or board check; the first line printed says
+  SIMULATED. Real time by default (`rl_hardware.fake_gpio.PacedClock`, a `VirtualClock` held to the wall clock without
+  drift), `--fast` without waiting. A simulated `spin` prints a person's count (nearest quarter turn, Gaussian error
+  of 0.15 revolutions, `--seed N`), and `spin --breakaway` presses Ctrl-C itself 0.2 s after the wheel starts.
+  `--fast` and `--seed` without `--simulate` are refused.
+- `python -m rl_hardware.drive_calibration ... --compare-simulated`: after the report, each fitted dead zone and top
+  speed beside the simulated truth (within its interval or not), the inversions, and the `[drive]` lines a perfect
+  fit would give; only with `--wheel-diameter 0.065`, the simulated wheels'.
+- `rl_hardware.wheel_model`: `MotorModel` (moved from `rl_hardware.virtual.robot`; still importable as
+  `rl_hardware.virtual.MotorModel`) and `WheelTruth(positive, negative, inverted, breakaway_margin)`, a whole wheel
+  with a breakaway above its dead zone and hysteresis once turning (`speed(duty, *, turning)`). Standard library
+  only.
 - `rl_hardware.line_fit` (`fit_line`, `LineFit` with `at` and `root`, the delta method's interval for the zero
   crossing, `Interval`, `sd_interval`, `varies`): the least-squares line with t intervals, taken out of
   `rl_hardware.calibration`, which now uses it. `rl_hardware.cli_args` (`bounded`, `POSITIVE`): the tools' argparse

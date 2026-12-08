@@ -9,18 +9,20 @@ The file has one section per owner (all three are required for now)::
     [motorplate]     # left_channel, right_channel (required), address (optional, 0)
 
 Times are in milliseconds and become whole nanoseconds; a watchdog no longer than the period is
-refused (it would stop the motors every tick). The two wheels must be on one pair of the plate's
-outputs, channels 0 and 1 or 2 and 3: the board sends five eighths of the duty on the first pair, so
-wheels on different pairs answer the same duty differently. A missing, unknown or wrongly typed key
+refused (it would stop the motors every tick). The wheels may be on any two different channels. A
+missing, unknown or wrongly typed key
 is refused by name, and the values are then checked by :class:`~rl_hardware.drive.DriveParams` and
 :class:`~rl_navigation.sim.odometry.WheelOdometry`. ``python -m rl_hardware.drive_calibration``
-prints the ``[drive]`` lines it fits; it never edits the file.
+prints the ``[drive]`` lines it fits, with :func:`drive_settings`, the rule that turns each wheel's
+dead zone and top speed into them (shared with the simulated wheels' truth,
+:mod:`rl_hardware.motorplate_sim`); it never edits the file.
 
 Standard library (``tomllib``) and :mod:`rl_hardware.drive`.
 """
 
 import math
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -117,12 +119,6 @@ def _plate(values: dict[str, Any]) -> tuple[int, int, int]:
     left, right = settings["left_channel"], settings["right_channel"]
     if left == right:
         raise ValueError(f"[motorplate] left and right are on the same channel, {left}.")
-    if left // 2 != right // 2:
-        raise ValueError(
-            f"[motorplate] the wheels must be on one pair of outputs (channels 0 and 1, or 2 and 3), "
-            f"not {left} and {right}: the plate scales the first pair's duty by 5/8, so a wheel there "
-            "would top out at 5/8 of the other's speed and cap the drive."
-        )
     return settings["address"], left, right
 
 
@@ -179,3 +175,57 @@ def load_drive_config(path: str | Path) -> DriveConfig:
         return parse_drive_config(path.read_text(encoding="utf-8"))
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
+
+
+class WheelSettings(NamedTuple):
+    """What the drive needs of one wheel: the duty below which it does not turn, its speed at full
+    duty in m/s, and whether a positive duty turns it backward."""
+
+    dead_zone: float
+    max_speed: float
+    inverted: bool
+
+
+def wheel_settings(directions: Iterable[tuple[float, float]], *, inverted: bool) -> WheelSettings:
+    """One wheel's settings from its ``(dead zone, top speed)`` for each sign of duty: the cautious
+    one of each, the larger dead zone (at least 0) and the smaller top speed, so neither direction is
+    asked for more than it gives."""
+    zones, tops = zip(*directions, strict=True)
+    return WheelSettings(max(0.0, *zones), min(tops), inverted)
+
+
+class DriveSettings(NamedTuple):
+    """The ``[drive]`` keys two wheels give: ``(left, right)`` pairs."""
+
+    max_wheel_speed: float
+    dead_zones: tuple[float, float]
+    gains: tuple[float, float]
+    inverted: tuple[bool, bool]
+
+    def toml(self) -> str:
+        """The keys as TOML lines for the robot's settings file."""
+        (left_zone, right_zone), (left_gain, right_gain) = self.dead_zones, self.gains
+        left_inverted, right_inverted = self.inverted
+        return "\n".join(
+            [
+                f"max_wheel_speed = {self.max_wheel_speed:.6g}",
+                f"left_dead_zone = {left_zone:.6g}",
+                f"right_dead_zone = {right_zone:.6g}",
+                f"left_inverted = {str(left_inverted).lower()}",
+                f"right_inverted = {str(right_inverted).lower()}",
+                f"left_gain = {left_gain:.6g}",
+                f"right_gain = {right_gain:.6g}",
+            ]
+        )
+
+
+def drive_settings(left: WheelSettings, right: WheelSettings) -> DriveSettings:
+    """The drive's settings for two wheels: the slower one's top speed is the drive's, and the faster
+    one is trimmed down to it by its gain."""
+    top = min(left.max_speed, right.max_speed)
+    return DriveSettings(
+        max_wheel_speed=top,
+        dead_zones=(left.dead_zone, right.dead_zone),
+        gains=(top / left.max_speed, top / right.max_speed),
+        inverted=(left.inverted, right.inverted),
+    )

@@ -1,6 +1,8 @@
 """rl_hardware.motorplate_cli: `probe` and `stop` on a simulated Orin Nano with a simulated MOTORplate."""
 
 import itertools
+import math
+import re
 
 import pytest
 
@@ -8,6 +10,7 @@ from rl_hardware import motorplate_cli
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_spi import FakeSpiDevice
 from rl_hardware.motorplate_device import MotorPlateDevice
+from rl_hardware.motorplate_sim import DEFAULT_DIAMETER_M, DEFAULT_WHEELS
 from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
 from rl_hardware.spi import SpiError
 from tests import gpiod_stub
@@ -297,3 +300,192 @@ def test_the_tool_loads_no_numpy_so_stop_starts_at_once():
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
     )
     assert result.stdout.strip() == "False", result.stderr
+
+
+# --- --simulate: the same commands on a simulated plate with wheels (TESTING.md MOT-0) ------------
+
+
+@pytest.fixture
+def desk(tmp_path):
+    """A machine with no header at all: --simulate must never look for one."""
+
+    def no_spi(bus, cs):
+        raise AssertionError("--simulate opened an SPI device")
+
+    return {
+        "dev_dir": str(tmp_path),  # no gpiochip in it
+        "compatible_path": tmp_path / "missing",  # not an Orin Nano
+        "clock": VirtualClock(),
+        "open_spi": no_spi,
+    }
+
+
+def simulate(desk, capsys, *argv):
+    code = motorplate_cli.main([*argv, "--simulate"], **desk)
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+@pytest.mark.parametrize("command", ["probe", "stop"])
+def test_probe_and_stop_run_on_the_simulated_plate_and_say_so(desk, capsys, command):
+    code, out, _ = simulate(desk, capsys, command)
+    assert code == 0
+    assert out.startswith("SIMULATED")
+    assert "simulated plate" in out
+
+
+def test_a_simulated_spin_prints_the_count_a_person_would_make(desk, capsys):
+    code, out, _ = simulate(
+        desk,
+        capsys,
+        "spin",
+        "--channel",
+        "2",
+        "--duty",
+        "0.8",
+        "--seconds",
+        "10",
+        "--yes-wheels-lifted",
+        "--seed",
+        "3",
+    )
+    assert code == 0
+    (left,) = [w for w in DEFAULT_WHEELS if w.channel == 2]
+    speed, _ = left.truth.speed(0.8, turning=True)
+    expected = speed * 10 / (math.pi * DEFAULT_DIAMETER_M)
+    count = float(re.search(r"Simulated count: (-?[\d.]+) revolutions", out).group(1))
+    assert count == pytest.approx(expected, abs=1.0)
+    assert out.index("count from now") < out.index("Now stop counting") < out.index("Simulated")
+    assert "seed 3" in out
+
+
+def test_the_inverted_simulated_wheel_counts_negative_for_a_positive_duty(desk, capsys):
+    _, out, _ = simulate(
+        desk,
+        capsys,
+        "spin",
+        "--channel",
+        "3",
+        "--duty",
+        "0.8",
+        "--seconds",
+        "5",
+        "--yes-wheels-lifted",
+    )
+    assert re.search(r"Simulated count: -[\d.]+ revolutions", out)
+
+
+def test_a_simulated_breakaway_stops_itself_a_reaction_after_the_wheel_starts(desk, capsys):
+    code, out, _ = simulate(
+        desk,
+        capsys,
+        "spin",
+        "--channel",
+        "2",
+        "--duty",
+        "0.6",
+        "--breakaway",
+        "--step",
+        "0.01",
+        "--hold",
+        "0.5",
+        "--yes-wheels-lifted",
+    )
+    assert code == 0
+    (left,) = [w for w in DEFAULT_WHEELS if w.channel == 2]
+    starts = left.truth.positive.dead_zone + left.truth.breakaway_margin
+    duty = float(re.search(r"breakaway at duty (-?[\d.]+)", out).group(1))
+    assert starts - 1e-9 <= duty <= starts + 0.01 + 1e-9  # the step it started on (0.2 s < 0.5 s)
+
+
+def test_a_simulated_breakaway_on_the_last_step_ends_normally_with_the_motors_stopped(desk, capsys):
+    (left,) = [w for w in DEFAULT_WHEELS if w.channel == 2]
+    starts = round(left.truth.positive.dead_zone + left.truth.breakaway_margin, 2)
+    code, out, err = simulate(
+        desk,
+        capsys,
+        "spin",
+        "--channel",
+        "2",
+        "--duty",
+        f"{starts}",
+        "--breakaway",
+        "--step",
+        "0.01",
+        "--hold",
+        "0.1",
+        "--yes-wheels-lifted",
+    )
+    assert code == 0, err
+    assert f"did not start up to duty {starts:g}" in out  # the window closed before the press
+
+
+def test_a_simulated_spin_on_a_channel_with_no_wheel_says_so(desk, capsys):
+    code, out, _ = simulate(
+        desk,
+        capsys,
+        "spin",
+        "--channel",
+        "0",
+        "--duty",
+        "0.5",
+        "--seconds",
+        "1",
+        "--yes-wheels-lifted",
+    )
+    assert code == 0
+    assert "no simulated wheel on channel 0" in out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["probe", "--fast"],  # --fast without --simulate
+        [
+            "spin",
+            "--channel",
+            "2",
+            "--duty",
+            "0.5",
+            "--seconds",
+            "1",
+            "--yes-wheels-lifted",
+            "--seed",
+            "1",
+        ],  # --seed without --simulate
+        ["probe", "--seed", "1", "--simulate"],  # --seed is the spin's only
+        [
+            "spin",
+            "--channel",
+            "2",
+            "--duty",
+            "0.3",
+            "--breakaway",
+            "--yes-wheels-lifted",
+            "--simulate",
+            "--seed",
+            "1",
+        ],  # a breakaway counts nothing
+    ],
+)
+def test_the_simulation_s_options_are_refused_where_they_mean_nothing(desk, argv):
+    with pytest.raises(SystemExit) as raised:
+        motorplate_cli.main(argv, **desk)
+    assert raised.value.code == 2
+
+
+@pytest.mark.parametrize(("fast", "paced"), [(True, False), (False, True)])
+def test_the_simulation_keeps_pace_with_the_wall_clock_unless_fast(
+    desk, capsys, monkeypatch, fast, paced
+):
+    made = []
+
+    class Spy(VirtualClock):  # a paced clock that does not wait, so the test does not
+        def __init__(self):
+            super().__init__()
+            made.append(self)
+
+    monkeypatch.setattr(motorplate_cli, "PacedClock", Spy)
+    argv = ["probe", "--simulate", *(["--fast"] if fast else [])]
+    assert motorplate_cli.main(argv, **{**desk, "clock": None}) == 0
+    assert bool(made) == paced

@@ -235,8 +235,10 @@ tags are in [docs/releasing.md](docs/releasing.md).
      protocols a driver is written against (`Clock`, `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`;
      `GpioError`, `LineBusyError`) with one clock domain, lines held from request until `release()` or the chip's
      `close()`, and `read_edges(timeout_ns)` returning a batch, which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test
-     double: `VirtualClock` (virtual nanoseconds, no sleeping), `FakeChip` (records writes, bounded per-line edge queues
-     with an overflow flag and sequence gaps) and `TimestampModel` (exact, kernel or userspace jitter; placeholders).
+     double: `VirtualClock` (virtual nanoseconds, no sleeping), `PacedClock` (a `VirtualClock` held to the wall clock,
+     anchored to its start so it does not drift, for a simulation a person watches), `FakeChip` (records writes,
+     bounded per-line edge queues with an overflow flag and sequence gaps) and `TimestampModel` (exact, kernel or
+     userspace jitter; placeholders).
      `hcsr04_device` simulates the module at its pins (`HcSr04Device`, echo from `ScriptedEcho` or from `EchoScene`,
      which calls `sim.echoes.ping`). `range_finder` is the interface a range sensor's users depend on: the `RangeFinder`
      protocol (`min_range`, `max_range`, `measure() -> Reading`, `close()`, a context manager), `Reading`, `Status` and
@@ -274,9 +276,15 @@ tags are in [docs/releasing.md](docs/releasing.md).
      tool, imported by nothing: it fits spins of each lifted wheel (`motorplate_cli spin`) for each wheel's dead zone,
      top speed and direction, and prints the `[drive]` lines without editing a file. `drive_config` reads the robot's
      drive settings, a TOML file kept outside the repository (`[drive]`, `[odometry]`, `[motorplate]`), into
-     `DriveParams` and the plate's address and channels (`load_drive_config`, `parse_drive_config`, `DriveConfig`); it
-     imports `drive` and `sim`. `cli_args` holds the argparse types the tools share (`bounded`, `POSITIVE`), standard
-     library only. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim`, `rl_navigation.stats` and
+     `DriveParams` and the plate's address and channels (`load_drive_config`, `parse_drive_config`, `DriveConfig`), and
+     holds the one rule that turns each wheel's dead zone and top speed into the `[drive]` lines (`wheel_settings`,
+     `drive_settings`, `DriveSettings.toml`), which `drive_calibration` uses for a fit and for the simulated truth; it
+     imports `drive` and `sim`. `wheel_model` is a wheel's speed for a duty, standard library only: `MotorModel` (one
+     direction: a dead zone, then a line up to full speed) and `WheelTruth` (a model for each sign of duty, inversion,
+     and a breakaway margin above the dead zone that holds a wheel at rest, with hysteresis once it turns), used by
+     the virtual robot and the simulated plate. `cli_args` holds the argparse types the tools share (`bounded`,
+     `POSITIVE`), standard library only. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim`,
+     `rl_navigation.stats` and
      (for the virtual robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation`
      imports `rl_hardware` (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet.
 
@@ -295,10 +303,17 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (`motorplate_cli stop`). `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
      (`MotorPlateDevice`: answers a `FakeSpiDevice`, watches FRAME on a `FakeChip`, records frames, gap violations
      and torn frames), and `motorplate_cli` (`probe`, `stop`, and `spin` of one channel with the wheels lifted, for
-     the drive's calibration) a tool run as a module that nothing imports. `spi`, `fake_spi`, `motorplate` and
-     `motorplate_device` are standard library only; `linux_spi` adds `fcntl`, and the
-     tool adds `linux_gpio` for FRAME (the `gpio` extra, `tests/test_source_conventions.py`). The same code runs on
-     the fakes in tests and on the header on the robot:
+     the drive's calibration) a tool run as a module that nothing imports. `motorplate_sim` puts wheels on that
+     simulated plate for a desk rehearsal of the calibration: `SimulatedPlate` assembles the `FakeChip`, the
+     `FakeSpiDevice`, the `MotorPlateDevice` and `SimWheels` (each wheel turning as its `WheelTruth` says for the duty
+     the plate holds, integrated between commands by wrapping the SPI device's peer), counts a window as a person
+     would (`count_window`) and presses Ctrl-C a reaction after a wheel starts (`pressing_ctrl_c`); `motorplate_cli
+     ... --simulate` runs the real driver on it, on a `PacedClock` (or a `VirtualClock` with `--fast`), and
+     `drive_calibration --compare-simulated` checks a fit against its `DEFAULT_WHEELS`. `spi`, `fake_spi`,
+     `motorplate`, `motorplate_device` and `motorplate_sim` are standard library only; `linux_spi` adds `fcntl`, and
+     the tool adds `linux_gpio` for FRAME (the `gpio` extra, `tests/test_source_conventions.py`) and NumPy, imported
+     only for a simulated spin's counting errors. The same code runs on the fakes in tests and on the header on the
+     robot:
 
      ```mermaid
      flowchart LR
@@ -311,7 +326,11 @@ tags are in [docs/releasing.md](docs/releasing.md).
          Spi -.-> FakeSpi["FakeSpiDevice (fake_spi)"]
          FakeChip -- "attach: FRAME edges" --> Device["MotorPlateDevice (motorplate_device)"]
          FakeSpi -- "connect: answers" --> Device
+         Device -- "duties" --> Wheels["SimWheels: WheelTruth (motorplate_sim)"]
          Cli["motorplate_cli probe, stop, spin"] --> Plate
+         Cli -. "--simulate" .-> Sim["SimulatedPlate (motorplate_sim)"]
+         Sim -.-> FakeChip
+         Sim -.-> FakeSpi
      ```
 
      `virtual` is the virtual robot: those fakes and the drive on a generic two-wheeled base in MuJoCo (the `virtual`
@@ -468,7 +487,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_cli (linux_gpio, extra gpio); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model (stdlib); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

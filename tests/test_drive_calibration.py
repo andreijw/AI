@@ -17,10 +17,29 @@ from rl_hardware.drive_calibration import (
     write_spins,
 )
 from rl_hardware.drive_config import parse_drive_config
+from rl_hardware.motorplate_sim import DEFAULT_WHEELS
 
 DIAMETER = 0.065
 SECONDS = 10.0
 DUTIES = (0.05, 0.3, 0.5, 0.7, 0.9, 1.0)
+# Every tenth above both simulated wheels' breakaways, each way (TESTING.md MOT-0)
+REHEARSED_DUTIES = (
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0,
+    -0.4,
+    -0.5,
+    -0.6,
+    -0.7,
+    -0.8,
+    -0.9,
+    -1.0,
+)
 
 
 def wheel_speed(duty, max_speed, dead_zone):
@@ -188,3 +207,56 @@ def test_a_row_without_its_duty_is_refused_naming_the_line(tmp_path, capsys):
     path.write_text(",".join(SPIN_FIELDS) + "\nspin,left,0.5,10,3\nspin,left\n", encoding="utf-8")
     assert main(["--spins", str(path), "--wheel-diameter", "0.065"]) == 2
     assert re.search(r"Line 3 .*no duty", capsys.readouterr().err)
+
+
+def test_compare_simulated_puts_each_fitted_value_beside_the_simulated_truth(tmp_path, capsys):
+    rows = []
+    for wheel in DEFAULT_WHEELS:
+        for duty in REHEARSED_DUTIES:
+            speed, _ = wheel.truth.speed(duty, turning=True)
+            rows.append(
+                SpinRow("spin", wheel.name, duty, SECONDS, speed * SECONDS / (math.pi * DIAMETER))
+            )
+    path = tmp_path / "spins.csv"
+    write_spins(rows, path)
+    argv = ["--spins", str(path), "--wheel-diameter", str(DIAMETER), "--compare-simulated"]
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    assert out.count("within its interval") == 8  # a dead zone and a top speed, each wheel and way
+    assert "outside" not in out
+    # By hand: left takes 0.17 and 0.44 m/s, right 0.21 and 0.42 m/s (the cautious directions); the
+    # right is slower, so it sets the top speed and the left is trimmed by 0.42 / 0.44.
+    perfect = out[out.index("A perfect fit would give:") :]
+    for line in (
+        "max_wheel_speed = 0.42",
+        "left_dead_zone = 0.17",
+        "right_dead_zone = 0.21",
+        "right_inverted = true",
+        "left_gain = 0.954545",
+        "right_gain = 1",
+    ):
+        assert line in perfect
+
+
+def test_compare_simulated_needs_the_simulated_wheels_diameter(tmp_path, capsys):
+    rows = spins("left", 0.5, 0.1) + spins("right", 0.5, 0.1)
+    path = tmp_path / "spins.csv"
+    write_spins(rows, path)
+    argv = ["--spins", str(path), "--wheel-diameter", "0.1", "--compare-simulated"]
+    assert main(argv) == 2
+    assert "0.065" in capsys.readouterr().err
+
+
+def test_compare_simulated_says_when_the_truth_is_outside_a_fitted_interval(tmp_path, capsys):
+    rows = []
+    for wheel in DEFAULT_WHEELS:
+        for duty in REHEARSED_DUTIES:
+            speed, _ = wheel.truth.speed(duty, turning=True)
+            wobble = 1.0 + 0.01 * (duty * 10 % 2)  # some scatter, so the intervals have a width
+            revolutions = 1.2 * wobble * speed * SECONDS / (math.pi * DIAMETER)  # 20 % too fast
+            rows.append(SpinRow("spin", wheel.name, duty, SECONDS, revolutions))
+    path = tmp_path / "spins.csv"
+    write_spins(rows, path)
+    argv = ["--spins", str(path), "--wheel-diameter", str(DIAMETER), "--compare-simulated"]
+    assert main(argv) == 0
+    assert "outside its interval" in capsys.readouterr().out
