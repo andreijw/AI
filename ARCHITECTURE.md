@@ -76,7 +76,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration"]
+        HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration, motors and drive"]
     end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
@@ -226,36 +226,44 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (turned into encoder readings with `WheelOdometry` noise from the episode's seed). `PlannerRow.map_source` alone
      names a row's controller (`CONTROLLER_FACTORIES`); `play` ends an episode when the controller halts and scores its
      estimate against the true pose.
-   - `rl_hardware` (the distribution `rl-hardware`, which requires `rl-navigation`) is the robot's side of the sensors:
-     code that talks to pins, run against a fake chip before any wire is connected. `gpio` holds the protocols a
-     driver is written against (`Clock`,
-     `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`; `GpioError`, `LineBusyError`) with one clock domain,
-     lines held from request until `release()` or the chip's `close()`, and `read_edges(timeout_ns)` returning a batch,
-     which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test double: `VirtualClock` (virtual nanoseconds, no
-     sleeping), `FakeChip` (records writes, bounded per-line edge queues with an overflow flag and sequence gaps) and
-     `TimestampModel` (exact, kernel or userspace jitter; placeholders). `hcsr04_device` simulates the module at its
-     pins (`HcSr04Device`, echo from `ScriptedEcho` or from `EchoScene`, which calls `sim.echoes.ping`). `range_finder`
-     is the interface a range sensor's users depend on: the `RangeFinder` protocol (`min_range`, `max_range`,
-     `measure() -> Reading`, `close()`, a context manager), `Reading`, `Status` and `classify`, the one rule that turns
-     a range into a reading (OK only for `min_range < r < max_range`, as `usable_readings`; `min_range` and `TOO_CLOSE`
-     at or below, `max_range` and `NO_ECHO` at or beyond). `fake_range_finder` is `FakeRangeFinder`, a scripted
-     `RangeFinder` (`None` or `inf` for no echo) for testing consumers with no chip. `hcsr04` is the driver for one
-     module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written against `gpio` only. `calibration` is a desk tool
-     that nothing imports (`rl_hardware/__init__` does not): it fits a log of pings at measured distances (taken by
-     `log_pings` from an `HcSr04` and written by `write_log`) for dropout, scale and offset, and range noise, each with
-     a 95 % interval, and suggests values for `HcSr04Settings` and `hc_sr04()` without editing them. It takes the
-     driver, not a `RangeFinder`, since it needs each ping's width and air. Swapping works at two levels: code that
-     consumes ranges takes a `RangeFinder`, so the driver or a `FakeRangeFinder` stands in; the driver takes a
-     `GpioChip` and its clock, so the fake chip with the simulated module or a real backend stands in. The driver judges
-     deadlines by edge timestamps, reads every queued edge, and is meant for a backend that stamps edges in the kernel
-     (userspace stamps spread the width). `gpio`, `fake_gpio`, `range_finder` and `fake_range_finder` import the
-     standard library and each other only, so the code beyond them (LEDs, a GPIO backend) needs no NumPy; `pin_map`
-     (a header's pins by number and name), `orin_nano_pins` (the Orin Nano's table and a guard that the board is
-     one) and `led` (an LED and its blink patterns over any `OutputLine`) are standard library too; `linux_gpio` is
-     the real chip (`GpiodChip`, `MonotonicClock`), standard library plus `gpiod` imported only when a chip is opened
-     (the `gpio` extra, `tests/test_source_conventions.py`), and `gpio_cli` lists the header read-only and blinks an
-     LED on one pin. `hcsr04_device` imports NumPy and `rl_navigation.sim`, and `hcsr04`
-     imports `sim` (for `hc_sr04()`'s limits and `speed_of_sound`); `calibration` imports `hcsr04`, `sim` and
+   - `rl_hardware` (the distribution `rl-hardware`, which requires `rl-navigation`) is the robot's side of the sensors
+     and motors: code that talks to pins and boards, run against a fake before any wire is connected. `gpio` holds the
+     protocols a driver is written against (`Clock`, `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`;
+     `GpioError`, `LineBusyError`) with one clock domain, lines held from request until `release()` or the chip's
+     `close()`, and `read_edges(timeout_ns)` returning a batch, which fits libgpiod 1.6 and 2.x. `fake_gpio` is the test
+     double: `VirtualClock` (virtual nanoseconds, no sleeping), `FakeChip` (records writes, bounded per-line edge queues
+     with an overflow flag and sequence gaps) and `TimestampModel` (exact, kernel or userspace jitter; placeholders).
+     `hcsr04_device` simulates the module at its pins (`HcSr04Device`, echo from `ScriptedEcho` or from `EchoScene`,
+     which calls `sim.echoes.ping`). `range_finder` is the interface a range sensor's users depend on: the `RangeFinder`
+     protocol (`min_range`, `max_range`, `measure() -> Reading`, `close()`, a context manager), `Reading`, `Status` and
+     `classify`, the one rule that turns a range into a reading (OK only for `min_range < r < max_range`, as
+     `usable_readings`; `min_range` and `TOO_CLOSE` at or below, `max_range` and `NO_ECHO` at or beyond).
+     `fake_range_finder` is `FakeRangeFinder`, a scripted `RangeFinder` (`None` or `inf` for no echo) for testing
+     consumers with no chip. `hcsr04` is the driver for one module (`HcSr04`, `HcSr04Settings`), a `RangeFinder` written
+     against `gpio` only. `calibration` is a desk tool that nothing imports (`rl_hardware/__init__` does not): it fits a
+     log of pings at measured distances (taken by `log_pings` from an `HcSr04` and written by `write_log`) for dropout,
+     scale and offset, and range noise, each with a 95 % interval, and suggests values for `HcSr04Settings` and
+     `hc_sr04()` without editing them. It takes the driver, not a `RangeFinder`, since it needs each ping's width and
+     air. Swapping works at two levels: code that consumes ranges takes a `RangeFinder`, so the driver or a
+     `FakeRangeFinder` stands in; the driver takes a `GpioChip` and its clock, so the fake chip with the simulated
+     module or a real backend stands in. The driver judges deadlines by edge timestamps, reads every queued edge, and is
+     meant for a backend that stamps edges in the kernel (userspace stamps spread the width). `gpio`, `fake_gpio`,
+     `range_finder` and `fake_range_finder` import the standard library and each other only, so the code beyond them
+     (LEDs, a GPIO backend) needs no NumPy; `pin_map` (a header's pins by number and name), `orin_nano_pins` (the Orin
+     Nano's table and a guard that the board is one) and `led` (an LED and its blink patterns over any `OutputLine`) are
+     standard library too; `linux_gpio` is the real chip (`GpiodChip`, `MonotonicClock`), standard library plus `gpiod`
+     imported only when a chip is opened (the `gpio` extra, `tests/test_source_conventions.py`), and `gpio_cli` lists
+     the header read-only and blinks an LED on one pin. `motors` is the wheels' counterpart of `gpio`: the `MotorBoard`
+     and `MotorChannel` protocols (a channel takes a signed duty in [-1, 1], held from `request_channel` until
+     `release()` or the board's `close()`), `MotorError` and `ChannelBusyError`; `fake_motors` is `FakeMotorBoard`,
+     which records every `DutyWrite` and refuses a held channel or a duty out of range; both are standard library.
+     `drive` is `DifferentialDrive`, which turns a `(v, omega)` command into the two duties through
+     `WheelOdometry.wheel_travel`, the simulator's own wheel model, scaled down whole past `max_wheel_speed`, ramped by
+     one shared fraction, then lifted past the dead zone (`DriveParams` holds the limits and each side's inversion and
+     gain); `halt()` latches a stop that always wins, a watchdog writes 0 when commands stop, and `start()` ticks on a
+     daemon thread under one lock with `halt()`. The watchdog is in the process, so a `SIGKILL` or a crash is left to
+     the board's own failsafe. `hcsr04_device` imports NumPy and `rl_navigation.sim`; `hcsr04` and `drive` import `sim`
+     (for `hc_sr04()`'s limits and `speed_of_sound`, and for `WheelOdometry`); `calibration` imports `hcsr04`, `sim` and
      `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim` and
      `rl_navigation.stats`, and nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
      `tests/test_import_footprint.py`). Nothing uses it yet. **Moved out of `rl-navigation` (before any release; the
@@ -365,7 +373,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led (stdlib); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

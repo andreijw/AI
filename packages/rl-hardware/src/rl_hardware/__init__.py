@@ -9,6 +9,11 @@ written and tested before anything is wired.
   depends on, and a scripted stand-in.
 - :mod:`~rl_hardware.hcsr04_device` and :mod:`~rl_hardware.hcsr04`: an HC-SR04
   simulated at its pins, and its driver.
+- :mod:`~rl_hardware.led`: an LED on an output line, and its blink patterns.
+- :mod:`~rl_hardware.motors` and :mod:`~rl_hardware.fake_motors`: the motor board interface (channels
+  that take a signed duty) and a fake board that records every duty.
+- :mod:`~rl_hardware.drive`: a differential-drive base on two motor channels, ``(v, omega)`` in, with
+  clamping, ramping, a halt and a watchdog.
 
 - :mod:`~rl_hardware.calibration`: a desk tool that fits an HC-SR04's log of pings.
 - :mod:`~rl_hardware.pin_map` and :mod:`~rl_hardware.orin_nano_pins`: a header's pins by number and by
@@ -16,8 +21,10 @@ written and tested before anything is wired.
 - :mod:`~rl_hardware.linux_gpio`: the real chip, through libgpiod (the ``gpio`` extra), with edges stamped
   in the kernel; :mod:`~rl_hardware.gpio_cli` lists the header's pins and what holds them, read-only.
 
-The package imports nothing at load time. The four interface and fake modules import the standard
-library and each other only; the simulated devices, drivers and the calibration build on
+The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
+``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
+``fake_motors``) import the standard library and each other only; the simulated devices, drivers,
+the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibration, :mod:`rl_navigation.stats`), and nothing in
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.
 """

@@ -366,7 +366,13 @@ them:
     so the floor's echo and obstacle height stay out of the model.
   - **Out of scope**: the lidar driver, and running the filters on real readings (both in "Hardware and ROS 2").
 
-- [ ] **Motor driving**
+- [~] **Motor driving** (picked 2026-12-07)
+  - **Progress**: three PRs, the maintainer's choice of 2026-12-07. PR 1, the motor interface, differential-drive
+    kinematics, ramping, the watchdog and a fake board (no new dependency), is done (CHANGELOG.md, 2026-12-07). Next PR
+    2, a virtual robot in MuJoCo (the maintainer's choice of simulator, a new optional dependency): a two-wheeled base
+    with casters, whose motor board, LEDs and HC-SR04 sonars are emulated behind the same interfaces the drivers use on
+    the robot, so the drivers run unchanged against it, driven from the keyboard in MuJoCo's viewer. PR 3, later: a
+    backend for the Pi-Plates MOTORplate (DC motors over SPI) on the Jetson, with the wheels-lifted and floor runs.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from
@@ -382,7 +388,8 @@ them:
     left and right motors are mirrored and never quite match; the process can crash with the motors running.
   - **Techniques**: PWM motor control, H-bridges, differential-drive kinematics, odometry, watchdogs and
     fail-safe design.
-  - **Needs**: the maintainer's motor driver board and whether the motors have encoders.
+  - **Needs**: the board is a Pi-Plates MOTORplate (the maintainer, 2026-12-07); whether the motors have encoders is
+    open until PR 3.
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
 
 - [ ] **Voice commands**
@@ -390,6 +397,9 @@ them:
     "stop", "lights on") into an intent that drives the motors and LED modules through their interfaces. Speech
     recognition runs offline on the Jetson, behind a wake word; the candidates are Vosk (small, on the CPU) and a
     Whisper model on the GPU (`whisper.cpp` first; `faster-whisper`'s CUDA build on aarch64 is to be checked).
+  - **Emulated microphone** (the maintainer, 2026-12-07): a microphone interface with a virtual backend that plays
+    recorded or synthesised clips (a command, motor noise mixed in), so the virtual robot of "Motor driving" can be
+    spoken to as the robot will be.
   - **Acceptance criteria**: on recorded audio clips (no microphone needed in CI), each command maps to its intent and
     unknown speech to none; the intent parsing is tested on text alone; on the robot, the share of commands
     recognised and the time from the end of speech to the action are reported (a `TESTING.md` row).

@@ -129,6 +129,44 @@ CI and `./setup.sh` do not install the extra. The tests that touch the chip skip
 `GPIO-1` to `GPIO-5`). The header's pins are 3.3 V: never connect a 5 V signal to one, and never drive a line another
 process holds.
 
+### Driving the motors
+
+`rl_hardware.drive.DifferentialDrive` turns the navigation stack's command, a forward speed `v` in m/s and a turn
+rate `omega` in rad/s, into a signed duty in [-1, 1] for each of two motor channels (`rl_hardware.motors`), with the
+same wheel model as the simulator (`WheelOdometry`). It scales a too-fast command down whole so the arc is kept, ramps
+both wheels by `max_accel`, stops a wheel at 0 before it reverses, writes 0 at once on `halt()` (and ignores commands
+until `resume()`), and writes 0 when no command has come for `watchdog_ns`. No real board's backend exists yet; the
+fake board on a virtual clock shows what it writes, with no sleeping:
+
+```python
+from rl_hardware.drive import DifferentialDrive, DriveParams
+from rl_hardware.fake_gpio import VirtualClock
+from rl_hardware.fake_motors import FakeMotorBoard
+
+clock = VirtualClock()
+board = FakeMotorBoard(clock)
+params = DriveParams(
+    max_wheel_speed=0.5,  # m/s at full duty
+    max_accel=1.0,  # m/s^2
+    watchdog_ns=250_000_000,  # a command lasts 0.25 s
+    period_ns=20_000_000,  # a tick every 20 ms
+)
+with DifferentialDrive.on_board(board, 0, 1, clock, params) as drive:
+    drive.command(0.3, 0.5)  # 0.3 m/s forward, turning left at 0.5 rad/s
+    for _ in range(10):  # on the robot, drive.start() ticks on a thread instead
+        clock.sleep_ns(params.period_ns)
+        drive.tick()
+    # (0.143, 0.2) after 0.2 s: on the way to (0.25, 0.35), both wheels by one fraction
+    print(drive.speeds)
+    clock.sleep_ns(params.watchdog_ns)
+    drive.tick()  # no new command for 0.25 s: the watchdog writes 0 to both motors
+    print(board.duty(0), board.duty(1))  # 0.0 0.0
+print(board.held)  # frozenset(): closing the drive released both channels
+```
+
+`board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
+`SIGKILL` or a crash only the board's own failsafe can stop the motors.
+
 ## Training
 
 ### Quick Start: Train Your First Agent

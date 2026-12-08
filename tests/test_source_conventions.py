@@ -216,6 +216,8 @@ PORTABLE_HARDWARE_MODULES = (
     "pin_map.py",
     "orin_nano_pins.py",
     "led.py",
+    "motors.py",
+    "fake_motors.py",
 )
 PORTABLE_HARDWARE_IMPORTS = tuple(
     f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
