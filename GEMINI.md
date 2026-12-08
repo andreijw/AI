@@ -99,11 +99,11 @@ To optimize token usage and context window limits:
     and `ping`, read by `hc_sr04_physical`).
   * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
     of `rl_navigation.hardware` before any release): code against a robot's pins and motor boards, tested on fakes
-    (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors` and
-    `fake_motors` are standard library only;
-    `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened) and
-    `gpio_cli` a pin lister and LED blinker; the device, driver and drive also use `sim`, the device NumPy; nothing in
-    `rl_navigation` imports it): `gpio.py` (the
+    (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
+    `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate` and `motorplate_device` are standard library only;
+    `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
+    `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe and stop; the device, driver
+    and drive also use `sim`, the device NumPy; nothing in `rl_navigation` imports it): `gpio.py` (the
     protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
@@ -112,8 +112,13 @@ To optimize token usage and context window limits:
     `calibration.py` (a desk tool, run with `python -m rl_hardware.calibration`, that fits a log of
     pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`), `motors.py` (the `MotorBoard`
     and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]), `fake_motors.py` (`FakeMotorBoard`,
-    which records every duty written) and `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
-    duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`). The `virtual/`
+    which records every duty written), `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
+    duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
+    protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per
+    transfer; `fcntl` is imported when a device is opened), `fake_spi.py` (`FakeSpiDevice` on a `VirtualClock`),
+    `motorplate.py` (`MotorPlate`, the Pi-Plates MOTORplate as a `MotorBoard` over SPI and a FRAME line; the board has
+    no failsafe), `motorplate_device.py` (`MotorPlateDevice`, the plate simulated at its pins) and `motorplate_cli.py`
+    (`python -m rl_hardware.motorplate_cli probe|stop`, run as a module, imported by nothing). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
     (the packaged two-wheeled base, package data; its header lists the names a user's own MJCF needs), `world.py`
     (`build_world`: the robot and a `sim` `Arena` as one MuJoCo model; `robot_geometry`), `robot.py` (`VirtualRobot`:

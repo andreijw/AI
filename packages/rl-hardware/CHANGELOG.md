@@ -39,6 +39,17 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
   release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
   motors. No real board's backend yet.
+- `rl_hardware.motorplate`: `MotorPlate`, a `MotorBoard` for the Pi-Plates MOTORplate's four DC motors (channels 0-3
+  are its motors 1-4) over SPI with a FRAME line, following the pi-plates library 11.0. Opening checks the address
+  and resets the board; the board's acceleration is always 0; SPEED (or STOP for 0) is resent on every write while a
+  motor runs; one lock covers each operation; `close()`, a `with` block and an `atexit` hook stop all four motors.
+  The board has no failsafe: after `SIGKILL` its motors run until a STOP or RESET. `rl_hardware.spi` (`SpiDevice`,
+  `SpiError`), `rl_hardware.linux_spi` (`LinuxSpiDevice(bus, cs)`: spidev in mode 0 with 8-bit words, one
+  `SPI_IOC_MESSAGE(1)` ioctl per transfer, `fcntl` imported when a device is opened), `rl_hardware.fake_spi`
+  (`FakeSpiDevice` on a `VirtualClock`) and `rl_hardware.motorplate_device` (`MotorPlateDevice`, the plate simulated
+  at its pins). `python -m rl_hardware.motorplate_cli probe|stop [--address 0-7] [--bus 0] [--cs 1]`: finds the plate
+  (FRAME on header pin 22, `/dev/spidev0.1`) and prints its ID and revisions, or stops all four motors. Standard
+  library only; no new dependency or extra (FRAME uses `gpio`).
 - `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
   functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
   with the same named elements) inside a navigation `Arena`, in the arena's frame; `VirtualRobot` emulates its motor

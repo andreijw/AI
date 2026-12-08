@@ -372,8 +372,12 @@ them:
     virtual robot in MuJoCo (`rl_hardware.virtual`, the `virtual` extra), whose motor board, LEDs and HC-SR04 sonars
     are emulated so the drivers run on it unchanged, is done (CHANGELOG.md, 2026-12-07), and so is its follow-up,
     recording it to an MP4 from a key script (`--record`, `--keys`, `--demo`). Follow-ups noted: a real-time
-    runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3, next: a
-    backend for the Pi-Plates MOTORplate (DC motors over SPI) on the Jetson, with the wheels-lifted and floor runs.
+    runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3 is two: PR 3a,
+    the Pi-Plates MOTORplate driver (DC motors over SPI, `rl_hardware.motorplate`, `probe` and `stop`), is done
+    (CHANGELOG.md, 2026-12-08); PR 3b, next, adds `spin` and `drive` with the wheels-lifted calibration (`MOT-2`:
+    duty to wheel speed, giving the robot's `DriveParams`; whether a CONFIG sent while running changes direction live,
+    which decides whether running writes resend it) and the floor runs (`MOT-3`: speed scale, then
+    `wheel_base`). The board has no failsafe of its own.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from
@@ -389,8 +393,9 @@ them:
     left and right motors are mirrored and never quite match; the process can crash with the motors running.
   - **Techniques**: PWM motor control, H-bridges, differential-drive kinematics, odometry, watchdogs and
     fail-safe design.
-  - **Needs**: the board is a Pi-Plates MOTORplate (the maintainer, 2026-12-07); whether the motors have encoders is
-    open until PR 3.
+  - **Needs**: the board is a Pi-Plates MOTORplate (the maintainer, 2026-12-07). Open until PR 3b: whether the motors
+    have encoders (the plate reads four tachometer inputs), the plate's address jumpers, and which terminals drive the
+    left and right wheels (one pair, M1/M2 or M3/M4: the library scales M1-M2's speed by 5/8).
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
 
 - [ ] **Voice commands**

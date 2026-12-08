@@ -134,8 +134,8 @@ process holds.
 rate `omega` in rad/s, into a signed duty in [-1, 1] for each of two motor channels (`rl_hardware.motors`), with the
 same wheel model as the simulator (`WheelOdometry`). It scales a too-fast command down whole so the arc is kept, ramps
 both wheels by `max_accel`, stops a wheel at 0 before it reverses, writes 0 at once on `halt()` (and ignores commands
-until `resume()`), and writes 0 when no command has come for `watchdog_ns`. No real board's backend exists yet; the
-fake board on a virtual clock shows what it writes, with no sleeping:
+until `resume()`), and writes 0 when no command has come for `watchdog_ns`. A real board's backend, the Pi-Plates
+MOTORplate's, is below; the fake board on a virtual clock shows what the drive writes, with no sleeping:
 
 ```python
 from rl_hardware.drive import DifferentialDrive, DriveParams
@@ -164,7 +164,70 @@ print(board.held)  # frozenset(): closing the drive released both channels
 ```
 
 `board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
-`SIGKILL` or a crash only the board's own failsafe can stop the motors.
+`SIGKILL` or a crash nothing of ours can stop the motors, and the MOTORplate has no failsafe of its own (below).
+
+#### The Pi-Plates MOTORplate
+
+`rl_hardware.motorplate.MotorPlate` is the backend for the Pi-Plates MOTORplate, a `MotorBoard` whose channels 0 to 3
+are the plate's DC motors 1 to 4. It talks to the plate over SPI (`rl_hardware.linux_spi.LinuxSpiDevice`, the kernel's
+spidev driver through the standard library alone) with a FRAME line on the GPIO chip, following the pi-plates library
+11.0, the board's only specification. It needs no package beyond the `gpio` extra above, which the FRAME line uses.
+
+The plate sits on the 40-pin header and uses SPI0 chip select 1 (header pin 26, `/dev/spidev0.1`) and header pin 22
+for FRAME. The header's pins are GPIO until muxed, so once, on the robot, run `sudo /opt/nvidia/jetson-io/jetson-io.py`,
+enable the SPI controller on pins 19, 21, 23, 24 and 26 (SPI0 in `ORIN_NANO_HEADER`), leave the one on pins 13, 16, 18,
+22 and 37 (SPI1) off, save and reboot. SPI1 must stay off because pin 22 is its MISO: muxed to SPI, it would no longer
+be FRAME. SPI1's chip select 1 is pin 16, where the plate's ACK line sits, and pin 15 carries the plate's SRQ; this
+backend reads neither. The device file belongs to the `gpio` group, like the GPIO chip. The motors need their
+own supply, never the Jetson's, with a common ground.
+
+The first run is `probe`, with the motor supply off. It checks the board (a Jetson Orin), requests the FRAME line,
+opens the SPI device, and opens the plate: that checks the plate answers at its address (ADDR) and resets it (RESET),
+which stops every motor. It then reads the plate's ID and hardware and firmware revisions; it drives no motor. `stop`
+does the same opening, then sends STOP to all four motors:
+
+```bash
+ls -l /dev/spidev0.1                                  # group gpio; present whether or not the pins are muxed
+.venv/bin/python -m rl_hardware.motorplate_cli probe  # --address 0-7 (the plate's jumpers, default 0), --bus 0, --cs 1
+.venv/bin/python -m rl_hardware.motorplate_cli stop   # stop all four motors: the recovery after a killed process
+```
+
+`probe` prints `MOTORplate at address 0: ID '<id>', hardware <x.y>, firmware <x.y>; /dev/spidev0.1, FRAME on pin 22
+(line 123). Reset: its motors are stopped.` What the real plate answers for its ID and revisions has not been read yet
+(TESTING.md `MOT-1`). No answer at the address (wrong jumpers, the plate not seated, SPI0 not enabled) stops it with
+exit status 2 and says which to check; so does a FRAME line another process holds, before a byte is sent.
+
+In code, the plate takes the chip, the SPI device, a clock and FRAME's line offset, and is the board a
+`DifferentialDrive` drives (`DifferentialDrive.on_board(plate, 0, 1, clock, params)`, as above):
+
+```python
+from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_spi import LinuxSpiDevice
+from rl_hardware.motorplate import MotorPlate
+from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
+
+frame = ORIN_NANO_HEADER.by_header(22).offset
+with (
+    open_chip(CHIP_LABEL) as chip,
+    exit_on_signals(),  # SIGTERM and SIGHUP leave the block too, so the motors are stopped
+    MotorPlate.on_chip(chip, LinuxSpiDevice(0, 1), MonotonicClock(), frame) as plate,
+):
+    print(plate.info())  # PlateInfo(ident=..., hardware=..., firmware=..., address=0)
+```
+
+The board's own acceleration is always set to 0, since the drive ramps. While a motor runs, every write is sent
+again (SPEED, or STOP for 0) even when it repeats the last: the plate answers nothing, so a lost SPEED or STOP is
+put right by the next write. A lost CONFIG or START is not: the direction is only in CONFIG, so a CONFIG lost at a
+reversal keeps the old direction until the next reversal (whether the plate takes a CONFIG while running is a step of
+`MOT-2`). The device file exists whether or not jetson-io has muxed the pins to SPI: `probe` succeeding, or
+jetson-io's own display, is what shows that the header is wired through.
+
+**The MOTORplate has no failsafe.** It keeps its last speed until it is told otherwise, and the drive's watchdog dies
+with the process. Closing the plate (also on leaving its `with` block, on Ctrl-C, on `SIGTERM` and `SIGHUP` inside
+`exit_on_signals()`, and from an `atexit` hook for a plate never closed) sends STOP to all four motors. A process
+killed with `SIGKILL`, or one that hangs, leaves the motors running until a STOP or a RESET: run
+`.venv/bin/python -m rl_hardware.motorplate_cli stop` (the kernel frees the FRAME line when the process dies), or cut
+the motor supply. Lift the wheels off the ground for the first runs.
 
 ### The virtual robot
 

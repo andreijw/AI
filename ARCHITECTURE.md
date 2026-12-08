@@ -76,7 +76,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration, motors and drive"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive and the MOTORplate backend"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
@@ -266,12 +266,45 @@ tags are in [docs/releasing.md](docs/releasing.md).
      one shared fraction, then lifted past the dead zone (`DriveParams` holds the limits and each side's inversion and
      gain); `halt()` latches a stop that always wins, a watchdog writes 0 when commands stop, and `start()` ticks on a
      daemon thread under one lock with `halt()`. The watchdog is in the process, so a `SIGKILL` or a crash is left to
-     the board's own failsafe. `hcsr04_device` imports NumPy and `rl_navigation.sim`; `hcsr04` and `drive` import `sim`
-     (for `hc_sr04()`'s limits and `speed_of_sound`, and for `WheelOdometry`); `calibration` imports `hcsr04`, `sim` and
-     `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim`,
-     `rl_navigation.stats` and (for the virtual robot's recordings) `rl_navigation.video`, nothing else of it, and
-     nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
-     `tests/test_import_footprint.py`). Nothing uses it yet.
+     the board, and the MOTORplate has no failsafe (below). `hcsr04_device` imports NumPy and `rl_navigation.sim`;
+     `hcsr04` and `drive` import `sim` (for `hc_sr04()`'s limits and `speed_of_sound`, and for `WheelOdometry`);
+     `calibration` imports `hcsr04`, `sim` and `rl_navigation.stats`. The dependency runs one way: `rl_hardware`
+     imports `rl_navigation.sim`, `rl_navigation.stats` and (for the virtual robot's recordings)
+     `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet.
+
+     `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
+     delay_us=)` returns the bytes clocked in, `close()`, a context manager) and `SpiError`. `linux_spi` is the real
+     device (`LinuxSpiDevice(bus, cs)`, `/dev/spidev<bus>.<cs>` in mode 0 with 8-bit words, one `SPI_IOC_MESSAGE(1)`
+     ioctl per transfer, the request built with `ctypes`; `fcntl` is imported when a device is opened, so the module
+     imports on Windows), and `fake_spi` the test double (`FakeSpiDevice` on a `VirtualClock`: records every
+     `Transfer`, spends the bytes' time on the clock, answers through a connected peer). `motorplate` is the first real
+     `MotorBoard`: `MotorPlate` drives the Pi-Plates MOTORplate's four DC motors (channels 0 to 3) by framing
+     four-byte commands on an `SpiDevice` between FRAME line writes on any `OutputLine`, as the pi-plates library 11.0
+     does. Opening checks the address (ADDR) and resets the board (RESET); the board's acceleration is always 0
+     because the drive ramps; while a motor runs each write is resent (SPEED, or STOP for 0), since the board answers
+     nothing; one lock covers each operation's frames; `close()`, a `with` block and an `atexit` hook stop all four.
+     The board has no watchdog of its own, so a `SIGKILL` leaves its motors running until a STOP or RESET
+     (`motorplate_cli stop`). `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
+     (`MotorPlateDevice`: answers a `FakeSpiDevice`, watches FRAME on a `FakeChip`, records frames, gap violations
+     and torn frames), and `motorplate_cli` (`probe`, `stop`) a tool run as a module that nothing imports. `spi`,
+     `fake_spi`, `motorplate` and `motorplate_device` are standard library only; `linux_spi` adds `fcntl`, and the
+     tool adds `linux_gpio` for FRAME (the `gpio` extra, `tests/test_source_conventions.py`). The same code runs on
+     the fakes in tests and on the header on the robot:
+
+     ```mermaid
+     flowchart LR
+         Drive["DifferentialDrive"] -- "set_duty" --> Plate["MotorPlate: MotorBoard"]
+         Plate -- "FRAME high, then low" --> Line["OutputLine (gpio)"]
+         Plate -- "four-byte commands, replies" --> Spi["SpiDevice (spi)"]
+         Line -.-> Gpiod["GpiodChip (linux_gpio): header pin 22"]
+         Line -.-> FakeChip["FakeChip (fake_gpio)"]
+         Spi -.-> LinuxSpi["LinuxSpiDevice (linux_spi): /dev/spidev0.1"]
+         Spi -.-> FakeSpi["FakeSpiDevice (fake_spi)"]
+         FakeChip -- "attach: FRAME edges" --> Device["MotorPlateDevice (motorplate_device)"]
+         FakeSpi -- "connect: answers" --> Device
+         Cli["motorplate_cli probe, stop"] --> Plate
+     ```
 
      `virtual` is the virtual robot: those fakes and the drive on a generic two-wheeled base in MuJoCo (the `virtual`
      extra, imported only inside its functions, so `import rl_hardware.virtual` needs no MuJoCo;
@@ -427,7 +460,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_cli (linux_gpio, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

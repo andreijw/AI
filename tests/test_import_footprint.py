@@ -190,6 +190,12 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.drive",
         "rl_hardware.linux_gpio",
         "rl_hardware.gpio_cli",
+        "rl_hardware.spi",
+        "rl_hardware.fake_spi",
+        "rl_hardware.linux_spi",
+        "rl_hardware.motorplate",
+        "rl_hardware.motorplate_device",
+        "rl_hardware.motorplate_cli",
         "rl_hardware.virtual",
         "rl_hardware.virtual.world",
         "rl_hardware.virtual.robot",
@@ -259,7 +265,14 @@ def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
 
 
 @pytest.mark.parametrize(
-    "module", ["rl_hardware.linux_gpio", "rl_hardware.gpio_cli", "rl_hardware.orin_nano_pins"]
+    "module",
+    [
+        "rl_hardware.linux_gpio",
+        "rl_hardware.gpio_cli",
+        "rl_hardware.orin_nano_pins",
+        "rl_hardware.linux_spi",
+        "rl_hardware.motorplate_cli",
+    ],
 )
 def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(module):
     """gpiod is the gpio extra: a robot without it imports the backend, the pin table and the listing
