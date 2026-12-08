@@ -134,8 +134,8 @@ process holds.
 rate `omega` in rad/s, into a signed duty in [-1, 1] for each of two motor channels (`rl_hardware.motors`), with the
 same wheel model as the simulator (`WheelOdometry`). It scales a too-fast command down whole so the arc is kept, ramps
 both wheels by `max_accel`, stops a wheel at 0 before it reverses, writes 0 at once on `halt()` (and ignores commands
-until `resume()`), and writes 0 when no command has come for `watchdog_ns`. No real board's backend exists yet; the
-fake board on a virtual clock shows what it writes, with no sleeping:
+until `resume()`), and writes 0 when no command has come for `watchdog_ns`. A real board's backend, the Pi-Plates
+MOTORplate's, is below; the fake board on a virtual clock shows what the drive writes, with no sleeping:
 
 ```python
 from rl_hardware.drive import DifferentialDrive, DriveParams
@@ -164,7 +164,153 @@ print(board.held)  # frozenset(): closing the drive released both channels
 ```
 
 `board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
-`SIGKILL` or a crash only the board's own failsafe can stop the motors.
+`SIGKILL` or a crash nothing of ours can stop the motors, and the MOTORplate has no failsafe of its own (below).
+
+#### The Pi-Plates MOTORplate
+
+`rl_hardware.motorplate.MotorPlate` is the backend for the Pi-Plates MOTORplate, a `MotorBoard` whose channels 0 to 3
+are the plate's DC motors 1 to 4. It talks to the plate over SPI (`rl_hardware.linux_spi.LinuxSpiDevice`, the kernel's
+spidev driver through the standard library alone) with a FRAME line on the GPIO chip, following the pi-plates library
+11.0, the board's only specification. It needs no package beyond the `gpio` extra above, which the FRAME line uses.
+
+The plate sits on the 40-pin header and uses SPI0 chip select 1 (header pin 26, `/dev/spidev0.1`) and header pin 22
+for FRAME. The header's pins are GPIO until muxed, so once, on the robot, run `sudo /opt/nvidia/jetson-io/jetson-io.py`,
+enable the SPI controller on pins 19, 21, 23, 24 and 26 (SPI0 in `ORIN_NANO_HEADER`), leave the one on pins 13, 16, 18,
+22 and 37 (SPI1) off, save and reboot. SPI1 must stay off because pin 22 is its MISO: muxed to SPI, it would no longer
+be FRAME. SPI1's chip select 1 is pin 16, where the plate's ACK line sits, and pin 15 carries the plate's SRQ; this
+backend reads neither. The device file belongs to the `gpio` group, like the GPIO chip. The motors need their
+own supply, never the Jetson's, with a common ground.
+
+The first run is `probe`, with the motor supply off. It checks the board (a Jetson Orin), requests the FRAME line,
+opens the SPI device, and opens the plate: that checks the plate answers at its address (ADDR) and resets it (RESET),
+which stops every motor. It then reads the plate's ID and hardware and firmware revisions; it drives no motor. `stop`
+does the same opening, then sends STOP to all four motors:
+
+```bash
+ls -l /dev/spidev0.1                                  # group gpio; present whether or not the pins are muxed
+.venv/bin/python -m rl_hardware.motorplate_cli probe  # --address 0-7 (the plate's jumpers, default 0), --bus 0, --cs 1
+.venv/bin/python -m rl_hardware.motorplate_cli stop   # stop all four motors: the recovery after a killed process
+```
+
+`probe` prints `MOTORplate at address 0: ID '<id>', hardware <x.y>, firmware <x.y>; /dev/spidev0.1, FRAME on pin 22
+(line 123). Reset: its motors are stopped.` What the real plate answers for its ID and revisions has not been read yet
+(TESTING.md `MOT-1`). No answer at the address (wrong jumpers, the plate not seated, SPI0 not enabled) stops it with
+exit status 2 and says which to check; so does a FRAME line another process holds, before a byte is sent.
+
+In code, the plate takes the chip, the SPI device, a clock and FRAME's line offset, and is the board a
+`DifferentialDrive` drives (`DifferentialDrive.on_board(plate, 0, 1, clock, params)`, as above):
+
+```python
+from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_spi import LinuxSpiDevice
+from rl_hardware.motorplate import MotorPlate
+from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
+
+frame = ORIN_NANO_HEADER.by_header(22).offset
+with (
+    open_chip(CHIP_LABEL) as chip,
+    exit_on_signals(),  # SIGTERM and SIGHUP leave the block too, so the motors are stopped
+    MotorPlate.on_chip(chip, LinuxSpiDevice(0, 1), MonotonicClock(), frame) as plate,
+):
+    print(plate.info())  # PlateInfo(ident=..., hardware=..., firmware=..., address=0)
+```
+
+The board's own acceleration is always set to 0, since the drive ramps. While a motor runs, every write is sent
+again (SPEED, or STOP for 0) even when it repeats the last: the plate answers nothing, so a lost SPEED or STOP is
+put right by the next write. A lost CONFIG or START is not: the direction is only in CONFIG, so a CONFIG lost at a
+reversal keeps the old direction until the next reversal (whether the plate takes a CONFIG while running is a step of
+`MOT-2`). The device file exists whether or not jetson-io has muxed the pins to SPI: `probe` succeeding, or
+jetson-io's own display, is what shows that the header is wired through.
+
+**The MOTORplate has no failsafe.** It keeps its last speed until it is told otherwise, and the drive's watchdog dies
+with the process. Closing the plate (also on leaving its `with` block, on Ctrl-C, on `SIGTERM` and `SIGHUP` inside
+`exit_on_signals()`, and from an `atexit` hook for a plate never closed) sends STOP to all four motors. A process
+killed with `SIGKILL`, or one that hangs, leaves the motors running until a STOP or a RESET: run
+`.venv/bin/python -m rl_hardware.motorplate_cli stop` (the kernel frees the FRAME line when the process dies), or cut
+the motor supply. Lift the wheels off the ground for the first runs.
+
+##### Calibrating the drive, wheels lifted
+
+The drive needs each wheel's top speed, dead zone and direction (`DriveParams`). They are measured with the robot on
+a stand, its wheels off the ground, the motor supply's switch within reach and `motorplate_cli stop` typed in a second
+terminal (TESTING.md `MOT-2`). `spin` drives one channel at one duty and says when to count the wheel's revolutions;
+`spin --breakaway` finds the duty at which a wheel starts from rest:
+
+```bash
+# Channel 2 at duty 0.5: ramps up over --ramp 0.5 s, holds --settle 1.0 s, then 10 s to count (at most 60)
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty 0.5 --seconds 10 --yes-wheels-lifted
+# Steps the duty from 0 by --step 0.01 every --hold 0.5 s towards -0.6; press Ctrl-C when the wheel starts
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty -0.6 --breakaway --yes-wheels-lifted
+```
+
+`spin` refuses to run without `--yes-wheels-lifted`. It ramps up from rest rather than starting at full duty, whose
+stall current is the largest, writes the duty every 20 ms so a lost frame is put right at once, and always ends with
+the motor stopped (also on Ctrl-C, `SIGTERM` and `SIGHUP`). It prints `Spinning channel 2 at duty 0.5: count from now
+for 10 s.` when the count starts and `Now stop counting: the motor is stopped.` when it ends; a slow-motion phone video
+of a mark on the tyre makes the count easier. `--breakaway` prints each duty as it steps and, on Ctrl-C, `breakaway at
+duty <d>: the motor is stopped.`: the duty the wheel started on, give or take a step for your reaction.
+
+Find each wheel's breakaway each way first, then spin it each way at duties from there up to 1.0, every 0.1 (at
+least five that turn it: the fit's intervals need five), and log every result as a row of a CSV file (the start of
+one):
+
+```text
+kind,wheel,duty,seconds,revolutions
+spin,left,0.5,10,14.5
+spin,left,-0.5,10,-14.0
+spin,left,0.3,10,0
+breakaway,left,0.31,,
+spin,right,0.5,10,-15.0
+breakaway,right,-0.29,,
+```
+
+`kind` is `spin` or `breakaway`, `wheel` is `left` or `right`, and `duty` is the duty written, with its sign. A spin
+row has the counted window in `seconds` and the `revolutions` counted in it, **positive when the wheel turned the way
+that moves the robot forward**, whatever the sign of the duty: above, the right wheel goes backward for a positive duty,
+so it is inverted. A spin that did not turn the wheel has 0 revolutions; a breakaway row leaves both empty. Then fit
+the log on the desk (no hardware, no extra), with the wheels' diameter in metres:
+
+```bash
+.venv/bin/python -m rl_hardware.drive_calibration --spins spins.csv --wheel-diameter 0.065
+```
+
+`rl_hardware.drive_calibration` fits each wheel's speed against the duties that turned it, each sign of duty apart,
+and prints, for each wheel and direction, the dead zone and the top speed with their 95 % intervals (from five
+turning duties), the largest duty that did not turn it and its breakaway, which static friction puts above the dead
+zone of a turning wheel. It says when the two directions differ, then prints the `[drive]` lines: the slower wheel's
+top speed as `max_wheel_speed`, each wheel's own dead zone, whether it is inverted, and a gain that trims the faster
+wheel down. These are speeds with no load; the runs on the floor check them. The tool never edits a file: copy the
+lines into the robot's drive settings, a TOML file kept on the robot outside the repository. Its keys are those of
+`DriveParams` and `WheelOdometry`, times in milliseconds:
+
+```toml
+[drive]
+max_wheel_speed = 0.42   # m/s at full duty: the slower wheel's, from drive_calibration
+max_accel = 1.0          # m/s^2
+watchdog_ms = 250        # a command lasts 0.25 s; must be longer than period_ms
+period_ms = 20           # the control thread's tick
+left_dead_zone = 0.18    # optional: dead_zone (default 0) for both, or each wheel's own
+right_dead_zone = 0.2
+left_inverted = false    # optional, default false
+right_inverted = true
+left_gain = 1.0          # optional, default 1.0
+right_gain = 0.95
+
+[odometry]
+wheel_base = 0.2         # metres between the wheels' contact points
+noise_per_metre = 2.5e-4 # optional, the default
+
+[motorplate]
+left_channel = 2         # both wheels on one pair: channels 0 and 1, or 2 and 3
+right_channel = 3
+address = 0              # optional, the plate's jumpers, default 0
+```
+
+`rl_hardware.drive_config.load_drive_config(path)` reads it into a `DriveConfig` (`params`, a `DriveParams`;
+`address`, `left_channel`, `right_channel`), and `parse_drive_config(text)` does the same from a string. A missing,
+unknown or wrongly typed key is refused by name, and so is a watchdog no longer than the period. The wheels must be on
+one pair of outputs because the plate sends five eighths of the duty on channels 0 and 1: a wheel there would top out
+at five eighths of the other's speed, and the drive's top speed with it.
 
 ### The virtual robot
 

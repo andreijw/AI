@@ -218,6 +218,11 @@ PORTABLE_HARDWARE_MODULES = (
     "led.py",
     "motors.py",
     "fake_motors.py",
+    "spi.py",
+    "fake_spi.py",
+    "motorplate.py",
+    "motorplate_device.py",
+    "cli_args.py",
 )
 PORTABLE_HARDWARE_IMPORTS = tuple(
     f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
@@ -282,15 +287,33 @@ def test_the_pin_listing_tool_imports_no_third_party_package():
     )
 
 
-def test_nothing_imports_the_pin_listing_tool():
-    """gpio_cli is run as a module (python -m rl_hardware.gpio_cli), like calibration."""
+def test_nothing_imports_the_hardware_tools():
+    """The tools are run as modules (python -m rl_hardware.gpio_cli), like calibration."""
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
+        for tool in ("gpio_cli", "motorplate_cli", "calibration", "drive_calibration")
         for path in sorted((REPO_ROOT / "packages").glob("*/src/**/*.py"))
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
-        if module.startswith("rl_hardware.gpio_cli") and path.name != "gpio_cli.py"
+        if module.startswith(f"rl_hardware.{tool}") and path.name != f"{tool}.py"
     ]
     assert offenders == [], offenders
+
+
+def test_the_spidev_backend_imports_only_the_standard_library_and_fcntl_only_when_opening():
+    """fcntl is Linux's: importing the backend works on Windows, where the dev boxes are set up, and
+    the backend needs no compiled package (the spidev ioctl is built by hand)."""
+    path = HARDWARE_SRC / "linux_spi.py"
+    source = path.read_text(encoding="utf-8")
+    imported = resolved_imports(source, package_of(path))
+    third_party = {
+        ".".join(m.split(".")[:2])
+        for _, m in imported
+        if m.split(".")[0] not in sys.stdlib_module_names
+    }
+    assert third_party <= {"rl_hardware.spi"}, f"linux_spi.py imports {sorted(third_party)}"
+    top = [m for _, m in _module_level_imports(path) if m == "fcntl"]
+    assert top == [], "linux_spi.py imports fcntl when imported"
+    assert "fcntl" in {m for _, m in imported}, "the scan found no fcntl import to guard"
 
 
 # What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never

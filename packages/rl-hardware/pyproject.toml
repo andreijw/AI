@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rl-hardware"
 dynamic = ["version"]
-description = "Drivers and fakes for a small robot's parts: a GPIO interface, a fake chip and the HC-SR04 sonar"
+description = "Drivers and fakes for a small robot's parts: GPIO and SPI interfaces, the HC-SR04 sonar and the MOTORplate"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "andreijw"}]
-keywords = ["robotics", "gpio", "hardware", "hc-sr04", "sonar"]
+keywords = ["robotics", "gpio", "spi", "hardware", "hc-sr04", "sonar", "motors", "motorplate"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -29,7 +29,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # rl_hardware.linux_gpio: the GPIO chip of a Linux board through libgpiod 2.x (the kernel's v2 character
-# device), with edges stamped in the kernel. Linux only; a prebuilt wheel exists for aarch64 and x86-64.
+# device), with edges stamped in the kernel; also the MOTORplate's FRAME line (rl_hardware.motorplate_cli).
+# Linux only; a prebuilt wheel exists for aarch64 and x86-64.
 # 2.6 is the version probed on the Jetson Orin Nano (kernel 6.8), and the oldest tested.
 gpio = [
     "gpiod>=2.6",

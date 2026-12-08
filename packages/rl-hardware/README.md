@@ -27,8 +27,17 @@ against the clock it is given, on the calling thread (`play`) or a daemon thread
 For the wheels, `rl_hardware.motors` is the interface a motor board implements (channels that take a signed duty in
 [-1, 1]), `rl_hardware.fake_motors.FakeMotorBoard` a board in memory that records every write, and
 `rl_hardware.drive.DifferentialDrive` turns `(v, omega)` commands into the two duties, with a ramp, a latched `halt()`
-and a watchdog that stops the motors when commands stop coming (the repository's `docs/usage.md`). No real board's
-backend is here yet.
+and a watchdog that stops the motors when commands stop coming (the repository's `docs/usage.md`).
+`rl_hardware.motorplate.MotorPlate` is a real board's backend: the Pi-Plates MOTORplate's four DC motors over SPI
+(`rl_hardware.linux_spi.LinuxSpiDevice`, Linux's spidev through the standard library, behind the `rl_hardware.spi`
+interface with a fake in `rl_hardware.fake_spi`) and a FRAME line on the GPIO chip, so it needs the `gpio` extra and
+nothing more. `python -m rl_hardware.motorplate_cli probe` finds the plate and prints its ID and revisions without
+driving a motor, and `stop` stops all four. The board has no failsafe: a process killed with `SIGKILL` leaves its
+motors running until `motorplate_cli stop` or a cut of the motor supply (the repository's `docs/usage.md`). With the
+wheels lifted, `motorplate_cli spin` drives one wheel at a set duty for counting its revolutions (or `--breakaway`,
+to find the duty that starts it), and `python -m rl_hardware.drive_calibration` fits a log of those spins for each
+wheel's dead zone, top speed and direction and prints the `[drive]` settings; `rl_hardware.drive_config` reads the
+robot's drive settings from a TOML file (`[drive]`, `[odometry]`, `[motorplate]`) into `DriveParams`.
 
 `rl_hardware.virtual` (the `virtual` extra, `rl-hardware[virtual]`, which installs MuJoCo and imageio-ffmpeg) runs
 those drivers on a virtual robot: a generic two-wheeled base in MuJoCo, in a navigation room, whose motor board, LEDs

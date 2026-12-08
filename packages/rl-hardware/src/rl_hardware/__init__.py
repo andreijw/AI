@@ -13,9 +13,17 @@ written and tested before anything is wired.
 - :mod:`~rl_hardware.motors` and :mod:`~rl_hardware.fake_motors`: the motor board interface (channels
   that take a signed duty) and a fake board that records every duty.
 - :mod:`~rl_hardware.drive`: a differential-drive base on two motor channels, ``(v, omega)`` in, with
-  clamping, ramping, a halt and a watchdog.
+  clamping, ramping, a halt and a watchdog; :mod:`~rl_hardware.drive_config` reads its settings from the
+  robot's TOML file.
+- :mod:`~rl_hardware.spi` and :mod:`~rl_hardware.fake_spi`: the SPI device interface and a fake on the virtual
+  clock; :mod:`~rl_hardware.linux_spi`: the real device, through spidev with the standard library alone.
+- :mod:`~rl_hardware.motorplate` and :mod:`~rl_hardware.motorplate_device`: the Pi-Plates MOTORplate as a motor
+  board over SPI, and the plate simulated at its pins; :mod:`~rl_hardware.motorplate_cli` finds it, stops its
+  motors and spins one wheel, lifted, for the drive's calibration.
 
-- :mod:`~rl_hardware.calibration`: a desk tool that fits an HC-SR04's log of pings.
+- :mod:`~rl_hardware.calibration` and :mod:`~rl_hardware.drive_calibration`: desk tools that fit an HC-SR04's
+  log of pings and the wheels' spins, on the least-squares line of :mod:`~rl_hardware.line_fit`.
+- :mod:`~rl_hardware.cli_args`: the argparse types the tools share.
 - :mod:`~rl_hardware.pin_map` and :mod:`~rl_hardware.orin_nano_pins`: a header's pins by number and by
   name, and the Jetson Orin Nano's table, with a guard that the board is one.
 - :mod:`~rl_hardware.linux_gpio`: the real chip, through libgpiod (the ``gpio`` extra), with edges stamped
@@ -23,9 +31,10 @@ written and tested before anything is wired.
 
 The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
-``fake_motors``) import the standard library and each other only; the simulated devices, drivers,
+``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
+``cli_args``) import the standard library and each other only; the simulated devices, drivers,
 the drive and the calibration build on
-:mod:`rl_navigation.sim` (and, for the calibration, :mod:`rl_navigation.stats`), and nothing in
+:mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.
 """
 

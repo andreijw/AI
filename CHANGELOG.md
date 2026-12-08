@@ -12,6 +12,43 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-08
+
+### Added
+
+- **Motor driving, PR 3b-1: spinning the lifted wheels and fitting the drive** (`feature/motorplate-spin`).
+  `python -m rl_hardware.motorplate_cli spin` runs one motor at a duty for a set time while you count wheel
+  revolutions (`--yes-wheels-lifted` is required; it ramps up, settles, then says when to start and stop counting), or
+  with `--breakaway` steps the duty up until Ctrl-C says the wheel turned. `python -m rl_hardware.drive_calibration
+  --spins <csv> --wheel-diameter <m>` fits each wheel and direction (wheel speed against duty, by least squares, with
+  95% intervals) and prints the `[drive]` settings: dead zones, gains, `max_wheel_speed` and inversion
+  (`TESTING.md` `MOT-2`).
+  - `DriveParams` takes a dead zone per wheel (`left_dead_zone`, `right_dead_zone`; unset means `dead_zone`).
+  - `rl_hardware.drive_config` reads a robot's drive settings from a TOML file (`[drive]`, `[odometry]`,
+    `[motorplate]`) and refuses an unknown key, a wrong type or range, a watchdog no longer than the period, and
+    left and right channels that are the same or not one pair.
+  - The straight-line fit and its intervals moved from the sonar calibration to `rl_hardware.line_fit`, shared by
+    both. The tools' argument checks moved to `rl_hardware.cli_args`.
+  - 55 tests in four new files and 35 more in the drive, tool and convention tests; 34 mutations, all caught. Not
+    yet run on the robot; the floor runs (`drive`, `MOT-3`) are PR 3b-2.
+
+- **Motor driving, PR 3a: the Pi-Plates MOTORplate driver** (`feature/motorplate-driver`). `rl_hardware.motorplate`
+  drives the plate's four DC motors as a `MotorBoard`, so `DifferentialDrive` runs on it unchanged; the protocol is
+  that of the pi-plates library 11.0 (FRAME on header pin 22, SPI0 chip select 1, four-byte commands with the
+  library's rates and waits). `rl_hardware.spi` is an SPI interface beside the GPIO one, and `rl_hardware.linux_spi`
+  its spidev backend with the standard library alone (no new dependency or extra).
+  - Opening checks that the plate answers at its jumpered address, then resets it, which stops every motor at once.
+    The plate's own acceleration is always 0 (the drive ramps, and the plate ignores a speed change while it ramps);
+    every write while running is sent as a SPEED and every 0 as a STOP, so a lost SPEED or STOP is corrected on the
+    next tick (a lost CONFIG or START is not; `MOT-2` checks whether the plate takes a CONFIG while running).
+    One lock per operation keeps frames whole; closing stops all four motors whatever fails.
+  - The plate has no failsafe: after `kill -9` its motors keep their last speed. `python -m
+    rl_hardware.motorplate_cli stop` resets it and stops them; `probe` reads its ID and revisions without driving a
+    motor (`TESTING.md` `MOT-1`, with the motor supply off).
+  - `rl_hardware.motorplate_device` simulates the plate at its pins, and the tests run the driver and the drive on
+    it: 104 tests, and 52 mutations of the driver, the simulated plate, the spidev backend and the tool, all caught.
+    Not yet run on the robot.
+
 ## 2026-12-07
 
 ### Added
