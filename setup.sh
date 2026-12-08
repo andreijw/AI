@@ -2,14 +2,15 @@
 # Create a virtual environment for this project on Linux or macOS (Windows: setup.ps1).
 #
 # Both install requirements-dev.txt (the four distributions under packages/, editable, and the dev tools) plus:
-#   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d], rl-navigation[video]
+#   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d], rl-navigation[video],
+#                             rl-hardware[virtual] (MuJoCo, for the virtual robot)
 #                             No PyTorch: the default environment for every tool.
 #   gpu            .venv-gpu  the same and rl-core[torch]: PyTorch for the optional DDPG, TD3 and SAC backend
 #                             (backend: torch) and its tests, from PyTorch's CUDA 13.2 index, which drives the
 #                             Jetson's GPU (docs/pytorch_jetson_timing.md). About 5 GiB.
 # Both build Box2D for LunarLander and BipedalWalker first (box2d-py from source with swig, about 95 s; needs a
-# C++ compiler and the Python headers). CI installs neither PyTorch nor Box2D, and skips their tests; it installs
-# the onnx extra.
+# C++ compiler and the Python headers). CI installs neither PyTorch, Box2D nor MuJoCo, and skips their tests; it
+# installs the onnx extra.
 #
 # Usage: ./setup.sh [--profile cpu|gpu] [--skip-checks]
 # An existing environment is reused and re-synced to requirements-lock.txt (--upgrade moves packages only to the
@@ -65,7 +66,8 @@ if "$venv/bin/python" -m pip show --quiet rl-cartpole > /dev/null 2>&1; then
 fi
 # PyTorch (the gpu profile's torch extra) is the one package outside the lock: it comes from PyTorch's CUDA index.
 "$venv/bin/python" -m pip install --upgrade -r requirements-dev.txt "${lock[@]}" -e "./packages/rl-core[$core_extras]" \
-    -e "./packages/rl-navigation[gym,challenge,video]" -e "./packages/rl-challenges[box2d]" "${index_args[@]}"
+    -e "./packages/rl-navigation[gym,challenge,video]" -e "./packages/rl-challenges[box2d]" \
+    -e "./packages/rl-hardware[virtual]" "${index_args[@]}"
 if [[ -d src ]] && [[ -z "$(git ls-files src)" ]]; then
     echo "src/ holds no tracked file since the split into packages/: review \`git clean -ndX src/\`," \
         "then remove it with \`rm -rf src/\`." >&2

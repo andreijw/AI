@@ -108,15 +108,17 @@ changes under `.github/`, and anything destructive, which includes the git-ignor
   `packages/*/pyproject.toml`, one per package; Python in `.python-version`; markdownlint-cli in `ci.yml`'s
   `MARKDOWNLINT_CLI_VERSION`. PyTorch alone comes from its CUDA index, outside the lock.
 - Linux and macOS: `./setup.sh --profile cpu|gpu`. **`cpu`** (the default) builds `.venv` with `requirements-dev.txt`
-  plus the `video` and `box2d` extras: no PyTorch, and the interpreter for every tool. **`gpu`** builds `.venv-gpu` with
-  the same and `rl-core[torch]` from PyTorch's CUDA index: use `.venv-gpu/bin/python` for the PyTorch backend's tests
-  (`tests/test_torch_backends.py`, skipped elsewhere) and for `train.py` runs with `backend: torch`. Both build Box2D
-  (`box2d-py` from source with `swig`) before the extras. CI installs neither PyTorch nor Box2D, and their tests skip
-  there (`needs_torch`, `needs_box2d`/`env_marks` in `tests/helpers.py`; maintainer's decisions, 2026-10-25 and
-  2026-10-27). The C export tests (`needs_cc`) skip on Windows and where no `CC`, `cc`, `gcc` or `clang` is found; CI's
-  Linux runner has gcc, and `test_ci_has_a_c_compiler` fails there if it ever does not. CI's test job installs the
-  `onnx` extra (maintainer's decision, 2026-11-02), so the ONNX tests (`needs_onnx`) run there, and the `plot` extra
-  (`requirements-dev.txt`), so the plotting tests (`needs_matplotlib`; `test_ci_has_matplotlib`) run there too.
+  plus the `video` and `box2d` extras and `rl-hardware[virtual]` (MuJoCo, for the virtual robot): no PyTorch, and the
+  interpreter for every tool. **`gpu`** builds `.venv-gpu` with the same and `rl-core[torch]` from PyTorch's CUDA
+  index: use `.venv-gpu/bin/python` for the PyTorch backend's tests (`tests/test_torch_backends.py`, skipped
+  elsewhere) and for `train.py` runs with `backend: torch`. Both build Box2D (`box2d-py` from source with `swig`)
+  before the extras. CI installs neither PyTorch, Box2D nor MuJoCo, and their tests skip there (`needs_torch`,
+  `needs_box2d`/`env_marks` and `needs_mujoco` in `tests/helpers.py`; maintainer's decisions, 2026-10-25 and
+  2026-10-27, for the first two). The C export tests (`needs_cc`) skip on Windows and where no `CC`, `cc`, `gcc` or
+  `clang` is found; CI's Linux runner has gcc, and `test_ci_has_a_c_compiler` fails there if it ever does not. CI's
+  test job installs the `onnx` extra (maintainer's decision, 2026-11-02), so the ONNX tests (`needs_onnx`) run there,
+  and the `plot` extra (`requirements-dev.txt`), so the plotting tests (`needs_matplotlib`; `test_ci_has_matplotlib`)
+  run there too.
   `tests/conftest.py` runs the ONNX tests after every other test, and the tests that render through pygame (fixture
   `clear_sdl`) just before them: importing onnxruntime or starting SDL starts a native thread, and a fork after it (an
   async vector environment) may deadlock.

@@ -21,7 +21,7 @@ robot's installer needs: the install, the module map and the environment's stand
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
 | Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
 | A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
-| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, for testing before wiring | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibration also `stats` |
+| A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, for testing before wiring; a virtual robot in MuJoCo that runs them ([docs/usage.md](usage.md#the-virtual-robot)) | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibration also `stats`; the virtual robot also MuJoCo (the `virtual` extra) |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 
 The desk tools are not imported by the libraries: `rl_navigation.estimation.comparison`,
@@ -35,7 +35,8 @@ never `rl_core`).
 All of this is the `rl-navigation` distribution (`packages/rl-navigation/`). On its own it needs NumPy only: the
 simulator, `estimation`, `mapping`, `slam` and `planning` import nothing else. Its extras add the rest: `gym`
 (Gymnasium, for `rl_navigation.gym_env`), `challenge` (`rl-core`, for the navigation challenge on the framework) and
-`video` (`rl_navigation.localization_video`). Ubuntu 24.04's system Python is externally managed (PEP 668), so a ROS 2
+`video` (imageio-ffmpeg and matplotlib, for `rl_navigation.localization_video` and the MP4 writer
+`rl_navigation.video`). Ubuntu 24.04's system Python is externally managed (PEP 668), so a ROS 2
 node uses a virtual environment created with `--system-site-packages`, which keeps `rclpy` and the apt NumPy visible,
 and installs `rl-navigation` from its release tag into it (the newest release's tag; `@develop` for unreleased
 work):

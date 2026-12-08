@@ -8,6 +8,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_navigation.video`: H.264 MP4s written from RGB frames one at a time (`VideoWriter`, push-style, so a long video
+  is never held in memory; `write_video`, `pad_to_even`, `taken`, and `require_imageio_ffmpeg(extra)`, whose
+  ImportError names the caller's extra). NumPy and the standard library at import; imageio-ffmpeg is imported at the
+  first frame. `rl_navigation.localization_video` now writes through it, unchanged in behaviour, and rl-hardware's
+  virtual robot records with it.
 - `rl_navigation.autonomy`: `SlamNavigator`, the navigation loop on the scan-matching front end's own pose and map
   (one encoder reading and one lidar scan in, one `Command` out; zero until a scan is mapped; replans when the
   estimate moves more than the follower's projection window, `lookahead + v_max dt` (0.20 m), from the last estimate

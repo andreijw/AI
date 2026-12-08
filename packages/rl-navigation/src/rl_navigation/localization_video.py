@@ -12,11 +12,8 @@ and the stills matplotlib; both are imported only when used. Nothing in ``rl_nav
 """
 
 import argparse
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
-from types import ModuleType
-
-import numpy as np
 
 from rl_navigation.estimation.comparison import SENSORS, STEP_SECONDS
 from rl_navigation.estimation.evaluation import LOCALIZE_DEADLINE, LOCALIZE_HOLD, localization_steps
@@ -30,80 +27,13 @@ from rl_navigation.estimation.recording import (
     render_frames,
 )
 from rl_navigation.sim.render import Image
-
-VIDEO_EXTRA = "rl-navigation's video extra (imageio-ffmpeg and matplotlib)"
-
-
-def require_imageio_ffmpeg() -> ModuleType:
-    """The imageio_ffmpeg module, or an ImportError that names the extra to install."""
-    try:
-        import imageio_ffmpeg
-    except ImportError as error:
-        raise ImportError(f"Writing an MP4 needs imageio-ffmpeg: install {VIDEO_EXTRA}.") from error
-    return imageio_ffmpeg
-
-
-def pad_to_even(frame: Image) -> Image:
-    """``frame`` with its last row and column repeated where a side is odd (H.264 in yuv420p
-    needs even sides); ``frame`` itself when both are even."""
-    rows, cols = frame.shape[:2]
-    if rows % 2 == 0 and cols % 2 == 0:
-        return frame
-    return np.pad(frame, ((0, rows % 2), (0, cols % 2), (0, 0)), mode="edge")
-
-
-def write_video(path: Path, frames: Iterable[Image], fps: float) -> int:
-    """Write RGB uint8 frames of one size to an H.264 MP4 at ``fps``, padded to even sides.
-
-    Returns:
-        The number of frames written (none writes no file).
-
-    Raises:
-        ImportError: imageio-ffmpeg is not installed.
-        ValueError: A frame of a different size from the first.
-    """
-    ffmpeg = require_imageio_ffmpeg()
-    writer = None
-    size = (0, 0)  # width, height of the first frame
-    count = 0
-    try:
-        for frame in frames:
-            padded = pad_to_even(frame)
-            if writer is None:
-                size = (padded.shape[1], padded.shape[0])
-                # macro_block_size=1: the frame is already even, so ffmpeg must not rescale it.
-                writer = ffmpeg.write_frames(
-                    str(path),
-                    size,
-                    fps=fps,
-                    macro_block_size=1,
-                    pix_fmt_in="rgb24",
-                    pix_fmt_out="yuv420p",
-                    ffmpeg_log_level="error",
-                )
-                writer.send(None)  # start the generator
-            elif (padded.shape[1], padded.shape[0]) != size:
-                raise ValueError(
-                    f"write_video: frame {count} is {padded.shape[1]} x {padded.shape[0]}, "
-                    f"not {size[0]} x {size[1]} as the first."
-                )
-            writer.send(np.ascontiguousarray(padded))
-            count += 1
-    finally:
-        if writer is not None:
-            writer.close()
-    return count
+from rl_navigation.video import require_imageio_ffmpeg, write_video
+from rl_navigation.video import taken as _taken
 
 
 def still_path(directory: Path, output: Path, frame: int) -> Path:
     """Where frame ``frame``'s still goes: ``<directory>/<output stem>_step<frame:04d>.png``."""
     return directory / f"{output.stem}_step{frame:04d}.png"
-
-
-def _taken(path: Path) -> bool:
-    """Whether writing ``path`` would replace something: a file, or a link (even a dangling one,
-    whose target the write would create)."""
-    return path.exists() or path.is_symlink()
 
 
 def _blocked(directory: Path) -> bool:

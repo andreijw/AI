@@ -1,0 +1,12 @@
+# The demo drive for `python -m rl_hardware.virtual --demo` (seed 3, 19.5 s): every key at least once.
+# <seconds> <key>[*<count>] ... [# caption]; keys: forward, back, left, right, halt, resume, blink.
+0.5   forward*4            # Up x4: forward at 0.2 m/s
+3     blink                # End: blink the LED (the drive keeps going)
+4.5   left*3               # Left x3: curve to the left
+7     right*3              # Right x3: straight again
+8.5   halt                 # Enter: halt
+9.5   forward*5            # Up x5 while halted: ignored
+11    resume               # Home: resume (still until the next key)
+12    back*2               # Down x2: reverse at 0.1 m/s
+14.5  forward*2 left*6     # Up x2, Left x6: stop, then spin on the spot
+17.5  halt                 # Enter: halt

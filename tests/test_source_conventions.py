@@ -293,6 +293,26 @@ def test_nothing_imports_the_pin_listing_tool():
     assert offenders == [], offenders
 
 
+# What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never
+# the estimators, planners or their command-line tools (ARCHITECTURE.md).
+NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
+
+
+def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_navigation():
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in sorted(HARDWARE_SRC.rglob("*.py"))
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.split(".")[0] == "rl_navigation"
+        and not any(
+            module == name or module.startswith(f"{name}.") for name in NAVIGATION_FOR_HARDWARE
+        )
+    ]
+    assert offenders == [], (
+        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only: {offenders}"
+    )
+
+
 def test_the_library_below_hardware_does_not_import_it():
     """The simulator, estimation, mapping, SLAM and planning run without any device code; rl-hardware
     builds on rl-navigation, never the reverse."""
@@ -611,6 +631,11 @@ ONNX_MODULE = "rl_core/export/onnx_model.py"
 
 def onnx_imports(source: str) -> list[tuple[int, str, bool]]:
     """(line, what, at module level) for every import of onnx or onnxruntime."""
+    return imports_of(source, ("onnx", "onnxruntime"))
+
+
+def imports_of(source: str, roots: tuple[str, ...]) -> list[tuple[int, str, bool]]:
+    """(line, what, at module level) for every import of a package in ``roots``."""
     tree = ast.parse(source)
     top_level = {id(node) for node in tree.body}
     found: list[tuple[int, str, bool]] = []
@@ -622,7 +647,7 @@ def onnx_imports(source: str) -> list[tuple[int, str, bool]]:
         else:
             continue
         for name in names:
-            if name.split(".")[0] in ("onnx", "onnxruntime"):
+            if name.split(".")[0] in roots:
                 found.append((node.lineno, name, id(node) in top_level))
                 break
     return found
@@ -640,6 +665,29 @@ def test_only_the_onnx_module_imports_onnx_and_only_inside_functions():
         f"Only {ONNX_MODULE} may import onnx or onnxruntime, inside its functions:\n"
         + "\n".join(offenders)
     )
+
+
+# MuJoCo is rl-hardware's optional virtual extra: only rl_hardware.virtual imports it, and only inside
+# its functions (or for type checking), so importing rl_hardware, or the virtual package, needs no MuJoCo.
+VIRTUAL_PACKAGE = "rl_hardware/virtual/"
+
+
+def test_only_the_virtual_robot_imports_mujoco_and_only_inside_functions():
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in SOURCE_FILES
+        for line, module, top_level in imports_of(path.read_text(encoding="utf-8"), ("mujoco",))
+        if VIRTUAL_PACKAGE not in path.as_posix() or top_level
+    ]
+    assert not offenders, (
+        f"Only {VIRTUAL_PACKAGE} may import mujoco, inside its functions:\n" + "\n".join(offenders)
+    )
+
+
+def test_the_mujoco_import_scan_covers_the_virtual_robot():
+    scanned = [path for path in SOURCE_FILES if VIRTUAL_PACKAGE in path.as_posix()]
+    assert len(scanned) >= 4, "the scan should see rl_hardware.virtual's modules"
+    assert any(imports_of(path.read_text(encoding="utf-8"), ("mujoco",)) for path in scanned)
 
 
 def test_the_onnx_import_scan_sees_every_spelling():

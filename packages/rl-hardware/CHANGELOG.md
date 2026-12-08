@@ -39,12 +39,32 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
   release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
   motors. No real board's backend yet.
+- `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
+  functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
+  with the same named elements) inside a navigation `Arena`, in the arena's frame; `VirtualRobot` emulates its motor
+  board (`FakeMotorBoard` through a `MotorModel` plant), HC-SR04 sonars (`HcSr04Device` with `EchoScene`) and LEDs on
+  one `VirtualClock` that steps the physics and ticks the `DifferentialDrive`, so the drivers run on it unchanged.
+  `python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, or `--headless --seconds N`.
+- `python -m rl_hardware.virtual --record OUT.mp4 --seconds N [--fps 30] [--size 1280x720]`: renders the virtual
+  robot offscreen (no display; on Linux `MUJOCO_GL=egl` unless `MUJOCO_GL` is set) to a new H.264 MP4, refusing an
+  existing file; frame k is at k/fps virtual seconds. Each frame has a camera following the robot, MuJoCo's text
+  overlay (time, wheel speeds, drive running or halted, LED, latest sonar line, the current key caption) and a map of
+  the room with the robot's path and pose. Where no offscreen GL context opens it names `MUJOCO_GL=osmesa` and exits
+  with 2. `rl_hardware.virtual.recording` (`Recorder`, `gl_backend`, `LastLine`, `RenderError`) does the rendering,
+  with MuJoCo imported inside its functions. The `virtual` extra now also requires `imageio-ffmpeg>=0.4.0`, and
+  `rl_hardware` may import `rl_navigation.video` for the MP4 writer.
+- `--keys FILE`: a key script, `<seconds> <key>[*<count>] ... [# caption]` a line, presses the viewer's keys at set
+  virtual times through the same queue as pressed keys, with the viewer, `--headless` or `--record`; a bad line is
+  refused, naming it. `--demo` plays the packaged `demo.keys` (every key at least once) with seed 3 for 19.5 s unless
+  `--seed` or `--seconds` is given. `rl_hardware.virtual.key_script` (`KEYS`, `KeyEvent`, `parse_key_script`,
+  `play_keys`, `demo_script`, `DEMO_SEED`, `DEMO_SECONDS`), standard library only.
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
   one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
   and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.
 - A new distribution, `rl-hardware`, with `rl_hardware` moved out of `rl-navigation`'s unreleased
   `rl_navigation.hardware` as it was (a move, no behaviour change; ARCHITECTURE.md's move trigger). It requires
-  `rl-navigation` (for `rl_navigation.sim` and `rl_navigation.stats`), and `rl-navigation` does not import it. Not
+  `rl-navigation` (for `rl_navigation.sim`, `rl_navigation.stats` and `rl_navigation.video`), and `rl-navigation` does
+  not import it. Not
   released yet.
 - `rl_hardware`: a GPIO interface (`gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
   `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`fake_gpio`:

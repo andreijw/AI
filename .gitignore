@@ -35,6 +35,8 @@ MANIFEST
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt
+# MuJoCo writes its errors here, in the working directory (e.g. a viewer without a display)
+MUJOCO_LOG.TXT
 
 # Unit test / coverage reports
 htmlcov/

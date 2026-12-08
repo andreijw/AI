@@ -129,6 +129,7 @@ IMPORT_DISTS = {
     "gymnasium": "gymnasium",
     "imageio_ffmpeg": "imageio-ffmpeg",
     "matplotlib": "matplotlib",
+    "mujoco": "mujoco",
     "numpy": "numpy",
     "onnx": "onnx",
     "onnxruntime": "onnxruntime",
@@ -146,6 +147,7 @@ NAVIGATION_EXTRA_MODULES = {
     "rl_navigation.gym_env": "gym",
     "rl_navigation.planning_comparison": "gym",
     "rl_navigation.localization_video": "video",
+    "rl_navigation.video": "video",
 }
 
 
@@ -217,6 +219,27 @@ def test_every_import_package_is_marked_typed(dist):
     assert all((init.parent / "py.typed").is_file() for init in src.glob("*/__init__.py"))
     package_data = _pyproject(dist)["tool"]["setuptools"]["package-data"]
     assert "py.typed" in package_data.get("*", []), "package-data must ship py.typed in the wheel"
+
+
+@pytest.mark.parametrize("dist", DISTS)
+def test_every_data_file_beside_the_code_ships_in_the_wheel(dist):
+    """A file a module reads from its package (the virtual robot's robot.xml and demo.keys) is in
+    package-data, or an installed wheel would not have it."""
+    src = REPO_ROOT / "packages" / dist / "src"
+    package_data = _pyproject(dist)["tool"]["setuptools"].get("package-data", {})
+    missing = [
+        str(path.relative_to(src))
+        for init in sorted(src.glob("*/__init__.py"))
+        for path in sorted(init.parent.rglob("*"))
+        if path.is_file()
+        and path.suffix not in (".py", ".pyc")
+        and path.name != "py.typed"
+        and "__pycache__" not in path.parts
+        and path.name not in package_data.get(".".join(path.parent.relative_to(src).parts), [])
+    ]
+    assert missing == [], (
+        f"add to [tool.setuptools.package-data] in {dist}'s pyproject.toml: {missing}"
+    )
 
 
 def test_matplotlib_is_rl_cores_plot_extra_not_a_dependency():

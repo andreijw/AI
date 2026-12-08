@@ -188,31 +188,6 @@ def test_the_cli_checks_for_imageio_ffmpeg_before_running(tmp_path, monkeypatch,
     assert "rl-navigation's video extra" in capsys.readouterr().err
 
 
-def test_pad_to_even_pads_odd_sides_with_the_edge_and_keeps_even_ones():
-    frame = np.arange(5 * 7 * 3, dtype=np.uint8).reshape(5, 7, 3)
-    padded = video_module.pad_to_even(frame)
-    assert padded.shape == (6, 8, 3)
-    np.testing.assert_array_equal(padded[:5, :7], frame)
-    np.testing.assert_array_equal(padded[5, :7], frame[4])
-    np.testing.assert_array_equal(padded[:5, 7], frame[:, 6])
-    even = np.zeros((4, 6, 3), dtype=np.uint8)
-    assert video_module.pad_to_even(even) is even
-
-
-@needs_video
-def test_write_video_writes_an_h264_mp4_padded_to_even_sides(tmp_path):
-    import imageio_ffmpeg
-
-    frames = [np.full((21, 33, 3), 40 * k, dtype=np.uint8) for k in range(5)]
-    path = tmp_path / "odd.mp4"
-    assert video_module.write_video(path, iter(frames), fps=10) == 5
-    reader = imageio_ffmpeg.read_frames(str(path))
-    meta = reader.__next__()
-    count = sum(1 for _ in reader)
-    assert tuple(meta["size"]) == (34, 22)
-    assert count == 5
-
-
 @needs_video
 def test_the_cli_writes_an_mp4(tmp_path):
     output = tmp_path / "run.mp4"

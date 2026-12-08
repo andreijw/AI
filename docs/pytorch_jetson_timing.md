@@ -138,8 +138,8 @@ compute capability 8.0 run on 8.7, so this works without a warning. Jetson AI La
 own CUDA 13.2 libraries (cuBLAS, cuDNN 9.24), so the system toolkit is not used.
 
 In the repository, `./setup.sh --profile gpu` does all of this: it builds `.venv-gpu` with `requirements-dev.txt`, the
-video and box2d extras and `rl-core[torch]` from that index and runs the checks. `.venv` stays the CPU profile, without
-PyTorch, as CI is.
+video, box2d and virtual extras and `rl-core[torch]` from that index and runs the checks. `.venv` stays the CPU profile,
+without PyTorch, as CI is.
 
 To reproduce the agent table (the first table's scripts are at commit `8afafc5`):
 

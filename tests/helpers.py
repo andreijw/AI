@@ -393,6 +393,13 @@ needs_onnx = pytest.mark.skipif(
     reason=NEEDS_ONNX_REASON,
 )
 
+# The virtual robot needs rl-hardware's virtual extra (pip install -e "./packages/rl-hardware[virtual]"): MuJoCo.
+# ./setup.sh installs it; CI does not.
+needs_mujoco = pytest.mark.skipif(
+    importlib.util.find_spec("mujoco") is None,
+    reason='the virtual extra is not installed (pip install -e "./packages/rl-hardware[virtual]")',
+)
+
 # Drawing a plot needs the plot extra (pip install -e "./packages/rl-core[plot]"): matplotlib. CI installs it
 # (requirements-dev.txt); test_visualization.test_ci_has_matplotlib holds it to that.
 needs_matplotlib = pytest.mark.skipif(

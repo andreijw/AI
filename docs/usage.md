@@ -41,16 +41,15 @@ If script execution is disabled, run it once with `powershell -ExecutionPolicy B
 ### Linux and macOS Setup
 
 ```bash
-./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video and box2d extras, no PyTorch
+./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d and virtual extras
 ./setup.sh --profile gpu    # .venv-gpu, adds PyTorch for the DDPG, TD3 and SAC backend (backend: torch); ~5 GiB
 ```
 
 Each creates its environment if missing, brings its packages to the versions in `requirements-lock.txt` and runs the
-CI checks (`--skip-checks` to skip). Both
-build Box2D for LunarLander and BipedalWalker first (see [LunarLander (Box2D)](#lunarlander-box2d) below); CI
-installs neither PyTorch nor Box2D and skips their
-tests. Both profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX
-export.
+CI checks (`--skip-checks` to skip). Both build Box2D for LunarLander and BipedalWalker first (see
+[LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-hardware`'s `virtual` extra, MuJoCo, for
+[the virtual robot](#the-virtual-robot); CI installs neither PyTorch, Box2D nor MuJoCo and skips their tests. Both
+profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX export.
 
 ### LunarLander (Box2D)
 
@@ -166,6 +165,139 @@ print(board.held)  # frozenset(): closing the drive released both channels
 
 `board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
 `SIGKILL` or a crash only the board's own failsafe can stop the motors.
+
+### The virtual robot
+
+`rl_hardware.virtual` puts the drivers above on a generic two-wheeled base in MuJoCo, in a navigation room, so that
+robot code runs unchanged before anything is wired: the motor board, the LEDs and three HC-SR04 sonars are emulated
+behind the interfaces the drivers use on the robot, and one virtual clock runs the physics, the drive and the drivers.
+It needs the `virtual` extra (MuJoCo, and imageio-ffmpeg for `--record`), which `./setup.sh` installs (both profiles)
+and CI does not; by hand:
+
+```bash
+.venv/bin/python -m pip install -c requirements-lock.txt -e "./packages/rl-hardware[virtual]"
+.venv/bin/python -m rl_hardware.virtual --seed 1                    # MuJoCo's viewer; needs a display
+.venv/bin/python -m rl_hardware.virtual --headless --seconds 2      # no window: 2 s of virtual time, then exit
+```
+
+`--seed` draws the room, as the navigation simulator draws its layouts, and the sonars' noise. In the viewer the
+keys nudge a target that is sent to the drive every frame, which keeps its watchdog fed:
+
+| Key | Does |
+| :--- | :--- |
+| Up / Down | Speed up / slow down by 0.05 m/s (backward below zero) |
+| Left / Right | Turn more to the left / right by 0.25 rad/s |
+| Enter | `halt()`: both motors to 0 at once; commands, and the motion keys pressed while halted, are ignored |
+| Home | `resume()`: the robot stays still until the next motion key |
+| End | Blink the LED on top of the robot (`Led.play`, 5 Hz, twice) |
+
+Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87 m, left 4.00 m (no_echo), ...`).
+The viewer's camera follows the robot (the mouse still orbits and zooms) and is paced to the wall clock at 60 frames a
+second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM and Ctrl-C all stop
+the motors and end the command; Ctrl-C exits with 130. One quirk: the viewer itself still steps a paused simulation on
+Left and Right.
+
+Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
+`sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
+`DISPLAY=:99`. It renders in software there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`)
+sends it keys and `xwd -root` takes a screenshot. To watch a drive without a display, record it instead (`--record`,
+below).
+
+In code, `VirtualRobot(arena, start)` gives the hardware as the robot would: `board` (a `FakeMotorBoard`, left on
+channel `LEFT_CHANNEL` and right on `RIGHT_CHANNEL`), `chip` (a `FakeChip`; `sonar_pins[name]` is a sonar's trigger
+and echo offsets, `led_pins[name]` an LED's offset), `clock` and `drive` (a `DifferentialDrive` that the clock ticks;
+never call its `start()`). `advance(ns)` runs the world on, and a blocking driver call (`HcSr04.measure()`,
+`Led.play()`) does too; `every(period_ns, action)` adds a repeating action, which must not call a driver itself. An
+exception in a scheduled action comes out of the call that was waiting, and one from `advance()` closes the robot.
+`true_pose()`, `wheel_angles()` and `sonar_pose(name)` are the simulator's truth, for tests and encoders. A
+`MotorModel` is the motors' truth (duty to rim speed); by default it is the one the drive's `DriveParams` believes,
+and a `DriveParams` wheel base other than the model's gives a `UserWarning`, the way to emulate a calibration error.
+The sonars hear the 2D navigation arena, not MuJoCo's geometry.
+
+```python
+import numpy as np
+
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.virtual import VirtualRobot
+from rl_navigation.sim.layouts import generate_layout
+
+layout = generate_layout(np.random.default_rng(1))
+with VirtualRobot(layout.arena, layout.start, seed=1) as robot:
+    trigger, echo = robot.sonar_pins["front"]
+    with HcSr04(robot.chip, robot.clock, HcSr04Settings(trigger, echo)) as sonar:
+        robot.drive.command(0.2, 0.0)  # 0.2 m/s straight ahead
+        # 0.4 s of virtual time; the default watchdog stops the motors 0.5 s after the last command
+        robot.advance(400_000_000)
+        print(robot.true_pose())
+        print(sonar.measure())  # the world runs on while the driver waits for its echo
+```
+
+`--robot-xml PATH` (or `VirtualRobot(..., robot_xml=PATH)`) loads your own MJCF robot instead of the packaged base
+(`packages/rl-hardware/src/rl_hardware/virtual/robot.xml`). It must have a body `base` with a free joint; hinge joints
+`left_wheel` and `right_wheel`, each the joint of a body of the same name holding a cylinder geom of the same name
+(the wheel radius is read from it); and velocity actuators `left_motor` and `right_motor` on them, positive driving the
+robot forward. Sites named `sonar_<name>` (a sonar each, along the site's x axis) and geoms named `led_<name>` (an LED
+each, its authored colour when lit and a fifth of it when dark) are optional. `build_world` refuses a model missing a
+required name, naming it, and a timestep that is not a whole number of nanoseconds. The header of the packaged
+`robot.xml` lists the same names.
+
+#### Recording the virtual robot
+
+`--record OUT.mp4` renders the run offscreen to an H.264 MP4 instead of opening the viewer, so it needs no display.
+It needs `--seconds`, refuses an `OUT.mp4` that already exists (it never overwrites) and prints
+`wrote <n> frames to <path>`. Frame k shows virtual time k/fps, so a run gives `round(seconds * fps)` frames whatever
+the machine's speed:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --demo --record demo.mp4
+.venv/bin/python -m rl_hardware.virtual --keys my_drive.keys --seconds 10 --record drive.mp4 --seed 2
+.venv/bin/python -m rl_hardware.virtual --record small.mp4 --seconds 5 --fps 60 --size 640x360
+```
+
+`--fps` (default 30) and `--size WxH` (default `1280x720`; both sides even, as H.264 needs, and at least 64) set the
+frame rate and size; `--seconds` and `--fps` must be positive. Stopped with Ctrl-C, it says where the part recorded so
+far is, as the file stays (remove it to record again). Each frame shows a camera
+following the robot; MuJoCo's text overlay with the virtual time, the wheel speeds, whether the drive is running or
+halted, the LED on or off and the latest sonar line (top left); the current key caption in a large font (bottom left);
+and a map of the room with the robot's path and pose (top right, a third of the frame's shorter side). The MP4 is
+written by imageio-ffmpeg, which the `virtual` extra installs. Recording the demo (19.5 s at 1280x720 and 30 frames a
+second, 585 frames) took 6.6 s on the Jetson Orin Nano and gave a 0.3 MB file (2026-12-07).
+
+On Linux the command sets `MUJOCO_GL=egl` (EGL renders offscreen on the GPU without a display) unless `MUJOCO_GL` is
+already set. Where no offscreen GL context opens it says so, names `MUJOCO_GL=osmesa` (software rendering,
+which needs the OSMesa library installed) and exits with 2.
+
+To watch an MP4 recorded on the robot over SSH, copy it to your machine (`scp robot:<repo>/demo.mp4 .`), or serve the
+folder from the robot and open it in your browser through a tunnel:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1    # on the robot, in the MP4's folder
+ssh -L 8000:127.0.0.1:8000 robot                 # on your machine; then open http://localhost:8000/
+```
+
+#### Key scripts
+
+`--keys FILE` presses keys at set virtual times, as if typed in the viewer. It works with the viewer, `--headless` and
+`--record` alike: a scripted key goes through the same queue as a pressed one, so a `halt` drops the motion keys after
+it until a `resume`, exactly as Enter does. One event per line:
+
+```text
+# <seconds> <key>[*<count>] ... [# caption]       blank lines and lines starting with # are skipped
+0.5   forward*4            # Up x4: forward at 0.2 m/s
+3     blink
+8.5   halt                 # Enter: halt
+```
+
+The keys are `forward`, `back`, `left`, `right`, `halt`, `resume` and `blink` (Up, Down, Left, Right, Enter, Home and
+End in the viewer); `*<count>` presses a key that many times. Events at the same time apply in the order written. The
+caption after `#` is what a recording shows from that time on; without one it shows the keys as written. A line is
+refused, naming its number, for an unknown key, a bad count, a negative or non-numeric time, a time earlier than the
+line before, or no key; a key later than `--seconds` is refused too.
+
+`--demo` plays the packaged demo script (`packages/rl-hardware/src/rl_hardware/virtual/demo.keys`, which presses
+every key at least once) with seed 3 for 19.5 s; `--seed` and `--seconds` override either, and `--keys` cannot be
+given with it. Without `--demo`, `--seed`
+defaults to 0.
 
 ## Training
 

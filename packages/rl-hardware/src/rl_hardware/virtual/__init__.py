@@ -1,0 +1,29 @@
+"""A virtual robot in MuJoCo: a two-wheeled base whose motor board, LEDs and HC-SR04 sonars are emulated
+behind the interfaces the drivers use on the robot, in a navigation arena, on a virtual clock.
+
+Needs the ``virtual`` extra (``pip install -e "./packages/rl-hardware[virtual]"``): MuJoCo is imported
+inside the functions that use it, so importing this package does not need it. Run
+``python -m rl_hardware.virtual`` to drive it from the keyboard in MuJoCo's viewer.
+"""
+
+from rl_hardware.virtual.robot import (
+    DEFAULT_PARAMS,
+    LED_DIM,
+    LEFT_CHANNEL,
+    RIGHT_CHANNEL,
+    MotorModel,
+    VirtualRobot,
+)
+from rl_hardware.virtual.world import RobotGeometry, build_world, robot_geometry
+
+__all__ = [
+    "DEFAULT_PARAMS",
+    "LED_DIM",
+    "LEFT_CHANNEL",
+    "RIGHT_CHANNEL",
+    "MotorModel",
+    "RobotGeometry",
+    "VirtualRobot",
+    "build_world",
+    "robot_geometry",
+]

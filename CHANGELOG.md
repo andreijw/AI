@@ -35,6 +35,43 @@ Acrobot-v1) and
   - Tests: `tests/test_motors.py`, `tests/test_drive.py` (the thread tests stable under full CPU load, 6 of 6 runs);
     25 mutations, all killed.
 
+- **Motor driving, PR 2 of 3: a virtual robot in MuJoCo** (`feature/motor-virtual-robot`). `rl_hardware.virtual`
+  runs the robot's drivers unchanged on a simulated two-wheeled base: the motor board, the HC-SR04 sonars and the LEDs
+  are emulated behind the interfaces they use on the robot, in a navigation simulator room built in MuJoCo.
+  - One `VirtualClock` is the master: the physics step (2 ms), the drive's tick and any repeating action are clock
+    actions, and a blocking driver call (`HcSr04.measure()`, `Led.play()`) advances the world, so the drive keeps
+    ticking and the watchdog keeps watching during a ping, as on the robot. A sonar hears the 2D arena from the MuJoCo
+    site's pose at its trigger.
+  - `python -m rl_hardware.virtual --seed N` opens MuJoCo's viewer: Up/Down and Left/Right nudge the speed and turn
+    rate, Enter halts, Home resumes, End blinks the LED; sonar ranges print every 250 ms. `--headless --seconds N`
+    runs without a window. `--robot-xml` takes another model with the same named elements.
+  - Measured on the packaged base: a straight run follows the drive's own ramped speeds within `v·tau` + 1 mm
+    (tau about 1.5 ms), the wheels roll without slip at a steady speed (under 0.5 %), a turn loses about 2 % of its
+    heading to wheel scrub. The viewer was run on a virtual screen (Xvfb) with keys sent by `xdotool` (TESTING.md
+    `VR-1`); that run found two exit bugs, fixed: drivers closed after the robot's chip had released their lines, and
+    leaving before MuJoCo's render thread had stopped, which hung or crashed the process (3 of 3 closes while driving
+    before, 0 of 10 after). The camera follows the robot; Ctrl-C exits with 130.
+  - New optional dependency (the maintainer's decision, 2026-12-07): rl-hardware's `virtual` extra, `mujoco>=4.1`,
+    pinned with what it pulls in; `./setup.sh` installs it, CI does not (`needs_mujoco`).
+  - Tests: `tests/test_virtual_robot.py` (61), an import scan and a footprint test without MuJoCo; 31 mutations, all
+    killed.
+
+- **Virtual robot recording: `--record`, key scripts and `--demo`** (`feature/virtual-robot-record`, stacked on
+  `feature/motor-virtual-robot`). `python -m rl_hardware.virtual --record out.mp4 --seconds N` renders the virtual
+  robot offscreen (no display; EGL on Linux unless `MUJOCO_GL` is set) to a new H.264 MP4: a camera following the
+  robot, MuJoCo's text overlay with the time, wheel speeds, halt, LED and latest sonar line, the current key caption,
+  and a map of the room with the robot's path. Frame k is at exactly k / fps virtual seconds.
+  - `--keys FILE` presses keys at set times (`<seconds> <key>[*<count>] ... [# caption]`, refused naming the line)
+    through the queue the viewer's keyboard feeds, so a scripted halt drops motion keys as a pressed one does; it
+    works with the viewer, `--headless` and `--record`. `--demo` plays the packaged `demo.keys` (seed 3, 19.5 s).
+  - The demo recorded at 1280 x 720, 30 fps (585 frames) in 6.6 s on the Jetson Orin Nano, a 0.3 MB MP4.
+  - The MP4 writer moved to `rl_navigation.video` and pushes frames one at a time (`VideoWriter`), so a recording is
+    never held in memory; `localization_video` is unchanged. `rl_hardware` may now import `rl_navigation.video`
+    (a test pins the three modules it may use), and its `virtual` extra adds `imageio-ffmpeg>=0.4.0`, already pinned.
+  - 59 tests in two new files (key scripts, frame times at 30 and 24 fps, the inset, the overlay and its state text,
+    the refusals: an existing output, odd or tiny sizes, a non-positive or non-finite duration or rate, a malformed or
+    late key) and import and packaging checks; 44 mutations, all caught.
+
 ### Changed
 
 - **README front page: a clip and three headline numbers first** (`docs/readme-headline`, stacked on the motor PR).
