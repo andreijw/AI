@@ -35,6 +35,15 @@ Acrobot-v1) and
   - Tests: `tests/test_motors.py`, `tests/test_drive.py` (the thread tests stable under full CPU load, 6 of 6 runs);
     25 mutations, all killed.
 
+### Changed
+
+- **README front page: a clip and three headline numbers first** (`docs/readme-headline`, stacked on the motor PR).
+  The README opens with the TD3 navigation clip and three measured results, each linked to its report: 499 of 500 fresh
+  layouts reached by the A\* navigator driving on its own lidar SLAM pose and map, with no collision (TESTING.md
+  `PLAN-7`); 96 % of evaluation rooms reached by TD3 after 100,000 steps (100 greedy episodes on each of 5 seeds); and
+  CartPole-v1 solved by PPO on 5 of 5 seeds within 200,000 steps, all 5 holding. The caveats moved, unchanged, to a new
+  "Status and limits" section, which adds that the SLAM-driven navigator misses two of its registered gates.
+
 ## 2026-12-03
 
 ### Added
