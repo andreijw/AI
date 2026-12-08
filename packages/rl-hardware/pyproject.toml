@@ -34,6 +34,11 @@ dependencies = [
 gpio = [
     "gpiod>=2.6",
 ]
+# rl_hardware.virtual: the virtual robot in MuJoCo (its MjSpec API and passive viewer). 4.1 is the
+# version probed on the Jetson Orin Nano (aarch64 wheel), and the oldest tested.
+virtual = [
+    "mujoco>=4.1",
+]
 
 [project.urls]
 Homepage = "https://github.com/andreijw/AI"
@@ -49,3 +54,4 @@ where = ["src"]
 # PEP 561: a project type-checking against these packages uses their annotations.
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
+"rl_hardware.virtual" = ["robot.xml"]

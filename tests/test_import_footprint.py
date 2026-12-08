@@ -190,6 +190,10 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.drive",
         "rl_hardware.linux_gpio",
         "rl_hardware.gpio_cli",
+        "rl_hardware.virtual",
+        "rl_hardware.virtual.world",
+        "rl_hardware.virtual.robot",
+        "rl_hardware.virtual.cli",
         "rl_navigation.stats",
         "rl_navigation.estimation",
         "rl_navigation.estimation.maps",
@@ -263,6 +267,32 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         f"import {module}; "
         "print(sorted(m for m, mod in sys.modules.items() if mod is not None "
         "and m.split('.')[0] in ('gpiod', 'gymnasium', 'rl_core')))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"Importing {module} loaded {result.stdout.strip()}"
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "rl_hardware.virtual",
+        "rl_hardware.virtual.world",
+        "rl_hardware.virtual.robot",
+        "rl_hardware.virtual.cli",
+    ],
+)
+def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
+    """MuJoCo is the virtual extra: the virtual package imports without it, and only building a world
+    needs it. A fresh process, with mujoco made unimportable so that an import of it fails loudly even
+    where it is installed."""
+    code = (
+        "import sys; sys.modules['mujoco'] = None; "
+        f"import {module}; "
+        "print(sorted(m for m, mod in sys.modules.items() if mod is not None "
+        "and m.split('.')[0] in ('mujoco', 'glfw', 'OpenGL', 'gymnasium', 'rl_core')))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120

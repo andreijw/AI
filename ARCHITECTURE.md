@@ -77,6 +77,7 @@ flowchart LR
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
         HwLib["rl_hardware: gpio, fake_gpio, range_finder, HC-SR04 model, driver and calibration, motors and drive"]
+        HwVirtual["rl_hardware.virtual: the virtual robot (extra virtual)"]
     end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
@@ -86,6 +87,8 @@ flowchart LR
 
     NavLib --> NumPy["numpy"]
     HwLib --> NavLib
+    HwVirtual --> HwLib
+    HwVirtual --> MuJoCo["mujoco (extra virtual)"]
     NavGym --> NavLib
     NavGym --> Gymnasium["gymnasium"]
     NavChallenge -. imports .-> NavGym
@@ -266,7 +269,35 @@ tags are in [docs/releasing.md](docs/releasing.md).
      (for `hc_sr04()`'s limits and `speed_of_sound`, and for `WheelOdometry`); `calibration` imports `hcsr04`, `sim` and
      `rl_navigation.stats`. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim` and
      `rl_navigation.stats`, and nothing in `rl_navigation` imports `rl_hardware` (`tests/test_source_conventions.py`,
-     `tests/test_import_footprint.py`). Nothing uses it yet. **Moved out of `rl-navigation` (before any release; the
+     `tests/test_import_footprint.py`). Nothing uses it yet.
+
+     `virtual` is the virtual robot: those fakes and the drive on a generic two-wheeled base in MuJoCo (the `virtual`
+     extra, imported only inside its functions, so `import rl_hardware.virtual` needs no MuJoCo;
+     `tests/test_source_conventions.py`, `tests/test_import_footprint.py`). `world.build_world` compiles the robot's
+     MJCF (the packaged `robot.xml`, or the user's own with the same named elements) with a navigation `Arena` in the
+     arena's frame, and `robot.VirtualRobot` wires the emulated hardware to it. One `VirtualClock` is the master: it
+     steps the physics every timestep, ticks the drive every period (the drive never `start()`s its thread), and runs
+     any other repeating action; a blocking driver call (`HcSr04.measure()`, `Led.play()`) sleeps on that clock and so
+     runs the world on. A scheduled action must never call a driver, and an exception in one surfaces from the waiting
+     call (`advance()` closes the robot). The sonars hear the 2D `Arena` through `EchoScene`, at the poses of the
+     model's `sonar_*` sites, not MuJoCo's geometry:
+
+     ```mermaid
+     flowchart LR
+         Clock["VirtualClock"] -- "every timestep" --> Step["_step_physics: mj_step"]
+         Clock -- "every period" --> Tick["DifferentialDrive.tick"]
+         Tick -- "duty" --> Board["FakeMotorBoard"]
+         Board -- "MotorModel: duty to wheel speed" --> Step
+         Step -- "sonar site poses" --> Scene["EchoScene on the Arena"]
+         Scene --> Device["HcSr04Device"]
+         Device -- "echo edges" --> Chip["FakeChip"]
+         Chip --> Driver["HcSr04.measure, sleeps on the clock"]
+         Driver -. "runs the world on" .-> Clock
+         Led["Led.play"] -- "line writes" --> Chip
+         Chip -- "lit or dark" --> Geom["led_* geom colour"]
+     ```
+
+     **Moved out of `rl-navigation` (before any release; the
      maintainer, 2026-12-03):** the move trigger (its first module that is not a range sensor, or its first binding
      extra, `gpio`) was met by the planned LEDs and GPIO backend, so `hardware` is the distribution `rl-hardware` and
      every module moved with it, so that its dependency on `sim` and `stats` points the one way.
@@ -373,7 +404,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); hcsr04_device (NumPy + sim); hcsr04 driver (sim); calibration desk tool (stats); virtual (NumPy + sim + mujoco, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

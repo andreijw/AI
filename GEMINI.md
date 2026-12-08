@@ -113,7 +113,12 @@ To optimize token usage and context window limits:
     pings for dropout, scale, offset and noise; it also uses `rl_navigation.stats`), `motors.py` (the `MotorBoard`
     and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]), `fake_motors.py` (`FakeMotorBoard`,
     which records every duty written) and `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
-    duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`).
+    duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`). The `virtual/`
+    subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
+    (the packaged two-wheeled base, package data; its header lists the names a user's own MJCF needs), `world.py`
+    (`build_world`: the robot and a `sim` `Arena` as one MuJoCo model; `robot_geometry`), `robot.py` (`VirtualRobot`:
+    the fake board, chip and drive on one `VirtualClock` that also steps the physics; `MotorModel`) and `cli.py` with
+    `__main__.py` (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, or `--headless --seconds S`).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
@@ -245,8 +250,8 @@ Run these commands in the root workspace directory:
 # Windows: one-shot setup (Python 3.12 + .venv + dependencies + CI checks)
 .\setup.ps1
 
-# Linux and macOS: .venv with requirements-dev.txt plus the video and box2d extras, Box2D built first
-# (--profile gpu adds PyTorch)
+# Linux and macOS: .venv with requirements-dev.txt plus the video, box2d and virtual (MuJoCo) extras, Box2D
+# built first (--profile gpu adds PyTorch)
 ./setup.sh
 
 # Any OS, from the repository root inside an activated venv: the four distributions under packages/,

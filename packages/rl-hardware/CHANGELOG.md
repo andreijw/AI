@@ -39,6 +39,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
   release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
   motors. No real board's backend yet.
+- `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
+  functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
+  with the same named elements) inside a navigation `Arena`, in the arena's frame; `VirtualRobot` emulates its motor
+  board (`FakeMotorBoard` through a `MotorModel` plant), HC-SR04 sonars (`HcSr04Device` with `EchoScene`) and LEDs on
+  one `VirtualClock` that steps the physics and ticks the `DifferentialDrive`, so the drivers run on it unchanged.
+  `python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, or `--headless --seconds N`.
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
   one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
   and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.

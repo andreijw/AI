@@ -35,6 +35,24 @@ Acrobot-v1) and
   - Tests: `tests/test_motors.py`, `tests/test_drive.py` (the thread tests stable under full CPU load, 6 of 6 runs);
     25 mutations, all killed.
 
+- **Motor driving, PR 2 of 3: a virtual robot in MuJoCo** (`feature/motor-virtual-robot`). `rl_hardware.virtual`
+  runs the robot's drivers unchanged on a simulated two-wheeled base: the motor board, the HC-SR04 sonars and the LEDs
+  are emulated behind the interfaces they use on the robot, in a navigation simulator room built in MuJoCo.
+  - One `VirtualClock` is the master: the physics step (2 ms), the drive's tick and any repeating action are clock
+    actions, and a blocking driver call (`HcSr04.measure()`, `Led.play()`) advances the world, so the drive keeps
+    ticking and the watchdog keeps watching during a ping, as on the robot. A sonar hears the 2D arena from the MuJoCo
+    site's pose at its trigger.
+  - `python -m rl_hardware.virtual --seed N` opens MuJoCo's viewer: Up/Down and Left/Right nudge the speed and turn
+    rate, Enter halts, Home resumes, End blinks the LED; sonar ranges print every 250 ms. `--headless --seconds N`
+    runs without a window. `--robot-xml` takes another model with the same named elements.
+  - Measured on the packaged base: a straight run follows the drive's own ramped speeds within `v·tau` + 1 mm
+    (tau about 1.5 ms), the wheels roll without slip at a steady speed (under 0.5 %), a turn loses about 2 % of its
+    heading to wheel scrub. The viewer itself was not run here (TESTING.md `VR-1`).
+  - New optional dependency (the maintainer's decision, 2026-12-07): rl-hardware's `virtual` extra, `mujoco>=4.1`,
+    pinned with what it pulls in; `./setup.sh` installs it, CI does not (`needs_mujoco`).
+  - Tests: `tests/test_virtual_robot.py` (55), an import scan and a footprint test without MuJoCo; 26 mutations, all
+    killed.
+
 ### Changed
 
 - **README front page: a clip and three headline numbers first** (`docs/readme-headline`, stacked on the motor PR).

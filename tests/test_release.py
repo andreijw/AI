@@ -284,9 +284,15 @@ def _module_level_own_imports(path, ours):
 
 
 def _module_level_imports(path):
-    """Top-level names a module imports when it is imported (not inside a function)."""
+    """Top-level names a module imports when it is imported (not inside a function, nor under
+    ``if TYPE_CHECKING:``, which never runs)."""
     names = set()
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.If) and ast.unparse(node.test) in (
+            "TYPE_CHECKING",
+            "typing.TYPE_CHECKING",
+        ):
+            continue
         for inner in ast.walk(node) if isinstance(node, ast.If | ast.Try) else [node]:
             if isinstance(inner, ast.Import):
                 names.update(alias.name.split(".")[0] for alias in inner.names)

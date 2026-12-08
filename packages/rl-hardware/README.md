@@ -30,5 +30,12 @@ For the wheels, `rl_hardware.motors` is the interface a motor board implements (
 and a watchdog that stops the motors when commands stop coming (the repository's `docs/usage.md`). No real board's
 backend is here yet.
 
+`rl_hardware.virtual` (the `virtual` extra, `rl-hardware[virtual]`, which installs MuJoCo) runs those drivers on a
+virtual robot: a generic two-wheeled base in MuJoCo, in a navigation room, whose motor board, LEDs and HC-SR04 sonars
+are emulated behind the same interfaces, all on one virtual clock (`VirtualRobot`). `python -m rl_hardware.virtual`
+drives it from the keyboard in MuJoCo's viewer and prints the sonars' ranges (`--headless --seconds S` runs without a
+window); `--robot-xml` loads your own MJCF robot, with the element names listed in the packaged `robot.xml` (the
+repository's `docs/usage.md`). MuJoCo is imported only when a world is built, so the package imports without it.
+
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

@@ -110,7 +110,8 @@ Driving on its own SLAM, the navigator misses two of its registered gates (see t
 
 Requirements: Python 3.12. The setup scripts install the four distributions under `packages/` in editable mode
 with the dev tools (`requirements-dev.txt`) and the extras: `video` and `onnx` (`rl-core`), `torch` with the gpu
-profile, and `box2d` (`rl-challenges`) except on Windows.
+profile, and, except on Windows, `box2d` (`rl-challenges`) and `virtual` (`rl-hardware`, MuJoCo for the virtual
+robot).
 
 ```bash
 ./setup.sh                  # Linux and macOS: .venv with the CPU profile, then the CI checks
@@ -156,7 +157,7 @@ The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-
 | :--- | :--- | :--- |
 | `rl-core` | the framework: agents, trainer, challenge interface, export | Gymnasium, NumPy, PyYAML (Matplotlib as the extra `plot`) |
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
-| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board and a differential drive | `rl-navigation` (NumPy) |
+| `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board and a differential drive, and a virtual robot to run them on | `rl-navigation` (NumPy; MuJoCo as the extra `virtual`, libgpiod as `gpio`) |
 | `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another

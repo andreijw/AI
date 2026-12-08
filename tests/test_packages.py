@@ -129,6 +129,7 @@ IMPORT_DISTS = {
     "gymnasium": "gymnasium",
     "imageio_ffmpeg": "imageio-ffmpeg",
     "matplotlib": "matplotlib",
+    "mujoco": "mujoco",
     "numpy": "numpy",
     "onnx": "onnx",
     "onnxruntime": "onnxruntime",

@@ -41,16 +41,15 @@ If script execution is disabled, run it once with `powershell -ExecutionPolicy B
 ### Linux and macOS Setup
 
 ```bash
-./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video and box2d extras, no PyTorch
+./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d and virtual extras
 ./setup.sh --profile gpu    # .venv-gpu, adds PyTorch for the DDPG, TD3 and SAC backend (backend: torch); ~5 GiB
 ```
 
 Each creates its environment if missing, brings its packages to the versions in `requirements-lock.txt` and runs the
-CI checks (`--skip-checks` to skip). Both
-build Box2D for LunarLander and BipedalWalker first (see [LunarLander (Box2D)](#lunarlander-box2d) below); CI
-installs neither PyTorch nor Box2D and skips their
-tests. Both profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX
-export.
+CI checks (`--skip-checks` to skip). Both build Box2D for LunarLander and BipedalWalker first (see
+[LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-hardware`'s `virtual` extra, MuJoCo, for
+[the virtual robot](#the-virtual-robot); CI installs neither PyTorch, Box2D nor MuJoCo and skips their tests. Both
+profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX export.
 
 ### LunarLander (Box2D)
 
@@ -166,6 +165,72 @@ print(board.held)  # frozenset(): closing the drive released both channels
 
 `board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
 `SIGKILL` or a crash only the board's own failsafe can stop the motors.
+
+### The virtual robot
+
+`rl_hardware.virtual` puts the drivers above on a generic two-wheeled base in MuJoCo, in a navigation room, so that
+robot code runs unchanged before anything is wired: the motor board, the LEDs and three HC-SR04 sonars are emulated
+behind the interfaces the drivers use on the robot, and one virtual clock runs the physics, the drive and the drivers.
+It needs the `virtual` extra, MuJoCo, which `./setup.sh` installs (both profiles) and CI does not; by hand:
+
+```bash
+.venv/bin/python -m pip install -c requirements-lock.txt -e "./packages/rl-hardware[virtual]"
+.venv/bin/python -m rl_hardware.virtual --seed 1                    # MuJoCo's viewer; needs a display
+.venv/bin/python -m rl_hardware.virtual --headless --seconds 2      # no window: 2 s of virtual time, then exit
+```
+
+`--seed` draws the room, as the navigation simulator draws its layouts, and the sonars' noise. In the viewer the
+keys nudge a target that is sent to the drive every frame, which keeps its watchdog fed:
+
+| Key | Does |
+| :--- | :--- |
+| Up / Down | Speed up / slow down by 0.05 m/s (backward below zero) |
+| Left / Right | Turn more to the left / right by 0.25 rad/s |
+| Enter | `halt()`: both motors to 0 at once; commands, and the motion keys pressed while halted, are ignored |
+| Home | `resume()`: the robot stays still until the next motion key |
+| End | Blink the LED on top of the robot (`Led.play`, 5 Hz, twice) |
+
+Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87 m, left 4.00 m (no_echo), ...`).
+The viewer is paced to the wall clock at 60 frames a second; `--headless` runs as fast as it can. One quirk: the
+viewer itself still steps a paused simulation on Left and Right.
+
+In code, `VirtualRobot(arena, start)` gives the hardware as the robot would: `board` (a `FakeMotorBoard`, left on
+channel `LEFT_CHANNEL` and right on `RIGHT_CHANNEL`), `chip` (a `FakeChip`; `sonar_pins[name]` is a sonar's trigger
+and echo offsets, `led_pins[name]` an LED's offset), `clock` and `drive` (a `DifferentialDrive` that the clock ticks;
+never call its `start()`). `advance(ns)` runs the world on, and a blocking driver call (`HcSr04.measure()`,
+`Led.play()`) does too; `every(period_ns, action)` adds a repeating action, which must not call a driver itself. An
+exception in a scheduled action comes out of the call that was waiting, and one from `advance()` closes the robot.
+`true_pose()`, `wheel_angles()` and `sonar_pose(name)` are the simulator's truth, for tests and encoders. A
+`MotorModel` is the motors' truth (duty to rim speed); by default it is the one the drive's `DriveParams` believes,
+and a `DriveParams` wheel base other than the model's gives a `UserWarning`, the way to emulate a calibration error.
+The sonars hear the 2D navigation arena, not MuJoCo's geometry.
+
+```python
+import numpy as np
+
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.virtual import VirtualRobot
+from rl_navigation.sim.layouts import generate_layout
+
+layout = generate_layout(np.random.default_rng(1))
+with VirtualRobot(layout.arena, layout.start, seed=1) as robot:
+    trigger, echo = robot.sonar_pins["front"]
+    with HcSr04(robot.chip, robot.clock, HcSr04Settings(trigger, echo)) as sonar:
+        robot.drive.command(0.2, 0.0)  # 0.2 m/s straight ahead
+        # 0.4 s of virtual time; the default watchdog stops the motors 0.5 s after the last command
+        robot.advance(400_000_000)
+        print(robot.true_pose())
+        print(sonar.measure())  # the world runs on while the driver waits for its echo
+```
+
+`--robot-xml PATH` (or `VirtualRobot(..., robot_xml=PATH)`) loads your own MJCF robot instead of the packaged base
+(`packages/rl-hardware/src/rl_hardware/virtual/robot.xml`). It must have a body `base` with a free joint; hinge joints
+`left_wheel` and `right_wheel`, each the joint of a body of the same name holding a cylinder geom of the same name
+(the wheel radius is read from it); and velocity actuators `left_motor` and `right_motor` on them, positive driving the
+robot forward. Sites named `sonar_<name>` (a sonar each, along the site's x axis) and geoms named `led_<name>` (an LED
+each, its authored colour when lit and a fifth of it when dark) are optional. `build_world` refuses a model missing a
+required name, naming it, and a timestep that is not a whole number of nanoseconds. The header of the packaged
+`robot.xml` lists the same names.
 
 ## Training
 
