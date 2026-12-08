@@ -873,6 +873,50 @@
         "pillow": "11.3.0",
         "pygame_ce": "2.5.8"
       }
+    },
+    {
+      "path": "docs/images/motor_model.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/motor_model.png",
+      "recipe": {
+        "kind": "motor",
+        "figure": "model",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "b5fc2b17b4708c6d9a7efadf748ab0ddf0640cbbb67396f60b79e4c41fbf8e54",
+        "commit": "587672d41e056119c816cf032ac9bb3c51a4657c",
+        "tree": "modified",
+        "script_sha256": "fe3bbea7505721a3dc63e0238966ef021a23799475c2c142f73fe576588a092c",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/motor_calibration.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/motor_calibration.png",
+      "recipe": {
+        "kind": "motor",
+        "figure": "calibration",
+        "seed": 1
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "b5fc2b17b4708c6d9a7efadf748ab0ddf0640cbbb67396f60b79e4c41fbf8e54",
+        "commit": "587672d41e056119c816cf032ac9bb3c51a4657c",
+        "tree": "modified",
+        "script_sha256": "fe3bbea7505721a3dc63e0238966ef021a23799475c2c142f73fe576588a092c",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
     }
   ]
 }

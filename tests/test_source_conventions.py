@@ -223,6 +223,8 @@ PORTABLE_HARDWARE_MODULES = (
     "motorplate.py",
     "motorplate_device.py",
     "cli_args.py",
+    "wheel_model.py",
+    "motorplate_sim.py",
 )
 PORTABLE_HARDWARE_IMPORTS = tuple(
     f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES

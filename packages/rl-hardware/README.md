@@ -37,7 +37,10 @@ motors running until `motorplate_cli stop` or a cut of the motor supply (the rep
 wheels lifted, `motorplate_cli spin` drives one wheel at a set duty for counting its revolutions (or `--breakaway`,
 to find the duty that starts it), and `python -m rl_hardware.drive_calibration` fits a log of those spins for each
 wheel's dead zone, top speed and direction and prints the `[drive]` settings; `rl_hardware.drive_config` reads the
-robot's drive settings from a TOML file (`[drive]`, `[odometry]`, `[motorplate]`) into `DriveParams`.
+robot's drive settings from a TOML file (`[drive]`, `[odometry]`, `[motorplate]`) into `DriveParams`. Adding
+`--simulate` to `motorplate_cli` rehearses all of it on any machine: the real driver runs on a simulated plate with
+two simulated wheels (`rl_hardware.motorplate_sim`, on the wheel model of `rl_hardware.wheel_model`), touching no pin
+or SPI device, and `drive_calibration --compare-simulated` puts the fit beside the simulated wheels' truth.
 
 `rl_hardware.virtual` (the `virtual` extra, `rl-hardware[virtual]`, which installs MuJoCo and imageio-ffmpeg) runs
 those drivers on a virtual robot: a generic two-wheeled base in MuJoCo, in a navigation room, whose motor board, LEDs

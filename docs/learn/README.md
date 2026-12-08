@@ -48,8 +48,9 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
   [DQN and its variants](algorithms/dqn.md), [DDPG and TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md)
 - Navigation track, after the Navigation challenge: [the simulator and its sensors](navigation/sim-and-sensors.md),
   [estimation](navigation/estimation.md), [mapping](navigation/mapping.md), [SLAM](navigation/slam.md),
-  [planning and control](navigation/planning.md) and [export to the robot](navigation/export-to-robot.md), where a
-  trained policy reaches the Jetson
+  [planning and control](navigation/planning.md), [export to the robot](navigation/export-to-robot.md), where a
+  trained policy reaches the Jetson, and [motors](navigation/motors.md), where a wheel speed becomes a duty and the
+  wheels are calibrated
 
 ## Challenges and algorithms at a glance
 
@@ -147,3 +148,11 @@ minimises the end points' distances from the map plus its distance from the odom
 
 **Threshold.** The challenge's `solve_threshold`: the score Gymnasium or this repository calls the task done. Each
 challenge page states its own. [Foundations](foundations.md#solved-and-held).
+
+**Duty.** The share of the supply's power a motor board sends to a motor, signed for the direction, from full
+reverse to full forward. Not a speed: a wheel's speed for a duty is what the drive's calibration measures.
+[Motors](navigation/motors.md).
+
+**Dead zone.** The duties too small to turn a wheel: below them the motor's torque does not beat the gearbox's
+friction. A wheel at rest needs a little more to start, its breakaway.
+[Motors](navigation/motors.md#what-a-motor-does-with-a-duty).

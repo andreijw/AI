@@ -100,12 +100,13 @@ To optimize token usage and context window limits:
   * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
     of `rl_navigation.hardware` before any release): code against a robot's pins and motor boards, tested on fakes
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
-    `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate` and `motorplate_device` are standard library only;
+    `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate`, `motorplate_device`, `motorplate_sim` and
+    `wheel_model` are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
     `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe, stop and wheels-lifted
     spin; the device, driver and drive also use `sim`, the device NumPy; nothing in `rl_navigation` imports it):
-    `gpio.py` (the
-    protocols and edge types), `fake_gpio.py` (`VirtualClock`, `FakeChip`, `TimestampModel`), `range_finder.py`
+    `gpio.py` (the protocols and edge types), `fake_gpio.py` (`VirtualClock`, `PacedClock`, `FakeChip`,
+    `TimestampModel`), `range_finder.py`
     (the `RangeFinder` protocol that code consuming ranges depends on, `Reading`, `Status` and `classify`, the
     reading-contract rule), `fake_range_finder.py` (`FakeRangeFinder`, a scripted `RangeFinder`),
     `hcsr04_device.py` (`HcSr04Device`, an HC-SR04 at its pins, with `ScriptedEcho` and `EchoScene`),
@@ -115,21 +116,26 @@ To optimize token usage and context window limits:
     calibrations fit, `fit_line`, `LineFit.at`, `LineFit.root`; it uses `rl_navigation.stats`),
     `drive_calibration.py` (a desk tool, run with `python -m rl_hardware.drive_calibration --spins spins.csv
     --wheel-diameter M`, that fits each lifted wheel's spins for its dead zone, top speed and direction and prints the
-    `[drive]` settings), `drive_config.py` (`load_drive_config`: the robot's drive settings TOML, `[drive]`,
-    `[odometry]` and `[motorplate]`, kept outside the repository), `cli_args.py` (`bounded`, `POSITIVE`: the tools'
-    argparse types), `motors.py` (the `MotorBoard`
+    `[drive]` settings; `--compare-simulated` puts a rehearsal's fit beside the simulated truth), `drive_config.py`
+    (`load_drive_config`: the robot's drive settings TOML, `[drive]`, `[odometry]` and `[motorplate]`, kept outside
+    the repository; `drive_settings`, the rule from each wheel's dead zone and top speed to the `[drive]` lines),
+    `wheel_model.py` (`MotorModel` and `WheelTruth`: a wheel's speed for a duty, with a breakaway and inversion),
+    `cli_args.py` (`bounded`, `POSITIVE`: the tools' argparse types), `motors.py` (the `MotorBoard`
     and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]), `fake_motors.py` (`FakeMotorBoard`,
     which records every duty written), `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
     duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
     protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per
     transfer; `fcntl` is imported when a device is opened), `fake_spi.py` (`FakeSpiDevice` on a `VirtualClock`),
     `motorplate.py` (`MotorPlate`, the Pi-Plates MOTORplate as a `MotorBoard` over SPI and a FRAME line; the board has
-    no failsafe), `motorplate_device.py` (`MotorPlateDevice`, the plate simulated at its pins) and `motorplate_cli.py`
-    (`python -m rl_hardware.motorplate_cli probe|stop|spin`, run as a module, imported by nothing). The `virtual/`
+    no failsafe), `motorplate_device.py` (`MotorPlateDevice`, the plate simulated at its pins), `motorplate_sim.py`
+    (`SimulatedPlate`: that plate with simulated wheels, `DEFAULT_WHEELS`, for rehearsing the calibration) and
+    `motorplate_cli.py` (`python -m rl_hardware.motorplate_cli probe|stop|spin [--simulate [--fast]]`, run as a
+    module, imported by nothing). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
     (the packaged two-wheeled base, package data; its header lists the names a user's own MJCF needs), `world.py`
     (`build_world`: the robot and a `sim` `Arena` as one MuJoCo model; `robot_geometry`), `robot.py` (`VirtualRobot`:
-    the fake board, chip and drive on one `VirtualClock` that also steps the physics; `MotorModel`), `key_script.py`
+    the fake board, chip and drive on one `VirtualClock` that also steps the physics, with
+    `wheel_model.MotorModel`), `key_script.py`
     (`parse_key_script`, `play_keys`, `KEYS`: keys at set virtual times, standard library only) with `demo.keys` (the
     `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`) and `cli.py` with `__main__.py`

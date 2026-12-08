@@ -375,7 +375,8 @@ them:
     runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3 is two: PR 3a,
     the Pi-Plates MOTORplate driver (DC motors over SPI, `rl_hardware.motorplate`, `probe` and `stop`), is done
     (CHANGELOG.md, 2026-12-08). PR 3b is two: PR 3b-1, `spin` and the wheels-lifted calibration (duty to wheel
-    speed, giving the robot's `DriveParams` in a TOML file), is done (CHANGELOG.md, 2026-12-08); PR 3b-2, after
+    speed, giving the robot's `DriveParams` in a TOML file), is done, and so is rehearsing it on a simulated plate
+    (`--simulate`, `MOT-0`) (CHANGELOG.md, 2026-12-08); PR 3b-2, after
     `MOT-2` has run on the robot, adds `drive` and the floor runs (`MOT-3`: speed scale, then `wheel_base` and
     `noise_per_metre`), and resends CONFIG while running if `MOT-2` shows the plate takes it live. The board has no
     failsafe of its own.
@@ -396,7 +397,8 @@ them:
     fail-safe design.
   - **Needs**: the board is a Pi-Plates MOTORplate (the maintainer, 2026-12-07). Open until PR 3b: whether the motors
     have encoders (the plate reads four tachometer inputs), the plate's address jumpers, and which terminals drive the
-    left and right wheels (one pair, M1/M2 or M3/M4: the library scales M1-M2's speed by 5/8).
+    left and right wheels (any two channels; M3/M4, channels 2 and 3, for the finer PWM: the library's 5/8 on M1-M2
+    is their full power on a coarser PWM, not a lower speed).
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
 
 - [ ] **Voice commands**

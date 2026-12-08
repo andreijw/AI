@@ -200,6 +200,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.line_fit",
         "rl_hardware.drive_config",
         "rl_hardware.drive_calibration",
+        "rl_hardware.wheel_model",
+        "rl_hardware.motorplate_sim",
         "rl_hardware.virtual",
         "rl_hardware.virtual.world",
         "rl_hardware.virtual.robot",

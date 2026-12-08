@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from rl_hardware.fake_gpio import FakeChip, TimestampModel, VirtualClock, Write
+from rl_hardware.fake_gpio import FakeChip, PacedClock, TimestampModel, VirtualClock, Write
 from rl_hardware.gpio import (
     Clock,
     Edge,
@@ -54,6 +54,49 @@ def test_the_clock_refuses_to_go_back():
         clock.schedule(49, lambda: None)
     with pytest.raises(ValueError, match="negative"):
         clock.sleep_ns(-1)
+
+
+class WallClock:
+    """A wall clock for :class:`PacedClock`: ``sleep`` moves it, and so does slow work (``lag``)."""
+
+    def __init__(self):
+        self.now = 100.0
+        self.slept = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def test_a_paced_clock_keeps_virtual_time_with_the_wall_clock_without_drifting():
+    wall = WallClock()
+    clock = PacedClock(monotonic=wall.monotonic, sleep=wall.sleep)
+    for _ in range(1000):
+        clock.sleep_ns(1_000_000)
+        wall.now += 0.0002  # each step's own work takes wall time too
+    assert clock.now_ns() == 1_000_000_000
+    assert wall.now - 100.0 == pytest.approx(1.0 + 0.0002, abs=1e-9)  # no drift: only the last step
+
+
+def test_a_paced_clock_never_sleeps_to_catch_up_a_wall_clock_that_is_ahead():
+    wall = WallClock()
+    clock = PacedClock(monotonic=wall.monotonic, sleep=wall.sleep)
+    wall.now += 5.0
+    clock.sleep_ns(1_000_000_000)
+    assert wall.slept == []
+    assert clock.now_ns() == 1_000_000_000
+
+
+def test_a_paced_clock_runs_its_actions_at_their_own_virtual_times():
+    wall = WallClock()
+    clock = PacedClock(monotonic=wall.monotonic, sleep=wall.sleep)
+    seen = []
+    clock.schedule(500_000_000, lambda: seen.append((clock.now_ns(), wall.now - 100.0)))
+    clock.sleep_ns(1_000_000_000)
+    assert seen == [(500_000_000, pytest.approx(0.5))]
 
 
 def test_two_virtual_clocks_are_two_clock_domains():

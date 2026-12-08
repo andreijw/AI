@@ -19,7 +19,10 @@ written and tested before anything is wired.
   clock; :mod:`~rl_hardware.linux_spi`: the real device, through spidev with the standard library alone.
 - :mod:`~rl_hardware.motorplate` and :mod:`~rl_hardware.motorplate_device`: the Pi-Plates MOTORplate as a motor
   board over SPI, and the plate simulated at its pins; :mod:`~rl_hardware.motorplate_cli` finds it, stops its
-  motors and spins one wheel, lifted, for the drive's calibration.
+  motors and spins one wheel, lifted, for the drive's calibration (or, with ``--simulate``, rehearses it on
+  :mod:`~rl_hardware.motorplate_sim`, the plate with simulated wheels).
+- :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
+  the simulated wheels and the virtual robot's motors.
 
 - :mod:`~rl_hardware.calibration` and :mod:`~rl_hardware.drive_calibration`: desk tools that fit an HC-SR04's
   log of pings and the wheels' spins, on the least-squares line of :mod:`~rl_hardware.line_fit`.
@@ -32,7 +35,7 @@ written and tested before anything is wired.
 The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
-``cli_args``) import the standard library and each other only; the simulated devices, drivers,
+``motorplate_sim``, ``wheel_model``, ``cli_args``) import the standard library and each other only; the simulated devices, drivers,
 the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.

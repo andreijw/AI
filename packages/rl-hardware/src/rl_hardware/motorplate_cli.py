@@ -26,25 +26,39 @@ breakaway, and stops. Either way the motor is stopped when it ends.
 A FRAME line something holds means another process has the plate: the tool says so and sends nothing.
 SIGTERM and SIGHUP end it as Ctrl-C does, the motors stopped and the line released.
 
-Standard library only; gpiod (the gpio extra) is imported when the chip is opened.
+``--simulate`` (every command) runs the same code on :class:`~rl_hardware.motorplate_sim.SimulatedPlate`
+instead of the header, a rehearsal of TESTING.md ``MOT-1`` and ``MOT-2`` on any machine: no board check,
+pin or SPI device. It prints ``SIMULATED`` first, keeps pace with the wall clock
+(:class:`~rl_hardware.fake_gpio.PacedClock`) unless ``--fast``, prints after each ``spin`` the count a
+person would make of the simulated wheel (counting errors from ``--seed``, printed when random), and
+presses Ctrl-C itself a moment after the wheel starts in ``spin --breakaway``. ``--fast`` and ``--seed``
+need ``--simulate``, and ``--seed`` a counted spin (a breakaway counts nothing).
+
+Standard library only (NumPy only for a simulated spin's counting errors); gpiod (the gpio extra) is
+imported when the chip is opened.
 """
 
 import argparse
+import contextlib
 import math
+import secrets
 import sys
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import Protocol
 
 from rl_hardware.cli_args import bounded
-from rl_hardware.gpio import Clock, GpioError
+from rl_hardware.fake_gpio import PacedClock, VirtualClock
+from rl_hardware.gpio import Clock, GpioChip, GpioError
 from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
 from rl_hardware.linux_spi import LinuxSpiDevice
 from rl_hardware.motorplate import MAX_ADDRESS, MotorPlate
+from rl_hardware.motorplate_sim import FRAME_PIN, SimulatedPlate
 from rl_hardware.motors import MotorChannel, MotorError
 from rl_hardware.orin_nano_pins import CHIP_LABEL, COMPATIBLE_PATH, ORIN_NANO_HEADER, check_board
 from rl_hardware.spi import SpiDevice, SpiError
 
-FRAME_PIN = 22
 PERIOD_NS = 20_000_000  # how often spin writes the duty
 NS_PER_S = 1_000_000_000
 MAX_SPIN_S = 60.0
@@ -85,7 +99,17 @@ def _hold(channel: MotorChannel, duty: float, seconds: float, clock: Clock) -> N
         clock.sleep_ns(max(0, min(deadline, end) - clock.now_ns()))
 
 
-def _spin(args: argparse.Namespace, plate: MotorPlate, clock: Clock) -> None:
+class Counter(Protocol):
+    """Counts revolutions over the spin's window, where no person can (the simulation)."""
+
+    def start(self) -> None: ...
+
+    def stop(self) -> str: ...
+
+
+def _spin(
+    args: argparse.Namespace, plate: MotorPlate, clock: Clock, counter: Counter | None = None
+) -> None:
     channel = plate.request_channel(args.channel, CONSUMER)
     steps = max(1, round(args.ramp * NS_PER_S / PERIOD_NS))
     for step in range(1, steps + 1):
@@ -95,21 +119,33 @@ def _spin(args: argparse.Namespace, plate: MotorPlate, clock: Clock) -> None:
         f"Spinning channel {args.channel} at duty {args.duty:g}: count from now for {args.seconds:g} s.",
         flush=True,
     )
+    if counter is not None:
+        counter.start()
     _hold(channel, args.duty, args.seconds, clock)
+    count = counter.stop() if counter is not None else None
     channel.set_duty(0.0)
     print("Now stop counting: the motor is stopped.", flush=True)
+    if count is not None:
+        print(count, flush=True)
 
 
-def _breakaway(args: argparse.Namespace, plate: MotorPlate, clock: Clock) -> None:
+def _breakaway(
+    args: argparse.Namespace,
+    plate: MotorPlate,
+    clock: Clock,
+    watching: Callable[[], AbstractContextManager[None]] = contextlib.nullcontext,
+) -> None:
+    """Step the duty up until Ctrl-C; ``watching`` is who presses it (the simulation; a person)."""
     channel = plate.request_channel(args.channel, CONSUMER)
     sign = math.copysign(1.0, args.duty)
     duty = 0.0  # the last duty written
     print("Press Ctrl-C the moment the wheel starts to turn.", flush=True)
     try:
-        while abs(duty) + args.step <= abs(args.duty) + 1e-9:
-            duty = round(duty + sign * args.step, 6)
-            print(f"duty {duty:g}", flush=True)
-            _hold(channel, duty, args.hold, clock)
+        with watching():
+            while abs(duty) + args.step <= abs(args.duty) + 1e-9:
+                duty = round(duty + sign * args.step, 6)
+                print(f"duty {duty:g}", flush=True)
+                _hold(channel, duty, args.hold, clock)
     except KeyboardInterrupt:
         channel.set_duty(0.0)
         print(f"breakaway at duty {duty:g}: the motor is stopped.")
@@ -138,31 +174,80 @@ def _run(
             )
             return 2
         spi = open_spi(args.bus, args.cs)
-        try:
-            with (
-                exit_on_signals(),
-                MotorPlate.on_chip(
-                    chip, spi, clock, frame.offset, address=args.address, consumer=CONSUMER
-                ) as plate,
-            ):
-                if args.command == "probe":
-                    info = plate.info()
-                    print(
-                        f"MOTORplate at address {info.address}: ID {info.ident!r}, hardware "
-                        f"{info.hardware}, firmware {info.firmware}; {where}. Reset: its motors are "
-                        "stopped."
-                    )
-                if args.command == "spin":
-                    (_breakaway if args.breakaway else _spin)(args, plate, clock)
-            if args.command == "stop":
-                print(f"MOTORplate at address {args.address}: all four motors stopped; {where}.")
-        except KeyboardInterrupt:
-            print(
-                "interrupted: the FRAME line and the SPI device are given back; run stop if a motor "
-                "may still be running.",
-                file=sys.stderr,
-            )
-            return INTERRUPTED
+        return _with_plate(args, chip, spi, clock, frame.offset, where)
+
+
+def _run_simulated(args: argparse.Namespace, clock: Clock | None) -> int:
+    """The same commands on :class:`~rl_hardware.motorplate_sim.SimulatedPlate`: nothing on the
+    header is touched."""
+    if isinstance(clock, VirtualClock):
+        sim_clock = clock  # a test's
+    else:
+        sim_clock = VirtualClock() if args.fast else PacedClock()
+    sim = SimulatedPlate(sim_clock)
+    wheels = ", ".join(f"{w.name} on channel {w.channel}" for w in sim.truth)
+    pace = "as fast as it runs" if args.fast else "in real time"
+    print(
+        f"SIMULATED: a MOTORplate in memory with wheels ({wheels}), {pace}; no pin or SPI device "
+        "is used, and nothing here is evidence for MOT-1 or MOT-2.",
+        flush=True,
+    )
+    counter = None
+    if args.command == "spin" and not args.breakaway:
+        import numpy as np  # here only: stop and probe must start at once (no NumPy to load)
+
+        seed = args.seed if args.seed is not None else secrets.randbelow(10**6)
+        print(f"Counting errors from seed {seed} (--seed {seed} repeats them).", flush=True)
+        counter = sim.count_window(args.channel, np.random.default_rng(seed))
+    where = f"simulated plate, FRAME on pin {FRAME_PIN} (line {sim.frame_offset})"
+
+    def watching() -> AbstractContextManager[None]:
+        return sim.pressing_ctrl_c(args.channel)
+
+    return _with_plate(
+        args, sim.chip, sim.spi, sim_clock, sim.frame_offset, where, counter, watching
+    )
+
+
+def _with_plate(
+    args: argparse.Namespace,
+    chip: GpioChip,
+    spi: SpiDevice,
+    clock: Clock,
+    frame_offset: int,
+    where: str,
+    counter: Counter | None = None,
+    watching: Callable[[], AbstractContextManager[None]] = contextlib.nullcontext,
+) -> int:
+    """Open the plate on ``chip`` and ``spi`` and run the command, on the robot or simulated."""
+    try:
+        with (
+            exit_on_signals(),
+            MotorPlate.on_chip(
+                chip, spi, clock, frame_offset, address=args.address, consumer=CONSUMER
+            ) as plate,
+        ):
+            if args.command == "probe":
+                info = plate.info()
+                print(
+                    f"MOTORplate at address {info.address}: ID {info.ident!r}, hardware "
+                    f"{info.hardware}, firmware {info.firmware}; {where}. Reset: its motors are "
+                    "stopped."
+                )
+            if args.command == "spin":
+                if args.breakaway:
+                    _breakaway(args, plate, clock, watching)
+                else:
+                    _spin(args, plate, clock, counter)
+        if args.command == "stop":
+            print(f"MOTORplate at address {args.address}: all four motors stopped; {where}.")
+    except KeyboardInterrupt:
+        print(
+            "interrupted: the FRAME line and the SPI device are given back; run stop if a motor "
+            "may still be running.",
+            file=sys.stderr,
+        )
+        return INTERRUPTED
     return 0
 
 
@@ -190,12 +275,24 @@ def _spin_arguments(spin: argparse.ArgumentParser) -> None:
     spin.add_argument(
         "--hold", type=_spin_seconds, default=0.5, help="seconds at each breakaway step"
     )
+    spin.add_argument(
+        "--seed", type=int, help="with --simulate: the seed of the counting errors (default random)"
+    )
+
+
+def _seed(args: argparse.Namespace) -> bool:
+    return getattr(args, "seed", None) is not None
 
 
 def _check_spin(args: argparse.Namespace, spin: argparse.ArgumentParser) -> None:
     """Refuse what argparse cannot: a count without --seconds, or a breakaway given options it
     would ignore; then fill in the spin's defaults."""
-    counted = {"--seconds": args.seconds, "--ramp": args.ramp, "--settle": args.settle}
+    counted = {
+        "--seconds": args.seconds,
+        "--ramp": args.ramp,
+        "--settle": args.settle,
+        "--seed": args.seed,  # a breakaway counts nothing
+    }
     if args.breakaway:
         given = [option for option, value in counted.items() if value is not None]
         if given:
@@ -242,12 +339,26 @@ def main(
         command.add_argument(
             "--cs", type=int, choices=(0, 1), default=1, help="the chip select (default 1)"
         )
+        command.add_argument(
+            "--simulate",
+            action="store_true",
+            help="run on a simulated plate with wheels instead of the header (a rehearsal)",
+        )
+        command.add_argument(
+            "--fast", action="store_true", help="with --simulate: do not wait in real time"
+        )
         if name == "spin":
             _spin_arguments(command)
     args = parser.parse_args(argv)
     if args.command == "spin":
         _check_spin(args, commands.choices["spin"])
+    if not args.simulate:
+        given = [flag for flag, on in (("--fast", args.fast), ("--seed", _seed(args))) if on]
+        if given:
+            commands.choices[args.command].error(f"{', '.join(given)} needs --simulate")
     try:
+        if args.simulate:
+            return _run_simulated(args, clock)
         check_board(compatible_path)
         return _run(args, dev_dir, clock or MonotonicClock(), open_spi)
     except (GpioError, SpiError, MotorError, ValueError) as error:  # ValueError includes PinError

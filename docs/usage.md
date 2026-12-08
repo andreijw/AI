@@ -301,16 +301,55 @@ wheel_base = 0.2         # metres between the wheels' contact points
 noise_per_metre = 2.5e-4 # optional, the default
 
 [motorplate]
-left_channel = 2         # both wheels on one pair: channels 0 and 1, or 2 and 3
+left_channel = 2         # any two different channels; 2 and 3 (M3, M4) have the finer PWM
 right_channel = 3
 address = 0              # optional, the plate's jumpers, default 0
 ```
 
 `rl_hardware.drive_config.load_drive_config(path)` reads it into a `DriveConfig` (`params`, a `DriveParams`;
 `address`, `left_channel`, `right_channel`), and `parse_drive_config(text)` does the same from a string. A missing,
-unknown or wrongly typed key is refused by name, and so is a watchdog no longer than the period. The wheels must be on
-one pair of outputs because the plate sends five eighths of the duty on channels 0 and 1: a wheel there would top out
-at five eighths of the other's speed, and the drive's top speed with it.
+unknown or wrongly typed key is refused by name, and so are a watchdog no longer than the period and both wheels on
+one channel. The wheels may be on any two different channels: channels 0 to 3 are the plate's motors M1 to M4, and a
+duty of 1.0 is full power on each. The pi-plates library takes a speed of 0 to 100 % on every motor and itself sends
+five eighths of the raw value on M1 and M2 (`(speed * 5) >> 3`, at most 639 where M3 and M4 take up to 1023), which is
+that pair's full power on a coarser PWM, not five eighths of the power. Put the wheels on M3 and M4 (channels 2 and 3)
+for the finer, 10-bit PWM; `MOT-2` checks that channel 0 or 1 at duty 1.0 reaches the speed of 2 or 3.
+
+**Rehearsing on a simulated plate.** `--simulate` runs `probe`, `stop` and `spin` through the real driver on
+`rl_hardware.motorplate_sim.SimulatedPlate` (a fake chip and SPI device, the plate simulated at its pins, and wheels
+on it) instead of the header: it touches no pin, SPI device or board check, so it runs on any machine, and its first
+line, `SIMULATED: ...`, says that nothing it prints is evidence for `MOT-1` or `MOT-2`. It runs in real time
+(`rl_hardware.fake_gpio.PacedClock`, a virtual clock held to the wall clock without drift); `--fast` runs it as fast
+as it computes. `--fast` and `--seed` without `--simulate` are refused. The simulated wheels
+(`rl_hardware.motorplate_sim.DEFAULT_WHEELS`) are the left on channel 2 and the right, wired backward, on channel 3,
+0.065 m across, each with dead zones and top speeds that differ by direction and a breakaway above the dead zone
+(static friction: once turning, a wheel keeps turning down to its dead zone). A channel with no simulated wheel says
+so, and `--address 1` fails as on the robot (the simulated plate is at address 0):
+
+```bash
+.venv/bin/python -m rl_hardware.motorplate_cli probe --simulate
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty 0.6 --breakaway --yes-wheels-lifted --simulate --fast
+.venv/bin/python -m rl_hardware.motorplate_cli spin --channel 2 --duty 0.5 --seconds 10 --yes-wheels-lifted --simulate --fast --seed 7
+```
+
+After `Now stop counting`, a simulated `spin` prints `Simulated count: <r> revolutions (forward positive).`: the count
+a person would write down, to the nearest quarter turn with a Gaussian counting error of 0.15 revolutions (standard
+deviation), from a seed it prints (`--seed N` repeats it). A simulated `--breakaway` presses Ctrl-C itself 0.2 s
+after the wheel starts, as a person reacting would; the plate's 10-bit speed rounds a duty to the nearest 1/1023, so
+the logged breakaway can be one `--step` above the truth. Log the results as on the robot and fit them with
+`--compare-simulated`:
+
+```bash
+.venv/bin/python -m rl_hardware.drive_calibration --spins spins.csv --wheel-diameter 0.065 --compare-simulated
+```
+
+After the usual report it prints each fitted dead zone and top speed beside the simulated truth, `within its
+interval` or `outside its interval`, whether each wheel's inversion agrees, and the `[drive]` lines a perfect fit
+would give; a diameter other than 0.065 m is refused with it (TESTING.md `MOT-0`). The wheel model behind the truth is
+`rl_hardware.wheel_model` (`MotorModel`, one direction's line, and `WheelTruth`, a whole wheel with its breakaway), and
+`rl_hardware.drive_config.drive_settings` is the one rule that turns each wheel's dead zone and top speed into the
+`[drive]` lines, for the fit and for the truth alike. Why a wheel has a dead zone and a breakaway, and how the fit
+finds them, is taught in [Motors](learn/navigation/motors.md).
 
 ### The virtual robot
 

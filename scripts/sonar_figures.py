@@ -17,8 +17,10 @@ seed. Plain classes and NamedTuples only: the file is loaded by path without reg
 
 from __future__ import annotations
 
+import importlib.util
 import math
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
@@ -34,12 +36,22 @@ from rl_navigation.sim.geometry import Arena, cast_rays
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL, piston_directivity, speed_of_sound
 
 if TYPE_CHECKING:
-    from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
 FIGURES = ("cone", "sweep", "echoes", "timing", "calibration")
+
+
+def _load_style() -> Any:
+    path = Path(__file__).resolve().parent / "figure_style.py"
+    spec = importlib.util.spec_from_file_location("figure_style", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STYLE = _load_style()
 MODEL = HC_SR04_MODEL
-DPI = 100
 
 # The room of the sweep and the echo list: 4 x 3 m, a 0.25 m cylinder and a 0.6 x 0.5 m box.
 ROOM = Arena(
@@ -61,10 +73,8 @@ TRUTH = {"scale": 1.03, "offset_m": 0.012, "noise_std": 0.004, "dropout": 0.05}
 CALIBRATION_DISTANCES = (0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5)
 PINGS_PER_DISTANCE = 40
 
-# Colours: the first three categorical slots (they stay apart for colour-blind readers when all are on
-# screen together), grey ink for everything that is not data.
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-INK, MUTED, GRID, LIGHT = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+BLUE, ORANGE, AQUA = STYLE.BLUE, STYLE.ORANGE, STYLE.AQUA
+INK, MUTED, GRID, LIGHT = STYLE.INK, STYLE.MUTED, STYLE.GRID, STYLE.LIGHT
 KIND_STYLE = {
     EchoKind.PLANE: (BLUE, "o", "plane (wall, box side)"),
     EchoKind.CYLINDER: (ORANGE, "s", "cylinder"),
@@ -230,22 +240,7 @@ def calibration_data(seed: int) -> CalibrationRun:
 # --- drawing -------------------------------------------------------------------------------------
 
 
-def _style(ax: Axes, title: str) -> None:
-    ax.set_title(title, fontsize=10, color=INK, loc="left")
-    ax.grid(True, color=GRID, linewidth=0.6)
-    ax.set_axisbelow(True)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(LIGHT)
-    ax.tick_params(colors=MUTED, labelsize=8)
-    ax.xaxis.label.set_color(MUTED)
-    ax.yaxis.label.set_color(MUTED)
-
-
-def _legend(ax: Axes, **options: Any) -> None:
-    legend = ax.legend(fontsize=7.5, frameon=False, labelcolor=MUTED, **options)
-    legend.set_zorder(5)
+_style, _legend = STYLE.style, STYLE.legend
 
 
 def _draw_cone(fig: Figure, data: Cone) -> None:
@@ -530,13 +525,5 @@ def render(figure: str, seed: int) -> Image.Image:
     Raises:
         ImportError: matplotlib is not installed.
     """
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-
     size, data, draw = _FIGURES[figure]
-    fig = Figure(figsize=size, dpi=DPI, layout="constrained")
-    FigureCanvasAgg(fig)
-    draw(fig, data(seed))
-    fig.canvas.draw()
-    rgba = np.asarray(fig.canvas.buffer_rgba())  # type: ignore[attr-defined]
-    return Image.fromarray(rgba).convert("RGB")
+    return STYLE.render(size, lambda fig: draw(fig, data(seed)))

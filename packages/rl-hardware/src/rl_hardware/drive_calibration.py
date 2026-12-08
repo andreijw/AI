@@ -30,6 +30,11 @@ both the inversion is exact. These are unloaded speeds: on the floor the straigh
 
 **The report** prints the ``[drive]`` lines for the robot's settings file
 (:mod:`rl_hardware.drive_config`). It never edits a file.
+
+**A rehearsal.** A log made on the simulated plate (``motorplate_cli spin ... --simulate``,
+:mod:`rl_hardware.motorplate_sim`) is checked with ``--compare-simulated``: each fitted dead zone and top
+speed beside the simulated wheels' truth, whether the truth is within its interval, and the ``[drive]``
+lines a perfect fit would give (:func:`compare_report`).
 """
 
 import argparse
@@ -41,8 +46,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 from rl_hardware.cli_args import POSITIVE
+from rl_hardware.drive_config import DriveSettings, WheelSettings, drive_settings, wheel_settings
 from rl_hardware.line_fit import Interval, LineFit, fit_line, varies
+from rl_hardware.motorplate_sim import DEFAULT_DIAMETER_M, DEFAULT_WHEELS, SimWheel
 
+TRUTH_TOLERANCE = 1e-9  # a noiseless log's interval is a point, the truth up to rounding
 SPIN_FIELDS = ("kind", "wheel", "duty", "seconds", "revolutions")
 WHEELS = ("left", "right")
 KINDS = ("spin", "breakaway")
@@ -86,14 +94,22 @@ class WheelFit(NamedTuple):
     directions: tuple[DirectionFit, ...]
 
     @property
+    def settings(self) -> WheelSettings:
+        """What the drive needs of it: the cautious direction's dead zone and top speed."""
+        return wheel_settings(
+            ((d.dead_zone.value, d.max_speed.value) for d in self.directions),
+            inverted=self.inverted,
+        )
+
+    @property
     def dead_zone(self) -> float:
         """The larger of the two directions' dead zones, at least 0."""
-        return max(0.0, *(d.dead_zone.value for d in self.directions))
+        return self.settings.dead_zone
 
     @property
     def max_speed(self) -> float:
         """The smaller of the two directions' top speeds."""
-        return min(d.max_speed.value for d in self.directions)
+        return self.settings.max_speed
 
     @property
     def directions_differ(self) -> bool:
@@ -111,41 +127,33 @@ class SpinCalibration(NamedTuple):
     wheel_diameter_m: float
 
     @property
+    def settings(self) -> DriveSettings:
+        """The drive's settings the two wheels give."""
+        return drive_settings(self.wheels["left"].settings, self.wheels["right"].settings)
+
+    @property
     def max_wheel_speed(self) -> float:
         """The slower wheel's top speed."""
-        return min(fit.max_speed for fit in self.wheels.values())
+        return self.settings.max_wheel_speed
 
     @property
     def gains(self) -> tuple[float, float]:
         """``(left, right)`` trims: the top speed over each wheel's own."""
-        top = self.max_wheel_speed
-        return top / self.wheels["left"].max_speed, top / self.wheels["right"].max_speed
+        return self.settings.gains
 
     @property
     def dead_zones(self) -> tuple[float, float]:
         """``(left, right)`` dead zones."""
-        return self.wheels["left"].dead_zone, self.wheels["right"].dead_zone
+        return self.settings.dead_zones
 
     @property
     def inverted(self) -> tuple[bool, bool]:
         """``(left, right)``: whether a positive duty turns the wheel backward."""
-        return self.wheels["left"].inverted, self.wheels["right"].inverted
+        return self.settings.inverted
 
     def drive_settings(self) -> str:
         """The fitted ``[drive]`` keys, as TOML lines for the robot's settings file."""
-        left_gain, right_gain = self.gains
-        left_zone, right_zone = self.dead_zones
-        left_inverted, right_inverted = self.inverted
-        lines = [
-            f"max_wheel_speed = {self.max_wheel_speed:.6g}",
-            f"left_dead_zone = {left_zone:.6g}",
-            f"right_dead_zone = {right_zone:.6g}",
-            f"left_inverted = {str(left_inverted).lower()}",
-            f"right_inverted = {str(right_inverted).lower()}",
-            f"left_gain = {left_gain:.6g}",
-            f"right_gain = {right_gain:.6g}",
-        ]
-        return "\n".join(lines)
+        return self.settings.toml()
 
 
 def _speed(row: SpinRow, diameter: float) -> float:
@@ -319,6 +327,54 @@ def write_spins(rows: Sequence[SpinRow], path: str | Path) -> None:
             writer.writerow(["" if value is None else value for value in row])
 
 
+def _within(interval: Interval, truth: float) -> str:
+    if interval.low is None or interval.high is None:
+        return "no interval to judge by"
+    inside = interval.low - TRUTH_TOLERANCE <= truth <= interval.high + TRUTH_TOLERANCE
+    return "within its interval" if inside else "outside its interval"
+
+
+def truth_settings(wheels: Sequence[SimWheel]) -> DriveSettings:
+    """The ``[drive]`` settings a perfect fit of simulated ``wheels`` (``left`` and ``right``) gives."""
+    by_name = {
+        wheel.name: wheel_settings(
+            [
+                (wheel.truth.positive.dead_zone, wheel.truth.positive.max_wheel_speed),
+                (wheel.truth.negative.dead_zone, wheel.truth.negative.max_wheel_speed),
+            ],
+            inverted=wheel.truth.inverted,
+        )
+        for wheel in wheels
+    }
+    return drive_settings(by_name["left"], by_name["right"])
+
+
+def compare_report(fit: SpinCalibration, wheels: Sequence[SimWheel]) -> str:
+    """A rehearsal's fit beside the simulated ``wheels`` it was made on: each dead zone and top speed
+    against the truth, then the settings a perfect fit would give."""
+    lines = ["Against the simulated wheels' truth (rl_hardware.motorplate_sim):", ""]
+    for wheel in wheels:
+        fitted = fit.wheels[wheel.name]
+        agree = "agrees" if fitted.inverted == wheel.truth.inverted else "DISAGREES"
+        lines.append(
+            f"{wheel.name} wheel: inverted {str(fitted.inverted).lower()}, {agree} with the truth."
+        )
+        for direction in fitted.directions:
+            model = wheel.truth.positive if direction.sign > 0 else wheel.truth.negative
+            sign = "positive" if direction.sign > 0 else "negative"
+            lines.append(
+                f"  {sign} duties: dead zone {_show(direction.dead_zone, 3)}, truth "
+                f"{model.dead_zone:.3f}: {_within(direction.dead_zone, model.dead_zone)}"
+            )
+            lines.append(
+                f"  {sign} duties: top speed {_show(direction.max_speed, 3)} m/s, truth "
+                f"{model.max_wheel_speed:.3f}: {_within(direction.max_speed, model.max_wheel_speed)}"
+            )
+        lines.append("")
+    lines += ["A perfect fit would give:", "", truth_settings(wheels).toml()]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the tool; returns 0, or 2 when the log cannot be read or fitted."""
     parser = argparse.ArgumentParser(
@@ -329,13 +385,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--wheel-diameter", type=POSITIVE, required=True, help="the wheels' diameter in metres"
     )
+    parser.add_argument(
+        "--compare-simulated",
+        action="store_true",
+        help="a rehearsal's log: put the fit beside the simulated wheels' truth",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.compare_simulated and args.wheel_diameter != DEFAULT_DIAMETER_M:
+            raise ValueError(
+                f"The simulated wheels are {DEFAULT_DIAMETER_M} m across: give --wheel-diameter "
+                f"{DEFAULT_DIAMETER_M} with --compare-simulated."
+            )
         fit = fit_spins(read_spins(args.spins), args.wheel_diameter)
     except (OSError, ValueError) as error:
         print(f"drive_calibration: {error}", file=sys.stderr)
         return 2
     print(render_report(fit), end="")
+    if args.compare_simulated:
+        print()
+        print(compare_report(fit, DEFAULT_WHEELS), end="")
     return 0
 
 

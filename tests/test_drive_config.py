@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 from rl_hardware.drive import DriveParams
-from rl_hardware.drive_config import DriveConfig, load_drive_config, parse_drive_config
+from rl_hardware.drive_config import (
+    DriveConfig,
+    WheelSettings,
+    drive_settings,
+    load_drive_config,
+    parse_drive_config,
+    wheel_settings,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -118,7 +125,6 @@ def test_a_file_is_read_and_its_path_named_in_an_error(tmp_path):
         ("watchdog_ms = 200", "watchdog_ms = 0.0000001", r"whole number of nanoseconds"),
         ("max_accel = 1.0", "max_accel = -1.0", r"max_accel"),  # DriveParams' own check
         ("right_channel = 1", "right_channel = 0", r"left and right .* the same channel"),
-        ("right_channel = 1", "right_channel = 2", r"one pair"),
         ("right_channel = 1", "right_channel = 4", r"right_channel must be 0-3"),
         ("left_channel = 0", "left_channel = 0\naddress = 8", r"address must be 0-7"),
     ],
@@ -136,3 +142,26 @@ def test_the_example_in_the_usage_docs_loads():
     ]
     assert len(blocks) == 1, "docs/usage.md shows one drive settings example"
     parse_drive_config(blocks[0])
+
+
+def test_the_wheels_may_be_on_any_two_channels():
+    config = parse_drive_config(MINIMAL.replace("right_channel = 1", "right_channel = 2"))
+    assert (config.left_channel, config.right_channel) == (0, 2)
+
+
+def test_a_wheel_s_settings_take_the_cautious_direction():
+    assert wheel_settings([(0.1, 0.5), (0.2, 0.4)], inverted=True) == WheelSettings(0.2, 0.4, True)
+    assert wheel_settings([(-0.02, 0.5), (-0.01, 0.6)], inverted=False).dead_zone == 0.0
+
+
+def test_the_slower_wheel_sets_the_top_speed_and_the_settings_load():
+    settings = drive_settings(WheelSettings(0.1, 0.5, False), WheelSettings(0.15, 0.45, True))
+    assert settings.max_wheel_speed == 0.45
+    assert settings.gains == (pytest.approx(0.9), 1.0)
+    config = parse_drive_config(
+        "[drive]\nmax_accel = 1.0\nwatchdog_ms = 200\nperiod_ms = 20\n"
+        + settings.toml()
+        + "\n[odometry]\nwheel_base = 0.2\n[motorplate]\nleft_channel = 2\nright_channel = 3\n"
+    )
+    assert config.params.dead_zones == (0.1, 0.15)
+    assert (config.params.left_inverted, config.params.right_inverted) == (False, True)

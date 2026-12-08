@@ -11,10 +11,10 @@ from rl_hardware.virtual.robot import (
     LED_DIM,
     LEFT_CHANNEL,
     RIGHT_CHANNEL,
-    MotorModel,
     VirtualRobot,
 )
 from rl_hardware.virtual.world import RobotGeometry, build_world, robot_geometry
+from rl_hardware.wheel_model import MotorModel
 
 __all__ = [
     "DEFAULT_PARAMS",

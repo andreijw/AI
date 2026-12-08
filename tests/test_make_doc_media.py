@@ -39,6 +39,15 @@ SONAR_COLOURS = {
     "timing": ["#257de0"],
     "calibration": ["#257de0", "#f47230"],
 }
+# And each motor figure (scripts/motor_figures.py).
+MOTOR_COLOURS = {
+    "model": ["#257de0", "#f47230"],
+    "calibration": ["#257de0", "#f47230"],
+}
+FIGURE_COLOURS = {
+    **{("sonar", figure): colours for figure, colours in SONAR_COLOURS.items()},
+    **{("motor", figure): colours for figure, colours in MOTOR_COLOURS.items()},
+}
 
 # CartPole-v1 reset with seed 42 and played by configs/cartpole_default.yaml's random agent (its own
 # seed 42): the observations after reset and after each step, and the actions. The pole falls past
@@ -246,24 +255,24 @@ def test_the_mapping_pair_shows_true_poses_beside_dead_reckoning():
     assert (image[:, 200:-200] == 255).all(), "a white gap should part the two maps"
 
 
-# --- the sonar figures ---------------------------------------------------------------------------
+# --- the figures drawn by a script (sonar, motor) ------------------------------------------------
 
 
 @needs_matplotlib
-@pytest.mark.parametrize("figure", SONAR_COLOURS)
-def test_a_sonar_figure_is_a_reproducible_palette_png_within_budget(figure):
-    recipe = {**SONAR, "figure": figure}
-    path = f"docs/images/sonar_{figure}.png"
+@pytest.mark.parametrize(("kind", "figure"), FIGURE_COLOURS)
+def test_a_drawn_figure_is_a_reproducible_palette_png_within_budget(kind, figure):
+    recipe = {"kind": kind, "figure": figure, "seed": 1}
+    path = f"docs/images/{kind}_{figure}.png"
 
     data, made = make_doc_media.render_item(REPO_ROOT, path, recipe)
     again, _ = make_doc_media.render_item(REPO_ROOT, path, recipe)
 
     assert data == again, f"the {figure} figure should come out byte for byte the same twice"
     image = Image.open(io.BytesIO(data))
-    assert (image.format, image.mode) == ("PNG", "P"), "a sonar figure is a palette PNG"
+    assert (image.format, image.mode) == ("PNG", "P"), "a drawn figure is a palette PNG"
     assert len(image.getcolors()) <= 64, "quantized to at most 64 colours"
     palette = np.array(image.convert("RGB").getcolors(64), dtype=object)[:, 1]
-    for colour in SONAR_COLOURS[figure]:
+    for colour in FIGURE_COLOURS[kind, figure]:
         wanted = np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)])
         nearest = min(int(np.abs(np.array(rgb) - wanted).max()) for rgb in palette)
         # 12 of 255 per channel is the same colour to a reader; median cut lost orange by 57 and aqua by 64
@@ -276,7 +285,7 @@ def test_a_sonar_figure_is_a_reproducible_palette_png_within_budget(figure):
     assert made["matplotlib"] == metadata.version("matplotlib"), (
         "the matplotlib version is recorded"
     )
-    figures = REPO_ROOT / "scripts" / "sonar_figures.py"
+    figures = REPO_ROOT / "scripts" / f"{kind}_figures.py"
     assert made["figures_sha256"] == hashlib.sha256(figures.read_bytes()).hexdigest(), (
         "and the SHA-256 of the script that drew it"
     )
@@ -289,10 +298,10 @@ def test_a_sonar_figure_without_matplotlib_names_the_plot_extra(monkeypatch):
         make_doc_media.render_item(REPO_ROOT, "docs/images/sonar_timing.png", SONAR)
 
 
-def test_stills_and_mappings_do_not_record_the_sonar_figures():
+def test_stills_and_mappings_do_not_record_the_figure_scripts():
     made = make_doc_media.made_with(REPO_ROOT, MAPPING)
     assert "matplotlib" not in made and "figures_sha256" not in made, (
-        "only a sonar figure is drawn with matplotlib and sonar_figures.py"
+        "only a drawn figure is made with matplotlib and a figure script"
     )
 
 
