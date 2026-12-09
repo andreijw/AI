@@ -11,8 +11,8 @@
 
 ## Project Standards
 
-Stack: **Python** distributions `rl-core`, `rl-navigation`, `rl-challenges` (`packages/<dist>/src/`) · CI on
-**Python 3.12** · **Gymnasium ≥1.0**
+Stack: **Python** distributions `rl-core`, `rl-navigation`, `rl-hardware`, `rl-ros`, `rl-challenges`
+(`packages/<dist>/src/`) · CI on **Python 3.12** · **Gymnasium ≥1.0**
 · **NumPy** agents, with an optional **PyTorch** backend for DDPG, TD3 and SAC only (`backend: torch`; see
 CONTRIBUTING.md "Framework Independence") · optional **Box2D** for LunarLander and BipedalWalker (`box2d` extra) ·
 optional **onnx** and **onnxruntime** for the ONNX export (`onnx` extra) · optional **Matplotlib** for plots

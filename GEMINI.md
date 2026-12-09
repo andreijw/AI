@@ -141,6 +141,14 @@ To optimize token usage and context window limits:
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`) and `cli.py` with `__main__.py`
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display).
+  * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
+    logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
+    `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and
+    `OdomIntegrator` back, grid cells, quaternions, SE(2) `compose` and `invert`), `navigator_core.py`
+    (`NavigatorCore`: odometry paired with each scan by its stamp, the watchdog, navigate or explore mode over
+    `rl_navigation.autonomy`) and `sim_robot.py` (`SimRobot`: the simulator as the robot). NumPy and the robot side
+    of `rl_navigation` only; rclpy and the message packages come from apt (ROS 2 Jazzy), never pip, and only the
+    node modules of a later release import them.
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam`, `planning_comparison` and
     `exploration_comparison`.
@@ -185,13 +193,15 @@ To optimize token usage and context window limits:
     `reachable`, `base_inflation`, and the escape helpers `cell_distances` and `escape_bubble`), `astar.py` (`astar`,
     `GridPath`, `octile_distance`), `smoothing.py` (`shortcut` and the segment checks), `follower.py` (`PurePursuit`,
     `FollowerParams`, `Command`, `continuous_action`, `safe_discrete_action`), `navigator.py` (`Navigator`,
-    `NavigatorParams`, `PlannerSettings`, and the maps it plans on: `TrueMap`, `OccupancyMap`, `OnlineMap`) and
+    `NavigatorParams`, `PlannerSettings`, `tuned_params`, and the maps it plans on: `TrueMap`, `OccupancyMap`,
+    `OnlineMap`) and
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
     grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a
     navigator drives to, the blacklist and the stop rule).
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
-    scan per step; `slam_explorer.py` (`SlamExplorer`): the same loop exploring to frontiers until none is left; they
+    scan per step, with an opt-in `goal_radius` that latches `reached`; `slam_explorer.py` (`SlamExplorer`): the
+    same loop exploring to frontiers until none is left (it refuses a `goal_radius`); they
     import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
   * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py`: `arenas.py`
     (`layout_case`, the hand-built `EDGE_CASES`), `rows.py` (`ROWS`: `E-slam`, `E-truepose`, `E-oracle`, `E-big`,
@@ -298,7 +308,7 @@ Run these commands in the root workspace directory:
 # built first (--profile gpu adds PyTorch)
 ./setup.sh
 
-# Any OS, from the repository root inside an activated venv: the four distributions under packages/,
+# Any OS, from the repository root inside an activated venv: the five distributions under packages/,
 # editable, and the dev tools (LunarLander's and BipedalWalker's Box2D needs the extra steps in docs/usage.md,
 # LunarLander (Box2D))
 pip install -r requirements-dev.txt -c requirements-lock.txt

@@ -10,6 +10,7 @@
 -e ./packages/rl-navigation[gym,challenge]
 -e ./packages/rl-challenges
 -e ./packages/rl-hardware
+-e ./packages/rl-ros
 pytest
 pytest-cov
 mypy

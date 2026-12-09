@@ -43,8 +43,8 @@ class SlamExplorer:
         params: The explorer's settings; None uses the defaults.
 
     Raises:
-        ValueError: A loop whose navigator has a goal, or a frontier ``robot_radius`` other than
-            the navigator's.
+        ValueError: A loop whose navigator has a goal or whose params have a ``goal_radius``, or a
+            frontier ``robot_radius`` other than the navigator's.
     """
 
     def __init__(self, loop: SlamNavigator, params: ExplorerParams | None = None) -> None:
@@ -54,6 +54,11 @@ class SlamExplorer:
             raise ValueError(
                 "SlamExplorer needs a loop built without a goal: the explorer sets it, got a goal "
                 f"at {navigator.goal.tolist()}."
+            )
+        if loop.params.goal_radius is not None:
+            raise ValueError(
+                "SlamExplorer needs a loop without a goal_radius: a frontier target is not an "
+                f"arrival, got goal_radius={loop.params.goal_radius}."
             )
         if params.frontier.robot_radius != navigator.params.robot_radius:
             raise ValueError(

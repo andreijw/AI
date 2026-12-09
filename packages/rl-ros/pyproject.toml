@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=82.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rl-ros"
+dynamic = ["version"]
+description = "ROS 2 nodes over the rl-navigation library, with their logic in plain, ROS-free Python"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "andreijw"}]
+keywords = ["robotics", "ros2", "navigation", "slam", "exploration"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+# What its modules import directly: NumPy and rl-navigation's robot side (the simulator, the planner and the
+# SLAM navigation loop). rclpy and the ROS message packages come from apt (ROS 2 Jazzy), never from pip: only
+# the node modules import them, and no module here does yet.
+dependencies = [
+    "rl-navigation~=0.3.0",
+    "numpy>=1.26",
+]
+
+[project.urls]
+Homepage = "https://github.com/andreijw/AI"
+Repository = "https://github.com/andreijw/AI"
+Issues = "https://github.com/andreijw/AI/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "rl_ros.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# PEP 561: a project type-checking against these packages uses their annotations.
+[tool.setuptools.package-data]
+"*" = ["py.typed"]

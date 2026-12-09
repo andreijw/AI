@@ -28,13 +28,11 @@ from rl_navigation.mapping.beams import scan_endpoints
 from rl_navigation.mapping.evaluation import true_maps
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning import (
-    TUNED_SETTINGS,
     Command,
-    FollowerParams,
     Navigator,
-    NavigatorParams,
     PlanningGrid,
     TrueMap,
+    tuned_params,
 )
 from rl_navigation.planning.explorer import (
     EXPLORING,
@@ -52,11 +50,7 @@ from rl_navigation.slam.scan_matching import ScanMatchSettings, ScanMatchUpdate
 #: The navigation environment's robot: ``v_max`` (m/s) and ``omega_max`` (rad/s); the control
 #: period is :data:`~rl_navigation.exploration_comparison.records.DT`.
 V_MAX, OMEGA_MAX = 0.5, 2.0
-_SETTINGS = TUNED_SETTINGS["continuous"]
-NAVIGATOR = NavigatorParams(margin=_SETTINGS.margin)
-FOLLOWER = FollowerParams(
-    v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT, turn_in_place=_SETTINGS.turn_in_place
-)
+NAVIGATOR, FOLLOWER = tuned_params(V_MAX, OMEGA_MAX, DT)
 _STOP = Command(0.0, 0.0)
 
 

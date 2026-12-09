@@ -39,7 +39,7 @@ rest of ``rl_navigation.planning`` only.
 
 import math
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -332,6 +332,29 @@ TUNED_SETTINGS = {
     "continuous": PlannerSettings(0.05, math.radians(25.0)),
     "discrete": PlannerSettings(0.06, math.radians(45.0)),
 }
+
+
+def tuned_params(
+    v_max: float,
+    omega_max: float,
+    dt: float,
+    *,
+    kind: Literal["continuous", "discrete"] = "continuous",
+    robot_radius: float = NavigatorParams.robot_radius,
+) -> tuple[NavigatorParams, FollowerParams]:
+    """The navigator's and the follower's settings for a robot of ``v_max`` (m/s), ``omega_max``
+    (rad/s), control period ``dt`` (s) and ``robot_radius`` (m), with the :data:`TUNED_SETTINGS` of
+    the action ``kind`` (``"continuous"`` or ``"discrete"``): the one place they are put together.
+
+    Raises:
+        KeyError: An unknown ``kind``.
+        ValueError: A value the settings refuse.
+    """
+    settings = TUNED_SETTINGS[kind]
+    return (
+        NavigatorParams(robot_radius=robot_radius, margin=settings.margin),
+        FollowerParams(v_max, omega_max, dt, turn_in_place=settings.turn_in_place),
+    )
 
 
 class Navigator:

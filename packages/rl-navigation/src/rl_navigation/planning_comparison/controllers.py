@@ -34,7 +34,6 @@ from rl_navigation.gym_env import (
 from rl_navigation.mapping import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS, LogOddsModel, OccupancyGrid
 from rl_navigation.planning import (
     DEFAULT_MAP_RANGE,
-    TUNED_SETTINGS,
     FollowerParams,
     Navigator,
     NavigatorParams,
@@ -43,6 +42,7 @@ from rl_navigation.planning import (
     TrueMap,
     continuous_action,
     safe_discrete_action,
+    tuned_params,
 )
 from rl_navigation.sim import ROBOT_LIDAR_BEAMS, RangeSensor
 
@@ -171,12 +171,13 @@ class MarginLadder:
 def navigation_settings(env: NavigationGymEnv) -> tuple[NavigatorParams, FollowerParams]:
     """The navigator's and the follower's settings on ``env``: its robot radius, ``v_max``,
     ``omega_max`` and ``dt``, and its action kind's :data:`~rl_navigation.planning.TUNED_SETTINGS`."""
-    settings = TUNED_SETTINGS["continuous" if env.continuous else "discrete"]
-    params = NavigatorParams(robot_radius=env.layout_params.robot_radius, margin=settings.margin)
-    follower = FollowerParams(
-        env.v_max, env.omega_max, env.dt, turn_in_place=settings.turn_in_place
+    return tuned_params(
+        env.v_max,
+        env.omega_max,
+        env.dt,
+        kind="continuous" if env.continuous else "discrete",
+        robot_radius=env.layout_params.robot_radius,
     )
-    return params, follower
 
 
 def navigation_env(env: Any) -> NavigationGymEnv:

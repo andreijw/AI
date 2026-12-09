@@ -406,3 +406,67 @@ def test_a_loop_without_a_goal_maps_and_commands_zero():
     assert loop.navigator.goal is None and loop.navigator.plans == 0
     loop.navigator.retarget(GOAL)
     assert loop.step(TRAVEL, SCAN).v > 0.0
+
+
+# ---------------------------------------------------------------------------
+# The opt-in arrival rule (goal_radius)
+# ---------------------------------------------------------------------------
+
+
+def _arriving(goal_radius, poses):
+    """A loop whose scripted estimate walks through ``poses`` (each an accepted match)."""
+    slam = ScriptedSlam([_none(mapped=True)] + [_accepted(p) for p in poses])
+    return SlamNavigator(
+        slam,
+        GOAL,
+        PARAMS,
+        FOLLOWER,
+        planning_box=(0.0, 0.0, 5.0, 5.0),
+        params=SlamNavigatorParams(goal_radius=goal_radius),
+    )
+
+
+def test_without_a_goal_radius_the_loop_never_declares_arrival():
+    """The default keeps the judged S rows unchanged: they end on the environment's own goal."""
+    loop = _arriving(None, [[3.95, 2.5, 0.0]])
+    loop.step(TRAVEL, SCAN)
+    command = loop.step(TRAVEL, SCAN)
+    assert not loop.reached and command != STOP
+
+
+def test_within_the_goal_radius_the_loop_stops_and_stays_stopped():
+    # 0.19 m from the goal (4.0, 2.5): inside 0.2 m; the next estimate, 0.3 m away, is outside it,
+    # and the loop still commands zero: reached latches until the goal changes.
+    loop = _arriving(0.2, [[3.81, 2.5, 0.0], [3.7, 2.5, 0.0]])
+    loop.step(TRAVEL, SCAN)
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.reached
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.reached
+
+
+def test_just_outside_the_goal_radius_the_loop_drives_on():
+    loop = _arriving(0.2, [[3.79, 2.5, 0.0]])  # 0.21 m from the goal
+    loop.step(TRAVEL, SCAN)
+    assert loop.step(TRAVEL, SCAN) != STOP and not loop.reached
+
+
+def test_the_same_goal_sent_again_after_arrival_drives_back_to_it():
+    """Pushed 0.3 m off the goal it reached, the robot stays stopped until the goal is re-sent."""
+    loop = _arriving(0.2, [[3.81, 2.5, 0.0], [3.7, 2.5, 0.0], [3.7, 2.5, 0.0]])
+    loop.step(TRAVEL, SCAN)
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.reached
+    loop.navigator.retarget(GOAL)
+    assert loop.step(TRAVEL, SCAN) != STOP and not loop.reached
+
+
+def test_a_new_goal_after_arrival_drives_again():
+    loop = _arriving(0.2, [[3.9, 2.5, 0.0], [3.9, 2.5, 0.0]])
+    loop.step(TRAVEL, SCAN)
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.reached
+    loop.navigator.retarget([1.0, 2.5])
+    assert loop.step(TRAVEL, SCAN) != STOP and not loop.reached
+
+
+@pytest.mark.parametrize("radius", [0.0, -0.1, math.nan, math.inf])
+def test_the_params_refuse_a_goal_radius_that_is_not_positive_and_finite(radius):
+    with pytest.raises(ValueError, match="goal_radius"):
+        SlamNavigatorParams(goal_radius=radius)

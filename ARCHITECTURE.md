@@ -59,7 +59,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 
 ## Distributions
 
-The code ships as four distributions under `packages/`, each with its own `pyproject.toml`, version and `CHANGELOG.md`;
+The code ships as five distributions under `packages/`, each with its own `pyproject.toml`, version and `CHANGELOG.md`;
 import names are the same as before the split (2026-11-11). Solid arrows are requirements, dotted ones the
 `rl_core.challenges` entry points that `discover_challenges()` loads (and one import within a distribution). The scripts
 at the repository root (`train.py`, `record.py`, `export.py`, `robustness.py`, `benchmark.py`) and `configs/` are in no
@@ -79,6 +79,9 @@ flowchart LR
         HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, and the MOTORplate backend"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
+    subgraph Ros ["rl-ros (packages/rl-ros)"]
+        RosCore["rl_ros: messages, convert, navigator_core, sim_robot (the ROS nodes' logic, no ROS)"]
+    end
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
     end
@@ -87,6 +90,7 @@ flowchart LR
 
     NavLib --> NumPy["numpy"]
     HwLib --> NavLib
+    RosCore --> NavLib
     HwVirtual --> HwLib
     HwVirtual --> MuJoCo["mujoco (extra virtual)"]
     NavGym --> NavLib
@@ -108,9 +112,10 @@ flowchart LR
 ```
 
 A robot imports `rl-navigation` alone and gets NumPy only; `rl-hardware` requires `rl-navigation` (never the reverse),
-and adds the robot's parts. A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops
-before 0.2): in 0.x a minor version may break, and `~=0.1` would admit it. Releases and the order of
-tags are in [docs/releasing.md](docs/releasing.md).
+and adds the robot's parts; `rl-ros` requires `rl-navigation` too and holds the ROS 2 nodes' logic in plain Python
+(rclpy and the message packages come from apt, never pip, and only its node modules, in a later release, import
+them). A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops before 0.2): in 0.x a minor version may break, and
+`~=0.1` would admit it. Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
 
 ---
 
@@ -229,11 +234,12 @@ tags are in [docs/releasing.md](docs/releasing.md).
    - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
      step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
-     good when `LostDetector` sees `lost_after` updates in a row without an accepted match, and replans when the
-     estimate moves farther from the last one than the follower's projection window, `lookahead + v_max dt`. The front
-     end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the
-     `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`),
-     never the Gymnasium layer or a desk tool that scores against the simulator's truth
+     good when `LostDetector` sees `lost_after` updates in a row without an accepted match (with an opt-in
+     `goal_radius` it latches `reached` and commands zero until a new goal is given; `SlamExplorer` refuses one),
+     and replans when the estimate moves farther from the last one than the follower's projection window,
+     `lookahead + v_max dt`. The front end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a
+     `ScanMatchingSlam` on the `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`,
+     `planning`, `slam`, `stats`), never the Gymnasium layer or a desk tool that scores against the simulator's truth
      (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. `SlamNavigator.step` is
      `perceive` (predict, update, the lost check, the map's refresh) then `command` (the jump check, the navigator's
      command), so that `SlamExplorer`, the same loop built without a goal, sets the goal from this step's map in
@@ -430,6 +436,19 @@ tags are in [docs/releasing.md](docs/releasing.md).
      maintainer, 2026-12-03):** the move trigger (its first module that is not a range sensor, or its first binding
      extra, `gpio`) was met by the planned LEDs and GPIO backend, so `hardware` is the distribution `rl-hardware` and
      every module moved with it, so that its dependency on `sim` and `stats` points the one way.
+   - `rl_ros` (the distribution `rl-ros`, which requires `rl-navigation`) is the ROS 2 nodes' logic, written so it
+     runs and is tested without ROS: `messages` holds frozen float64 dataclasses shaped like the messages (`Scan`,
+     `Odom`, `Goal`, `GridCells`); `convert` turns them into the library's arrays and back (`sensor_from_scan`, whose
+     mounts wrap as `lidar()`'s do; `readings_from_scan`, REP 117's ranges to NaN; `wheel_travel_from_odometry` and
+     `OdomIntegrator`, inverses of each other on the simulator's odometry model; `compose`, `invert`,
+     `interpolate_pose`; quaternions, the 6D covariance and `grid_cells`); `navigator_core.NavigatorCore` is the
+     navigator node without a clock: one step per scan, odometry paired with the scan by its stamp, a mode chosen
+     once (`NavigateMode` on `SlamNavigator` with a `goal_radius`, or `ExploreMode` on `SlamExplorer`), and stop
+     wins (a watchdog from the last stepped scan's receipt, and lost after an odometry jump); `sim_robot.SimRobot` is
+     the simulator as a robot (`Robot` protocol), commands in and a scan and odometry out per tick, in
+     `run_episode`'s order. It imports NumPy and the robot side of `rl_navigation` only, never Gymnasium, a
+     comparison or a desk tool, and only `rl_ros.nodes` (none yet) may import rclpy, `*_msgs` or `tf2_ros`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`).
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.
@@ -534,6 +553,10 @@ flowchart TD
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end
 
+    subgraph Ros2 ["rl_ros (rl-ros, requires rl-navigation)"]
+        RosNav["rl_ros: messages, convert (NumPy + sim + mapping grid); navigator_core (convert + autonomy + planning); sim_robot (convert + sim)"]
+    end
+
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
         NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model (stdlib); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
@@ -597,6 +620,8 @@ flowchart TD
     NavCmp --> NavSim
     NavMap --> NavSim
     NavHw --> NavSim
+    RosNav --> NavAuto
+    RosNav --> NavSim
     NavHw --> NavVideo
     NavSlam --> NavEst
     NavSlam --> NavMap

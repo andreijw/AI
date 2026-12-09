@@ -1,8 +1,8 @@
 ---
 name: release
 description: >
-  Takes a distribution of the RL framework (rl-core, rl-navigation, rl-hardware, rl-challenges) from "ready to
-  release" to a published GitHub Release: the version bump and CHANGELOG section in a pull request, the
+  Takes a distribution of the RL framework (rl-core, rl-navigation, rl-hardware, rl-ros, rl-challenges) from
+  "ready to release" to a published GitHub Release: the version bump and CHANGELOG section in a pull request, the
   local `scripts/release.py check`, the signed tags in dependency order once the maintainer says yes to each,
   watching the Release workflow, checking the draft, publishing it once the maintainer says yes, and the next
   distribution's tag once a dependency is published. Use this whenever

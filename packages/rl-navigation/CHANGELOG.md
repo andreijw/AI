@@ -118,7 +118,15 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and
   `sim.layouts.grow`, the ring step it shares with `connected` and the frontier masks.
 
+- `rl_navigation.autonomy.SlamNavigatorParams.goal_radius` (default None: no change): an opt-in arrival rule on
+  the estimate; `SlamNavigator.reached` latches a zero command until a new goal is given. `SlamExplorer` refuses a
+  loop with one. `rl_navigation.planning.tuned_params`, the tuned `NavigatorParams` and
+  `FollowerParams` built in one place.
+
 ### Changed
+
+- `rl_navigation.exploration_comparison` and `rl_navigation.planning_comparison` build their navigator and
+  follower settings with `tuned_params`; their values are unchanged.
 
 - `rl_navigation.sim.connected` reads a 0/1 grid as a mask and refuses a start or goal outside the grid
   (`ValueError`); before, a negative index wrapped round. Valid inputs give the same answers.

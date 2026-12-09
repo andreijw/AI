@@ -191,7 +191,7 @@ jobs:
 
   # Not a required check. Builds every distribution under packages/, installs each wheel in a fresh environment
   # and imports it (scripts/release.py smoke-all: rl-navigation's plain install may load only NumPy), then runs
-  # the robot-side tests from the rl-navigation wheel alone on its NumPy floor (1.26, ROS 2 Jazzy's).
+  # the robot-side tests from the rl-navigation and rl-ros wheels alone on their NumPy floor (1.26, ROS 2 Jazzy's).
   packages:
     name: Packages
     runs-on: ubuntu-latest
@@ -229,16 +229,17 @@ jobs:
         run: python scripts/release.py smoke-all dist/
 
       # NumPy deliberately overrides the lock's: rl-navigation's own NumPy floor (ROS 2 Jazzy's), read from its
-      # pyproject.toml so the leg follows the floor; pytest still comes from the lock. Only the
-      # rl-navigation wheel is installed (no rl-core, no Gymnasium), and --noconftest skips tests/conftest.py, which
-      # imports rl_core: the robot side must work with NumPy alone.
-      - name: Robot-side tests from the rl-navigation wheel alone on its NumPy floor
+      # pyproject.toml so the leg follows the floor; pytest still comes from the lock. Only the rl-navigation
+      # and rl-ros wheels are installed (no rl-core, no Gymnasium), and --noconftest skips tests/conftest.py,
+      # which imports rl_core: the robot side, and the ROS nodes' logic that runs beside apt's NumPy 1.26, must
+      # work with NumPy alone.
+      - name: Robot-side tests from the rl-navigation and rl-ros wheels alone on their NumPy floor
         if: ${{ steps.docs.outputs.docs_only != 'true' }}
         run: |
           numpy_floor=$(python scripts/release.py floor rl-navigation numpy)
           python -m venv "$RUNNER_TEMP/numpy-floor"
           grep -v '^numpy==' requirements-lock.txt > "$RUNNER_TEMP/lock-without-numpy.txt"
-          "$RUNNER_TEMP/numpy-floor/bin/pip" install "numpy==$numpy_floor.*" dist/rl_navigation-*.whl pytest \
+          "$RUNNER_TEMP/numpy-floor/bin/pip" install "numpy==$numpy_floor.*" dist/rl_navigation-*.whl dist/rl_ros-*.whl pytest \
             -c "$RUNNER_TEMP/lock-without-numpy.txt"
           "$RUNNER_TEMP/numpy-floor/bin/python" -m pytest -q --noconftest -o addopts="" \
             tests/test_ekf_localization.py tests/test_ekf_slam.py tests/test_estimation_evaluation.py \
@@ -247,4 +248,5 @@ jobs:
             tests/test_mcl_localization.py tests/test_navigation_geometry.py tests/test_navigation_layouts.py \
             tests/test_navigation_motion.py tests/test_navigation_odometry.py tests/test_navigation_render.py \
             tests/test_navigation_sensors.py tests/test_slam_evaluation.py tests/test_slam_feature_evaluation.py \
-            tests/test_slam_features.py
+            tests/test_slam_features.py tests/test_ros_convert.py tests/test_ros_navigator_core.py \
+            tests/test_ros_sim_robot.py tests/test_ros_closed_loop.py

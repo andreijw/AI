@@ -1,9 +1,9 @@
 # Releasing a Distribution
 
-The repository holds four distributions under `packages/`: `rl-core`, `rl-navigation`, `rl-hardware` and `rl-challenges`
-([ARCHITECTURE.md, Distributions](../ARCHITECTURE.md#distributions)). Each has its own version, SemVer 0.x from 0.1.0
-(in 0.x a minor version may break the API), and its own `CHANGELOG.md`. A release is a GitHub Release made from a
-pushed tag; nothing goes to PyPI.
+The repository holds five distributions under `packages/`: `rl-core`, `rl-navigation`, `rl-hardware`, `rl-ros` and
+`rl-challenges` ([ARCHITECTURE.md, Distributions](../ARCHITECTURE.md#distributions)). Each has its own version,
+SemVer 0.x from 0.1.0 (in 0.x a minor version may break the API), and its own `CHANGELOG.md`. A release is a GitHub
+Release made from a pushed tag; nothing goes to PyPI.
 
 ## Installing a release
 
@@ -60,9 +60,9 @@ anyone could publish one. Upgrade by installing the new release's URL instead.
    that every distribution it requires has a tag at its in-tree version admitted by the requirement
    (`scripts/release.py check`); runs the tests; builds the sdist and wheel; installs the wheel, with the released
    wheels of what it requires, in a fresh environment and imports every module a plain install can
-   (`scripts/release.py smoke`; rl-navigation may load only NumPy, and rl-core's plain install may not contain
-   matplotlib); writes `SHA256SUMS`; and opens a **draft** GitHub Release with the files and the CHANGELOG section as
-   notes.
+   (`scripts/release.py smoke`; rl-navigation may load only NumPy, rl-hardware and rl-ros only NumPy and
+   rl_navigation, and rl-core's plain install may not contain matplotlib); writes `SHA256SUMS`; and opens a
+   **draft** GitHub Release with the files and the CHANGELOG section as notes.
 4. **The maintainer** reads the draft and publishes it, or says yes when the assistant's `release` skill asks to.
    A failed run leaves nothing public; fix the cause in a pull request, then delete and push the tag again (both
    theirs). A run on a tag whose draft exists brings the draft in line with it (notes, title, prerelease flag, files;
@@ -71,15 +71,16 @@ anyone could publish one. Upgrade by installing the new release's URL instead.
 
 **Order.** The first releases: tag `rl-core-v0.1.0` and publish its draft, then tag `rl-navigation-v0.1.0` and
 `rl-challenges-v0.1.0`; `rl-hardware` (new, 0.1.0 unreleased) is tagged after `rl-navigation`, whose wheel it
-requires. `check` refuses a distribution while anything it requires, its extras included, "has no tag" (so
+requires, and so is `rl-ros` (new, 0.1.0 unreleased), which requires `rl-navigation~=0.3.0`: it waits for
+`rl-navigation-v0.3.0`. `check` refuses a distribution while anything it requires, its extras included, "has no tag" (so
 rl-navigation, whose `challenge` extra requires rl-core, waits for rl-core's tag, and rl-hardware waits for
 rl-navigation's), and a run downloads the *published* releases of what a plain install requires, which the
 workflow's read-only token cannot see while they are drafts: rl-challenges' run stops with "has no published
 release" until rl-core's draft is published.
 
 A prerelease (`rl-core-v0.2.0rc1` or `.dev1`, PEP 440) is marked as one. The `Packages` CI job runs the same smoke test
-on every pull request, with the wheels built from that pull request, and the robot-side tests on NumPy 1.26 (ROS 2
-Jazzy's).
+on every pull request, with the wheels built from that pull request, and the robot-side tests (rl-navigation's and
+rl-ros's, from their wheels alone) on NumPy 1.26 (ROS 2 Jazzy's).
 
 ## A breaking rl-core change
 
