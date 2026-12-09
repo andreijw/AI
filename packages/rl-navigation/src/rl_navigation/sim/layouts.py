@@ -125,7 +125,7 @@ def _draw_obstacles(rng: np.random.Generator, params: LayoutParams) -> Arena:
     )
 
 
-def connected(free: NDArray[np.bool_], start: tuple[int, int], goal: tuple[int, int]) -> bool:
+def connected(free: ArrayLike, start: tuple[int, int], goal: tuple[int, int]) -> bool:
     """Whether ``goal``'s cell is reachable from ``start``'s through free cells, 4-connected.
 
     A flood fill from the start grown by array shifts, one ring of cells per iteration, so it costs
@@ -138,22 +138,94 @@ def connected(free: NDArray[np.bool_], start: tuple[int, int], goal: tuple[int, 
 
     Returns:
         True if both cells are free and joined by free cells; False otherwise.
+
+    Raises:
+        ValueError: A start or goal that is not two integers inside the grid.
     """
+    free = _bool_grid(free)
+    start, goal = _cell_in(free, start, "start"), _cell_in(free, goal, "goal")
     if not (free[start] and free[goal]):
         return False
     reached = np.zeros_like(free)
     reached[start] = True
     while not reached[goal]:
-        grown = reached.copy()
-        grown[1:] |= reached[:-1]
-        grown[:-1] |= reached[1:]
-        grown[:, 1:] |= reached[:, :-1]
-        grown[:, :-1] |= reached[:, 1:]
-        grown &= free
+        grown = grow(reached, free)
         if np.array_equal(grown, reached):
             return False
         reached = grown
     return True
+
+
+def _bool_grid(free: ArrayLike) -> NDArray[np.bool_]:
+    """``free`` as booleans: a 0/1 grid read as a mask, never as indices."""
+    mask: NDArray[np.bool_] = np.asarray(free, dtype=bool)
+    return mask
+
+
+def _cell_in(free: NDArray[np.bool_], cell: tuple[int, int], name: str) -> tuple[int, int]:
+    """``cell`` as two Python ints inside ``free``'s grid.
+
+    Raises:
+        ValueError: Not two integers, or a cell outside the grid (a negative index would wrap).
+    """
+    rows, cols = free.shape
+    values = tuple(cell)
+    if (
+        len(values) != 2
+        or not all(isinstance(v, int | np.integer) and not isinstance(v, bool) for v in values)
+        or not (0 <= values[0] < rows and 0 <= values[1] < cols)
+    ):
+        raise ValueError(
+            f"{name} cell must be two integers inside the {rows} x {cols} grid, got {cell!r}."
+        )
+    return int(values[0]), int(values[1])
+
+
+def grow(reached: NDArray[np.bool_], free: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """The cells of ``reached`` and their 4-neighbours that are ``free``: one ring of a flood
+    fill. Cells beyond the grid's edge are no neighbours."""
+    grown = reached.copy()
+    grown[1:] |= reached[:-1]
+    grown[:-1] |= reached[1:]
+    grown[:, 1:] |= reached[:, :-1]
+    grown[:, :-1] |= reached[:, 1:]
+    grown &= free
+    return grown
+
+
+def flood_distances(free: ArrayLike, start: tuple[int, int]) -> NDArray[np.intp]:
+    """Each cell's 4-connected ring distance from ``start`` through free cells: :func:`connected`'s
+    flood fill run to the end, keeping the ring at which each cell was reached.
+
+    The start counts as reached whether free or not (the robot stands on it and may leave it),
+    as in :func:`~rl_navigation.planning.grid.reachable`. The distance is the number of edge
+    steps of the shortest 4-connected route, so on an open grid the Manhattan distance.
+
+    Args:
+        free: ``(rows, cols)`` booleans, True where a cell may be entered.
+        start: ``(row, col)`` of the start cell.
+
+    Returns:
+        ``(rows, cols)`` integers: the ring of each reached cell, -1 for the others.
+
+    Raises:
+        ValueError: A start that is not two integers inside the grid.
+    """
+    free = _bool_grid(free)
+    start = _cell_in(free, start, "start")
+    distances = np.full(free.shape, -1, dtype=np.intp)
+    reached = np.zeros_like(free)
+    reached[start] = True
+    distances[start] = 0
+    ring = 0
+    while True:
+        grown = grow(reached, free)
+        new = grown & ~reached
+        if not new.any():
+            return distances
+        ring += 1
+        distances[new] = ring
+        reached = grown
 
 
 def path_exists(

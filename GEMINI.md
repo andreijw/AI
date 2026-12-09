@@ -179,6 +179,14 @@ To optimize token usage and context window limits:
     `summarize_slam`, `collapsed`: `TESTING.md` `SLAM-1` and `SLAM-3`) and `scan_evaluation.py` (`scan1_trials`,
     `scan_slam_trial`, `summarize_scan1`, `summarize_scan_slam`, the frozen `SCAN1_ROWS` and `SLAM4_ROWS`:
     `TESTING.md` `SCAN-1`, `SLAM-4` and `SLAM-5`) are desk tools the package does not import.
+  * `rl_navigation/planning/`: planning and control on an occupancy grid, NumPy, `rl_navigation.sim` and
+    `rl_navigation.mapping` only: `grid.py` (`PlanningGrid`, `from_arena`, `from_occupied`, `inflation_offsets`,
+    `reachable`, `base_inflation`, and the escape helpers `cell_distances` and `escape_bubble`), `astar.py` (`astar`,
+    `GridPath`, `octile_distance`), `smoothing.py` (`shortcut` and the segment checks), `follower.py` (`PurePursuit`,
+    `FollowerParams`, `Command`, `continuous_action`, `safe_discrete_action`), `navigator.py` (`Navigator`,
+    `NavigatorParams`, `PlannerSettings`, and the maps it plans on: `TrueMap`, `OccupancyMap`, `OnlineMap`) and
+    `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
+    grid's window, for exploration).
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
     scan per step; it imports the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).

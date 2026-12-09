@@ -78,9 +78,25 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rotation`; `rl_navigation.estimation.evaluation.pose_nees` (the comparison's `nees_per_step` is now this function);
   `rl_navigation.mapping.evaluation.map_from_poses`; `rl_navigation.slam.evaluation.arena_bounds`; and the desk tool
   `rl_navigation.slam.scan_evaluation`. The `slam` core now imports the `mapping` core.
+- `rl_navigation.planning.frontiers`: `find_frontiers`, the frontiers of an `OccupancyMap`'s window (where known free
+  space meets the unknown) that the robot can reach through space already seen free, on the navigator's grid at its
+  smallest inflation, each with a target cell, its distance, the unknown area near it and the score
+  `gain * exp(-distance_weight * distance)`, best first; unknown pockets smaller than the robot (view gaps) count as
+  seen, and clusters shorter than the robot's diameter are dropped; a mapped gap passes when a cell centre lies more
+  than r + res/2 from both sides (7 cells, 0.35 m, at 5 cm for a 0.1 m robot). `rl_navigation.planning` exports
+  `find_frontiers`, `FrontierParams` and `Frontier`; the steps (`map_masks`, `view_gap_pockets`, `frontier_mask`,
+  `frontier_clusters`, `cluster_extent`) and the `FrontierMap` protocol are importable from
+  `rl_navigation.planning.frontiers`. `OccupancyMap.window_state()` gives live read-only views of the window's
+  log-odds and observed cells.
+- `rl_navigation.planning`: `base_inflation`, `cell_distances` and `escape_bubble`, the navigator's smallest
+  inflation and escape rule, public in `planning.grid` (the navigator's behaviour is unchanged).
+  `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and
+  `sim.layouts.grow`, the ring step it shares with `connected` and the frontier masks.
 
 ### Changed
 
+- `rl_navigation.sim.connected` reads a 0/1 grid as a mask and refuses a start or goal outside the grid
+  (`ValueError`); before, a negative index wrapped round. Valid inputs give the same answers.
 - **Breaking:** `planning_comparison`'s `Controller.reset` takes the episode's reset seed, `reset(env, *, seed)`
   (`play` passes it; `PolicyController` and `PlannerController` ignore it), and a controller has `estimated_pose`
   and `halted` (None and False for those two). An episode record's `timeout` excludes a halt.

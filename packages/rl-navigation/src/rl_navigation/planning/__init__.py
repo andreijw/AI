@@ -1,13 +1,16 @@
 """Path planning for the robot: A* on its configuration-space grid, smoothing, a pure-pursuit
-follower and a replanning navigator.
+follower, a replanning navigator, and the reachable frontiers an explorer would drive to.
 
 ``grid`` (``PlanningGrid`` from the true map or a built one, inflated by the robot's radius and a
-margin; ``reachable``), ``astar`` (``astar``, ``GridPath``, ``octile_distance``), ``smoothing``
-(``shortcut``, ``segment_free``, ``segments_free``, ``polyline_free``, ``polyline_length``),
-``follower`` (``PurePursuit``, ``FollowerParams``, ``Command``, and the navigation environment's
-action mappings ``continuous_action`` and ``safe_discrete_action``) and ``navigator``
-(``Navigator``, ``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
-``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind) import NumPy,
+margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distances``), ``astar``
+(``astar``, ``GridPath``, ``octile_distance``), ``smoothing`` (``shortcut``, ``segment_free``,
+``segments_free``, ``polyline_free``, ``polyline_length``), ``follower`` (``PurePursuit``,
+``FollowerParams``, ``Command``, and the navigation environment's action mappings
+``continuous_action`` and ``safe_discrete_action``), ``navigator`` (``Navigator``,
+``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
+``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind) and ``frontiers``
+(``find_frontiers``, ``Frontier`` and ``FrontierParams``: where seen free space meets the
+unknown, for exploration; its steps are importable from the module) import NumPy,
 ``rl_navigation.sim`` and ``rl_navigation.mapping`` only, so the planner runs on the robot: a layer
 above the mapper, never importing the estimators, SLAM, the Gymnasium layer or a desk tool (the
 comparison harness, ``rl_navigation.planning_comparison``, imports this package, not the other
@@ -22,9 +25,13 @@ from rl_navigation.planning.follower import (
     continuous_action,
     safe_discrete_action,
 )
+from rl_navigation.planning.frontiers import Frontier, FrontierParams, find_frontiers
 from rl_navigation.planning.grid import (
     Cell,
     PlanningGrid,
+    base_inflation,
+    cell_distances,
+    escape_bubble,
     from_arena,
     from_occupied,
     inflation_offsets,
@@ -57,6 +64,8 @@ __all__ = [
     "PlannerSettings",
     "Cell",
     "Command",
+    "Frontier",
+    "FrontierParams",
     "FollowerParams",
     "Navigator",
     "NavigatorParams",
@@ -70,6 +79,10 @@ __all__ = [
     "GridPath",
     "PlanningGrid",
     "astar",
+    "base_inflation",
+    "cell_distances",
+    "escape_bubble",
+    "find_frontiers",
     "from_arena",
     "from_occupied",
     "inflation_offsets",

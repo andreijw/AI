@@ -247,3 +247,28 @@ def reachable(grid: PlanningGrid, start: Cell, goal: Cell) -> bool:
     free = ~grid.blocked
     free[start] = True
     return connected(free, start, goal)
+
+
+def base_inflation(robot_radius: float, resolution: float) -> float:
+    """The smallest inflation the planner uses, ``robot_radius + resolution / 2``: the radius and
+    :func:`~rl_navigation.sim.layouts.path_exists`'s half-cell allowance, no margin."""
+    return robot_radius + resolution / 2.0
+
+
+def cell_distances(grid: PlanningGrid, point: FloatArray) -> NDArray[np.float64]:
+    """``(rows, cols)`` distance from each cell centre to ``point``."""
+    rows, cols = grid.shape
+    x = grid.origin[0] + (np.arange(cols) + 0.5) * grid.resolution
+    y = grid.origin[1] + (np.arange(rows) + 0.5) * grid.resolution
+    distances: NDArray[np.float64] = np.hypot(x[None, :] - point[0], y[:, None] - point[1])
+    return distances
+
+
+def escape_bubble(grid: PlanningGrid, position: FloatArray, inflation: float) -> PlanningGrid:
+    """``grid`` with the cells within ``inflation`` of ``position`` that hold no obstacle freed,
+    so that a robot inside the inflation band may leave it. A grid that does not know its
+    obstacles (``occupied`` None) is returned unchanged."""
+    if grid.occupied is None:
+        return grid
+    bubble = (cell_distances(grid, position) <= inflation) & ~grid.occupied
+    return PlanningGrid(grid.blocked & ~bubble, grid.resolution, grid.origin, grid.occupied)

@@ -7,11 +7,13 @@ view, optionally cropped to the arena, of a grid another object writes, such as 
 end's). A plan is:
 
 1. **Margin ladder.** The map inflated by ``robot_radius + resolution / 2 + m`` for ``m`` in
-   ``(margin, margin / 2, 0)``, the first that holds a path; the last is where
+   ``(margin, margin / 2, 0)`` (:func:`~rl_navigation.planning.grid.base_inflation` plus ``m``),
+   the first that holds a path; the last is where
    :func:`~rl_navigation.sim.layouts.generate_layout`'s guarantee of a path holds.
 2. **Escape bubble.** When the robot's own cell is blocked, the cells within the inflation of its
    position that are blocked only by inflation (not in ``PlanningGrid.occupied``) are freed for
-   this search, so a robot inside the band can leave it; a cell holding an obstacle never is.
+   this search (:func:`~rl_navigation.planning.grid.escape_bubble`), so a robot inside the band
+   can leave it; a cell holding an obstacle never is.
 3. **Substitute goal.** When the goal's cell is blocked, the nearest free cell whose centre lies
    within ``goal_tolerance`` (0.15 m, inside the environment's 0.2 m goal radius) is the target.
 4. :func:`~rl_navigation.planning.grid.reachable` first (a flood fill, a few milliseconds), then
@@ -45,7 +47,16 @@ from numpy.typing import ArrayLike, NDArray
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.planning.astar import astar
 from rl_navigation.planning.follower import Command, FollowerParams, PurePursuit
-from rl_navigation.planning.grid import Cell, PlanningGrid, from_arena, from_occupied, reachable
+from rl_navigation.planning.grid import (
+    Cell,
+    PlanningGrid,
+    base_inflation,
+    cell_distances,
+    escape_bubble,
+    from_arena,
+    from_occupied,
+    reachable,
+)
 from rl_navigation.planning.smoothing import polyline_free, shortcut
 from rl_navigation.sim.geometry import Arena, FloatArray
 from rl_navigation.sim.kinematics import wrap_angle
@@ -156,11 +167,21 @@ class OccupancyMap:
         return self._version
 
     def _cropped(self) -> NDArray[np.bool_]:
-        row0, col0, rows, cols = self._window
-        occupied: NDArray[np.bool_] = self._occupancy.occupied()[
-            row0 : row0 + rows, col0 : col0 + cols
-        ]
+        rows, cols = self._slices()
+        occupied: NDArray[np.bool_] = self._occupancy.occupied()[rows, cols]
         return occupied
+
+    def window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
+        """``(log_odds, observed)``: the grid's log-odds and its observed cells in the window, each
+        ``(rows, cols)``. They are live read-only views of the grid: they change on its next
+        update, so copy them to keep a snapshot. Read them after :meth:`refresh`, so that they
+        agree with the grids of this version."""
+        rows, cols = self._slices()
+        return self._occupancy.log_odds[rows, cols], self._occupancy.observed[rows, cols]
+
+    def _slices(self) -> tuple[slice, slice]:
+        row0, col0, rows, cols = self._window
+        return slice(row0, row0 + rows), slice(col0, col0 + cols)
 
     def refresh(self) -> bool:
         """Read the grid again; whether the occupied cells in the window changed (and so the
@@ -290,7 +311,7 @@ class NavigatorParams:
 
     def inflations(self, resolution: float) -> tuple[float, float, float]:
         """The margin ladder's inflations, largest first."""
-        base = self.robot_radius + resolution / 2.0
+        base = base_inflation(self.robot_radius, resolution)
         return base + self.margin, base + self.margin / 2.0, base
 
 
@@ -442,7 +463,7 @@ class Navigator:
         except ValueError:
             return None
         if grid.blocked[start]:
-            grid = _escape(grid, pose[:2], inflation)
+            grid = escape_bubble(grid, pose[:2], inflation)
         goal_point = self.goal
         if grid.blocked[goal_cell]:
             substitute = _substitute(grid, self.goal, self.params.goal_tolerance)
@@ -462,27 +483,9 @@ class Navigator:
         return shortcut(grid, points)
 
 
-def _cell_distances(grid: PlanningGrid, point: FloatArray) -> NDArray[np.float64]:
-    """``(rows, cols)`` distance from each cell centre to ``point``."""
-    rows, cols = grid.shape
-    x = grid.origin[0] + (np.arange(cols) + 0.5) * grid.resolution
-    y = grid.origin[1] + (np.arange(rows) + 0.5) * grid.resolution
-    distances: NDArray[np.float64] = np.hypot(x[None, :] - point[0], y[:, None] - point[1])
-    return distances
-
-
-def _escape(grid: PlanningGrid, position: FloatArray, inflation: float) -> PlanningGrid:
-    """``grid`` with the cells within ``inflation`` of ``position`` that hold no obstacle freed.
-    A grid that does not know its obstacles (``occupied`` None) is returned unchanged."""
-    if grid.occupied is None:
-        return grid
-    bubble = (_cell_distances(grid, position) <= inflation) & ~grid.occupied
-    return PlanningGrid(grid.blocked & ~bubble, grid.resolution, grid.origin, grid.occupied)
-
-
 def _substitute(grid: PlanningGrid, goal: FloatArray, tolerance: float) -> Cell | None:
     """The free cell nearest to ``goal`` whose centre lies within ``tolerance`` of it, or None."""
-    distances = np.where(grid.blocked, np.inf, _cell_distances(grid, goal))
+    distances = np.where(grid.blocked, np.inf, cell_distances(grid, goal))
     index = int(np.argmin(distances))
     if not distances.flat[index] <= tolerance:
         return None

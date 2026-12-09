@@ -523,3 +523,15 @@ def test_a_new_map_that_blocks_the_last_point_of_the_path_replans_without_error(
     world_map.version = 1
     navigator.command([1.2, 0.525, 0.0], world_map)
     assert navigator.plans == 2
+
+
+def test_the_window_state_is_the_grids_log_odds_and_observed_cells_in_the_window():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))  # a hit near x = 3.5
+    log_odds, observed = view.window_state()
+    assert log_odds.shape == observed.shape == (100, 100), "the arena's 5 m at 5 cm"
+    np.testing.assert_array_equal(log_odds, occupancy.log_odds[20:120, 20:120])
+    np.testing.assert_array_equal(observed, occupancy.observed[20:120, 20:120])
+    assert observed.any() and (log_odds > 0).any(), "the scan is in the window"
+    assert not log_odds.flags.writeable and not observed.flags.writeable, "a read-only view"

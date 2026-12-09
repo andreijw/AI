@@ -16,6 +16,22 @@ Acrobot-v1) and
 
 ### Added
 
+- **Frontier exploration, PR 1a: finding reachable frontiers** (`feature/frontier-exploration`).
+  `rl_navigation.planning.frontiers.find_frontiers` reads the planner's window of the SLAM grid and returns the
+  frontiers the robot can reach, each with a target cell, its distance, the unknown area near it and a score
+  (area × e^(−λ · distance)). Unknown pockets smaller than the robot (fewer than 13 cells at 5 cm, the gaps between
+  the lidar's beams near its 4 m range) count as seen and passable; frontier cells are grouped into 8-connected
+  clusters, kept when they span at least the robot's diameter; a cluster is reachable only through space already seen
+  free, on the navigator's own grid at its smallest inflation: a mapped gap passes only when a cell centre lies more
+  than the robot's radius plus half a cell from both sides, 7 cells (0.35 m) at 5 cm for a 0.1 m radius. When the
+  robot stands in an obstacle's inflation band, the search starts from the navigator's escape bubble, so it does not
+  see an explored arena that is not. 33 mutations of the new rules, all caught. Not yet driven:
+  the explorer that uses it is PR 1b.
+  - `rl_navigation.sim.flood_distances` (ring distances; `connected` shares its ring step),
+    `planning.grid.escape_bubble`, `cell_distances` and `base_inflation` (the navigator's escape helpers, now
+    shared), `OccupancyMap.window_state()`. `connected` and `flood_distances` read an integer grid as booleans and
+    refuse a start or goal outside the grid, which before wrapped round.
+
 - **Motor driving: rehearsing the calibration on a simulated plate** (`feature/motorplate-simulate`). Every
   `motorplate_cli` command takes `--simulate`: the real driver runs on `rl_hardware.motorplate_sim.SimulatedPlate`
   (the plate simulated at its pins, with two simulated wheels on channels 2 and 3), touching no pin or SPI device, so

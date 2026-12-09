@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 
 from rl_navigation.sim.geometry import Arena, clearance
-from rl_navigation.sim.layouts import LayoutParams, generate_layout, path_exists
+from rl_navigation.sim.layouts import (
+    LayoutParams,
+    connected,
+    flood_distances,
+    generate_layout,
+    path_exists,
+)
 
 SEEDS = range(20)
 
@@ -148,3 +154,68 @@ def test_path_exists_is_conservative_about_a_gap_just_wider_than_the_robot():
     # alone would pass the gap on one cell's evidence; inflating by half a cell more refuses it.
     gap = Arena(5.0, 5.0, boxes=[[2.4, 0.0, 2.6, 2.02], [2.4, 2.24, 2.6, 5.0]])
     assert not path_exists(gap, np.array([1.0, 1.0]), np.array([4.0, 4.0]), 0.1)
+
+
+# ---------------------------------------------------------------------------
+# flood_distances: connected's flood fill, keeping each cell's ring
+# ---------------------------------------------------------------------------
+
+
+def test_flood_distances_on_an_open_grid_are_the_manhattan_distance():
+    free = np.ones((5, 7), dtype=bool)
+    distances = flood_distances(free, (1, 2))
+    rows, cols = np.indices(free.shape)
+    expected = np.abs(rows - 1) + np.abs(cols - 2)
+    np.testing.assert_array_equal(distances, expected, "4-connected rings on an open grid")
+
+
+def test_flood_distances_go_round_a_wall_and_mark_a_closed_room_unreached():
+    # Row 2 is a wall with a gap at column 4; columns 0 to 5 only. The room at the far right
+    # (column 6) is closed off by column 5.
+    free = np.ones((5, 7), dtype=bool)
+    free[2, :4] = False
+    free[:, 5] = False
+    distances = flood_distances(free, (0, 0))
+    assert distances[4, 0] == 4 + 4 + 4, "down through the gap at column 4 and back: 4 + 4 + 4"
+    assert (distances[:, 6] == -1).all(), "the closed room is not reached"
+    assert (distances[~free] == -1).all(), "no blocked cell is reached"
+
+
+def test_flood_distances_start_on_a_blocked_cell_counts_as_reached():
+    free = np.ones((3, 3), dtype=bool)
+    free[1, 1] = False
+    distances = flood_distances(free, (1, 1))
+    assert distances[1, 1] == 0 and distances[0, 1] == 1, "the robot stands on its own cell"
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_flood_distances_reach_exactly_what_connected_reaches(seed):
+    rng = np.random.default_rng(seed)
+    free = rng.random((12, 15)) < 0.65
+    start = (int(rng.integers(12)), int(rng.integers(15)))
+    free[start] = True
+    distances = flood_distances(free, start)
+    for goal in np.ndindex(free.shape):
+        assert (distances[goal] >= 0) == connected(free, start, goal), (
+            f"seed {seed}: flood_distances and connected disagree on {goal}"
+        )
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_the_floods_read_an_integer_grid_as_booleans(scale):
+    """Any non-zero cell is free: a 0/1 grid would be indices to a boolean mask's caller, and
+    bitwise steps on a 0/2 grid would drop every 2."""
+    free = np.ones((4, 5), dtype=bool)
+    free[1, 1:] = False
+    as_ints = free.astype(int) * scale
+    np.testing.assert_array_equal(flood_distances(as_ints, (0, 0)), flood_distances(free, (0, 0)))
+    assert connected(as_ints, (0, 0), (3, 4)), "round the wall through the free column"
+
+
+@pytest.mark.parametrize("start", [(-1, 0), (0, -1), (4, 0), (0, 5), (1.5, 0)])
+def test_a_start_outside_the_grid_is_refused(start):
+    free = np.ones((4, 5), dtype=bool)
+    with pytest.raises(ValueError, match="start"):
+        flood_distances(free, start)
+    with pytest.raises(ValueError, match="start"):
+        connected(free, start, (0, 0))

@@ -209,12 +209,16 @@ tags are in [docs/releasing.md](docs/releasing.md).
      2026-11-30); `record_run` moved to `estimation.runs` when `slam` became its second user, and the filter factories
      take one `FactoryContext` instead of six keywords when `SlamFactory` became the fourth (CHANGELOG.md, 2026-11-20).
    - `rl_navigation.planning` plans and follows on a map: `grid` (the configuration space), `astar`, `smoothing`,
-     `follower` (`PurePursuit` and the environment's action mappings) and `navigator` (`Navigator`, which replans on a
+     `follower` (`PurePursuit` and the environment's action mappings), `navigator` (`Navigator`, which replans on a
      margin ladder, and its maps: `TrueMap`, the arena as an oracle; `OccupancyMap`, a view of a log-odds grid another
      object writes, optionally cropped to the arena's box, whose edges are then the walls; and `OnlineMap`, an
-     `OccupancyMap` that its own `update` writes from the robot's scans). `Navigator.invalidate` makes the next command
-     plan again. It imports NumPy, `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the
-     Gymnasium layer or the planning comparison (`rl_navigation.planning_comparison`, the desk harness that imports it).
+     `OccupancyMap` that its own `update` writes from the robot's scans) and `frontiers`. `Navigator.invalidate` makes
+     the next command plan again. `frontiers.find_frontiers`, for exploration, finds where the seen free space of an
+     `OccupancyMap`'s window meets the unknown and which of those frontiers the robot can reach, on the navigator's
+     grid at its smallest inflation (`grid.base_inflation`) and from its escape bubble (`grid.escape_bubble`); the
+     explorer that drives to them is not built yet. The package imports NumPy, `rl_navigation.sim` and the `mapping`
+     core, never the estimators, SLAM, the Gymnasium layer or the planning comparison
+     (`rl_navigation.planning_comparison`, the desk harness that imports it).
    - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
      step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
@@ -480,7 +484,7 @@ flowchart TD
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
-        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap (NumPy + sim + mapping)"]
+        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers (NumPy + sim + mapping)"]
         NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]

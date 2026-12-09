@@ -21,7 +21,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (in progress) and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
@@ -241,7 +241,18 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     turns degrade scan matching.
   - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
 
-- [ ] **Frontier exploration (proposed; "Navigation without ground truth" is done, CHANGELOG.md, 2026-12-03)**
+- [~] **Frontier exploration** (picked 2026-12-08; "Navigation without ground truth" is done, CHANGELOG.md, 2026-12-03)
+  - **Progress**: four stacked PRs, the maintainer's plan of 2026-12-08. PR 1a, finding reachable frontiers on the
+    SLAM grid's window (`rl_navigation.planning.frontiers`), is done (CHANGELOG.md, 2026-12-08). Next: PR 1b, the
+    explorer (target choice, hysteresis, blacklist, stop rule) and `SlamExplorer`; PR 2, the evaluation tool and a
+    tuning run on layouts 12000 to 12199; PR 3, the judged run on layouts 80000 to 80499, the teaching page and its
+    figures.
+  - **Decisions** (the maintainer, 2026-12-08): the report has two reference rows, the same explorer on the true pose
+    (map quality is judged against it) and one on the true map's frontiers (distance and time are judged against it);
+    doors and corridors are hand-built arenas, reported only, with a seeded rooms-and-doors generator as a follow-up;
+    continuous commands only; step time reported only, its gate decided after tuning; 5 × 5 m layouts, 3000 steps
+    (300 s) a run, a 10 × 10 m row reported only; the gates are registered after tuning, before layouts 80000 to
+    80499 are read.
   - **Description**: the robot starts in an unknown arena with no goal and maps it by itself. The frontiers are the
     free cells of the SLAM grid next to unknown ones; the explorer picks one (by distance and the unknown area it
     may reveal), drives there through the `Navigator`, and stops when no reachable frontier is left.
