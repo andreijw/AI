@@ -152,7 +152,7 @@ eternal-descent repo). Setup and troubleshooting:
 
 | Server | Use it when |
 | :--- | :--- |
-| `context7` | Version-correct library docs. Library IDs: Gymnasium `/websites/gymnasium_farama`, NumPy `/websites/numpy_doc_stable`, pytest `/pytest-dev/pytest`, Ruff `/websites/astral_sh_ruff`, mypy `/websites/mypy_readthedocs_io_en_stable`, Matplotlib `/websites/matplotlib_stable`, Stable-Baselines3 `/dlr-rm/stable-baselines3` (the reference for rl-zoo defaults and the SB3 loss/target conventions the configs cite), PyTorch `/websites/pytorch` (the torch backend), ONNX Runtime Python `/websites/onnxruntime_ai_api_python` (the ONNX export), ROS 2 `/ros2/ros2_documentation` (the hardware step). For anything else, call `resolve-library-id` first |
+| `context7` | Version-correct library docs. Library IDs: Gymnasium `/websites/gymnasium_farama`, NumPy `/websites/numpy_doc`, pytest `/pytest-dev/pytest`, Ruff `/websites/astral_sh_ruff`, mypy `/websites/mypy_readthedocs_io_en_stable`, Matplotlib `/websites/matplotlib_stable`, Stable-Baselines3 `/dlr-rm/stable-baselines3` (the reference for rl-zoo defaults and the SB3 loss/target conventions the configs cite), PyTorch `/websites/pytorch` (the torch backend), ONNX Runtime Python `/websites/onnxruntime_ai_api_python` (the ONNX export), ROS 2 `/ros2/ros2_documentation` (the hardware step). For anything else, call `resolve-library-id` first |
 | `memory` (user scope) | Cross-session notes; not a source of truth for API details |
 
 ### MCP Safety Rules
