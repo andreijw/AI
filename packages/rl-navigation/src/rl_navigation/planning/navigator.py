@@ -7,11 +7,13 @@ view, optionally cropped to the arena, of a grid another object writes, such as 
 end's). A plan is:
 
 1. **Margin ladder.** The map inflated by ``robot_radius + resolution / 2 + m`` for ``m`` in
-   ``(margin, margin / 2, 0)``, the first that holds a path; the last is where
+   ``(margin, margin / 2, 0)`` (:func:`~rl_navigation.planning.grid.base_inflation` plus ``m``),
+   the first that holds a path; the last is where
    :func:`~rl_navigation.sim.layouts.generate_layout`'s guarantee of a path holds.
 2. **Escape bubble.** When the robot's own cell is blocked, the cells within the inflation of its
    position that are blocked only by inflation (not in ``PlanningGrid.occupied``) are freed for
-   this search, so a robot inside the band can leave it; a cell holding an obstacle never is.
+   this search (:func:`~rl_navigation.planning.grid.escape_bubble`), so a robot inside the band
+   can leave it; a cell holding an obstacle never is.
 3. **Substitute goal.** When the goal's cell is blocked, the nearest free cell whose centre lies
    within ``goal_tolerance`` (0.15 m, inside the environment's 0.2 m goal radius) is the target.
 4. :func:`~rl_navigation.planning.grid.reachable` first (a flood fill, a few milliseconds), then
@@ -45,7 +47,16 @@ from numpy.typing import ArrayLike, NDArray
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.planning.astar import astar
 from rl_navigation.planning.follower import Command, FollowerParams, PurePursuit
-from rl_navigation.planning.grid import Cell, PlanningGrid, from_arena, from_occupied, reachable
+from rl_navigation.planning.grid import (
+    Cell,
+    PlanningGrid,
+    base_inflation,
+    cell_distances,
+    escape_bubble,
+    from_arena,
+    from_occupied,
+    reachable,
+)
 from rl_navigation.planning.smoothing import polyline_free, shortcut
 from rl_navigation.sim.geometry import Arena, FloatArray
 from rl_navigation.sim.kinematics import wrap_angle
@@ -156,11 +167,21 @@ class OccupancyMap:
         return self._version
 
     def _cropped(self) -> NDArray[np.bool_]:
-        row0, col0, rows, cols = self._window
-        occupied: NDArray[np.bool_] = self._occupancy.occupied()[
-            row0 : row0 + rows, col0 : col0 + cols
-        ]
+        rows, cols = self._slices()
+        occupied: NDArray[np.bool_] = self._occupancy.occupied()[rows, cols]
         return occupied
+
+    def window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
+        """``(log_odds, observed)``: the grid's log-odds and its observed cells in the window, each
+        ``(rows, cols)``. They are live read-only views of the grid: they change on its next
+        update, so copy them to keep a snapshot. Read them after :meth:`refresh`, so that they
+        agree with the grids of this version."""
+        rows, cols = self._slices()
+        return self._occupancy.log_odds[rows, cols], self._occupancy.observed[rows, cols]
+
+    def _slices(self) -> tuple[slice, slice]:
+        row0, col0, rows, cols = self._window
+        return slice(row0, row0 + rows), slice(col0, col0 + cols)
 
     def refresh(self) -> bool:
         """Read the grid again; whether the occupied cells in the window changed (and so the
@@ -290,7 +311,7 @@ class NavigatorParams:
 
     def inflations(self, resolution: float) -> tuple[float, float, float]:
         """The margin ladder's inflations, largest first."""
-        base = self.robot_radius + resolution / 2.0
+        base = base_inflation(self.robot_radius, resolution)
         return base + self.margin, base + self.margin / 2.0, base
 
 
@@ -317,13 +338,15 @@ class Navigator:
     """Plans to a goal on a :class:`PlanningMap` and follows the plan (see the module docstring).
 
     Args:
-        goal: ``(2,)`` the goal position.
+        goal: ``(2,)`` the goal position, or None for none yet (:meth:`retarget` sets one).
         params: The navigator's settings.
         follower: The follower's settings (the robot's ``v_max``, ``omega_max`` and ``dt``).
     """
 
-    def __init__(self, goal: ArrayLike, params: NavigatorParams, follower: FollowerParams) -> None:
-        self.goal = np.array(goal, dtype=np.float64).reshape(2)
+    def __init__(
+        self, goal: ArrayLike | None, params: NavigatorParams, follower: FollowerParams
+    ) -> None:
+        self.goal = _goal(goal)
         self.params = params
         self.follower_params = follower
         self._follower: PurePursuit | None = None
@@ -357,6 +380,16 @@ class Navigator:
         changes: the plan after that is kept for a replan period as any other."""
         self._since = self.params.replan_every
 
+    def retarget(self, goal: ArrayLike | None) -> None:
+        """Drive to ``goal`` (``(2,)``) from the next :meth:`command`, or stop with None: the plan,
+        the status and the spin direction are dropped, so the next command plans to the new goal
+        at once and a "no_path" turn chooses its direction afresh. The counters are kept."""
+        self.goal = _goal(goal)
+        self._follower, self._inflation, self._status = None, None, NO_PATH
+        self._planned_version = None
+        self._since = 0
+        self._spin_direction = 0.0
+
     def prepare(self, world_map: PlanningMap) -> tuple[PlanningGrid, ...]:
         """Build the map's grid at every level of the ladder now, before the first step, so that
         a fixed map's set-up (about 20 ms a level for the true map at 5 cm) is not paid inside a
@@ -368,20 +401,23 @@ class Navigator:
         return world_map.grid(self.params.inflations(world_map.resolution)[-1])
 
     def command(self, pose: ArrayLike, world_map: PlanningMap) -> Command:
-        """This step's command from the robot's pose ``(x, y, theta)``."""
+        """This step's command from the robot's pose ``(x, y, theta)``; zero without a goal."""
+        goal = self.goal
+        if goal is None:
+            return Command(0.0, 0.0)
         state = np.asarray(pose, dtype=np.float64).reshape(3)
         if self._needs_plan(state, world_map):
-            self._plan(state, world_map)
+            self._plan(state, goal, world_map)
         self._since += 1
         if self._follower is None:
-            return self._rescan(state)
+            return self._rescan(state, goal)
         return self._follower.command(state)
 
-    def _rescan(self, pose: FloatArray) -> Command:
+    def _rescan(self, pose: FloatArray, goal: FloatArray) -> Command:
         """A turn on the spot in one direction, held until a path is found (see the module
         docstring)."""
         if self._spin_direction == 0.0:
-            bearing = float(wrap_angle(math.atan2(*(self.goal - pose[:2])[::-1]) - pose[2]))
+            bearing = float(wrap_angle(math.atan2(*(goal - pose[:2])[::-1]) - pose[2]))
             self._spin_direction = 1.0 if bearing >= 0.0 else -1.0
         return Command(0.0, self._spin_direction * self.follower_params.omega_max)
 
@@ -409,7 +445,7 @@ class Navigator:
             )
         return not polyline_free(grid, rest)
 
-    def _plan(self, pose: FloatArray, world_map: PlanningMap) -> None:
+    def _plan(self, pose: FloatArray, goal: FloatArray, world_map: PlanningMap) -> None:
         retry = self._status == NO_PATH and self._planned_version is not None
         self._since = 0
         self._planned_version = world_map.version
@@ -417,14 +453,14 @@ class Navigator:
         ladder = self.params.inflations(world_map.resolution)
         found: dict[float, FloatArray | None] = {}
         if retry:
-            found[ladder[-1]] = self._search(pose, world_map.grid(ladder[-1]), ladder[-1])
+            found[ladder[-1]] = self._search(pose, goal, world_map.grid(ladder[-1]), ladder[-1])
             if found[ladder[-1]] is None:
                 return  # still no path: one grid and one flood fill, not the whole ladder
         for inflation in ladder:
             if inflation in found:
                 points = found[inflation]
             else:
-                points = self._search(pose, world_map.grid(inflation), inflation)
+                points = self._search(pose, goal, world_map.grid(inflation), inflation)
             if points is not None:
                 self._follower = PurePursuit(points, self.follower_params)
                 self._inflation = inflation
@@ -434,18 +470,20 @@ class Navigator:
                 return
         self._follower, self._inflation, self._status = None, None, NO_PATH
 
-    def _search(self, pose: FloatArray, grid: PlanningGrid, inflation: float) -> FloatArray | None:
+    def _search(
+        self, pose: FloatArray, goal: FloatArray, grid: PlanningGrid, inflation: float
+    ) -> FloatArray | None:
         """The smoothed path's points on one level of the ladder, or None."""
         try:
             start = grid.cell_of(pose[:2])
-            goal_cell = grid.cell_of(self.goal)
+            goal_cell = grid.cell_of(goal)
         except ValueError:
             return None
         if grid.blocked[start]:
-            grid = _escape(grid, pose[:2], inflation)
-        goal_point = self.goal
+            grid = escape_bubble(grid, pose[:2], inflation)
+        goal_point = goal
         if grid.blocked[goal_cell]:
-            substitute = _substitute(grid, self.goal, self.params.goal_tolerance)
+            substitute = _substitute(grid, goal, self.params.goal_tolerance)
             if substitute is None:
                 return None
             goal_cell = substitute
@@ -462,27 +500,13 @@ class Navigator:
         return shortcut(grid, points)
 
 
-def _cell_distances(grid: PlanningGrid, point: FloatArray) -> NDArray[np.float64]:
-    """``(rows, cols)`` distance from each cell centre to ``point``."""
-    rows, cols = grid.shape
-    x = grid.origin[0] + (np.arange(cols) + 0.5) * grid.resolution
-    y = grid.origin[1] + (np.arange(rows) + 0.5) * grid.resolution
-    distances: NDArray[np.float64] = np.hypot(x[None, :] - point[0], y[:, None] - point[1])
-    return distances
-
-
-def _escape(grid: PlanningGrid, position: FloatArray, inflation: float) -> PlanningGrid:
-    """``grid`` with the cells within ``inflation`` of ``position`` that hold no obstacle freed.
-    A grid that does not know its obstacles (``occupied`` None) is returned unchanged."""
-    if grid.occupied is None:
-        return grid
-    bubble = (_cell_distances(grid, position) <= inflation) & ~grid.occupied
-    return PlanningGrid(grid.blocked & ~bubble, grid.resolution, grid.origin, grid.occupied)
+def _goal(goal: ArrayLike | None) -> FloatArray | None:
+    return None if goal is None else np.array(goal, dtype=np.float64).reshape(2)
 
 
 def _substitute(grid: PlanningGrid, goal: FloatArray, tolerance: float) -> Cell | None:
     """The free cell nearest to ``goal`` whose centre lies within ``tolerance`` of it, or None."""
-    distances = np.where(grid.blocked, np.inf, _cell_distances(grid, goal))
+    distances = np.where(grid.blocked, np.inf, cell_distances(grid, goal))
     index = int(np.argmin(distances))
     if not distances.flat[index] <= tolerance:
         return None

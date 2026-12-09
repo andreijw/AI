@@ -38,7 +38,6 @@ from rl_navigation.planning_comparison import (
     render_report,
     save_records,
     shortest_length,
-    sliding_means,
     speed_verdict,
     spl,
     summarize,
@@ -139,11 +138,6 @@ def test_medians_are_taken_on_the_layouts_both_rows_reached():
 def test_with_no_common_success_the_medians_are_nan():
     common = common_successes(_records("st"), _records("ts"))
     assert common.count == 0 and math.isnan(common.first_path) and math.isnan(common.second_time)
-
-
-def test_sliding_means_average_every_window_of_one_replan_period():
-    np.testing.assert_allclose(sliding_means([1.0, 2.0, 3.0, 4.0, 8.0], 3), [2.0, 3.0, 5.0])
-    np.testing.assert_allclose(sliding_means([1.0, 2.0], 3), [1.5]), "shorter: one, of all"
 
 
 def test_a_summary_counts_outcomes_and_pools_the_step_times():

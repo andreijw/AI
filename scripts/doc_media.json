@@ -917,6 +917,72 @@
         "pillow": "11.3.0",
         "pygame_ce": "2.5.8"
       }
+    },
+    {
+      "path": "docs/images/exploration_frontiers.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/exploration_frontiers.png",
+      "recipe": {
+        "kind": "exploration",
+        "figure": "frontiers",
+        "seed": 12000
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a72d2e93dae9dba62978f088122c07cd1aceab71e34b75501672c816fc5ae48c",
+        "commit": "47caffb99c043e4ce599d16f36daa34d5312d4a2",
+        "tree": "clean",
+        "script_sha256": "f2fb7a480d9768b801992773f405f5d0d412d88f90abd5bd0f138be08a02f126",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/exploration_map.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/exploration_map.png",
+      "recipe": {
+        "kind": "exploration",
+        "figure": "map",
+        "seed": 12000
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a72d2e93dae9dba62978f088122c07cd1aceab71e34b75501672c816fc5ae48c",
+        "commit": "47caffb99c043e4ce599d16f36daa34d5312d4a2",
+        "tree": "clean",
+        "script_sha256": "f2fb7a480d9768b801992773f405f5d0d412d88f90abd5bd0f138be08a02f126",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
+    },
+    {
+      "path": "docs/images/exploration_coverage.png",
+      "made_by": "python scripts/make_doc_media.py docs/images/exploration_coverage.png",
+      "recipe": {
+        "kind": "exploration",
+        "figure": "coverage",
+        "seed": 12000
+      },
+      "made_with": {
+        "matplotlib": "3.11.2",
+        "figures_sha256": "a72d2e93dae9dba62978f088122c07cd1aceab71e34b75501672c816fc5ae48c",
+        "commit": "47caffb99c043e4ce599d16f36daa34d5312d4a2",
+        "tree": "clean",
+        "script_sha256": "f2fb7a480d9768b801992773f405f5d0d412d88f90abd5bd0f138be08a02f126",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8"
+      }
     }
   ]
 }

@@ -12,9 +12,80 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-09
+
+### Added
+
+- **Frontier exploration, PR 3: the judged run, the teaching page and its figures; the item is complete**
+  (`feature/frontier-results`). The robot maps an unknown arena with no goal: `SlamExplorer` runs SLAM, picks a
+  reachable frontier on that step's map and drives there through the `Navigator` until none is left (PRs 1a to 2,
+  2026-12-08). The maintainer registered ten gates on `E-slam` from the tuning run before layouts 80000 to 80499 were
+  read; the judged run (`TESTING.md` `EXPL-2`, frozen clone of 47caffb; `docs/benchmarks/exploration_results.md`) passes
+  8 of 10: 499 of 500 complete (one timeout), no collision, no premature stop, least clearance 0.158 m, coverage median
+  0.9938 (p5 0.9849), occupied precision mean 0.9980, coverage 0.0017 below `E-truepose` on average. The median distance
+  and time ratios to `E-oracle` **fail** at 1.493 and 1.533 against 1.461 and 1.472. SLAM is not the cause (`E-slam`
+  drives 1.008 times as far as the same explorer on the true pose, which is at 1.458 and 1.506 against `E-oracle`); the
+  tuning median's own 95 % interval (1.309 to 1.491 in distance) held the bound, which the rule simulated without that
+  error; why the explorer drives about 1.5 times the true map's tour is not tested. Reported only: surface recall mean
+  0.718; `E-big` (10 × 10 m) 497 of 500 (tuning, layouts 12000 to 12199: 199 of 200, coverage median 0.992); step time
+  on one core, sliding 10-step p99 22.61 ms, worst 69.3 ms. New: the teaching page
+  `docs/learn/navigation/exploration.md` and three figures (`scripts/exploration_figures.py` through
+  `make_doc_media.py`, layout 12000). The follow-ups (frontiers reopening on round obstacles, whose signature the three
+  timeouts share; walls closing narrow passages; ratio gates and the 1.5 times tour; a rooms-and-doors generator; a
+  learned policy) are a new roadmap item.
+
 ## 2026-12-08
 
 ### Added
+
+- **Frontier exploration, PR 2: the evaluation tool and the tuning run** (`feature/frontier-evaluation`).
+  `compare_explorer.py` runs the explorer on seeded layouts and reports, per row, completion, the share of the reachable
+  free space mapped, map precision and recall, distance, time, clearance and step times, and pairs the rows layout by
+  layout. The rows: `E-slam` (the product, on its own SLAM), `E-truepose` (the same explorer on the true pose, the
+  reference for map quality), `E-oracle` (the true map's frontiers, the reference for distance and time) and `E-edge`
+  (hand-built arenas: a 0.5 m corridor, a 0.6 m door, a room behind a 0.15 m gap, lidar dropout). It writes only where
+  it is told and refuses records of mixed provenance. Tuning on layouts 12000 to 12199 (`TESTING.md` `EXPL-1`, not
+  judged): `E-slam` completed 200 of 200 with no collision, coverage median 0.9935 (p5 0.983), occupied precision mean
+  0.998, median distance and time ratios to `E-truepose` 1.010 and 1.009 (slower on 105 of 197 layouts, sign test p
+  0.20) and to `E-oracle` 1.400 and 1.407. The claim written before the run that wall-surface recall would reach 0.95
+  failed: 0.715 on SLAM against 0.976 on the true pose, so pose error costs it; it is reported, not gated. The 10 × 10 m
+  row's tuning is in PR 3's entry.
+  - Fixed on the way: a target blacklisted while the robot stood in an obstacle's inflation band was kept and banned
+    again every 32 steps until the timeout (81 bans on one layout); it is now dropped. An episode's step count no
+    longer includes the final call that drives nothing.
+  - `run_provenance.mixed` is shared by `compare_planner.py` and `compare_explorer.py`; `sliding_means` moved to
+    `rl_navigation.estimation.averages` (its `period` is now required), beside a new `mcnemar_p`;
+    `mapping.evaluation.dilate` and `score_cells` are public.
+
+- **Frontier exploration, PR 1b: the explorer** (`feature/frontier-explorer`). `rl_navigation.autonomy.SlamExplorer`
+  maps an unknown arena with no goal: each step it runs SLAM, lets `rl_navigation.planning.FrontierExplorer` choose a
+  frontier on the step's own map, and drives there through the `Navigator`, on the step the target is chosen. The
+  explorer re-evaluates once a second, and at once when its target closes or is reached; it keeps its target unless
+  another frontier scores more than 25 % more, so it does not swing between two equal ones; it blacklists, for the rest
+  of the run, a target still open 5 steps after arrival (a frontier that never closes), one past its time budget (2 d /
+  v_max + 10 s), and one the navigator finds no path to for a whole turn (32 steps). It stops, with zero commands for
+  good, when 3 evaluations in a row find nothing reachable (an evaluation off the map, or in an obstacle's inflation
+  band while a target is kept, does not count); also on a 3000-step timeout or when SLAM is lost. In the end-to-end test
+  (one seeded 3 × 3 m layout, 3 obstacles) it completes in 172 steps with the whole reachable space mapped and no
+  collision. 44 mutations, all caught. The evaluation on fresh layouts is PR 2.
+  - `Navigator.retarget(goal | None)` replaces the plan and keeps its counters; a navigator with no goal commands zero.
+    `SlamNavigator.step` is now `perceive()` then `command()`, with the same behaviour, and its goal is optional.
+
+- **Frontier exploration, PR 1a: finding reachable frontiers** (`feature/frontier-exploration`).
+  `rl_navigation.planning.frontiers.find_frontiers` reads the planner's window of the SLAM grid and returns the
+  frontiers the robot can reach, each with a target cell, its distance, the unknown area near it and a score
+  (area × e^(−λ · distance)). Unknown pockets smaller than the robot (fewer than 13 cells at 5 cm, the gaps between
+  the lidar's beams near its 4 m range) count as seen and passable; frontier cells are grouped into 8-connected
+  clusters, kept when they span at least the robot's diameter; a cluster is reachable only through space already seen
+  free, on the navigator's own grid at its smallest inflation: a mapped gap passes only when a cell centre lies more
+  than the robot's radius plus half a cell from both sides, 7 cells (0.35 m) at 5 cm for a 0.1 m radius. When the
+  robot stands in an obstacle's inflation band, the search starts from the navigator's escape bubble, so it does not
+  see an explored arena that is not. 33 mutations of the new rules, all caught. Not yet driven:
+  the explorer that uses it is PR 1b.
+  - `rl_navigation.sim.flood_distances` (ring distances; `connected` shares its ring step),
+    `planning.grid.escape_bubble`, `cell_distances` and `base_inflation` (the navigator's escape helpers, now
+    shared), `OccupancyMap.window_state()`. `connected` and `flood_distances` read an integer grid as booleans and
+    refuse a start or goal outside the grid, which before wrapped round.
 
 - **Motor driving: rehearsing the calibration on a simulated plate** (`feature/motorplate-simulate`). Every
   `motorplate_cli` command takes `--simulate`: the real driver runs on `rl_hardware.motorplate_sim.SimulatedPlate`

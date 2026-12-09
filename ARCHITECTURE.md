@@ -142,7 +142,8 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `odometry`, `start`, `covariance`, `rng`, `robot_radius`) that every filter factory is called with, as
      `factory(context)`; `runs`: `record_run`, the seeded wander with no filter in the loop whose scans and true poses
      the mapping and SLAM desk tools read, a desk tool the package's `__init__` does not import; `averages`: the
-     NaN-on-empty mean and median of the evaluation tools; `comparison`: the EKF and MCL on the same seeds as a Markdown
+     NaN-on-empty mean and median of the evaluation tools, the sign and McNemar tests and the sliding means of step
+     times; `comparison`: the EKF and MCL on the same seeds as a Markdown
      report and a command line, a desk-tool package (`instrumentation`, `records`, `metrics`, `runner`, `report`, `cli`,
      re-exported by its `__init__`) that the package's `__init__` does not import;
      `recording`: snapshots of both filters on one seeded trial and the frames painted from them, another desk tool the
@@ -209,12 +210,22 @@ tags are in [docs/releasing.md](docs/releasing.md).
      2026-11-30); `record_run` moved to `estimation.runs` when `slam` became its second user, and the filter factories
      take one `FactoryContext` instead of six keywords when `SlamFactory` became the fourth (CHANGELOG.md, 2026-11-20).
    - `rl_navigation.planning` plans and follows on a map: `grid` (the configuration space), `astar`, `smoothing`,
-     `follower` (`PurePursuit` and the environment's action mappings) and `navigator` (`Navigator`, which replans on a
+     `follower` (`PurePursuit` and the environment's action mappings), `navigator` (`Navigator`, which replans on a
      margin ladder, and its maps: `TrueMap`, the arena as an oracle; `OccupancyMap`, a view of a log-odds grid another
      object writes, optionally cropped to the arena's box, whose edges are then the walls; and `OnlineMap`, an
-     `OccupancyMap` that its own `update` writes from the robot's scans). `Navigator.invalidate` makes the next command
-     plan again. It imports NumPy, `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the
-     Gymnasium layer or the planning comparison (`rl_navigation.planning_comparison`, the desk harness that imports it).
+     `OccupancyMap` that its own `update` writes from the robot's scans) and `frontiers`. `Navigator.invalidate` makes
+     the next command plan again. `frontiers.find_frontiers`, for exploration, finds where the seen free space of an
+     `OccupancyMap`'s window meets the unknown and which of those frontiers the robot can reach, on the navigator's
+     grid at its smallest inflation (`grid.base_inflation`) and from its escape bubble (`grid.escape_bubble`).
+     `explorer.FrontierExplorer` chooses the frontier a navigator drives to: once a step, before the navigator's
+     command, it runs cheap checks on its target (closed, arrived, `"no_path"` for a rescan turn, out of budget) and at
+     most one `find_frontiers` evaluation, keeps the continuing cluster unless another scores more than 1.25 times as
+     much, blacklists targets that never close, run out of budget or have no path for a whole rescan turn, and sets
+     the goal with `Navigator.retarget` (a `Navigator` may have no goal,
+     and then commands zero); it stops for good as `"complete"`, `"timeout"` or `"lost"`. The package imports NumPy,
+     `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the Gymnasium layer or the planning
+     comparison (`rl_navigation.planning_comparison`, the desk harness that imports it) or the exploration
+     comparison (`rl_navigation.exploration_comparison`).
    - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
      step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
@@ -223,13 +234,49 @@ tags are in [docs/releasing.md](docs/releasing.md).
      end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the
      `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`),
      never the Gymnasium layer or a desk tool that scores against the simulator's truth
-     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. The planning comparison plays
+     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. `SlamNavigator.step` is
+     `perceive` (predict, update, the lost check, the map's refresh) then `command` (the jump check, the navigator's
+     command), so that `SlamExplorer`, the same loop built without a goal, sets the goal from this step's map in
+     between and drives to a new target on the step it is chosen:
+
+     ```mermaid
+     sequenceDiagram
+         participant Explorer as SlamExplorer.step
+         participant Loop as SlamNavigator
+         participant Frontier as FrontierExplorer
+         participant Nav as Navigator
+         alt status complete, timeout or lost
+             Explorer-->>Explorer: STOP (SLAM is run no more)
+         end
+         Explorer->>Loop: perceive(wheel_travel, readings)
+         Loop-->>Explorer: ready (a scan mapped, not lost)
+         alt loop.halted
+             Explorer->>Frontier: halt(navigator)
+             Explorer-->>Explorer: STOP
+         end
+         Explorer->>Frontier: step(world_map, pose, navigator, ready)
+         Frontier->>Frontier: cheap checks; find_frontiers when due
+         Frontier->>Nav: retarget(goal or None) when the target changes
+         Explorer->>Loop: command()
+         Loop->>Nav: command(pose, world_map)
+         Nav-->>Loop: Command
+         Loop-->>Explorer: Command
+     ```
+
+     The planning comparison plays
      it as its `S` rows (`S-slam-c`, `S-slam-d`; `S-slam-c-noisy` from a noisy start, with the goal and arena handed
      over in the frame it defines, reported only) through `planning_comparison.SlamController`, which copies the goal,
      the start and the robot's configuration at reset and then reads only the observation's scan and executed command
      (turned into encoder readings with `WheelOdometry` noise from the episode's seed). `PlannerRow.map_source` alone
      names a row's controller (`CONTROLLER_FACTORIES`); `play` ends an episode when the controller halts and scores its
      estimate against the true pose.
+     The exploration comparison (`rl_navigation.exploration_comparison`, the desk harness behind the root
+     `compare_explorer.py`) plays `SlamExplorer` until it stops, as `E-slam`, and the same explorer on the true pose
+     (`E-truepose`, a `TruePoseSlam` double that maps at the world's pose) and on the true map (`E-oracle`), on 10 ×
+     10 m arenas (`E-big`) and on hand-built arenas (`E-edge`); it scores coverage of the region the robot can see
+     and the map's precision and recall with `mapping.evaluation`; it imports NumPy, the robot cores and two desk
+     tools (`mapping.evaluation`, which imports `estimation`, and `slam.scan_evaluation`, for `BIG_ARENA`), never
+     Gymnasium or `rl_core` (`tests/test_import_footprint.py`).
    - `rl_hardware` (the distribution `rl-hardware`, which requires `rl-navigation`) is the robot's side of the sensors
      and motors: code that talks to pins and boards, run against a fake before any wire is connected. `gpio` holds the
      protocols a driver is written against (`Clock`, `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`;
@@ -475,13 +522,14 @@ flowchart TD
         NavGym["rl_navigation.gym_env: Navigation-v0, NavigationContinuous-v0 (Gymnasium + sim only)"]
         NavSim["rl_navigation.sim: NumPy simulator (arena, ray casting, sensors, odometry, layouts, World, render)"]
         NavEst["rl_navigation.estimation: EkfLocalizer and MclLocalizer over a RangeMap (NumPy + sim + stats)"]
-        NavAvg["rl_navigation.estimation.averages: NaN-on-empty mean and median (NumPy only)"]
+        NavAvg["rl_navigation.estimation.averages: NaN-on-empty mean and median, sign and McNemar tests, sliding means (NumPy only)"]
         NavCmp["rl_navigation.estimation.comparison: EKF against MCL, report and CLI (desk tool)"]
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
+        NavExpCmp["rl_navigation.exploration_comparison: SlamExplorer against the true pose and the true map, report (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
-        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap (NumPy + sim + mapping)"]
-        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
+        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers, FrontierExplorer (NumPy + sim + mapping)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, and SlamExplorer, frontier exploration on it (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end
@@ -557,6 +605,13 @@ flowchart TD
     NavSlam -. evaluation .-> NavRuns
     NavMap -. evaluation .-> NavRuns
     NavRuns --> NavEst
+    NavExpCmp --> NavAuto
+    NavExpCmp --> NavMap
+    NavExpCmp --> NavAvg
+    NavExpCmp --> NavStats
+    NavExpCmp --> NavPlan
+    NavExpCmp --> NavSim
+    NavExpCmp --> NavSlam
 ```
 
 ---

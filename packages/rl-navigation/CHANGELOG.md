@@ -78,9 +78,50 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rotation`; `rl_navigation.estimation.evaluation.pose_nees` (the comparison's `nees_per_step` is now this function);
   `rl_navigation.mapping.evaluation.map_from_poses`; `rl_navigation.slam.evaluation.arena_bounds`; and the desk tool
   `rl_navigation.slam.scan_evaluation`. The `slam` core now imports the `mapping` core.
+- `rl_navigation.planning.frontiers`: `find_frontiers`, the frontiers of an `OccupancyMap`'s window (where known free
+  space meets the unknown) that the robot can reach through space already seen free, on the navigator's grid at its
+  smallest inflation, each with a target cell, its distance, the unknown area near it and the score
+  `gain * exp(-distance_weight * distance)`, best first; unknown pockets smaller than the robot (view gaps) count as
+  seen, and clusters shorter than the robot's diameter are dropped; a mapped gap passes when a cell centre lies more
+  than r + res/2 from both sides (7 cells, 0.35 m, at 5 cm for a 0.1 m robot). `rl_navigation.planning` exports
+  `find_frontiers`, `FrontierParams` and `Frontier`; the steps (`map_masks`, `view_gap_pockets`, `frontier_mask`,
+  `frontier_clusters`, `cluster_extent`) and the `FrontierMap` protocol are importable from
+  `rl_navigation.planning.frontiers`. `OccupancyMap.window_state()` gives live read-only views of the window's
+  log-odds and observed cells.
+- `rl_navigation.planning.explorer`: `FrontierExplorer` and `ExplorerParams`, frontier exploration on a navigator:
+  once a step, cheap checks on the target (closed, arrived, `"no_path"` for a rescan turn, out of budget) and at most
+  one evaluation (every `reselect_every` steps, or at once when the target closes); the continuing cluster is kept
+  unless another scores more than `1 + hysteresis` times as much; targets that never close, run out of budget or have
+  no path are blacklisted; three empty evaluations in a row complete the exploration (one with the robot in the
+  inflation band does not count while it has a target to escape towards, unless that target was just blacklisted:
+  then it is dropped and the evaluation counts). A blacklisting starts the counts again for the next target;
+  `FrontierExplorer.blacklisted` counts the bans.
+  `rl_navigation.autonomy.SlamExplorer` (and `SlamExplorer.build`) explores on the scan-matching front end's own pose
+  and map. `Navigator.retarget(goal)` and a `Navigator` (or `SlamNavigator`) without a goal, which commands zero;
+  `SlamNavigator.perceive` and `SlamNavigator.command`, the two halves of `step`, whose behaviour is unchanged.
+  `planning.frontiers.is_frontier_cell`, the frontier rule for one cell.
+- `rl_navigation.exploration_comparison`, a desk tool behind the root `compare_explorer.py`: `SlamExplorer` played
+  until it stops on seeded layouts (`E-slam`), on the true pose (`E-truepose`, `TruePoseSlam`) and on the true map's
+  frontiers (`E-oracle`, `OracleMap`), on 10 × 10 m arenas (`E-big`) and on hand-built arenas (`E-edge`: a door, a
+  corridor, a room behind a gap, lidar dropout); coverage of the region the robot can see (`coverage_region`), map
+  precision and recall, distance, time (the steps the robot drove), switches, blacklistings and step times, paired
+  by layout (median ratios, sign test, McNemar), as JSON records and a Markdown report. Layouts, noise and encoders
+  draw from named `SeedSequence` streams. NumPy, the robot cores and the `mapping.evaluation` and
+  `slam.scan_evaluation` desk tools, never Gymnasium or `rl_core`. The header's "Seeds" line says E-edge plays its
+  hand-built cases; `--from-records` refuses files of different "Max steps".
+- `rl_navigation.estimation.averages`: `mcnemar_p`, the exact two-sided McNemar test on `sign_test_p`, and
+  `sliding_means`, moved from `planning_comparison.metrics` (which still exports it, with `period` now required; its
+  `mcnemar` now calls `mcnemar_p`, every value unchanged). `rl_navigation.mapping.evaluation`: `dilate`, public,
+  and `score_cells`, the cell figures of `score_map` for a grid already built.
+- `rl_navigation.planning`: `base_inflation`, `cell_distances` and `escape_bubble`, the navigator's smallest
+  inflation and escape rule, public in `planning.grid` (the navigator's behaviour is unchanged).
+  `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and
+  `sim.layouts.grow`, the ring step it shares with `connected` and the frontier masks.
 
 ### Changed
 
+- `rl_navigation.sim.connected` reads a 0/1 grid as a mask and refuses a start or goal outside the grid
+  (`ValueError`); before, a negative index wrapped round. Valid inputs give the same answers.
 - **Breaking:** `planning_comparison`'s `Controller.reset` takes the episode's reset seed, `reset(env, *, seed)`
   (`play` passes it; `PolicyController` and `PlannerController` ignore it), and a controller has `estimated_pose`
   and `halted` (None and False for those two). An episode record's `timeout` excludes a halt.

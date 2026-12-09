@@ -3,12 +3,15 @@
 ``slam_navigator`` holds :class:`SlamNavigator`, which turns one encoder reading and one lidar
 scan into one command (the scan-matching front end, then the navigator on a view of its grid),
 :class:`LostDetector`, which stops the robot when the front end stops accepting matches, and
-:class:`SlamNavigatorParams`. It runs on the robot: it imports NumPy, ``rl_navigation.sim``'s
+:class:`SlamNavigatorParams`. ``slam_explorer`` holds :class:`SlamExplorer`, the same loop with
+its goal set by a :class:`~rl_navigation.planning.explorer.FrontierExplorer`: it explores until
+no frontier is left. They run on the robot: it imports NumPy, ``rl_navigation.sim``'s
 geometry, kinematics, sensors and odometry, and the cores of ``estimation``, ``mapping``,
 ``planning`` and ``slam``, never the Gymnasium layer, the planning comparison or a desk tool that
 scores against the simulator's truth (``tests/test_import_footprint.py`` holds it to that).
 """
 
+from rl_navigation.autonomy.slam_explorer import SlamExplorer
 from rl_navigation.autonomy.slam_navigator import (
     START_COVARIANCE,
     LostDetector,
@@ -21,6 +24,7 @@ __all__ = [
     "START_COVARIANCE",
     "LostDetector",
     "Slam",
+    "SlamExplorer",
     "SlamNavigator",
     "SlamNavigatorParams",
 ]

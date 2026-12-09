@@ -44,9 +44,16 @@ MOTOR_COLOURS = {
     "model": ["#257de0", "#f47230"],
     "calibration": ["#257de0", "#f47230"],
 }
+# And each exploration figure (scripts/exploration_figures.py): clusters are blue, orange and aqua first.
+EXPLORATION_COLOURS = {
+    "frontiers": ["#257de0", "#f47230", "#00b894", "#8e5ac8"],
+    "map": ["#257de0", "#f47230"],
+    "coverage": ["#257de0", "#f47230"],
+}
 FIGURE_COLOURS = {
     **{("sonar", figure): colours for figure, colours in SONAR_COLOURS.items()},
     **{("motor", figure): colours for figure, colours in MOTOR_COLOURS.items()},
+    **{("exploration", figure): colours for figure, colours in EXPLORATION_COLOURS.items()},
 }
 
 # CartPole-v1 reset with seed 42 and played by configs/cartpole_default.yaml's random agent (its own

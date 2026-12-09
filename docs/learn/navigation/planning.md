@@ -80,7 +80,8 @@ log-odds grid built only from the readings already in each observation. A plan i
    0)` in turn, and the first inflation that holds a path wins. The last rung is where the layout generator's guarantee
    of a path holds.
 2. **Escape bubble.** If the robot's own cell is blocked, the cells blocked only by the inflation round it are freed for
-   this search, so a robot caught inside the band can leave it; a cell holding an obstacle is never freed.
+   this search, so a robot caught inside the band can leave it; a cell holding an obstacle is never freed
+   (`rl_navigation.planning.escape_bubble`).
 3. **Substitute goal.** If the goal's cell is blocked, the nearest free cell within 0.15 m of it (inside the
    environment's 0.2 m goal radius) is the target (CHANGELOG.md, 2026-11-13).
 4. **Search.** The flood fill first, then A* only where it passes, then the shortcut, then a new follower.
@@ -169,4 +170,4 @@ listed in the "Planning follow-ups" item of [docs/roadmap.md](../../roadmap.md):
 uses the true pose, as the policies do; the lidar rows are not played; and a bigger arena needs a
 faster search (CHANGELOG.md, 2026-11-19 and 2026-11-22, and the roadmap item).
 
-Continue with [Export to the robot](export-to-robot.md), the last step of the track.
+Continue with [Exploration](exploration.md), which chooses the goals itself.

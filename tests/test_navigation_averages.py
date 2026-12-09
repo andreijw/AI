@@ -61,3 +61,23 @@ def test_the_sign_test_thresholds_the_gates_quote():
 def test_the_sign_test_refuses_a_negative_count(b, c):
     with pytest.raises(ValueError, match="count"):
         sign_test_p(b, c)
+
+
+def test_sliding_means_average_every_window_and_the_comparison_reexports_them():
+    from rl_navigation.estimation.averages import sliding_means
+    from rl_navigation.planning_comparison import sliding_means as reexported
+
+    np.testing.assert_allclose(sliding_means([1.0, 2.0, 3.0, 4.0, 8.0], 3), [2.0, 3.0, 5.0])
+    np.testing.assert_allclose(sliding_means([1.0, 2.0], 3), [1.5])
+    assert reexported is sliding_means
+
+
+@pytest.mark.parametrize(
+    "b, c, p",
+    [(0, 0, 1.0), (3, 0, 0.25), (0, 3, 0.25), (5, 1, 0.21875), (1, 5, 0.21875), (10, 10, 1.0)],
+)
+def test_mcnemar_is_the_exact_two_sided_sign_test(b, c, p):
+    from rl_navigation.estimation.averages import mcnemar_p
+
+    assert mcnemar_p(b, c) == pytest.approx(p)
+    assert mcnemar_p(b, c) == pytest.approx(min(1.0, 2.0 * sign_test_p(max(b, c), min(b, c))))

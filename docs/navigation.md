@@ -4,7 +4,8 @@ The navigation half of the project: a NumPy robot simulator with Gymnasium envir
 state-estimation, mapping, SLAM and planning library meant to run on a robot's own board, such as a Jetson. Phase 8 of
 [roadmap.md](roadmap.md) holds what is still open (the state-estimation and planning follow-ups, the real robot); the
 planner's judged comparison with the trained policies, its rows on the robot's lidar and its rows on SLAM's own pose
-and map are [benchmarks/planning_results.md](benchmarks/planning_results.md). How to train and benchmark the navigation
+and map are [benchmarks/planning_results.md](benchmarks/planning_results.md), and the frontier explorer's judged run
+is [benchmarks/exploration_results.md](benchmarks/exploration_results.md). How to train and benchmark the navigation
 agents is in [usage.md](usage.md); their numbers are in [results.md](results.md).
 
 The explanations, the measurements and the history of each step moved to the navigation track of the teaching pages,
@@ -20,7 +21,7 @@ robot's installer needs: the install, the module map and the environment's stand
 | State estimation: EKF and Monte Carlo localization | [estimation](learn/navigation/estimation.md) | `rl_navigation.estimation` | NumPy, `sim`, `stats` |
 | Occupancy-grid mapping | [mapping](learn/navigation/mapping.md) | `rl_navigation.mapping` | NumPy, `sim` |
 | Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
-| A*, pure pursuit and the navigator | [planning](learn/navigation/planning.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
+| A*, pure pursuit, the navigator, the reachable frontiers and the frontier explorer | [planning](learn/navigation/planning.md), [exploration](learn/navigation/exploration.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
 | A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, its settings file and a calibration of its wheels' spins, for testing before wiring; an SPI interface with a fake and a spidev backend, and the Pi-Plates MOTORplate's backend with the plate simulated at its pins, and with simulated wheels for rehearsing the wheels' calibration ([docs/usage.md](usage.md#the-pi-plates-motorplate)); a virtual robot in MuJoCo that runs them ([docs/usage.md](usage.md#the-virtual-robot)) | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibrations' line fit also `stats`; the MOTORplate's tool the `gpio` extra; the virtual robot also MuJoCo (the `virtual` extra) |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 

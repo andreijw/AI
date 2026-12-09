@@ -523,3 +523,61 @@ def test_a_new_map_that_blocks_the_last_point_of_the_path_replans_without_error(
     world_map.version = 1
     navigator.command([1.2, 0.525, 0.0], world_map)
     assert navigator.plans == 2
+
+
+def test_the_window_state_is_the_grids_log_odds_and_observed_cells_in_the_window():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))  # a hit near x = 3.5
+    log_odds, observed = view.window_state()
+    assert log_odds.shape == observed.shape == (100, 100), "the arena's 5 m at 5 cm"
+    np.testing.assert_array_equal(log_odds, occupancy.log_odds[20:120, 20:120])
+    np.testing.assert_array_equal(observed, occupancy.observed[20:120, 20:120])
+    assert observed.any() and (log_odds > 0).any(), "the scan is in the window"
+    assert not log_odds.flags.writeable and not observed.flags.writeable, "a read-only view"
+
+
+# ---------------------------------------------------------------------------
+# Navigator.retarget and a navigator without a goal
+# ---------------------------------------------------------------------------
+
+
+def test_retarget_drops_the_plan_and_the_spin_and_keeps_the_counters():
+    blocked = np.zeros((60, 100), dtype=bool)
+    blocked[:, 50] = True  # the first goal is cut off: "no_path", spinning
+    world_map = FakeMap(blocked)
+    navigator = Navigator([4.0, 1.5], NavigatorParams(), FOLLOWER)
+    navigator.command([1.0, 1.5, 0.0], world_map)
+    assert navigator.status == NO_PATH and navigator.plans == 1
+    counters = (navigator.searches, navigator.plans, navigator.reduced_margin_plans)
+    navigator.retarget([1.0, 0.5])
+    assert navigator.status == NO_PATH and navigator.path is None and navigator.inflation is None
+    assert (navigator.searches, navigator.plans, navigator.reduced_margin_plans) == counters
+    np.testing.assert_array_equal(navigator.goal, [1.0, 0.5])
+    command = navigator.command([1.0, 1.5, 0.0], world_map)
+    assert navigator.plans == 2, "a new goal is planned to on the next command, not when due"
+    assert navigator.status == "following" and command.v >= 0.0
+    np.testing.assert_allclose(navigator.path[-1], [1.0, 0.5])
+
+
+def test_retarget_chooses_the_spin_direction_afresh():
+    """The spin direction is held while "no_path" lasts; a new goal's bearing chooses it again."""
+    blocked = np.zeros((60, 100), dtype=bool)
+    blocked[:, 50] = True
+    world_map = FakeMap(blocked)
+    navigator = Navigator([4.0, 2.0], NavigatorParams(), FOLLOWER)  # to the left of heading -x
+    assert navigator.command([1.0, 1.5, math.pi], world_map).omega < 0.0
+    navigator.retarget([4.0, 1.0])  # now to the right
+    assert navigator.command([1.0, 1.5, math.pi], world_map).omega > 0.0
+
+
+def test_a_navigator_without_a_goal_commands_zero_and_never_plans():
+    world_map = FakeMap(np.zeros((60, 60), dtype=bool))
+    navigator = Navigator(None, NavigatorParams(), FOLLOWER)
+    assert navigator.goal is None
+    assert navigator.command([1.0, 1.0, 0.0], world_map) == Command(0.0, 0.0)
+    navigator.retarget([2.0, 1.0])
+    assert navigator.command([1.0, 1.0, 0.0], world_map).v > 0.0
+    navigator.retarget(None)
+    assert navigator.command([1.0, 1.0, 0.0], world_map) == Command(0.0, 0.0)
+    assert navigator.plans == 1 and navigator.path is None

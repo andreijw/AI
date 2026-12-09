@@ -5,11 +5,15 @@ import pytest
 
 from rl_navigation.planning.grid import (
     PlanningGrid,
+    base_inflation,
+    cell_distances,
+    escape_bubble,
     from_arena,
     from_occupied,
     inflation_offsets,
     reachable,
 )
+from rl_navigation.planning.navigator import NavigatorParams
 from rl_navigation.sim import Arena, LayoutParams, generate_layout, occupancy_grid, path_exists
 from tests.planning_oracles import bellman_ford, distance_to_square
 
@@ -230,3 +234,34 @@ def test_cells_of_agrees_with_cell_of_and_flags_points_outside():
     for point, cell, ok in zip(points, cells, inside, strict=True):
         if ok:
             assert tuple(cell) == grid.cell_of(point)
+
+
+def test_cell_distances_are_from_each_cell_centre_to_the_point():
+    grid = PlanningGrid(np.zeros((2, 3), dtype=bool), 0.5, origin=(1.0, 2.0))
+    distances = cell_distances(grid, np.array([1.25, 2.25]))
+    assert distances.shape == (2, 3)
+    assert distances[0, 0] == pytest.approx(0.0), "the centre of cell (0, 0) is (1.25, 2.25)"
+    assert distances[1, 2] == pytest.approx(np.hypot(1.0, 0.5)), "(2.25, 2.75) is (1.0, 0.5) away"
+
+
+def test_the_escape_bubble_frees_inflation_cells_near_the_robot_and_never_an_obstacle():
+    occupied = np.zeros((20, 20), dtype=bool)
+    occupied[:, 5] = True  # a wall at x 0.25 to 0.30
+    grid = from_occupied(occupied, 0.05, 0.125)
+    position = np.array([0.39, 0.5])  # 0.09 m from the wall: its cell (10, 7) is in the band
+    assert grid.blocked[10, 7] and grid.blocked[10, 6]
+    freed = escape_bubble(grid, position, 0.125)
+    assert not freed.blocked[10, 7] and not freed.blocked[10, 6], (
+        "cells blocked only by inflation within the inflation of the robot are freed"
+    )
+    assert freed.blocked[10, 5], "a wall cell is never freed"
+    assert freed.blocked[10, 0] and freed.blocked[2, 7], "cells beyond the bubble stay blocked"
+    unknown_obstacles = PlanningGrid(grid.blocked, 0.05)
+    assert escape_bubble(unknown_obstacles, position, 0.125) is unknown_obstacles, (
+        "a grid that does not know its obstacles is returned unchanged"
+    )
+
+
+def test_the_base_inflation_is_the_ladders_smallest():
+    params = NavigatorParams(robot_radius=0.1, margin=0.05)
+    assert base_inflation(0.1, 0.05) == params.inflations(0.05)[-1] == pytest.approx(0.125)

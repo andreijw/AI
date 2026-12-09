@@ -360,3 +360,49 @@ def test_the_builder_crops_the_planner_to_a_given_box_of_whole_cells():
     )
     assert loop.world_map.origin == pytest.approx((-0.25, -0.1))
     assert loop.world_map.grid(0.1).blocked.shape == (103, 109)
+
+
+# ---------------------------------------------------------------------------
+# perceive, then command; a loop without a goal
+# ---------------------------------------------------------------------------
+
+
+def _script():
+    """A first mapped scan, a drive along y = 2.5, a jump of 0.3 m, a rejection, then lost."""
+    poses = [[1.0 + 0.05 * k, 2.5, 0.0] for k in range(1, 4)]
+    return (
+        [_none(mapped=True)]
+        + [_accepted(p) for p in poses]
+        + [_accepted([1.45, 2.55, 0.1]), _rejected()]
+        + [_rejected()] * 3
+    )
+
+
+def test_step_is_perceive_then_command():
+    stepped = _navigator(ScriptedSlam(_script()), lost_after=3)
+    split = _navigator(ScriptedSlam(_script()), lost_after=3)
+    for k in range(len(_script()) + 1):
+        expected = stepped.step(TRAVEL, SCAN)
+        may_command = split.perceive(TRAVEL, SCAN)
+        assert may_command is (not split.halted), f"step {k}"
+        command = split.command() if may_command else STOP
+        assert command == expected, f"step {k}"
+        assert split.navigator.plans == stepped.navigator.plans, f"step {k}"
+    assert split.halted and stepped.halted
+
+
+def test_perceive_holds_the_loop_back_until_a_scan_is_mapped():
+    loop = _navigator(ScriptedSlam([_none(mapped=False), _none(mapped=True)]))
+    assert loop.perceive(TRAVEL, SCAN) is False
+    assert loop.command() == STOP and loop.navigator.plans == 0, "nothing to plan on yet"
+    assert loop.perceive(TRAVEL, SCAN) is True
+    assert loop.command().v > 0.0
+
+
+def test_a_loop_without_a_goal_maps_and_commands_zero():
+    slam = ScriptedSlam([_none(mapped=True), _accepted([1.05, 2.5, 0.0])])
+    loop = SlamNavigator(slam, None, PARAMS, FOLLOWER, planning_box=(0.0, 0.0, 5.0, 5.0))
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.ready
+    assert loop.navigator.goal is None and loop.navigator.plans == 0
+    loop.navigator.retarget(GOAL)
+    assert loop.step(TRAVEL, SCAN).v > 0.0

@@ -248,8 +248,11 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.planning.smoothing",
         "rl_navigation.planning.follower",
         "rl_navigation.planning.navigator",
+        "rl_navigation.planning.frontiers",
+        "rl_navigation.planning.explorer",
         "rl_navigation.autonomy",
         "rl_navigation.autonomy.slam_navigator",
+        "rl_navigation.autonomy.slam_explorer",
     ],
 )
 def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
@@ -576,7 +579,8 @@ def test_the_planning_core_imports_only_the_simulator_and_the_mapping_core():
     loaded = _loaded_navigation_packages(
         "rl_navigation.planning, rl_navigation.planning.grid, rl_navigation.planning.astar, "
         "rl_navigation.planning.smoothing, rl_navigation.planning.follower, "
-        "rl_navigation.planning.navigator"
+        "rl_navigation.planning.navigator, rl_navigation.planning.frontiers, "
+        "rl_navigation.planning.explorer"
     )
     assert loaded == ["mapping", "planning", "sim"], (
         f"the planning core loaded rl_navigation.{loaded}"
@@ -675,3 +679,28 @@ def test_the_planning_package_does_not_import_the_comparison():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "False", "rl_navigation.planning imported its desk harness"
+
+
+def test_the_exploration_comparison_desk_tool_loads_neither_gymnasium_nor_rl_core():
+    """The explorer's harness plays the robot's own loop on the simulator: the robot cores, the
+    mapping and SLAM desk tools it scores and draws with, never the Gymnasium layer, rl_core or
+    the planning comparison. Nothing on the robot imports it. A fresh process."""
+    loaded = _loaded_navigation_packages("rl_navigation.exploration_comparison, compare_explorer")
+    assert "gym_env" not in loaded and "planning_comparison" not in loaded, loaded
+    code = (
+        "import sys; import rl_navigation.exploration_comparison, compare_explorer; "
+        "print(sorted({m.split('.')[0] for m in sys.modules} & {'gymnasium', 'rl_core'}))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"the desk tool loaded {result.stdout.strip()}"
+    code = (
+        "import sys; import rl_navigation.planning, rl_navigation.autonomy; "
+        "print(any(m.startswith('rl_navigation.exploration_comparison') for m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.stdout.strip() == "False", "the robot's code imported the desk tool"

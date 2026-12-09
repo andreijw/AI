@@ -216,3 +216,15 @@ def test_a_run_ending_at_a_collision_is_mapped_scored_and_counted(monkeypatch):
     assert clean["collided"] == 0.0
     summary = summarize_maps([crashed, clean])
     assert summary["collisions"] == 1.0 and summary["runs"] == 2.0
+
+
+def test_dilate_grows_a_mask_by_one_cell_in_all_eight_directions():
+    from rl_navigation.mapping.evaluation import dilate
+
+    mask = np.zeros((5, 5), dtype=bool)
+    mask[2, 2] = True
+    expected = np.zeros((5, 5), dtype=bool)
+    expected[1:4, 1:4] = True
+    np.testing.assert_array_equal(dilate(mask), expected)
+    edge = np.zeros((3, 3), dtype=bool)
+    assert not dilate(edge).any() and dilate(edge, outside=True)[[0, 0, 2], [0, 2, 1]].all()

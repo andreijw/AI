@@ -96,7 +96,7 @@ def build_map(
     )
 
 
-def _dilate(mask: BoolGrid, outside: bool = False) -> BoolGrid:
+def dilate(mask: BoolGrid, outside: bool = False) -> BoolGrid:
     """``mask`` grown by one cell in all 8 directions; cells beyond the edge count as
     ``outside``."""
     padded = np.pad(mask, 1, constant_values=outside)
@@ -133,9 +133,9 @@ def true_maps(arena: Arena, resolution: float) -> TrueMaps:
     """The arena's true maps for scoring, from :func:`occupancy_grid`."""
     touching = occupancy_grid(arena, resolution, inflate=resolution / 2.0)
     inside = occupancy_grid(arena, resolution)
-    surface = touching & _dilate(~touching)
-    band = surface | (~touching & _dilate(touching))
-    deep = inside & ~_dilate(~inside, outside=True)
+    surface = touching & dilate(~touching)
+    band = surface | (~touching & dilate(touching))
+    deep = inside & ~dilate(~inside, outside=True)
     return TrueMaps(touching, inside, surface, band, deep)
 
 
@@ -192,18 +192,34 @@ def score_map(grid: OccupancyGrid, arena: Arena, poses: ArrayLike) -> dict[str, 
             f"score_map needs a grid on the arena's frame: origin (0, 0) and shape "
             f"{truth.touching.shape}, got {grid.origin} and {grid.shape}."
         )
-    occupied, observed = grid.occupied(), grid.observed
+    cells = score_cells(grid.log_odds, grid.observed, truth)
     visible = visible_cells(arena, grid.sensor, poses, grid.shape, grid.resolution)
-    seen_surface = truth.surface & _dilate(visible)
-    near_occupied = _dilate(occupied)
-    judged = observed & ~truth.band
+    seen_surface = truth.surface & dilate(visible)
     return {
-        "observed_free_share": mean_or_nan(observed[~truth.touching]),
+        "observed_free_share": cells["observed_free_share"],
+        "cell_accuracy": cells["cell_accuracy"],
+        "occupied_precision": cells["occupied_precision"],
+        "visible_surface_recall": mean_or_nan(dilate(grid.occupied())[seen_surface]),
+        "surface_recall": cells["surface_recall"],
+        "false_free_cells": cells["false_free_cells"],
+    }
+
+
+def score_cells(log_odds: ArrayLike, observed: ArrayLike, truth: TrueMaps) -> dict[str, float]:
+    """:func:`score_map`'s figures that need no poses, from a map's log-odds and observed cells
+    on the frame of ``truth`` (occupied where ``l > 0``, free where ``l < 0``):
+    ``observed_free_share``, ``cell_accuracy``, ``occupied_precision``, ``surface_recall`` and
+    ``false_free_cells``."""
+    logs = np.asarray(log_odds, dtype=np.float64)
+    seen = np.asarray(observed, dtype=bool)
+    occupied = logs > 0.0
+    judged = seen & ~truth.band
+    return {
+        "observed_free_share": mean_or_nan(seen[~truth.touching]),
         "cell_accuracy": mean_or_nan((occupied == truth.touching)[judged]),
-        "occupied_precision": mean_or_nan(_dilate(truth.touching)[occupied]),
-        "visible_surface_recall": mean_or_nan(near_occupied[seen_surface]),
-        "surface_recall": mean_or_nan(near_occupied[truth.surface]),
-        "false_free_cells": float((grid.free() & truth.deep).sum()),
+        "occupied_precision": mean_or_nan(dilate(truth.touching)[occupied]),
+        "surface_recall": mean_or_nan(dilate(occupied)[truth.surface]),
+        "false_free_cells": float(((logs < 0.0) & truth.deep).sum()),
     }
 
 

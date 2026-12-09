@@ -11,6 +11,7 @@ from rl_navigation.sim.layouts import (
     Layout,
     LayoutParams,
     connected,
+    flood_distances,
     generate_layout,
     path_exists,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "clearance",
     "connected",
     "echoes",
+    "flood_distances",
     "generate_layout",
     "hc_sr04",
     "hc_sr04_physical",
