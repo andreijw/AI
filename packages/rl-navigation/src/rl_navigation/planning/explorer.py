@@ -27,8 +27,8 @@ command, so that a new target is driven to on the step it is chosen. Each :meth:
    the map's window) runs no search and is not counted, and a diverged estimate is the lost
    check's to catch. One that finds nothing while the robot's cell lies in the inflation band
    and it has a target keeps the target and is not counted: the navigator's escape towards it
-   moves the robot out first. Without a target it counts, since :func:`find_frontiers` already
-   searched from the escape bubble.
+   moves the robot out first. Without a target, or with one just blacklisted, it counts (the
+   target is dropped), since :func:`find_frontiers` already searched from the escape bubble.
 
 Statuses: ``"starting"`` until the first mapped scan, ``"exploring"``, then ``"complete"``,
 ``"timeout"`` (after ``max_steps``) or ``"lost"`` (:meth:`~FrontierExplorer.halt`), each for good.
@@ -145,9 +145,11 @@ class FrontierExplorer:
         self._since = 0
         self._no_path = 0
         self._arrived: int | None = None
+        self._expired = False
         self._empty = 0
         self._evaluations = 0
         self._switches = 0
+        self._blacklisted = 0
 
     @property
     def status(self) -> str:
@@ -179,6 +181,11 @@ class FrontierExplorer:
     def switches(self) -> int:
         """Moves to a cluster that does not continue the current target's."""
         return self._switches
+
+    @property
+    def blacklisted(self) -> int:
+        """The targets blacklisted so far."""
+        return self._blacklisted
 
     @property
     def blacklist(self) -> NDArray[np.bool_] | None:
@@ -242,6 +249,9 @@ class FrontierExplorer:
             or (self._arrived is not None and self._arrived >= self.params.settle_steps)
         ):  # checked first: a target that keeps closing and reopening still runs out
             self._ban(world_map, target.point)
+            # The counts start again, for the next target even in this cluster.
+            self._expired = True
+            self._no_path, self._chosen_at, self._arrived = 0, self._steps, None
             return True
         if not is_frontier_cell(*world_map.window_state(), target.target):
             return True
@@ -252,6 +262,7 @@ class FrontierExplorer:
             base_inflation(self.params.frontier.robot_radius, world_map.resolution)
         )
         near = cell_distances(grid, point) <= self.params.blacklist_radius + GRID_TOLERANCE
+        self._blacklisted += 1
         self._blacklist = near if self._blacklist is None else self._blacklist | near
 
     def _evaluate(self, world_map: FrontierMap, pose: FloatArray, navigator: Steerable) -> None:
@@ -264,7 +275,8 @@ class FrontierExplorer:
         self._since = 0
         found = find_frontiers(world_map, pose, frontier, excluded=self._blacklist)
         if not found:
-            if self._target is not None and cspace.blocked[int(cells[0, 0]), int(cells[0, 1])]:
+            escaping = self._target is not None and not self._expired  # a blacklisted one is not
+            if escaping and cspace.blocked[int(cells[0, 0]), int(cells[0, 1])]:
                 return  # in the band: keep the target the navigator escapes towards, then decide
             self._empty += 1
             if self._target is not None:
@@ -290,7 +302,8 @@ class FrontierExplorer:
         if current is None or choice.target != current.target:
             navigator.retarget(choice.point)
             self._arrived = None
-        if not continued:  # a new cluster: its own budget and "no_path" count
+        if not continued or self._expired:  # its own budget and "no_path" count
+            self._expired = False
             self._chosen_at = self._steps
             self._budget = self._budget_steps(choice.distance)
             self._no_path = 0

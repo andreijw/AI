@@ -91,7 +91,7 @@ def main() -> None:
             for seed in SEEDS:
                 ticks, prepare = run(seed, kind, actions)
                 steps += ticks
-                means += sliding_means(ticks)
+                means += sliding_means(ticks, REPLAN_PERIOD)
                 prepares.append(prepare)
             print(
                 f"{kind} {actions}: step median {np.median(steps):.2f} ms, "

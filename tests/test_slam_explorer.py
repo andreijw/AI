@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator, SlamNavigatorParams
+from rl_navigation.mapping.evaluation import dilate
 from rl_navigation.planning import Command, FollowerParams, Navigator, NavigatorParams
 from rl_navigation.planning.explorer import COMPLETE, EXPLORING, LOST, STARTING, ExplorerParams
 from rl_navigation.planning.frontiers import FrontierParams
@@ -96,13 +97,6 @@ def test_an_explorer_refuses_a_loop_that_already_has_a_goal():
         SlamExplorer(loop)
 
 
-def _near(mask):
-    """``mask`` grown by one cell in all 8 directions."""
-    padded = np.pad(mask, 1)
-    rows, cols = mask.shape
-    return np.any([padded[i : i + rows, j : j + cols] for i in range(3) for j in range(3)], axis=0)
-
-
 #: Test 17's layout and step cap. Probed 2026-12-08 on the Jetson: seed 8 completes in 172
 #: steps (2.1 s; seeds 1 to 12 took 3 to 172), the longest of the twelve. The cap adds 78 steps,
 #: 45 %, for a change that explores a little less directly, and holds the test to about 3 s.
@@ -139,6 +133,6 @@ def test_it_explores_a_small_arena_to_completion_on_its_own_estimate():
     drivable = flood_distances(~blocked, start) >= 0
     coverage = float(np.mean((observed & (log_odds < 0.0))[drivable]))
     touching = occupancy_grid(layout.arena, RES, inflate=RES / 2.0)
-    precision = float(np.mean(_near(touching)[log_odds > 0.0]))
+    precision = float(np.mean(dilate(touching)[log_odds > 0.0]))
     assert coverage >= 0.95, f"saw {coverage:.3f} of the drivable free space"
     assert precision >= 0.95, f"{precision:.3f} of the occupied cells lie on an obstacle"

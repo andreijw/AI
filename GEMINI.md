@@ -142,14 +142,16 @@ To optimize token usage and context window limits:
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
-    `wilson_interval` (with `Z95`), used by `estimation`, `slam` and `planning_comparison`.
+    `wilson_interval` (with `Z95`), used by `estimation`, `slam`, `planning_comparison` and
+    `exploration_comparison`.
   * `rl_navigation/estimation/`: pose estimation on a known map for the robot's own program, NumPy, `rl_navigation.sim`
     and `rl_navigation.stats` only (never Gymnasium, `gym_env` or `rl_core`): `maps.py` (the `RangeMap` and
     `ParticleMap` protocols and `SensorMap`), `kalman.py` (the Kalman update in Joseph form), `ekf.py` (`EkfLocalizer`,
     iterated EKF localization, `predict_pose`), `mcl.py` (`MclLocalizer`, augmented Monte Carlo localization),
     `evaluation.py` (`run_trial`, `summarize` and `summarize_localization`: seeded trials of either filter against the
     true pose, with an optional kidnapping), `averages.py` (`mean_or_nan` and `median_or_nan`, the NaN-on-empty mean and
-    median of the evaluation tools), the `comparison/` package (the EKF against MCL on the same seeds:
+    median of the evaluation tools; `sign_test_p`, `mcnemar_p` and `sliding_means`, which the planning and exploration
+    comparisons share), the `comparison/` package (the EKF against MCL on the same seeds:
     `instrumentation.py`, `records.py`, `metrics.py`, `runner.py`, `report.py` and `cli.py`, all re-exported by its
     `__init__.py`; a Markdown report and the `python -m rl_navigation.estimation.comparison` command; not imported by
     the package), `runs.py` (`record_run`, `MappingRun`: the seeded wander with no filter, whose scans and true poses
@@ -161,10 +163,9 @@ To optimize token usage and context window limits:
     occupied cells, and `sensor_rays`), `grid.py` (`OccupancyGrid`, the log-odds grid, and `LogOddsModel` with the
     `LIDAR_LOG_ODDS` and `HC_SR04_LOG_ODDS` presets) and `fields.py` (`distance_field`, `DistanceField`: the distance
     to the nearest occupied cell, sampled bilinearly with its gradient) import NumPy and `rl_navigation.sim` only;
-    `evaluation.py` (`build_map`, `map_from_poses`, `score_map`, `map_trial`, `summarize_maps`, and a re-export of
-    `record_run`: seeded runs on
-    `run_trial`'s trajectory scored against the true map) is a desk tool, the one module that imports `estimation`, and
-    the package does not import it.
+    `evaluation.py` (`build_map`, `map_from_poses`, `score_map`, `score_cells`, `dilate`, `map_trial`,
+    `summarize_maps`, and a re-export of `record_run`: seeded runs on `run_trial`'s trajectory scored against the
+    true map) is a desk tool, the one module that imports `estimation`, and the package does not import it.
   * `rl_navigation/slam/`: simultaneous localization and mapping, a layer above `estimation`: `features.py`
     (`FeatureSettings`, `CircleFeature`, `scan_points`, `segment_scan`, `fit_circle`, `extract_circles`: circles fitted
     to the segments of a lidar scan, the landmarks) and `ekf_slam.py` (`SlamSettings`, `SlamUpdate`, `EkfSlam`, and the
@@ -192,6 +193,12 @@ To optimize token usage and context window limits:
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
     scan per step; `slam_explorer.py` (`SlamExplorer`): the same loop exploring to frontiers until none is left; they
     import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
+  * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py`: `arenas.py`
+    (`layout_case`, the hand-built `EDGE_CASES`), `rows.py` (`ROWS`: `E-slam`, `E-truepose`, `E-oracle`, `E-big`,
+    `E-edge`; `TruePoseSlam`, `OracleMap`), `episodes.py` (`run_episode`), `metrics.py` (`coverage_region`,
+    `map_scores`, `summarize`, `pair`), `records.py` (JSON records, `merge_records`) and `report.py`
+    (`render_report`); NumPy, the robot cores and the `mapping.evaluation` and `slam.scan_evaluation` desk tools,
+    never Gymnasium or `rl_core`.
   * `rl_navigation/video.py`: `VideoWriter` (H.264 MP4s pushed frame by frame), `write_video`, `pad_to_even`,
     `taken` and `require_imageio_ffmpeg`; NumPy and the standard library at import, imageio-ffmpeg (the `video` extra)
     at the first frame. Used by `localization_video` and by `rl_hardware.virtual`'s recorder.

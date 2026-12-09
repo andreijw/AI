@@ -93,11 +93,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   one evaluation (every `reselect_every` steps, or at once when the target closes); the continuing cluster is kept
   unless another scores more than `1 + hysteresis` times as much; targets that never close, run out of budget or have
   no path are blacklisted; three empty evaluations in a row complete the exploration (one with the robot in the
-  inflation band does not count while it has a target to escape towards).
+  inflation band does not count while it has a target to escape towards, unless that target was just blacklisted:
+  then it is dropped and the evaluation counts). A blacklisting starts the counts again for the next target;
+  `FrontierExplorer.blacklisted` counts the bans.
   `rl_navigation.autonomy.SlamExplorer` (and `SlamExplorer.build`) explores on the scan-matching front end's own pose
   and map. `Navigator.retarget(goal)` and a `Navigator` (or `SlamNavigator`) without a goal, which commands zero;
   `SlamNavigator.perceive` and `SlamNavigator.command`, the two halves of `step`, whose behaviour is unchanged.
   `planning.frontiers.is_frontier_cell`, the frontier rule for one cell.
+- `rl_navigation.exploration_comparison`, a desk tool behind the root `compare_explorer.py`: `SlamExplorer` played
+  until it stops on seeded layouts (`E-slam`), on the true pose (`E-truepose`, `TruePoseSlam`) and on the true map's
+  frontiers (`E-oracle`, `OracleMap`), on 10 × 10 m arenas (`E-big`) and on hand-built arenas (`E-edge`: a door, a
+  corridor, a room behind a gap, lidar dropout); coverage of the region the robot can see (`coverage_region`), map
+  precision and recall, distance, time (the steps the robot drove), switches, blacklistings and step times, paired
+  by layout (median ratios, sign test, McNemar), as JSON records and a Markdown report. Layouts, noise and encoders
+  draw from named `SeedSequence` streams. NumPy, the robot cores and the `mapping.evaluation` and
+  `slam.scan_evaluation` desk tools, never Gymnasium or `rl_core`. The header's "Seeds" line says E-edge plays its
+  hand-built cases; `--from-records` refuses files of different "Max steps".
+- `rl_navigation.estimation.averages`: `mcnemar_p`, the exact two-sided McNemar test on `sign_test_p`, and
+  `sliding_means`, moved from `planning_comparison.metrics` (which still exports it, with `period` now required; its
+  `mcnemar` now calls `mcnemar_p`, every value unchanged). `rl_navigation.mapping.evaluation`: `dilate`, public,
+  and `score_cells`, the cell figures of `score_map` for a grid already built.
 - `rl_navigation.planning`: `base_inflation`, `cell_distances` and `escape_bubble`, the navigator's smallest
   inflation and escape rule, public in `planning.grid` (the navigator's behaviour is unchanged).
   `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and

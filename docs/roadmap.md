@@ -245,8 +245,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Progress**: four stacked PRs, the maintainer's plan of 2026-12-08. PR 1a, finding reachable frontiers on the
     SLAM grid's window (`rl_navigation.planning.frontiers`), is done, and so is PR 1b, the explorer
     (`rl_navigation.planning.FrontierExplorer`) and `rl_navigation.autonomy.SlamExplorer` (CHANGELOG.md, 2026-12-08).
-    Next: PR 2, the evaluation tool and a tuning run on layouts 12000 to 12199; PR 3, the judged run on layouts 80000
-    to 80499, the teaching page and its figures.
+    PR 2, the evaluation tool (`compare_explorer.py`, `rl_navigation.exploration_comparison`) and the tuning run on
+    layouts 12000 to 12199 (`TESTING.md` `EXPL-1`), is done too (CHANGELOG.md, 2026-12-08). Next: the maintainer
+    registers the gates, then PR 3, the judged run on layouts 80000 to 80499, the teaching page and its figures.
   - **Decisions** (the maintainer, 2026-12-08): the report has two reference rows, the same explorer on the true pose
     (map quality is judged against it) and one on the true map's frontiers (distance and time are judged against it);
     doors and corridors are hand-built arenas, reported only, with a seeded rooms-and-doors generator as a follow-up;

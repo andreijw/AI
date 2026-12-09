@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from rl_navigation.estimation.averages import mcnemar_p, sliding_means
 from rl_navigation.planning import NavigatorParams
 from rl_navigation.planning_comparison.episodes import EpisodeRecord
 from rl_navigation.planning_comparison.records import Row
@@ -82,9 +83,7 @@ def mcnemar(first: Sequence[EpisodeRecord], second: Sequence[EpisodeRecord]) -> 
     pairs = _paired(first, second)
     b = sum(a.success and not c.success for a, c in pairs)
     c = sum(not a.success and other.success for a, other in pairs)
-    n = b + c
-    tail = sum(math.comb(n, k) for k in range(min(b, c) + 1)) / 2**n
-    return McNemar(b, c, min(1.0, 2.0 * tail))
+    return McNemar(b, c, mcnemar_p(b, c))
 
 
 @dataclass(frozen=True)
@@ -116,14 +115,6 @@ def common_successes(
         float(np.median([a.time for a, _ in both])),
         float(np.median([b.time for _, b in both])),
     )
-
-
-def sliding_means(step_ms: Sequence[float], period: int = REPLAN_PERIOD) -> list[float]:
-    """The mean of every window of ``period`` consecutive steps (one, of all, if shorter)."""
-    if len(step_ms) <= period:
-        return [float(np.mean(step_ms))]
-    window = np.convolve(step_ms, np.ones(period) / period, mode="valid")
-    return [float(v) for v in window]
 
 
 @dataclass(frozen=True)

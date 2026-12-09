@@ -16,6 +16,25 @@ Acrobot-v1) and
 
 ### Added
 
+- **Frontier exploration, PR 2: the evaluation tool and the tuning run** (`feature/frontier-evaluation`).
+  `compare_explorer.py` runs the explorer on seeded layouts and reports, per row, completion, the share of the reachable
+  free space mapped, map precision and recall, distance, time, clearance and step times, and pairs the rows layout by
+  layout. The rows: `E-slam` (the product, on its own SLAM), `E-truepose` (the same explorer on the true pose, the
+  reference for map quality), `E-oracle` (the true map's frontiers, the reference for distance and time) and `E-edge`
+  (hand-built arenas: a 0.5 m corridor, a 0.6 m door, a room behind a 0.15 m gap, lidar dropout). It writes only where
+  it is told and refuses records of mixed provenance. Tuning on layouts 12000 to 12199 (`TESTING.md` `EXPL-1`, not
+  judged): `E-slam` completed 200 of 200 with no collision, coverage median 0.9935 (p5 0.983), occupied precision mean
+  0.998, median distance and time ratios to `E-truepose` 1.010 and 1.009 (slower on 105 of 197 layouts, sign test p
+  0.20) and to `E-oracle` 1.400 and 1.407. The claim written before the run that wall-surface recall would reach 0.95
+  failed: 0.715 on SLAM against 0.976 on the true pose, so pose error costs it; it is reported, not gated. The 10 × 10 m
+  row is still running.
+  - Fixed on the way: a target blacklisted while the robot stood in an obstacle's inflation band was kept and banned
+    again every 32 steps until the timeout (81 bans on one layout); it is now dropped. An episode's step count no
+    longer includes the final call that drives nothing.
+  - `run_provenance.mixed` is shared by `compare_planner.py` and `compare_explorer.py`; `sliding_means` moved to
+    `rl_navigation.estimation.averages` (its `period` is now required), beside a new `mcnemar_p`;
+    `mapping.evaluation.dilate` and `score_cells` are public.
+
 - **Frontier exploration, PR 1b: the explorer** (`feature/frontier-explorer`). `rl_navigation.autonomy.SlamExplorer`
   maps an unknown arena with no goal: each step it runs SLAM, lets `rl_navigation.planning.FrontierExplorer` choose a
   frontier on the step's own map, and drives there through the `Navigator`, on the step the target is chosen. The

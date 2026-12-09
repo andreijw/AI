@@ -466,12 +466,9 @@ def _merged(parser, paths):
         rows, header = merge_records(paths)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    for key in ("Commit", "Working tree"):
-        values = [value for name, value in header if name == key]
-        # One value across the files, and a known one: "unknown" never matches itself.
-        agree = len(values) == 1 and run_provenance.same(values[0], values[0])
-        if len(paths) > 1 and not agree:
-            parser.error(f"the records were played with different or unknown {key!r}: {values}")
+    refusal = run_provenance.mixed(header, len(paths))
+    if refusal:
+        parser.error(refusal)
     return rows, header
 
 

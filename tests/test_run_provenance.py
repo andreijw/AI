@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import run_provenance
-from run_provenance import UNKNOWN, commit, same, working_tree
+from run_provenance import UNKNOWN, commit, mixed, same, working_tree
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -69,3 +69,21 @@ def test_outside_a_repository_both_are_unknown(tmp_path):
 )
 def test_unknown_is_never_the_same(a, b, expected):
     assert same(a, b) is expected
+
+
+@pytest.mark.parametrize(
+    ("header", "files", "refused"),
+    [
+        ([("Commit", "abc"), ("Working tree", "clean")], 2, None),
+        ([("Commit", "abc"), ("Commit", "def"), ("Working tree", "clean")], 2, "'Commit'"),
+        ([("Commit", "abc"), ("Working tree", UNKNOWN)], 2, "'Working tree'"),
+        ([("Commit", UNKNOWN), ("Working tree", UNKNOWN)], 1, None),
+    ],
+)
+def test_merged_records_of_different_or_unknown_code_are_refused(header, files, refused):
+    """A merged header holds each file's value; one known value across several files agrees."""
+    message = mixed(header, files)
+    if refused is None:
+        assert message is None
+    else:
+        assert refused in message and "different or unknown" in message

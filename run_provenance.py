@@ -1,9 +1,10 @@
 """The commit and working-tree state a desk run records (standard library and git only).
 
-``compare_planner.py`` and ``scripts/planning_timing/time_planner.py`` write them into their
-output, so that records of different code are never merged, resumed or reported together. A dirty
-tree is named by a hash of its content against HEAD, unstaged and untracked changes included; where
-git cannot say, the value is :data:`UNKNOWN`, which :func:`same` never matches.
+``compare_planner.py``, ``compare_explorer.py`` and ``scripts/planning_timing/time_planner.py``
+write them into their output, so that records of different code are never merged, resumed or
+reported together (:func:`mixed`). A dirty tree is named by a hash of its content against HEAD,
+unstaged and untracked changes included; where git cannot say, the value is :data:`UNKNOWN`,
+which :func:`same` never matches.
 """
 
 import hashlib
@@ -57,3 +58,14 @@ def working_tree(root: str | Path) -> str:
 def same(a: str | None, b: str | None) -> bool:
     """Whether two recorded values agree; :data:`UNKNOWN` (or a missing value) never does."""
     return a is not None and a == b and a != UNKNOWN
+
+
+def mixed(header: list[tuple[str, str]], files: int) -> str | None:
+    """Why a header merged from ``files`` records files mixes code, or None if it does not: each
+    of "Commit" and "Working tree" must have one value across the files, and a known one."""
+    for key in ("Commit", "Working tree"):
+        values = [value for name, value in header if name == key]
+        agree = len(values) == 1 and same(values[0], values[0])
+        if files > 1 and not agree:
+            return f"the records were played with different or unknown {key!r}: {values}"
+    return None

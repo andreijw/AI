@@ -263,8 +263,10 @@ def test_the_blacklist_keeps_every_target_it_was_given():
     run(agent, world_map, pose, navigator, agent.no_path_steps)
     second = agent.target
     assert _blacklisted(agent, first) and not _blacklisted(agent, second)
+    assert agent.blacklisted == 1, "targets blacklisted, counted"
     run(agent, world_map, pose, navigator, agent.no_path_steps)
     assert _blacklisted(agent, first) and _blacklisted(agent, second)
+    assert agent.blacklisted == 2
 
 
 def test_the_no_path_count_starts_again_with_a_new_target():
@@ -360,6 +362,74 @@ def test_a_robot_in_the_band_keeps_its_target_and_does_not_complete():
     assert agent.status == EXPLORING, "evaluations in the band did not count towards the stop"
     agent.step(world(_walled()), centre(30, 60), navigator)
     assert agent.status == COMPLETE
+
+
+def test_a_target_blacklisted_in_the_band_is_dropped_and_the_exploration_completes():
+    """Found by the PR 2 tuning run (E-truepose 12159, E-slam 12116; corridor 1 in the probes): a
+    target blacklisted while the robot sat in the band with "no_path" and nothing else reachable
+    was kept for an escape that never came, and blacklisted again every rescan turn until the
+    timeout. A blacklisted target is no target to escape towards."""
+    log_odds = _walled()
+    log_odds[26:34, 95:] = UNKNOWN  # a short frontier, which one blacklisting covers
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(log_odds), centre(30, 60), navigator)
+    navigator.status = NO_PATH
+    band = centre(30, 52)
+    run(agent, world(log_odds), band, navigator, agent.no_path_steps)
+    assert agent.blacklisted == 1 and agent.target is None
+    assert navigator.goals[-1] is None
+    run(agent, world(log_odds), band, navigator, 3 * agent.no_path_steps)
+    assert agent.status == COMPLETE and agent.blacklisted == 1
+
+
+def _budget_ban(log_odds, pose):
+    """An explorer whose first target on ``log_odds`` was blacklisted when its budget ran out,
+    and the steps that took."""
+    distance = find_frontiers(world(log_odds), pose, PARAMS.frontier)[0].distance
+    budget = math.ceil((2.0 * distance / V_MAX + 10.0) / DT - 1e-9)
+    agent, navigator = explorer(), FakeNavigator()
+    run(agent, world(log_odds), pose, navigator, budget + 1)
+    assert agent.blacklisted == 1
+    return agent, navigator
+
+
+def test_after_a_ban_the_next_target_in_the_same_cluster_gets_its_own_budget():
+    """The long frontier goes on past the blacklisted stretch: the next target continues the
+    cluster, yet its budget is its own, from its own distance, and so is its "no_path" count."""
+    log_odds, pose = one_end(right=90), centre(30, 45)
+    agent, navigator = _budget_ban(log_odds, pose)
+    assert agent.switches == 0, "the same cluster"
+    excluded = np.asarray(agent.blacklist)
+    distance = find_frontiers(world(log_odds), pose, PARAMS.frontier, excluded=excluded)[0].distance
+    budget = math.ceil((2.0 * distance / V_MAX + 10.0) / DT - 1e-9)
+    run(agent, world(log_odds), pose, navigator, budget - 1)
+    assert agent.blacklisted == 1, f"not within its own budget of {budget} steps"
+    agent.step(world(log_odds), pose, navigator)
+    assert agent.blacklisted == 2
+
+
+def test_after_a_ban_and_a_new_target_a_robot_in_the_band_keeps_it():
+    """The new target is not the blacklisted one: in the band with nothing found, it is kept
+    for the escape and the evaluation does not count towards the stop."""
+    log_odds = _walled()
+    log_odds[:, 90:] = UNKNOWN
+    agent, navigator = _budget_ban(log_odds, centre(30, 60))
+    target = agent.target
+    assert target is not None
+    run(agent, world(_walled()), centre(30, 52), navigator, 10)
+    assert agent.status == EXPLORING
+    np.testing.assert_array_equal(agent.target, target)
+
+
+def test_a_ban_starts_the_no_path_count_again_even_without_an_evaluation():
+    """Blacklisted after a rescan turn without a path, then nowhere on the map for a few steps
+    (no evaluation, so no new choice): the count starts from zero, not from 32."""
+    agent, navigator = explorer(), FakeNavigator()
+    world_map = world(one_end())
+    agent.step(world_map, centre(30, 50), navigator)
+    navigator.status = NO_PATH
+    run(agent, world_map, [math.nan, 1.0, 0.0], navigator, agent.no_path_steps + 5)
+    assert agent.blacklisted == 1
 
 
 def test_a_robot_in_the_band_without_a_target_completes():
