@@ -70,6 +70,18 @@ Acrobot-v1) and
     it: 104 tests, and 52 mutations of the driver, the simulated plate, the spidev backend and the tool, all caught.
     Not yet run on the robot.
 
+- **Headless Godot on the Jetson (probe)** (`docs/godot-probe`): Godot 4.7.2 with .NET (the official linux arm64
+  mono build, with the .NET 8.0.428 SDK, both unpacked under a scratch folder, nothing installed system-wide or into
+  `.venv`) runs headless on this aarch64 machine and builds its C# project headless. On a 2D stand-in arena (the
+  game's arena is not on this machine: 1 player bot and 4 enemies as `CharacterBody2D`, 2 ray casts and a scripted
+  decision each per tick), the editor binary with a Debug C# build reached 2,090 to 2,220 ticks a second in one
+  process and 7,818 in total with 4 processes in parallel, starting in 0.6 s and holding about 205 MB each. A
+  stdin and stdout line protocol costs about 30 µs a round trip, against about 450 µs of game work a tick; with a
+  decision every 6 ticks, 4 processes gave 1,396 decisions a second. Settled: the game trains on the Jetson, not
+  on a Windows machine across the network. The game is 3D with more agents, so expect several times the cost per
+  tick; measure its real arena before the `rl_<game>` challenge's runs. Training and policy inference were not
+  measured.
+
 ## 2026-12-07
 
 ### Added
