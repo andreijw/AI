@@ -17,6 +17,7 @@ from rl_navigation.planning.frontiers import (
     find_frontiers,
     frontier_clusters,
     frontier_mask,
+    is_frontier_cell,
     map_masks,
     view_gap_pockets,
 )
@@ -99,6 +100,19 @@ def test_an_observed_cell_at_log_odds_zero_is_neither_free_nor_unknown():
     assert not frontier_mask(known_free, unknown).any(), (
         "a free cell next to a cell whose evidence cancelled is not a frontier"
     )
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_one_cells_check_agrees_with_the_frontier_mask(seed):
+    rng = np.random.default_rng(seed)
+    log_odds = rng.choice([FREE, OCCUPIED, 0.0], size=(12, 15))
+    observed = (log_odds != 0.0) | (rng.random(log_odds.shape) < 0.2)  # some seen at 0
+    mask = frontier_mask(*map_masks(log_odds, observed))
+    cells = np.array(
+        [[is_frontier_cell(log_odds, observed, (i, j)) for j in range(15)] for i in range(12)]
+    )
+    np.testing.assert_array_equal(cells, mask)
+    assert mask.any() and not mask.all()
 
 
 # ---------------------------------------------------------------------------

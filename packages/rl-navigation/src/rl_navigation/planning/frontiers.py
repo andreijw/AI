@@ -152,6 +152,20 @@ def frontier_mask(known_free: BoolGrid, unknown: BoolGrid) -> BoolGrid:
     return mask
 
 
+def is_frontier_cell(log_odds: ArrayLike, observed: ArrayLike, cell: Cell) -> bool:
+    """Whether one cell is a frontier cell by :func:`map_masks` and :func:`frontier_mask`'s rule,
+    before view gaps are filtered: a check of a few cells, for a target between evaluations."""
+    logs = np.asarray(log_odds)
+    seen = np.asarray(observed, dtype=bool)
+    i, j = cell
+    if not (seen[i, j] and logs[i, j] < 0.0):
+        return False
+    rows, cols = seen.shape
+    return any(
+        not seen[i + di, j + dj] for di, dj in _EDGE if 0 <= i + di < rows and 0 <= j + dj < cols
+    )
+
+
 def view_gap_pockets(unknown: BoolGrid, known_free: BoolGrid, max_cells: int) -> BoolGrid:
     """The unknown cells of the 4-connected unknown pockets beside known free space that hold
     fewer than ``max_cells`` cells (see the module docstring, step 2)."""

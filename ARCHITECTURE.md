@@ -215,10 +215,15 @@ tags are in [docs/releasing.md](docs/releasing.md).
      `OccupancyMap` that its own `update` writes from the robot's scans) and `frontiers`. `Navigator.invalidate` makes
      the next command plan again. `frontiers.find_frontiers`, for exploration, finds where the seen free space of an
      `OccupancyMap`'s window meets the unknown and which of those frontiers the robot can reach, on the navigator's
-     grid at its smallest inflation (`grid.base_inflation`) and from its escape bubble (`grid.escape_bubble`); the
-     explorer that drives to them is not built yet. The package imports NumPy, `rl_navigation.sim` and the `mapping`
-     core, never the estimators, SLAM, the Gymnasium layer or the planning comparison
-     (`rl_navigation.planning_comparison`, the desk harness that imports it).
+     grid at its smallest inflation (`grid.base_inflation`) and from its escape bubble (`grid.escape_bubble`).
+     `explorer.FrontierExplorer` chooses the frontier a navigator drives to: once a step, before the navigator's
+     command, it runs cheap checks on its target (closed, arrived, `"no_path"` for a rescan turn, out of budget) and at
+     most one `find_frontiers` evaluation, keeps the continuing cluster unless another scores more than 1.25 times as
+     much, blacklists targets that never close, run out of budget or have no path for a whole rescan turn, and sets
+     the goal with `Navigator.retarget` (a `Navigator` may have no goal,
+     and then commands zero); it stops for good as `"complete"`, `"timeout"` or `"lost"`. The package imports NumPy,
+     `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the Gymnasium layer or the planning
+     comparison (`rl_navigation.planning_comparison`, the desk harness that imports it).
    - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
      step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
@@ -227,7 +232,36 @@ tags are in [docs/releasing.md](docs/releasing.md).
      end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the
      `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`),
      never the Gymnasium layer or a desk tool that scores against the simulator's truth
-     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. The planning comparison plays
+     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. `SlamNavigator.step` is
+     `perceive` (predict, update, the lost check, the map's refresh) then `command` (the jump check, the navigator's
+     command), so that `SlamExplorer`, the same loop built without a goal, sets the goal from this step's map in
+     between and drives to a new target on the step it is chosen:
+
+     ```mermaid
+     sequenceDiagram
+         participant Explorer as SlamExplorer.step
+         participant Loop as SlamNavigator
+         participant Frontier as FrontierExplorer
+         participant Nav as Navigator
+         alt status complete, timeout or lost
+             Explorer-->>Explorer: STOP (SLAM is run no more)
+         end
+         Explorer->>Loop: perceive(wheel_travel, readings)
+         Loop-->>Explorer: ready (a scan mapped, not lost)
+         alt loop.halted
+             Explorer->>Frontier: halt(navigator)
+             Explorer-->>Explorer: STOP
+         end
+         Explorer->>Frontier: step(world_map, pose, navigator, ready)
+         Frontier->>Frontier: cheap checks; find_frontiers when due
+         Frontier->>Nav: retarget(goal or None) when the target changes
+         Explorer->>Loop: command()
+         Loop->>Nav: command(pose, world_map)
+         Nav-->>Loop: Command
+         Loop-->>Explorer: Command
+     ```
+
+     The planning comparison plays
      it as its `S` rows (`S-slam-c`, `S-slam-d`; `S-slam-c-noisy` from a noisy start, with the goal and arena handed
      over in the frame it defines, reported only) through `planning_comparison.SlamController`, which copies the goal,
      the start and the robot's configuration at reset and then reads only the observation's scan and executed command
@@ -484,8 +518,8 @@ flowchart TD
         NavRuns["rl_navigation.estimation.runs: record_run, scans and true poses with no filter (desk tool)"]
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
-        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers (NumPy + sim + mapping)"]
-        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map (robot cores only)"]
+        NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers, FrontierExplorer (NumPy + sim + mapping)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, and SlamExplorer, frontier exploration on it (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end

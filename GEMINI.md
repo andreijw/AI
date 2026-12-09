@@ -186,10 +186,12 @@ To optimize token usage and context window limits:
     `FollowerParams`, `Command`, `continuous_action`, `safe_discrete_action`), `navigator.py` (`Navigator`,
     `NavigatorParams`, `PlannerSettings`, and the maps it plans on: `TrueMap`, `OccupancyMap`, `OnlineMap`) and
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
-    grid's window, for exploration).
+    grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a
+    navigator drives to, the blacklist and the stop rule).
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
-    scan per step; it imports the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
+    scan per step; `slam_explorer.py` (`SlamExplorer`): the same loop exploring to frontiers until none is left; they
+    import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
   * `rl_navigation/video.py`: `VideoWriter` (H.264 MP4s pushed frame by frame), `write_video`, `pad_to_even`,
     `taken` and `require_imageio_ffmpeg`; NumPy and the standard library at import, imageio-ffmpeg (the `video` extra)
     at the first frame. Used by `localization_video` and by `rl_hardware.virtual`'s recorder.

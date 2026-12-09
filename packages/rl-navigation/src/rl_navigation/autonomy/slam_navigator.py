@@ -26,6 +26,11 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
    ``v_max dt`` ahead of it: a correction of 0.16 m on top of a 0.05 m prediction leaves the
    window too. A heading correction moves no projection and replans nothing.
 
+:meth:`SlamNavigator.step` is :meth:`~SlamNavigator.perceive` (steps 1 to 3) then
+:meth:`~SlamNavigator.command` (steps 4 and 5), so that a caller can set the goal from this
+step's map in between (:class:`~rl_navigation.autonomy.slam_explorer.SlamExplorer` does). Without
+a goal the loop maps and commands zero.
+
 The map frame is the frame of the start pose the loop is given, and the goal is in it.
 
 Imports NumPy, ``rl_navigation.sim`` (geometry, odometry, sensors), ``rl_navigation.planning``
@@ -144,7 +149,8 @@ class SlamNavigator:
 
     Args:
         slam: The front end, at the start pose; this loop is its only caller.
-        goal: ``(2,)`` the goal in the map frame.
+        goal: ``(2,)`` the goal in the map frame, or None for none yet (the loop maps and
+            commands zero until :meth:`Navigator.retarget` gives one).
         navigator_params: The navigator's settings.
         follower: The follower's settings (``lookahead + v_max dt``, the follower's projection
             window, is how far the estimate may move in one step without a replan).
@@ -159,7 +165,7 @@ class SlamNavigator:
     def __init__(
         self,
         slam: Slam,
-        goal: ArrayLike,
+        goal: ArrayLike | None,
         navigator_params: NavigatorParams,
         follower: FollowerParams,
         *,
@@ -173,6 +179,7 @@ class SlamNavigator:
         self._detector = LostDetector(self.params.lost_after)
         self._jump = follower.lookahead + follower.v_max * follower.dt
         self._first = True
+        self._previous = slam.pose
         self._ready = False
         self._last: ScanMatchUpdate | None = None
 
@@ -182,7 +189,7 @@ class SlamNavigator:
         sensor: RangeSensor,
         odometry: WheelOdometry,
         start: ArrayLike,
-        goal: ArrayLike,
+        goal: ArrayLike | None,
         navigator_params: NavigatorParams,
         follower: FollowerParams,
         arena_size: tuple[float, float],
@@ -264,16 +271,18 @@ class SlamNavigator:
     def navigator(self) -> Navigator:
         return self._navigator
 
-    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
-        """This control period's command from the encoders' ``(left, right)`` travel since the
-        last step (ignored on the first step) and the lidar's scan.
+    def perceive(self, wheel_travel: ArrayLike, readings: ArrayLike) -> bool:
+        """The first half of :meth:`step`: predict, update, the lost check and the map's refresh
+        (steps 1 to 3 of the module docstring). Returns whether the loop may command: a scan has
+        been mapped and the robot is not lost. A caller that sets the goal from this step's map
+        (:meth:`Navigator.retarget`) does so between this and :meth:`command`.
 
         Raises:
             ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
         """
         if self._detector.lost:
-            return _STOP
-        last = self._slam.pose  # the estimate the navigator was last given
+            return False
+        self._previous = self._slam.pose  # the estimate the navigator was last given
         if not self._first:
             self._slam.predict(wheel_travel)
         self._first = False
@@ -281,9 +290,26 @@ class SlamNavigator:
         self._last = update
         self._ready = self._ready or update.mapped
         if self._detector.observe(update) or not self._ready:
-            return _STOP
+            return False
         self._map.refresh()
+        return True
+
+    def command(self) -> Command:
+        """The second half of :meth:`step`: the jump check and the navigator's command on this
+        step's estimate (steps 4 and 5); zero when the loop is lost or has mapped nothing."""
+        if self._detector.lost or not self._ready:
+            return _STOP
         pose = self._slam.pose
-        if math.hypot(*(pose[:2] - last[:2])) > self._jump:
+        if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:
             self._navigator.invalidate()
         return self._navigator.command(pose, self._map)
+
+    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
+        """This control period's command from the encoders' ``(left, right)`` travel since the
+        last step (ignored on the first step) and the lidar's scan: :meth:`perceive`, then
+        :meth:`command` when it allows.
+
+        Raises:
+            ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
+        """
+        return self.command() if self.perceive(wheel_travel, readings) else _STOP

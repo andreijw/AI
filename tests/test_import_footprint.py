@@ -248,8 +248,11 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.planning.smoothing",
         "rl_navigation.planning.follower",
         "rl_navigation.planning.navigator",
+        "rl_navigation.planning.frontiers",
+        "rl_navigation.planning.explorer",
         "rl_navigation.autonomy",
         "rl_navigation.autonomy.slam_navigator",
+        "rl_navigation.autonomy.slam_explorer",
     ],
 )
 def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
@@ -576,7 +579,8 @@ def test_the_planning_core_imports_only_the_simulator_and_the_mapping_core():
     loaded = _loaded_navigation_packages(
         "rl_navigation.planning, rl_navigation.planning.grid, rl_navigation.planning.astar, "
         "rl_navigation.planning.smoothing, rl_navigation.planning.follower, "
-        "rl_navigation.planning.navigator, rl_navigation.planning.frontiers"
+        "rl_navigation.planning.navigator, rl_navigation.planning.frontiers, "
+        "rl_navigation.planning.explorer"
     )
     assert loaded == ["mapping", "planning", "sim"], (
         f"the planning core loaded rl_navigation.{loaded}"

@@ -16,6 +16,20 @@ Acrobot-v1) and
 
 ### Added
 
+- **Frontier exploration, PR 1b: the explorer** (`feature/frontier-explorer`). `rl_navigation.autonomy.SlamExplorer`
+  maps an unknown arena with no goal: each step it runs SLAM, lets `rl_navigation.planning.FrontierExplorer` choose a
+  frontier on the step's own map, and drives there through the `Navigator`, on the step the target is chosen. The
+  explorer re-evaluates once a second, and at once when its target closes or is reached; it keeps its target unless
+  another frontier scores more than 25 % more, so it does not swing between two equal ones; it blacklists, for the rest
+  of the run, a target still open 5 steps after arrival (a frontier that never closes), one past its time budget (2 d /
+  v_max + 10 s), and one the navigator finds no path to for a whole turn (32 steps). It stops, with zero commands for
+  good, when 3 evaluations in a row find nothing reachable (an evaluation off the map, or in an obstacle's inflation
+  band while a target is kept, does not count); also on a 3000-step timeout or when SLAM is lost. In the end-to-end test
+  (one seeded 3 × 3 m layout, 3 obstacles) it completes in 172 steps with the whole reachable space mapped and no
+  collision. 44 mutations, all caught. The evaluation on fresh layouts is PR 2.
+  - `Navigator.retarget(goal | None)` replaces the plan and keeps its counters; a navigator with no goal commands zero.
+    `SlamNavigator.step` is now `perceive()` then `command()`, with the same behaviour, and its goal is optional.
+
 - **Frontier exploration, PR 1a: finding reachable frontiers** (`feature/frontier-exploration`).
   `rl_navigation.planning.frontiers.find_frontiers` reads the planner's window of the SLAM grid and returns the
   frontiers the robot can reach, each with a target cell, its distance, the unknown area near it and a score

@@ -1,5 +1,5 @@
 """Path planning for the robot: A* on its configuration-space grid, smoothing, a pure-pursuit
-follower, a replanning navigator, and the reachable frontiers an explorer would drive to.
+follower, a replanning navigator, the reachable frontiers, and an explorer that drives to them.
 
 ``grid`` (``PlanningGrid`` from the true map or a built one, inflated by the robot's radius and a
 margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distances``), ``astar``
@@ -10,7 +10,9 @@ margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distance
 ``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
 ``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind) and ``frontiers``
 (``find_frontiers``, ``Frontier`` and ``FrontierParams``: where seen free space meets the
-unknown, for exploration; its steps are importable from the module) import NumPy,
+unknown, for exploration; its steps are importable from the module) and ``explorer``
+(``FrontierExplorer`` and ``ExplorerParams``: which frontier a navigator drives to, the
+blacklist and the stop rule) import NumPy,
 ``rl_navigation.sim`` and ``rl_navigation.mapping`` only, so the planner runs on the robot: a layer
 above the mapper, never importing the estimators, SLAM, the Gymnasium layer or a desk tool (the
 comparison harness, ``rl_navigation.planning_comparison``, imports this package, not the other
@@ -18,6 +20,7 @@ way round).
 """
 
 from rl_navigation.planning.astar import GridPath, astar, octile_distance
+from rl_navigation.planning.explorer import ExplorerParams, FrontierExplorer
 from rl_navigation.planning.follower import (
     Command,
     FollowerParams,
@@ -64,7 +67,9 @@ __all__ = [
     "PlannerSettings",
     "Cell",
     "Command",
+    "ExplorerParams",
     "Frontier",
+    "FrontierExplorer",
     "FrontierParams",
     "FollowerParams",
     "Navigator",

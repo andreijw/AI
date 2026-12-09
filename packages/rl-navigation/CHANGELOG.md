@@ -88,6 +88,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `frontier_clusters`, `cluster_extent`) and the `FrontierMap` protocol are importable from
   `rl_navigation.planning.frontiers`. `OccupancyMap.window_state()` gives live read-only views of the window's
   log-odds and observed cells.
+- `rl_navigation.planning.explorer`: `FrontierExplorer` and `ExplorerParams`, frontier exploration on a navigator:
+  once a step, cheap checks on the target (closed, arrived, `"no_path"` for a rescan turn, out of budget) and at most
+  one evaluation (every `reselect_every` steps, or at once when the target closes); the continuing cluster is kept
+  unless another scores more than `1 + hysteresis` times as much; targets that never close, run out of budget or have
+  no path are blacklisted; three empty evaluations in a row complete the exploration (one with the robot in the
+  inflation band does not count while it has a target to escape towards).
+  `rl_navigation.autonomy.SlamExplorer` (and `SlamExplorer.build`) explores on the scan-matching front end's own pose
+  and map. `Navigator.retarget(goal)` and a `Navigator` (or `SlamNavigator`) without a goal, which commands zero;
+  `SlamNavigator.perceive` and `SlamNavigator.command`, the two halves of `step`, whose behaviour is unchanged.
+  `planning.frontiers.is_frontier_cell`, the frontier rule for one cell.
 - `rl_navigation.planning`: `base_inflation`, `cell_distances` and `escape_bubble`, the navigator's smallest
   inflation and escape rule, public in `planning.grid` (the navigator's behaviour is unchanged).
   `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and
