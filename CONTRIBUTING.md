@@ -297,8 +297,9 @@ Training runs and the test suite write bulky outputs that must never be committe
   nothing under `docs/`. A video, a checkpoint or a plot anywhere else is still training output. Diagrams are
   Mermaid in the Markdown, not images (the `doc-sync` skill).
   `scripts/make_doc_media.py` makes every entry that has a `recipe` (`--all`, or the paths named) from a seeded episode
-  of the recipe's config (a `sonar` recipe: one of the HC-SR04 figures `scripts/sonar_figures.py` draws with
-  matplotlib, recording also matplotlib's version and that script's SHA-256), writes only under `docs/images/` and
+  of the recipe's config (a `sonar`, `motor` or `exploration` recipe: one of the figures `scripts/sonar_figures.py`,
+  `motor_figures.py` or `exploration_figures.py` draws with matplotlib, recording also matplotlib's version and that
+  script's SHA-256), writes only under `docs/images/` and
   within the budget, and records in `made_with` the
   config's and checkpoint's SHA-256, the script's own SHA-256, the commit, whether any input differs from it
   (`tree`; `unknown` when git cannot say), the platform and the library versions. A clip is a GIF 300 px wide,

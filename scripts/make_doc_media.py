@@ -14,6 +14,9 @@ command's output) says in ``made_by`` how it was made, and is left alone. A reci
   ``calibration`` uses the ``seed``.
 - ``motor``: one of the motor figures drawn by ``scripts/motor_figures.py`` (``figure``: ``model`` or
   ``calibration``), with matplotlib, quantized to 64 colours. Only ``calibration`` uses the ``seed``.
+- ``exploration``: one of the frontier-exploration figures drawn by ``scripts/exploration_figures.py``
+  (``figure``: ``frontiers``, ``map`` or ``coverage``), with matplotlib, quantized to 64 colours. The
+  ``seed`` is the layout's (a tuning layout, 12000 to 12199) and the episode's.
 
 A still or clip builds the environment and agent from ``config`` as ``record.py`` does (with the
 recipe's ``environment`` settings over the config's, and the agent loaded from ``checkpoint`` when
@@ -64,7 +67,14 @@ from train import (  # noqa: E402
 
 IMAGES_DIR = Path("docs/images")
 MANIFEST = Path("scripts/doc_media.json")
-SUFFIX = {"still": ".png", "mapping": ".png", "sonar": ".png", "motor": ".png", "clip": ".gif"}
+SUFFIX = {
+    "still": ".png",
+    "mapping": ".png",
+    "sonar": ".png",
+    "motor": ".png",
+    "exploration": ".png",
+    "clip": ".gif",
+}
 BUDGET_KEY = {".png": "png_kib", ".gif": "gif_kib"}
 CLIP_WIDTH = 300
 CLIP_FPS = (15, 25)
@@ -77,6 +87,7 @@ SENSORS = ("lidar", "hc_sr04")
 FIGURE_SCRIPTS = {
     "sonar": Path(__file__).resolve().parent / "sonar_figures.py",
     "motor": Path(__file__).resolve().parent / "motor_figures.py",
+    "exploration": Path(__file__).resolve().parent / "exploration_figures.py",
 }
 FIGURE_COLOURS = 64
 PLOT_EXTRA = 'rl-core[plot] (pip install -e "./packages/rl-core[plot]")'
@@ -89,6 +100,7 @@ NOT_INPUTS = (
     ":!scripts/make_doc_media.py",
     ":!scripts/sonar_figures.py",  # only sonar items are drawn by it, and they record its hash
     ":!scripts/motor_figures.py",  # only motor items, likewise
+    ":!scripts/exploration_figures.py",  # only exploration items, likewise
     ":!tests",
     ":!*.md",
 )

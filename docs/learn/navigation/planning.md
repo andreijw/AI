@@ -170,4 +170,4 @@ listed in the "Planning follow-ups" item of [docs/roadmap.md](../../roadmap.md):
 uses the true pose, as the policies do; the lidar rows are not played; and a bigger arena needs a
 faster search (CHANGELOG.md, 2026-11-19 and 2026-11-22, and the roadmap item).
 
-Continue with [Export to the robot](export-to-robot.md), the last step of the track.
+Continue with [Exploration](exploration.md), which chooses the goals itself.

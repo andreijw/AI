@@ -21,7 +21,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (in progress) and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
@@ -241,30 +241,29 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     turns degrade scan matching.
   - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
 
-- [~] **Frontier exploration** (picked 2026-12-08; "Navigation without ground truth" is done, CHANGELOG.md, 2026-12-03)
-  - **Progress**: four stacked PRs, the maintainer's plan of 2026-12-08. PR 1a, finding reachable frontiers on the
-    SLAM grid's window (`rl_navigation.planning.frontiers`), is done, and so is PR 1b, the explorer
-    (`rl_navigation.planning.FrontierExplorer`) and `rl_navigation.autonomy.SlamExplorer` (CHANGELOG.md, 2026-12-08).
-    PR 2, the evaluation tool (`compare_explorer.py`, `rl_navigation.exploration_comparison`) and the tuning run on
-    layouts 12000 to 12199 (`TESTING.md` `EXPL-1`), is done too (CHANGELOG.md, 2026-12-08). Next: the maintainer
-    registers the gates, then PR 3, the judged run on layouts 80000 to 80499, the teaching page and its figures.
-  - **Decisions** (the maintainer, 2026-12-08): the report has two reference rows, the same explorer on the true pose
-    (map quality is judged against it) and one on the true map's frontiers (distance and time are judged against it);
-    doors and corridors are hand-built arenas, reported only, with a seeded rooms-and-doors generator as a follow-up;
-    continuous commands only; step time reported only, its gate decided after tuning; 5 × 5 m layouts, 3000 steps
-    (300 s) a run, a 10 × 10 m row reported only; the gates are registered after tuning, before layouts 80000 to
-    80499 are read.
-  - **Description**: the robot starts in an unknown arena with no goal and maps it by itself. The frontiers are the
-    free cells of the SLAM grid next to unknown ones; the explorer picks one (by distance and the unknown area it
-    may reveal), drives there through the `Navigator`, and stops when no reachable frontier is left.
-  - **Acceptance criteria**: judged on fresh layouts: the share of the reachable free space mapped, the map's
-    precision and recall against the arena, the distance driven and the time taken, against an upper bound such as
-    a run on the true map's frontiers; no collisions.
-  - **Edge cases**: a frontier behind a gap narrower than the robot; a frontier that never closes (a gap in the
-    sensor's view, sensor dropout); oscillating between two frontiers of equal value; doors and corridors.
-  - **Techniques**: frontier-based exploration, information gain, exploration as a planning problem.
-  - **Out of scope**: learning an exploration policy with RL (a possible follow-up that compares against this
-    baseline), several robots.
+- [ ] **Frontier exploration follow-ups (proposed)**
+  - **Frontiers that reopen on curved obstacles** (the maintainer, 2026-12-09): on tuning layout 12120 the explorer
+    switched target 62 times. From afar, rays glancing off a round obstacle clear its edge cells; up close they are
+    marked occupied again, so two frontiers keep reopening and the robot shuttles between them. The judged run's three
+    timeouts (80486 on SLAM, 80017 and 80126 on the true pose, 69 to 76 switches, about 100 m driven) have the same
+    signature; their mechanism was not checked. Candidate fix: a memory per place that bans it after it has reopened a
+    few times; or a mapping change for grazing rays.
+  - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): on tuning layouts 12025 and 12057
+    coverage is 0.91 to 0.95 on both `E-slam` and `E-truepose`: the map draws walls about a cell thicker than the
+    arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The judged gates keep
+    the current region; report the cells behind such passages separately, or grow the region's flood by a cell.
+  - **Rooms and doors**: a seeded rooms-and-doors layout generator, so doors and corridors are judged on fresh layouts
+    rather than the hand-built `E-edge` arenas (the maintainer's decision, 2026-12-08).
+  - **Ratio gates from a widely spread tuning sample** (the judged run, 2026-12-09): `E-slam`'s distance and time ratios
+    to `E-oracle` failed at 1.493 and 1.533 against bounds of 1.461 and 1.472; `E-truepose` was at 1.458 and 1.506, and
+    `E-slam` at 1.008 against it (`docs/benchmarks/exploration_results.md`). The tuning median's own 95 % bootstrap
+    interval, 1.309 to 1.491, held the bound: `FMAP-1`'s rule resamples the tuning layouts, so it covers a judged run's
+    spread around the tuning median but not that median's error. Set the next ratio gate from a two-sample bound (or
+    more tuning layouts), and find why the explorer's tour is about 1.5 times the true map's: choosing on a map still
+    being built, or `E-oracle` ordering its targets with the whole arena known.
+  - **`E-truepose` stopped after 44 steps on judged layout 80409** (coverage 0.219), a premature stop on the true
+    pose that `E-slam` does not make there; not investigated.
+  - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [ ] **Behaviour layer (proposed)**
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as

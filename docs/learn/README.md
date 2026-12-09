@@ -48,9 +48,9 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
   [DQN and its variants](algorithms/dqn.md), [DDPG and TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md)
 - Navigation track, after the Navigation challenge: [the simulator and its sensors](navigation/sim-and-sensors.md),
   [estimation](navigation/estimation.md), [mapping](navigation/mapping.md), [SLAM](navigation/slam.md),
-  [planning and control](navigation/planning.md), [export to the robot](navigation/export-to-robot.md), where a
-  trained policy reaches the Jetson, and [motors](navigation/motors.md), where a wheel speed becomes a duty and the
-  wheels are calibrated
+  [planning and control](navigation/planning.md), [exploration](navigation/exploration.md), where the robot chooses
+  its own goals, [export to the robot](navigation/export-to-robot.md), where a trained policy reaches the Jetson, and
+  [motors](navigation/motors.md), where a wheel speed becomes a duty and the wheels are calibrated
 
 ## Challenges and algorithms at a glance
 
@@ -156,3 +156,10 @@ reverse to full forward. Not a speed: a wheel's speed for a duty is what the dri
 **Dead zone.** The duties too small to turn a wheel: below them the motor's torque does not beat the gearbox's
 friction. A wheel at rest needs a little more to start, its breakaway.
 [Motors](navigation/motors.md#what-a-motor-does-with-a-duty).
+
+**Frontier.** A known free cell of the map with a never-observed cell beside it: the places a robot can go to learn
+more. Cells that touch form a cluster, and the explorer drives to the cluster whose unknown area, discounted by the
+distance, is worth most. [Exploration](navigation/exploration.md#what-a-frontier-is).
+
+**Coverage.** The share of the region a robot could see, from the true arena, that its map holds as known free: how
+much of the reachable space an exploration has mapped. [Exploration](navigation/exploration.md#how-it-is-evaluated).

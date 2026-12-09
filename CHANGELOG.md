@@ -12,6 +12,28 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-09
+
+### Added
+
+- **Frontier exploration, PR 3: the judged run, the teaching page and its figures; the item is complete**
+  (`feature/frontier-results`). The robot maps an unknown arena with no goal: `SlamExplorer` runs SLAM, picks a
+  reachable frontier on that step's map and drives there through the `Navigator` until none is left (PRs 1a to 2,
+  2026-12-08). The maintainer registered ten gates on `E-slam` from the tuning run before layouts 80000 to 80499 were
+  read; the judged run (`TESTING.md` `EXPL-2`, frozen clone of 47caffb; `docs/benchmarks/exploration_results.md`) passes
+  8 of 10: 499 of 500 complete (one timeout), no collision, no premature stop, least clearance 0.158 m, coverage median
+  0.9938 (p5 0.9849), occupied precision mean 0.9980, coverage 0.0017 below `E-truepose` on average. The median distance
+  and time ratios to `E-oracle` **fail** at 1.493 and 1.533 against 1.461 and 1.472. SLAM is not the cause (`E-slam`
+  drives 1.008 times as far as the same explorer on the true pose, which is at 1.458 and 1.506 against `E-oracle`); the
+  tuning median's own 95 % interval (1.309 to 1.491 in distance) held the bound, which the rule simulated without that
+  error; why the explorer drives about 1.5 times the true map's tour is not tested. Reported only: surface recall mean
+  0.718; `E-big` (10 × 10 m) 497 of 500 (tuning, layouts 12000 to 12199: 199 of 200, coverage median 0.992); step time
+  on one core, sliding 10-step p99 22.61 ms, worst 69.3 ms. New: the teaching page
+  `docs/learn/navigation/exploration.md` and three figures (`scripts/exploration_figures.py` through
+  `make_doc_media.py`, layout 12000). The follow-ups (frontiers reopening on round obstacles, whose signature the three
+  timeouts share; walls closing narrow passages; ratio gates and the 1.5 times tour; a rooms-and-doors generator; a
+  learned policy) are a new roadmap item.
+
 ## 2026-12-08
 
 ### Added
@@ -27,7 +49,7 @@ Acrobot-v1) and
   0.998, median distance and time ratios to `E-truepose` 1.010 and 1.009 (slower on 105 of 197 layouts, sign test p
   0.20) and to `E-oracle` 1.400 and 1.407. The claim written before the run that wall-surface recall would reach 0.95
   failed: 0.715 on SLAM against 0.976 on the true pose, so pose error costs it; it is reported, not gated. The 10 × 10 m
-  row is still running.
+  row's tuning is in PR 3's entry.
   - Fixed on the way: a target blacklisted while the robot stood in an obstacle's inflation band was kept and banned
     again every 32 steps until the timeout (81 bans on one layout); it is now dropped. An episode's step count no
     longer includes the final call that drives nothing.
