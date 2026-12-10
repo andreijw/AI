@@ -64,10 +64,9 @@ from rl_navigation.planning_comparison.controllers import (
 from rl_navigation.sim import WheelOdometry
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.kinematics import wrap_angle
+from rl_navigation.sim.streams import ENCODER_STREAM
 from rl_navigation.slam import ScanMatchSettings
 
-#: The second word of the encoder noise's ``SeedSequence([seed, ENCODER_STREAM])``.
-ENCODER_STREAM = 0xE7C0
 #: The second word of the noisy start's ``SeedSequence([seed, START_STREAM])``.
 START_STREAM = 0x5747
 

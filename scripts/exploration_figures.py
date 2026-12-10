@@ -31,9 +31,7 @@ from PIL import Image
 
 from rl_navigation.autonomy import SlamExplorer
 from rl_navigation.exploration_comparison import (
-    ENCODER_STREAM,
     ROWS,
-    WORLD_STREAM,
     coverage,
     coverage_region,
     layout_case,
@@ -53,6 +51,7 @@ from rl_navigation.planning.frontiers import (
 )
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
+from rl_navigation.sim.streams import episode_rngs
 from rl_navigation.sim.world import World
 from rl_navigation.slam.scan_matching import ScanMatchSettings
 
@@ -121,10 +120,7 @@ def _play(row_name: str, seed: int, snapshot_step: int | None) -> Exploration:
     (the same streams), keeping the paths, the coverage and, for ``E-slam``, the map at
     ``snapshot_step`` with its frontiers."""
     row, case = ROWS[row_name], layout_case(seed)
-    world_rng, encoder_rng = (
-        np.random.default_rng(np.random.SeedSequence([seed, stream]))
-        for stream in (WORLD_STREAM, ENCODER_STREAM)
-    )
+    world_rng, encoder_rng = episode_rngs(seed)
     sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS, dropout_prob=case.dropout_prob)
     world = World(case.arena, sensor, case.start, case.start[:2], dt=DT)
     odometry = WheelOdometry()

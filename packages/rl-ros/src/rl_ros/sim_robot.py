@@ -1,6 +1,7 @@
 """The navigation simulator as a robot: velocity commands in, a scan and odometry out each period.
 
-:class:`SimRobot` is what the sim bridge node runs (a later PR adds the node). It is one
+:class:`SimRobot` is what the sim bridge node (:mod:`rl_ros.nodes.sim_bridge`) runs, built by
+:func:`seeded_robot` on one of the exploration comparison's layouts. It is one
 implementation of :class:`Robot`; a robot in MuJoCo would be another. Each :meth:`SimRobot.tick`
 does what ``rl_navigation.exploration_comparison.episodes.run_episode`` does between two steps of
 the loop, in the same order on the same generators:
@@ -32,8 +33,10 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from rl_navigation.sim.geometry import Arena, FloatArray
+from rl_navigation.sim.layouts import LayoutParams, generate_layout
 from rl_navigation.sim.odometry import WheelOdometry
-from rl_navigation.sim.sensors import RangeSensor
+from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, RangeSensor, lidar
+from rl_navigation.sim.streams import LAYOUT_STREAM, episode_rngs
 from rl_navigation.sim.world import MAX_TURN_PER_STEP, World
 from rl_ros.convert import OdomIntegrator, check_positive, nanoseconds, scan_from_readings
 from rl_ros.messages import Odom, Scan
@@ -179,3 +182,20 @@ class SimRobot:
         if now_ns - self._command_ns >= nanoseconds(self.params.cmd_timeout):
             return (0.0, 0.0)
         return self._command
+
+
+def seeded_layout(seed: int) -> tuple[Arena, tuple[float, float, float]]:
+    """The exploration comparison's 5 x 5 m layout ``seed`` and its start pose."""
+    rng = np.random.default_rng(np.random.SeedSequence([seed, LAYOUT_STREAM]))
+    layout = generate_layout(rng, LayoutParams())
+    start = layout.start
+    return layout.arena, (float(start[0]), float(start[1]), float(start[2]))
+
+
+def seeded_robot(seed: int, params: SimRobotParams) -> SimRobot:
+    """A :class:`SimRobot` on :func:`seeded_layout` ``(seed)`` with the robot's 360-beam lidar,
+    on the exploration comparison's world and encoder streams of ``seed``."""
+    arena, start = seeded_layout(seed)
+    world_rng, encoder_rng = episode_rngs(seed)
+    sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS)
+    return SimRobot(arena, start, sensor, params, world_rng, encoder_rng)

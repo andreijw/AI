@@ -19,23 +19,17 @@ from rl_navigation.sim import (
     lidar,
     occupancy_grid,
 )
+from rl_navigation.sim.streams import episode_rngs
 
 V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
 FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
 PARAMS = NavigatorParams()
 STOP = Command(0.0, 0.0)
-#: The second words of the episode's streams: the world's (sensor noise and motion) and the
-#: encoders' noise, ``SeedSequence([seed, WORLD_STREAM])`` and ``SeedSequence([seed,
-#: ENCODER_STREAM])``.
-WORLD_STREAM, ENCODER_STREAM = 0x3071D, 0xE7C0
 SMALL = LayoutParams(width=3.0, height=3.0, num_obstacles=3, min_start_goal_distance=1.0)
 
 
 def _streams(seed):
-    return tuple(
-        np.random.default_rng(np.random.SeedSequence([seed, stream]))
-        for stream in (WORLD_STREAM, ENCODER_STREAM)
-    )
+    return episode_rngs(seed)
 
 
 def _build(start, size, **kwargs):

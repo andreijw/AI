@@ -411,6 +411,13 @@ class NavigatorCore:
             return STOP
         return None
 
+    def watchdog_deadline(self) -> int | None:
+        """When :meth:`on_tick` next zeroes: the last stepped scan's receipt plus
+        ``scan_timeout``, or None before the first one (every tick zeroes then)."""
+        if self._last_received is None:
+            return None
+        return self._last_received + self._timeout_ns
+
     def period_warning(self) -> str | None:
         """A warning when the median interval between stepped scans is more than 20 % off
         ``control_period`` (the follower's ``dt``), else None."""

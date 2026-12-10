@@ -125,6 +125,12 @@ changes under `.github/`, and anything destructive, which includes the git-ignor
   fixture that starts one joins `NATIVE_THREADS` there. On Linux the same file sets `MUJOCO_GL=egl` unless the caller
   set it, before MuJoCo is imported (MuJoCo picks its GL backend at import), so the rendering tests need no display;
   `mujoco_gl` skips them where no GL driver works.
+- **ROS 2 Jazzy** (apt, `/opt/ros/jazzy`): `rl_ros.nodes` and `tests/test_ros_nodes.py` (skipped in `.venv` and
+  CI) run on the system Python 3.12 with apt's NumPy 1.26, through a `--system-site-packages` venv holding
+  `rl-navigation` and `rl-ros` (docs/navigation.md, Running the ROS 2 nodes; TESTING.md `ROS-1`); rclpy is never
+  pip-installed. Build `ros2/rl_ros_bringup` with that venv's `python -m colcon build`, start `ros2 launch` with its
+  Python, and run its tests with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` (Jazzy's `launch_testing` plugins take collection
+  over), `--noconftest` and `-o addopts=""`. Use your own `ROS_DOMAIN_ID` and stop only the processes you started.
 
 ## Tool Mapping (GEMINI.md → Claude Code)
 

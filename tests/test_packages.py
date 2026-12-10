@@ -139,6 +139,22 @@ IMPORT_DISTS = {
     "yaml": "pyyaml",
 }
 
+# What ROS 2 Jazzy provides from apt, never from pip, so no distribution can declare it: the
+# client library, the message packages and tf2. Only rl_ros.nodes may import it
+# (test_source_conventions.py).
+ROS_APT_IMPORTS = {
+    "builtin_interfaces",
+    "geometry_msgs",
+    "nav_msgs",
+    "rcl_interfaces",
+    "rclpy",
+    "sensor_msgs",
+    "std_msgs",
+    "tf2_msgs",
+    "tf2_ros",
+}
+ROS_NODES = "rl_ros.nodes"
+
 # The modules of rl-navigation a robot does not need, each with the extra that provides what it
 # imports beyond NumPy; every other module of it imports NumPy only.
 NAVIGATION_EXTRA_MODULES = {
@@ -166,6 +182,8 @@ def _third_party_imports(dist):
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 names.add(node.module.split(".")[0])
         names -= ours | set(sys.stdlib_module_names) | {"__future__"}
+        if module == ROS_NODES or module.startswith(ROS_NODES + "."):
+            names -= ROS_APT_IMPORTS
         unknown = names - set(IMPORT_DISTS)
         assert not unknown, f"{path}: add {sorted(unknown)} to IMPORT_DISTS (and declare it)"
         found[module] = {IMPORT_DISTS[name] for name in names}

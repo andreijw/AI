@@ -81,7 +81,9 @@ flowchart LR
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
         RosCore["rl_ros: messages, convert, navigator_core, sim_robot (the ROS nodes' logic, no ROS)"]
+        RosNodes["rl_ros.nodes: navigator and sim_bridge nodes (rclpy and the message packages, from apt)"]
     end
+    Bringup["ros2/rl_ros_bringup: ament package, entry points, sim.launch.py, configs"]
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
         Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar, rl_lunarlander, rl_bipedalwalker"]
     end
@@ -91,6 +93,8 @@ flowchart LR
     NavLib --> NumPy["numpy"]
     HwLib --> NavLib
     RosCore --> NavLib
+    RosNodes --> RosCore
+    Bringup --> RosNodes
     HwVirtual --> HwLib
     HwVirtual --> MuJoCo["mujoco (extra virtual)"]
     NavGym --> NavLib
@@ -113,9 +117,10 @@ flowchart LR
 
 A robot imports `rl-navigation` alone and gets NumPy only; `rl-hardware` requires `rl-navigation` (never the reverse),
 and adds the robot's parts; `rl-ros` requires `rl-navigation` too and holds the ROS 2 nodes' logic in plain Python
-(rclpy and the message packages come from apt, never pip, and only its node modules, in a later release, import
-them). A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops before 0.2): in 0.x a minor version may break, and
-`~=0.1` would admit it. Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
+(rclpy and the message packages come from apt, never pip, and only its node modules, `rl_ros.nodes`, import them;
+the ament package `ros2/rl_ros_bringup` installs their entry points, launch file and configs). A dependent pins
+`rl-core` with `~=0.x.0` (`~=0.1.0` stops before 0.2): in 0.x a minor version may break, and `~=0.1` would admit it.
+Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
 
 ---
 
@@ -447,8 +452,8 @@ them). A dependent pins `rl-core` with `~=0.x.0` (`~=0.1.0` stops before 0.2): i
      wins (a watchdog from the last stepped scan's receipt, and lost after an odometry jump); `sim_robot.SimRobot` is
      the simulator as a robot (`Robot` protocol), commands in and a scan and odometry out per tick, in
      `run_episode`'s order. It imports NumPy and the robot side of `rl_navigation` only, never Gymnasium, a
-     comparison or a desk tool, and only `rl_ros.nodes` (none yet) may import rclpy, `*_msgs` or `tf2_ros`
-     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`).
+     comparison or a desk tool, and only `rl_ros.nodes` (the navigator and sim bridge nodes) may import rclpy,
+     `rcl_interfaces`, `*_msgs` or `tf2_ros` (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`).
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.
@@ -555,6 +560,8 @@ flowchart TD
 
     subgraph Ros2 ["rl_ros (rl-ros, requires rl-navigation)"]
         RosNav["rl_ros: messages, convert (NumPy + sim + mapping grid); navigator_core (convert + autonomy + planning); sim_robot (convert + sim)"]
+        RosNodes2["rl_ros.nodes: navigator, sim_bridge, conversions, parameters, spin (rl_ros + rclpy, message packages, tf2_ros from apt)"]
+        RosBringup["ros2/rl_ros_bringup: ament package, navigator and sim_bridge entry points, sim.launch.py (rl_ros.nodes)"]
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
@@ -622,6 +629,8 @@ flowchart TD
     NavHw --> NavSim
     RosNav --> NavAuto
     RosNav --> NavSim
+    RosNodes2 --> RosNav
+    RosBringup --> RosNodes2
     NavHw --> NavVideo
     NavSlam --> NavEst
     NavSlam --> NavMap

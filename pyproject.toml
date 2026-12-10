@@ -34,6 +34,11 @@ filterwarnings = [
     "error:.* is deprecated since rl-(core|challenges|navigation) [0-9.]+ and is removed in :DeprecationWarning",
 ]
 
+[tool.coverage.run]
+# rl_ros.nodes imports ROS 2 (apt), which neither the .venv nor CI has: its tests
+# (tests/test_ros_nodes.py) skip there and run under Jazzy (TESTING.md ROS-1).
+omit = ["*/rl_ros/nodes/*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

@@ -23,10 +23,8 @@ import numpy as np
 
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
+from rl_navigation.sim.streams import LAYOUT_STREAM
 from rl_navigation.slam.scan_evaluation import BIG_ARENA
-
-#: The second word of a layout's ``SeedSequence([seed, LAYOUT_STREAM])``.
-LAYOUT_STREAM = 0x1A70
 
 
 @dataclass(frozen=True)

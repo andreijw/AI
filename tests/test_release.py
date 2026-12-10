@@ -263,6 +263,21 @@ IMPORT_DISTS = {
     "gpiod": "gpiod",
     "rl_core": "rl-core",
     "rl_navigation": "rl-navigation",
+    # ROS 2 Jazzy, from apt (rl_ros.nodes only): never a pip requirement, so never in a base.
+    **dict.fromkeys(
+        (
+            "builtin_interfaces",
+            "geometry_msgs",
+            "nav_msgs",
+            "rcl_interfaces",
+            "rclpy",
+            "sensor_msgs",
+            "std_msgs",
+            "tf2_msgs",
+            "tf2_ros",
+        ),
+        "ros-jazzy (apt)",
+    ),
 }
 
 
@@ -308,8 +323,9 @@ def _module_name(src, path):
 
 @pytest.mark.parametrize("dist", sorted(release.EXTRA_ONLY))
 def test_the_extra_only_modules_are_exactly_those_that_import_an_extra(dist):
-    """``smoke`` skips the modules that need an extra: a module importing anything beyond the
-    distribution's base requirements must be listed, and each listed prefix must match one."""
+    """``smoke`` skips the modules that need more than the base install (an extra, or ROS 2 from
+    apt): a module importing anything beyond the distribution's base requirements must be
+    listed, and each listed prefix must match one."""
     src = PACKAGES / dist / "src"
     base = {Requirement(spec).name for spec in release.project(dist)["dependencies"]}
     ours = set(release.import_packages(dist))

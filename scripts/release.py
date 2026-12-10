@@ -53,8 +53,9 @@ LINK_REFERENCE = re.compile(r"^\[[^\]]+\]:\s")
 DATED_HEADING = re.compile(r"## \[[^\]]+\] - (?P<date>\d{4}-\d{2}-\d{2})", re.ASCII)
 TAG = re.compile(r"^(?P<dist>[a-z0-9][a-z0-9-]*)-v(?P<version>[0-9][0-9a-z.]*)$")
 
-#: Modules that need one of the distribution's extras, by name prefix: ``smoke`` does not import them
-#: from a plain install. tests/test_release.py checks the list against the modules' own imports.
+#: Modules that need more than the distribution's base requirements, by name prefix: one of its
+#: extras, or (rl_ros.nodes) ROS 2 from apt. ``smoke`` does not import them from a plain install.
+#: tests/test_release.py checks the list against the modules' own imports.
 EXTRA_ONLY: dict[str, tuple[str, ...]] = {
     "rl-core": ("rl_core.agents.torch_",),
     "rl-navigation": (
@@ -65,7 +66,7 @@ EXTRA_ONLY: dict[str, tuple[str, ...]] = {
     ),
     "rl-challenges": (),
     "rl-hardware": (),
-    "rl-ros": (),
+    "rl-ros": ("rl_ros.nodes",),
 }
 
 #: Third-party top-level modules a plain install may load, where the footprint is a promise.

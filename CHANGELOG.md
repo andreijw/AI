@@ -12,6 +12,36 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-10
+
+### Added
+
+- **Hardware and ROS 2, PR 2: the ROS 2 Jazzy navigator and sim bridge nodes** (`feature/ros2-nodes`).
+  `rl_ros.nodes.navigator` runs `NavigatorCore` on `/scan` and `/odom` and publishes `/cmd_vel`, the SLAM map, pose,
+  plan, status and TF `map -> odom`; `rl_ros.nodes.sim_bridge` runs the simulator on a seeded layout as the robot; the
+  ament package `ros2/rl_ros_bringup` holds `sim.launch.py`, the parameter files and an RViz configuration. rclpy comes
+  from ROS 2's apt packages, never pip. Receipt times and the watchdog run on a steady clock (with `use_sim_time` the
+  watchdog froze when a replayed bag ended, leaving the last command standing); a one-shot timer publishes the zero
+  command exactly `scan_timeout` after the last stepped scan (`NavigatorCore.watchdog_deadline()`); Ctrl-C and
+  SIGTERM publish a zero before the node exits; `map -> odom` resumes after the ROS clock jumps back. Integer
+  parameters (`v_max:=1`) are read as floats, and a missing `start_pose` or `arena_size` exits with status 2 and one
+  line naming it. The base driver must still stop on its own when `/cmd_vel` stops: a killed or hung navigator sends
+  no zero (`docs/navigation.md`).
+  - Run headless on the Jetson Orin Nano with Jazzy from apt (`TESTING.md` `ROS-1` to `ROS-3`; one layout, single
+    runs, not a benchmark): layout 12000 explored to `complete` 15.4 to 15.6 s after `exploring` in 4 runs (a fifth
+    run's status echo joined late and is not counted); `/scan` at 10.00 Hz, `/cmd_vel` at 9.96 to 10.08 Hz, step
+    median 16 to 24 ms, worst 49 to 69 ms, no scan dropped; navigate mode `reached` its goal 8.4 s after it was sent,
+    the true pose 0.227 m from it (the 0.2 m radius is on the SLAM estimate); killing the bridge gave a zero command
+    0.22, 0.28 and 0.28 s later and no other command after it; a restarted bridge gave `lost` 1.6 s after it started; a
+    replayed bag went `stale` with a zero 0.05 s after the player exited; after a `kill -9` of the navigator nothing
+    more was published, and the simulated robot stopped 0.47 s after the last command on its own `cmd_timeout`.
+    RViz on a display not yet opened.
+  - `tests/test_ros_nodes.py` (31 tests) runs under Jazzy only (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`; skipped in CI);
+    163 ROS tests pass there. 44 mutations tried (38 in the nodes under Jazzy, 6 in the cores), all caught.
+  - `rl_navigation.sim.streams` defines the seeded runs' `LAYOUT_STREAM`, `WORLD_STREAM` and `ENCODER_STREAM` and
+    `episode_rngs` once (they were written in the exploration and planning comparisons, and the bridge would have been
+    a third copy).
+
 ## 2026-12-09
 
 ### Added

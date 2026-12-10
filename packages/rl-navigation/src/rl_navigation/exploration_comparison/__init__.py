@@ -12,12 +12,8 @@ It imports NumPy, ``sim``, ``mapping`` (with its evaluation desk tool), ``planni
 never the Gymnasium layer or ``rl_core`` (``tests/test_import_footprint.py``).
 """
 
-from rl_navigation.exploration_comparison.arenas import EDGE_CASES, LAYOUT_STREAM, Case, layout_case
-from rl_navigation.exploration_comparison.episodes import (
-    ENCODER_STREAM,
-    WORLD_STREAM,
-    run_episode,
-)
+from rl_navigation.exploration_comparison.arenas import EDGE_CASES, Case, layout_case
+from rl_navigation.exploration_comparison.episodes import run_episode
 from rl_navigation.exploration_comparison.metrics import (
     Pairing,
     RowSummary,
@@ -41,6 +37,7 @@ from rl_navigation.exploration_comparison.rows import (
     OracleMap,
     TruePoseSlam,
 )
+from rl_navigation.sim.streams import ENCODER_STREAM, LAYOUT_STREAM, WORLD_STREAM
 
 __all__ = [
     "EDGE_CASES",
