@@ -6,16 +6,20 @@ import math
 import numpy as np
 import pytest
 
+from rl_navigation.exploration_comparison import rows as exploration_rows
+from rl_navigation.exploration_comparison.records import DT as ROWS_DT
 from rl_navigation.mapping.grid import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning.follower import Command, FollowerParams
 from rl_navigation.planning.grid import PlanningGrid, from_occupied, reachable
 from rl_navigation.planning.navigator import (
     NO_PATH,
+    TUNED_SETTINGS,
     Navigator,
     NavigatorParams,
     OccupancyMap,
     OnlineMap,
     TrueMap,
+    tuned_params,
 )
 from rl_navigation.sim import Arena, World, hc_sr04, lidar
 
@@ -581,3 +585,31 @@ def test_a_navigator_without_a_goal_commands_zero_and_never_plans():
     navigator.retarget(None)
     assert navigator.command([1.0, 1.0, 0.0], world_map) == Command(0.0, 0.0)
     assert navigator.plans == 1 and navigator.path is None
+
+
+@pytest.mark.parametrize("kind", ["continuous", "discrete"])
+def test_tuned_params_are_the_robot_settings_with_the_action_kinds_tuning(kind):
+    params, follower = tuned_params(0.4, 1.5, 0.2, kind=kind, robot_radius=0.12)
+    settings = TUNED_SETTINGS[kind]
+    assert params == NavigatorParams(robot_radius=0.12, margin=settings.margin)
+    assert follower == FollowerParams(0.4, 1.5, 0.2, turn_in_place=settings.turn_in_place)
+
+
+def test_tuned_params_default_to_continuous_actions_and_the_default_radius():
+    params, follower = tuned_params(V_MAX, OMEGA_MAX, DT)
+    assert params == NavigatorParams()
+    assert follower == FollowerParams(V_MAX, OMEGA_MAX, DT)
+
+
+def test_the_exploration_rows_play_the_settings_they_had_before_tuned_params():
+    """The rows' settings as rows.py built them before tuned_params, so the judged E rows play
+    on unchanged."""
+    settings = TUNED_SETTINGS["continuous"]
+    navigator, follower = exploration_rows.NAVIGATOR, exploration_rows.FOLLOWER
+    assert navigator == NavigatorParams(margin=settings.margin)
+    assert follower == FollowerParams(
+        v_max=exploration_rows.V_MAX,
+        omega_max=exploration_rows.OMEGA_MAX,
+        dt=ROWS_DT,
+        turn_in_place=settings.turn_in_place,
+    )

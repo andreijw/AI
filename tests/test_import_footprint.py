@@ -704,3 +704,42 @@ def test_the_exploration_comparison_desk_tool_loads_neither_gymnasium_nor_rl_cor
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.stdout.strip() == "False", "the robot's code imported the desk tool"
+
+
+def test_the_ros_cores_run_on_the_robot_side_of_rl_navigation_only():
+    """rl_ros's ROS-free cores load the robot cores of rl_navigation (what the autonomy loop
+    loads), never the Gymnasium layer, a comparison or a desk tool, nor any third-party package but
+    NumPy: a robot installs rl-navigation and rl-ros alone. A fresh process."""
+    modules = "rl_ros.messages, rl_ros.convert, rl_ros.navigator_core, rl_ros.sim_robot"
+    loaded = _loaded_navigation_packages(modules)
+    assert loaded == [
+        "autonomy",
+        "estimation",
+        "mapping",
+        "planning",
+        "sim",
+        "slam",
+        "stats",
+    ], f"rl_ros loaded rl_navigation.{loaded}"
+    # cython_runtime is NumPy's (its compiled modules register it); a leading underscore marks the
+    # interpreter's and the standard library's private modules.
+    code = (
+        f"import sys; before = set(sys.modules); import {modules}; "
+        "print(sorted({m.split('.')[0] for m in set(sys.modules) - before} "
+        "- set(sys.stdlib_module_names) - {'numpy', 'cython_runtime', 'rl_navigation', 'rl_ros'} "
+        "- {m for m in sys.modules if m.startswith('_')}))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"rl_ros loaded {result.stdout.strip()}"
+
+
+def test_importing_rl_ros_loads_none_of_its_modules():
+    code = "import sys, rl_ros; print(sorted(m for m in sys.modules if m.startswith('rl_ros.')))"
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"

@@ -1,6 +1,7 @@
 # Tool configuration for the whole repository. It is not a distribution: the distributions are
-# packages/rl-core, packages/rl-navigation, packages/rl-hardware and packages/rl-challenges, each with its own
-# pyproject.toml (which must not have a [tool.ruff] table: Ruff uses the closest one that does, without merging).
+# packages/rl-core, packages/rl-navigation, packages/rl-hardware, packages/rl-ros and packages/rl-challenges, each
+# with its own pyproject.toml (which must not have a [tool.ruff] table: Ruff uses the closest one that does, without
+# merging).
 # Development environment: python -m pip install -r requirements-dev.txt (./setup.sh does it).
 
 [tool.mypy]
@@ -23,7 +24,7 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 # Coverage names each src/ root, not packages/: coverage looks for never-imported files only below a
 # source directory's packages, so --cov=packages would silently drop modules no test imports (torch_*).
-addopts = "-v --cov=packages/rl-core/src --cov=packages/rl-navigation/src --cov=packages/rl-hardware/src --cov=packages/rl-challenges/src --cov=benchmark --cov-report=term-missing"
+addopts = "-v --cov=packages/rl-core/src --cov=packages/rl-navigation/src --cov=packages/rl-hardware/src --cov=packages/rl-ros/src --cov=packages/rl-challenges/src --cov=benchmark --cov-report=term-missing"
 filterwarnings = [
     "error::pytest.PytestUnraisableExceptionWarning",
     # EpisodeVideoRecorder warns when its folder already exists: a test or train.py made it.

@@ -8,7 +8,8 @@ margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distance
 ``FollowerParams``, ``Command``, and the navigation environment's action mappings
 ``continuous_action`` and ``safe_discrete_action``), ``navigator`` (``Navigator``,
 ``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
-``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind) and ``frontiers``
+``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind, and ``tuned_params``,
+the settings they give a robot) and ``frontiers``
 (``find_frontiers``, ``Frontier`` and ``FrontierParams``: where seen free space meets the
 unknown, for exploration; its steps are importable from the module) and ``explorer``
 (``FrontierExplorer`` and ``ExplorerParams``: which frontier a navigator drives to, the
@@ -51,6 +52,7 @@ from rl_navigation.planning.navigator import (
     PlannerSettings,
     PlanningMap,
     TrueMap,
+    tuned_params,
 )
 from rl_navigation.planning.smoothing import (
     polyline_free,
@@ -64,6 +66,7 @@ __all__ = [
     "DEFAULT_MAP_RANGE",
     "NO_PATH",
     "TUNED_SETTINGS",
+    "tuned_params",
     "PlannerSettings",
     "Cell",
     "Command",

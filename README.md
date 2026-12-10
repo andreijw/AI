@@ -111,7 +111,7 @@ Driving on its own SLAM, the navigator misses two of its registered gates (see t
 
 ## Quick start
 
-Requirements: Python 3.12. The setup scripts install the four distributions under `packages/` in editable mode
+Requirements: Python 3.12. The setup scripts install the five distributions under `packages/` in editable mode
 with the dev tools (`requirements-dev.txt`) and the extras: `video` and `onnx` (`rl-core`), `torch` with the gpu
 profile, and, except on Windows, `box2d` (`rl-challenges`) and `virtual` (`rl-hardware`, MuJoCo for the virtual
 robot).
@@ -153,7 +153,7 @@ pytest -q                                                                       
 
 ## Using the libraries elsewhere
 
-The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-v<version>`
+The code is five distributions, released on GitHub (not PyPI) from tags `<dist>-v<version>`
 ([docs/releasing.md](docs/releasing.md)):
 
 | Distribution | What it is | Needs |
@@ -161,6 +161,7 @@ The code is four distributions, released on GitHub (not PyPI) from tags `<dist>-
 | `rl-core` | the framework: agents, trainer, challenge interface, export | Gymnasium, NumPy, PyYAML (Matplotlib as the extra `plot`) |
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
 | `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board, a differential drive and the Pi-Plates MOTORplate's backend over SPI, and a virtual robot to run them on and record to MP4 | `rl-navigation` (NumPy; MuJoCo and imageio-ffmpeg as the extra `virtual`, libgpiod as `gpio`) |
+| `rl-ros` | the ROS 2 nodes' logic in plain Python, tested without ROS: message-shaped data and conversions, the navigator over SLAM with its watchdog, and the simulator as a robot (the rclpy nodes come in a later release) | `rl-navigation` (NumPy; rclpy from ROS 2's apt packages, never pip) |
 | `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another

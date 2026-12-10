@@ -97,6 +97,12 @@ def test_an_explorer_refuses_a_loop_that_already_has_a_goal():
         SlamExplorer(loop)
 
 
+def test_an_explorer_refuses_a_loop_with_a_goal_radius():
+    """A frontier target is not an arrival: an arrival rule would stop the exploration there."""
+    with pytest.raises(ValueError, match="goal_radius"):
+        _build([1.0, 1.0, 0.0], (3.0, 3.0), params=SlamNavigatorParams(goal_radius=0.2))
+
+
 #: Test 17's layout and step cap. Probed 2026-12-08 on the Jetson: seed 8 completes in 172
 #: steps (2.1 s; seeds 1 to 12 took 3 to 172), the longest of the twelve. The cap adds 78 steps,
 #: 45 %, for a change that explores a little less directly, and holds the test to about 3 s.

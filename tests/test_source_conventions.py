@@ -356,6 +356,62 @@ def test_the_library_below_hardware_does_not_import_it():
     assert offenders == [], f"Only code above rl_hardware may import it: {offenders}"
 
 
+ROS_SRC = REPO_ROOT / "packages" / "rl-ros" / "src" / "rl_ros"
+#: What only rl_ros.nodes may import: the ROS client library, the message packages and tf2 (from apt).
+ROS_IMPORTS = ("rclpy", "tf2_ros", "builtin_interfaces")
+#: What rl_ros may use of rl_navigation: the robot side, never the Gymnasium layer or a desk tool.
+NAVIGATION_FOR_ROS = (
+    "rl_navigation.sim",
+    "rl_navigation.mapping.grid",
+    "rl_navigation.planning",
+    "rl_navigation.autonomy",
+)
+
+
+def _is_ros_import(module: str) -> bool:
+    top = module.split(".")[0]
+    return top in ROS_IMPORTS or top.split("_")[-1] == "msgs"
+
+
+def test_only_the_ros_nodes_import_ros():
+    """rclpy and the message packages come from apt, not pip: every other module of rl_ros runs
+    and is tested where ROS is not installed (CI)."""
+    files = sorted(ROS_SRC.rglob("*.py"))
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in files
+        if "nodes" not in path.relative_to(ROS_SRC).parts
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if _is_ros_import(module)
+    ]
+    assert files, "The scan found no rl_ros modules to check."
+    assert offenders == [], f"Only rl_ros.nodes may import ROS: {offenders}"
+
+
+def test_nothing_in_the_libraries_imports_ros():
+    files = [
+        path for root in SRC_ROOTS if root.parent.name != "rl-ros" for path in root.rglob("*.py")
+    ]
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in files
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if _is_ros_import(module) or module.split(".")[0] == "rl_ros"
+    ]
+    assert offenders == [], f"rl_ros builds on the libraries, never the reverse: {offenders}"
+
+
+def test_ros_imports_only_the_robot_side_of_rl_navigation():
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in sorted(ROS_SRC.rglob("*.py"))
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.split(".")[0] == "rl_navigation"
+        and not any(module == name or module.startswith(f"{name}.") for name in NAVIGATION_FOR_ROS)
+    ]
+    assert offenders == [], f"rl_ros may import {', '.join(NAVIGATION_FOR_ROS)} only: {offenders}"
+
+
 def test_resolved_imports_see_every_way_of_naming_the_agents_package():
     source = (
         "from ..agents.config_values import flag\n"

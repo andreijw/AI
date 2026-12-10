@@ -23,6 +23,7 @@ robot's installer needs: the install, the module map and the environment's stand
 | Landmark EKF-SLAM and lidar scan matching | [slam](learn/navigation/slam.md) | `rl_navigation.slam` | NumPy, `sim`, `stats`, the `estimation` and `mapping` cores |
 | A*, pure pursuit, the navigator, the reachable frontiers and the frontier explorer | [planning](learn/navigation/planning.md), [exploration](learn/navigation/exploration.md) | `rl_navigation.planning` | NumPy, `sim`, `mapping` |
 | A GPIO interface, a fake chip, a `RangeFinder` interface with a scripted fake, and a simulated HC-SR04 at its pins, a driver for it and a calibration of its log, and a motor interface, a fake board and a differential drive with a watchdog, its settings file and a calibration of its wheels' spins, for testing before wiring; an SPI interface with a fake and a spidev backend, and the Pi-Plates MOTORplate's backend with the plate simulated at its pins, and with simulated wheels for rehearsing the wheels' calibration ([docs/usage.md](usage.md#the-pi-plates-motorplate)); a virtual robot in MuJoCo that runs them ([docs/usage.md](usage.md#the-virtual-robot)) | [sim-and-sensors](learn/navigation/sim-and-sensors.md) (the sensors) | `rl_hardware` | the standard library for the interfaces and fakes; the device also NumPy; the device, driver, calibration and drive `sim`, the calibrations' line fit also `stats`; the MOTORplate's tool the `gpio` extra; the virtual robot also MuJoCo (the `virtual` extra) |
+| The ROS 2 nodes' logic without ROS: message-shaped data and its conversions to the library's arrays, the navigator over `rl_navigation.autonomy` with odometry paired to each scan by its stamp and a watchdog, and the simulator as a robot (the rclpy nodes come in a later release) | [export-to-robot](learn/navigation/export-to-robot.md) (what is not done yet) | `rl_ros` (the distribution `rl-ros`) | NumPy, `sim`, `mapping`, `planning`, `autonomy`; never rclpy, which only the later node modules import, from apt |
 | Policy export to C and ONNX | [export-to-robot](learn/navigation/export-to-robot.md) | `rl_core.export` | the `onnx` extra for ONNX |
 
 The desk tools are not imported by the libraries: `rl_navigation.estimation.comparison`,
@@ -51,6 +52,17 @@ python3 -m venv --system-site-packages ~/robot-venv
 ROS 2 Jazzy runs Python 3.12, which the distribution requires, and its apt NumPy is 1.26, the oldest it allows:
 the `Packages` CI job runs the robot-side tests from the rl-navigation wheel alone, without rl-core or Gymnasium, on
 NumPy 1.26.
+
+The ROS 2 side is the `rl-ros` distribution (`packages/rl-ros/`), which requires `rl-navigation` and goes into the
+same virtual environment: `rclpy` and the message packages come from ROS 2's apt packages, never from pip, which is
+why the environment keeps the system site packages. It holds the nodes' logic in plain Python so far, and the same
+CI job runs its tests from its wheel on NumPy 1.26. It has no release yet; until it does, install it from `develop`:
+
+```bash
+~/robot-venv/bin/pip install \
+    "rl-navigation @ git+https://github.com/andreijw/AI@develop#subdirectory=packages/rl-navigation" \
+    "rl-ros @ git+https://github.com/andreijw/AI@develop#subdirectory=packages/rl-ros"
+```
 
 ## Using the environment on its own
 

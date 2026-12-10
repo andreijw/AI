@@ -16,6 +16,25 @@ Acrobot-v1) and
 
 ### Added
 
+- **Hardware and ROS 2, PR 1: the navigation nodes' logic without ROS, in a new distribution `rl-ros`**
+  (`feature/ros2-navigator-node`). `rl_ros.navigator_core.NavigatorCore` runs `SlamNavigator` (navigate to a goal in
+  `map`) or `SlamExplorer` (explore) on scans and odometry and gives a velocity command, the map, the pose and
+  `map -> odom`; `rl_ros.sim_robot.SimRobot` is the 2D simulator as the robot; `rl_ros.convert` and `rl_ros.messages`
+  carry the ROS message shapes. Nothing imports rclpy: the ROS 2 Jazzy nodes, launch file and `TESTING.md` rows are
+  PR 2. Each scan is paired with the odometry pose interpolated at its stamp (about 1 s of odometry kept); the
+  command is zero once `scan_timeout` (0.3 s) has passed since the last scan it stepped (received with its
+  odometry), and `SimRobot` stops after
+  `cmd_timeout` (0.5 s) without a command; an odometry jump beyond `v_max` times the time elapsed plus 0.05 m is
+  `lost`, latched; navigate mode reports `reached` within 0.2 m of the goal on its own estimate.
+  - In closed loop on layout 12000 (one seed), the cores give the same commands as the exploration comparison's
+    `E-slam` loop to 9.7e-13 over the whole episode, both complete in 157 steps; on a small layout (seed 8) a
+    float32-rounded scan still explores to completion (172 steps), and navigate mode reaches its goal in 28 steps,
+    the true pose 0.171 m from it. Correctness checks on single episodes, not a benchmark.
+  - rl-navigation: `SlamNavigatorParams.goal_radius` (opt-in, default None, so judged results are unchanged) and
+    `rl_navigation.planning.tuned_params`, the tuned navigator and follower settings built once.
+  - CI's `Packages` job also runs the four `tests/test_ros_*.py` files (127 tests) from the rl-ros wheel on NumPy 1.26,
+    ROS 2 Jazzy's; they pass on Ubuntu's apt NumPy 1.26.4. 38 mutations tried, all caught.
+
 - **Frontier exploration, PR 3: the judged run, the teaching page and its figures; the item is complete**
   (`feature/frontier-results`). The robot maps an unknown arena with no goal: `SlamExplorer` runs SLAM, picks a
   reachable frontier on that step's map and drives there through the `Navigator` until none is left (PRs 1a to 2,

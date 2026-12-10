@@ -2,7 +2,7 @@
 #
 # This script automates environment verification and installation from scratch.
 # It checks/installs Git and Python (the version in .python-version, as CI), creates the
-# .venv virtual environment, installs requirements-dev.txt (the four distributions
+# .venv virtual environment, installs requirements-dev.txt (the five distributions
 # under packages/, editable, with the dev tools) and the video extras, and
 # runs the same checks as CI (ruff, mypy, pytest).
 #

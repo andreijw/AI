@@ -288,7 +288,27 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Techniques**: object detection and tracking, camera calibration, fiducial pose estimation, running models on
     an embedded GPU.
 
-- [ ] **Hardware and ROS 2**
+- [~] **Hardware and ROS 2** (picked 2026-12-09)
+  - **Progress**: first a ROS 2 node over the navigation library, in two stacked PRs (the maintainer's decisions,
+    2026-12-09: Python nodes first; a new `rl-ros` distribution and a thin `ament_python` package; `nav_msgs/Odometry`
+    in, `Twist` out; a real-time sim bridge without `/clock`). PR 1, the nodes' logic without ROS (`rl_ros`), is done
+    (CHANGELOG.md, 2026-12-09). PR 2 adds the rclpy navigator and sim bridge nodes, `ros2/rl_ros_bringup` (launch,
+    parameters, RViz) and `TESTING.md` `ROS-1` to `ROS-3`. Then a sonar or drive node over `rl_hardware`, then a C++
+    policy node over the C export (its observation moved out of `gym_env.py` first, with a parity test). Open: a
+    ROS-only CI job in a `ros:jazzy` container; whether `Twist` or `TwistStamped` suits Jazzy's controllers; MuJoCo
+    beside apt NumPy 1.26 for a virtual-robot bridge.
+  - **First step, acceptance criteria**: in CI with no ROS, the `rl_ros` cores in closed loop with the simulator give
+    `E-slam`'s commands on a seeded layout and explore it to `complete`, and navigate mode reaches a goal given in
+    `map` (both met by PR 1); the command is zero within `scan_timeout` of the last scan stepped and stays zero until a
+    fresh one, and lost or finished is zero for good; on the Jetson with Jazzy (`ROS-1` to `ROS-3`, PR 2) the launch
+    explores a layout in RViz with the map building, and killing the bridge stops `/cmd_vel` within the timeout.
+  - **First step, edge cases**: scans that stop, arrive late or out of order, or before their odometry; a scan whose
+    beam count or angles change; NaN, ±inf and out-of-range readings (REP 117); non-finite commands or odometry; a goal
+    in another frame, outside the arena, in explore mode or before the map is ready; odometry wrapping ±pi or jumping
+    (a restarted base); a step longer than the scan period; commands beyond `v_max` or `omega_max`.
+  - **First step, out of scope**: lidar and motor drivers, a laser not at `base_link`'s centre and yaw (needs a TF
+    lookup), an unknown arena size, relocalisation, `/clock` and lockstep simulation, rosdep keys or `ament_python`
+    packaging for `rl-navigation` itself, and ROS tests in CI.
   - **Description**: The modules of "Robot Components" (below) put together on the robot: the sonar readings into
     the step 2 filters and the online map, the motors and odometry under the planner's follower, then the lidar, and
     ROS 2 nodes (sensor publisher, estimator, mapper, planner, policy) over the plain-Python core. Ends with the

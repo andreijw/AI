@@ -31,7 +31,7 @@ From PowerShell in the repository root, run:
 ```
 
 The script installs Git and Python 3.12 via `winget` if they are missing, creates a `.venv` virtual environment,
-installs `requirements-dev.txt` (the four distributions, editable, with the dev tools) and the video extras, and runs
+installs `requirements-dev.txt` (the five distributions, editable, with the dev tools) and the video extras, and runs
 the same checks as CI (Ruff, mypy, pytest). Flags: `-NonInteractive` (no prompts), `-SkipChecks`, `-Update` (upgrade Git
 and Python with winget, and re-sync the packages to `requirements-lock.txt`), and `-InstallHooks` (`pre-commit
 install`). Activate the environment afterwards with `.\.venv\Scripts\Activate.ps1`.
@@ -78,7 +78,7 @@ git clone https://github.com/andreijw/AI.git
 cd AI
 ```
 
-2. Install the four distributions under `packages/` in development mode, with the dev tools, from the
+2. Install the five distributions under `packages/` in development mode, with the dev tools, from the
    repository root (pip reads the `./packages/...` paths relative to the current directory):
 
 ```bash
@@ -1120,9 +1120,10 @@ Every pull request runs two jobs in `ci.yml`, which are the required status chec
   source and docs-media check (`scripts/check_doc_sources.py`), and a check that the workflow list in the README is
   current
 - **Unit Tests**: pytest with branch coverage (90% minimum) and the Codecov upload
-- **Packages** (not required): builds the four distributions, installs each wheel in a fresh environment and
-  imports it (`scripts/release.py smoke-all`; `rl-navigation` may load only NumPy), and runs the robot-side tests
-  from the rl-navigation wheel alone on its NumPy floor (1.26)
+- **Packages** (not required): builds the five distributions, installs each wheel in a fresh environment and
+  imports it (`scripts/release.py smoke-all`; `rl-navigation` may load only NumPy, `rl-hardware` and `rl-ros` only
+  NumPy and `rl_navigation`), and runs the robot-side tests from the rl-navigation and rl-ros wheels alone on their
+  NumPy floor (1.26)
 - **CodeQL**: security analysis, also on every push to `develop` and weekly
 
 A pushed tag `<dist>-v<version>` runs `release.yml`, which drafts that distribution's GitHub Release

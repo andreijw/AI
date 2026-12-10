@@ -74,15 +74,29 @@ class SlamNavigatorParams:
         lost_after: Updates in a row without an accepted match after which the robot is lost and
             halts (>= 1). The default, 5, is half a second at 10 Hz; on tuning layouts 10000 to
             10049 no run had more than one rejection in a row, even at 0.1 m of range noise.
+        goal_radius: The arrival rule, in metres (> 0), or None (the default) for none. Once the
+            estimate is closer than this to the goal, the loop has :attr:`SlamNavigator.reached`
+            it and commands zero until the navigator is retargeted, even to the same goal (a robot
+            pushed off its goal goes back when the goal is sent again). None keeps the loop as
+            the planning comparison judged it, which ends an episode on the simulator's own goal
+            test; :class:`~rl_navigation.autonomy.slam_explorer.SlamExplorer` refuses one, since
+            its frontier targets are not arrivals.
 
     Raises:
-        ValueError: A ``lost_after`` that is not an integer of at least 1.
+        ValueError: A ``lost_after`` that is not an integer of at least 1, or a ``goal_radius``
+            that is not positive and finite.
     """
 
     lost_after: int = 5
+    goal_radius: float | None = None
 
     def __post_init__(self) -> None:
         _check_count(self.lost_after, "SlamNavigatorParams lost_after")
+        radius = self.goal_radius
+        if radius is not None and not (math.isfinite(radius) and radius > 0.0):
+            raise ValueError(
+                f"SlamNavigatorParams goal_radius must be positive and finite or None, got {radius}."
+            )
 
 
 class LostDetector:
@@ -182,6 +196,9 @@ class SlamNavigator:
         self._previous = slam.pose
         self._ready = False
         self._last: ScanMatchUpdate | None = None
+        # The navigator's goal array the estimate arrived at, if any: kept by identity, since a
+        # retarget makes a new array, so that even the same goal sent again clears the latch.
+        self._reached: FloatArray | None = None
 
     @classmethod
     def build(
@@ -258,6 +275,14 @@ class SlamNavigator:
         return self._detector.lost
 
     @property
+    def reached(self) -> bool:
+        """Whether the estimate has arrived within ``goal_radius`` of the navigator's current goal
+        (always False without a ``goal_radius``): the loop commands zero until the navigator is
+        retargeted, to another goal or the same one."""
+        goal = self._navigator.goal
+        return goal is not None and goal is self._reached
+
+    @property
     def last_update(self) -> ScanMatchUpdate | None:
         """The front end's last update, or None before the first step."""
         return self._last
@@ -296,13 +321,25 @@ class SlamNavigator:
 
     def command(self) -> Command:
         """The second half of :meth:`step`: the jump check and the navigator's command on this
-        step's estimate (steps 4 and 5); zero when the loop is lost or has mapped nothing."""
+        step's estimate (steps 4 and 5); zero when the loop is lost or has mapped nothing, and,
+        with a ``goal_radius``, once the estimate has arrived at the goal."""
         if self._detector.lost or not self._ready:
             return _STOP
         pose = self._slam.pose
+        if self._arrived(pose):
+            return _STOP
         if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:
             self._navigator.invalidate()
         return self._navigator.command(pose, self._map)
+
+    def _arrived(self, pose: FloatArray) -> bool:
+        """Whether the loop has reached its goal, latching the arrival at ``pose``."""
+        radius, goal = self.params.goal_radius, self._navigator.goal
+        if radius is None or goal is None:
+            return False
+        if not self.reached and math.hypot(*(pose[:2] - goal)) < radius:
+            self._reached = goal
+        return self.reached
 
     def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
         """This control period's command from the encoders' ``(left, right)`` travel since the
