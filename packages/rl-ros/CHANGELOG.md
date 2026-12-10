@@ -32,4 +32,3 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `seeded_robot`, the exploration comparison's layouts and streams.
 - The ament package `ros2/rl_ros_bringup` (in the repository, not in this distribution): `sim.launch.py`, the nodes'
   parameter files and an RViz configuration.
-
