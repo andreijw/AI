@@ -69,8 +69,8 @@ class VirtualRobot:
     :data:`LEFT_CHANNEL` and :data:`RIGHT_CHANNEL`), :attr:`chip` (each sonar's trigger and echo
     offsets in :attr:`sonar_pins`, each LED's offset in :attr:`led_pins`) and :attr:`clock`. The
     :attr:`drive` is built here because the clock ticks it (it never runs its own thread).
-    :meth:`true_pose` and :meth:`wheel_angles` are the simulator's ground truth, for tests and
-    encoders.
+    :meth:`true_pose`, :meth:`wheel_angles` and :meth:`wheel_rim_speeds` are the simulator's ground
+    truth, for tests, encoders and the motors' noise.
 
     Args:
         arena: The room, in whose frame the world is built (see
@@ -82,7 +82,8 @@ class VirtualRobot:
         motor: The motors' truth; default the one the drive's settings believe.
         robot_xml: A robot MJCF file that follows the contract of
             :mod:`rl_hardware.virtual.world`; None for the packaged base.
-        seed: Seeds the sonars' amplitude jitter, one stream each, spawned from it.
+        seed: Seeds the sonars' amplitude jitter, one stream each, spawned from it, and then the
+            streams :meth:`spawn_rng` hands out.
         echo_model: The sonars' transducer and air.
     """
 
@@ -118,6 +119,7 @@ class VirtualRobot:
         model = self.model
         self._base_qpos = int(model.jnt_qposadr[model.body("base").jntadr[0]])
         self._wheel_qpos = [int(model.joint(name).qposadr[0]) for name in WHEELS]
+        self._wheel_dof = [int(model.joint(name).dofadr[0]) for name in WHEELS]
         self._motors = [int(model.actuator(name).id) for name in MOTORS]
         # +1 where the joint's angle grows as the wheel rolls forward: sign(axis . y), from the scale.
         self._wheel_forward = [
@@ -172,6 +174,7 @@ class VirtualRobot:
             if self.model.site(i).name.startswith(SONAR_PREFIX)
         ]
         root = seed if isinstance(seed, np.random.SeedSequence) else np.random.SeedSequence(seed)
+        self._seed_sequence = root
         streams = root.spawn(len(names))
         for name, stream in zip(names, streams, strict=True):
             sonar = name.removeprefix(SONAR_PREFIX)
@@ -185,6 +188,12 @@ class VirtualRobot:
                 np.random.default_rng(stream),
             )
             HcSr04Device(self.chip, trigger, trigger + 1, scene)
+
+    def spawn_rng(self) -> np.random.Generator:
+        """A new random stream from the robot's seed, for a device added after it was built (the
+        virtual microphone's noise, say). The sonars' streams were spawned first, so they are the
+        same whether or not this is called; each call gives the next stream."""
+        return np.random.default_rng(self._seed_sequence.spawn(1)[0])
 
     def _wire_leds(self) -> None:
         offset = 2 * len(self.sonar_pins)
@@ -282,6 +291,16 @@ class VirtualRobot:
             [
                 sign * self.data.qpos[i]
                 for sign, i in zip(self._wheel_forward, self._wheel_qpos, strict=True)
+            ]
+        )
+
+    def wheel_rim_speeds(self) -> NDArray[np.float64]:
+        """The ``(left, right)`` wheels' rim speeds in m/s, forward positive, from the physics."""
+        radius = self.geometry.wheel_radius
+        return np.array(
+            [
+                sign * self.data.qvel[i] * radius
+                for sign, i in zip(self._wheel_forward, self._wheel_dof, strict=True)
             ]
         )
 

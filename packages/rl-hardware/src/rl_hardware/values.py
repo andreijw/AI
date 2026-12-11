@@ -31,6 +31,16 @@ def check_positive(owner: str, name: str, value: object) -> None:
         raise ValueError(f"{owner} {name} must be a positive finite number, got {value!r}.")
 
 
+def check_non_negative(owner: str, name: str, value: object) -> None:
+    """Refuse a ``value`` that is not a finite number of at least zero.
+
+    Raises:
+        ValueError: ``value`` is not a number, is a bool, NaN, infinite or negative.
+    """
+    if not (is_number(value) and math.isfinite(value) and value >= 0):
+        raise ValueError(f"{owner} {name} must be a finite number of at least 0, got {value!r}.")
+
+
 def check_positive_int(owner: str, name: str, value: object) -> None:
     """Refuse a ``value`` that is not a positive whole number.
 

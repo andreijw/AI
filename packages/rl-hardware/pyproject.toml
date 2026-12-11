@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rl-hardware"
 dynamic = ["version"]
-description = "Drivers and fakes for a small robot's parts: GPIO and SPI interfaces, the HC-SR04 sonar and the MOTORplate"
+description = "Drivers and fakes for a small robot's parts: GPIO and SPI interfaces, the HC-SR04 sonar, the MOTORplate and a microphone"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "andreijw"}]
-keywords = ["robotics", "gpio", "spi", "hardware", "hc-sr04", "sonar", "motors", "motorplate"]
+keywords = ["robotics", "gpio", "spi", "hardware", "hc-sr04", "sonar", "motors", "motorplate", "microphone", "voice"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
