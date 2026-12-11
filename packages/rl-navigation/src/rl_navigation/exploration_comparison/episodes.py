@@ -25,12 +25,10 @@ from rl_navigation.planning.explorer import EXPLORING, STARTING, ExplorerParams
 from rl_navigation.sim.geometry import clearance
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
+from rl_navigation.sim.streams import episode_rngs
 from rl_navigation.sim.world import World
 from rl_navigation.slam.scan_matching import ScanMatchSettings
 
-#: The second words of an episode's ``SeedSequence([seed, WORLD_STREAM])`` (the lidar's noise and
-#: the wheels') and ``SeedSequence([seed, ENCODER_STREAM])`` (the encoders').
-WORLD_STREAM, ENCODER_STREAM = 0x3071D, 0xE7C0
 #: Coverage levels whose first times an episode records.
 COVERAGE_LEVELS = (0.90, 0.95, 0.99)
 _RUNNING = (STARTING, EXPLORING)
@@ -44,10 +42,7 @@ def run_episode(
     max_steps: int = ExplorerParams.max_steps,
 ) -> ExplorationRecord:
     """``row``'s robot on ``case`` with the streams of ``seed``; ``max_steps`` is the explorer's."""
-    world_rng, encoder_rng = (
-        np.random.default_rng(np.random.SeedSequence([seed, stream]))
-        for stream in (WORLD_STREAM, ENCODER_STREAM)
-    )
+    world_rng, encoder_rng = episode_rngs(seed)
     sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS, dropout_prob=case.dropout_prob)
     world = World(case.arena, sensor, case.start, case.start[:2], dt=DT)
     odometry = WheelOdometry()

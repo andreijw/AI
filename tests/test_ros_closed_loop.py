@@ -13,18 +13,26 @@ Runs with ``--noconftest`` (no tests/helpers.py import), as the Packages job's N
 import math
 
 import numpy as np
+import pytest
 
 from rl_navigation.autonomy import SlamExplorer
 from rl_navigation.exploration_comparison.arenas import layout_case
-from rl_navigation.exploration_comparison.episodes import ENCODER_STREAM, WORLD_STREAM
 from rl_navigation.exploration_comparison.records import DT
 from rl_navigation.exploration_comparison.rows import FOLLOWER, NAVIGATOR, OMEGA_MAX, V_MAX
 from rl_navigation.planning import Command
-from rl_navigation.sim import ROBOT_LIDAR_BEAMS, LayoutParams, World, generate_layout, lidar
+from rl_navigation.sim import (
+    ROBOT_LIDAR_BEAMS,
+    LayoutParams,
+    World,
+    generate_layout,
+    lidar,
+    streams,
+)
 from rl_navigation.sim.odometry import WheelOdometry
+from rl_navigation.sim.streams import episode_rngs
 from rl_ros.messages import Goal, Scan
 from rl_ros.navigator_core import NavigatorCore, NavigatorCoreParams
-from rl_ros.sim_robot import SimRobot, SimRobotParams
+from rl_ros.sim_robot import SimRobot, SimRobotParams, seeded_layout, seeded_robot
 
 STOP = Command(0.0, 0.0)
 PERIOD_NS = round(DT * 1e9)
@@ -41,24 +49,14 @@ SMALL_SEED = 8
 
 
 def _streams(seed):
-    return tuple(
-        np.random.default_rng(np.random.SeedSequence([seed, stream]))
-        for stream in (WORLD_STREAM, ENCODER_STREAM)
-    )
+    return episode_rngs(seed)
 
 
-def _cores(arena, start, size, seed, mode="explore", dropout_prob=0.0):
-    world_rng, encoder_rng = _streams(seed)
-    sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS, dropout_prob=dropout_prob)
-    robot = SimRobot(
-        arena,
-        start,
-        sensor,
-        SimRobotParams(v_max=V_MAX, omega_max=OMEGA_MAX, period=DT),
-        world_rng,
-        encoder_rng,
-    )
-    core = NavigatorCore(
+ROBOT = SimRobotParams(v_max=V_MAX, omega_max=OMEGA_MAX, period=DT)
+
+
+def _core(start, size, mode="explore"):
+    return NavigatorCore(
         NavigatorCoreParams(
             start_pose=tuple(start),
             arena_size=size,
@@ -68,7 +66,13 @@ def _cores(arena, start, size, seed, mode="explore", dropout_prob=0.0):
             control_period=DT,
         )
     )
-    return robot, core
+
+
+def _cores(arena, start, size, seed, mode="explore"):
+    world_rng, encoder_rng = _streams(seed)
+    sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS)
+    robot = SimRobot(arena, start, sensor, ROBOT, world_rng, encoder_rng)
+    return robot, _core(start, size, mode)
 
 
 def _float32(scan):
@@ -105,6 +109,7 @@ def _play(robot, core, steps, *, as_float32=False):
 
 def test_the_cores_give_the_exploration_comparisons_commands_on_its_layout():
     case = layout_case(LAYOUT)
+    assert case.dropout_prob == 0.0, "seeded_robot's lidar drops nothing"
     size = (case.arena.width, case.arena.height)
     world_rng, encoder_rng = _streams(LAYOUT)
     sensor = lidar(num_beams=ROBOT_LIDAR_BEAMS, dropout_prob=case.dropout_prob)
@@ -121,10 +126,28 @@ def test_the_cores_give_the_exploration_comparisons_commands_on_its_layout():
         motion = world.step(command.v, command.omega, world_rng)
         travel = odometry.read(motion.v, motion.omega, DT, encoder_rng)
     assert explorer.status == "complete"
-    robot, core = _cores(case.arena, case.start, size, LAYOUT, dropout_prob=case.dropout_prob)
+    # The bridge's robot: seeded_robot draws the layout and the streams as the comparison does.
+    robot, core = seeded_robot(LAYOUT, ROBOT), _core(case.start, size)
     commands, statuses, _ = _play(robot, core, len(reference) + 50)
     assert statuses[-1] == "complete" and len(commands) == len(reference)
     np.testing.assert_allclose(np.array(commands), np.array(reference), rtol=0.0, atol=PARITY_ATOL)
+
+
+def test_the_streams_keep_the_values_every_judged_result_was_drawn_with():
+    assert (streams.LAYOUT_STREAM, streams.WORLD_STREAM, streams.ENCODER_STREAM) == (
+        0x1A70,
+        0x3071D,
+        0xE7C0,
+    )
+
+
+@pytest.mark.parametrize("seed", [LAYOUT, 12001, 12199])
+def test_a_seeded_layout_is_the_exploration_comparisons_layout(seed):
+    case = layout_case(seed)
+    arena, start = seeded_layout(seed)
+    assert (arena.width, arena.height) == (case.arena.width, case.arena.height)
+    np.testing.assert_array_equal(arena.boxes, case.arena.boxes)
+    assert start == case.start
 
 
 def test_the_cores_explore_on_float32_scans_as_the_messages_carry_them():

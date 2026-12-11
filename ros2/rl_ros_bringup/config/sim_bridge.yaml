@@ -1,0 +1,9 @@
+# The sim bridge node's parameters (rl_ros.nodes.sim_bridge). sim.launch.py sets layout_seed.
+sim_bridge:
+  ros__parameters:
+    layout_seed: 12000      # the exploration comparison's layout (12000 to 12199: its tuning set)
+    period: 0.1             # s between ticks (scan and odometry)
+    cmd_timeout: 0.5        # s after which a cmd_vel no longer drives
+    v_max: 0.5              # m/s
+    omega_max: 2.0          # rad/s
+    wheel_base: 0.2         # m

@@ -50,8 +50,9 @@ simulation work, in its own order, and feeds its "Hardware and ROS 2" item.
     a checkout. Deferred because `config_dir` defaults to `configs` under the current directory and every run so far
     starts from a checkout.
   - **Native ROS 2 packaging** (`ament_python`, rosdep keys) for `rl-navigation`: the Jetson's ROS 2 node then builds
-    it with colcon. Deferred until the hardware step (Phase 8) has a ROS 2 node; until then a `--system-site-packages`
-    venv installs the wheel (`docs/navigation.md`, Installing on the robot).
+    it with colcon. Ready to decide: the hardware step has its first ROS 2 nodes (`rl_ros.nodes`, CHANGELOG.md,
+    2026-12-10), which run from a `--system-site-packages` venv with the wheels (`docs/navigation.md`, Installing on
+    the robot) and a thin `ament_python` package for the launch files only.
 
 ### Training
 
@@ -292,11 +293,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Progress**: first a ROS 2 node over the navigation library, in two stacked PRs (the maintainer's decisions,
     2026-12-09: Python nodes first; a new `rl-ros` distribution and a thin `ament_python` package; `nav_msgs/Odometry`
     in, `Twist` out; a real-time sim bridge without `/clock`). PR 1, the nodes' logic without ROS (`rl_ros`), is done
-    (CHANGELOG.md, 2026-12-09). PR 2 adds the rclpy navigator and sim bridge nodes, `ros2/rl_ros_bringup` (launch,
-    parameters, RViz) and `TESTING.md` `ROS-1` to `ROS-3`. Then a sonar or drive node over `rl_hardware`, then a C++
-    policy node over the C export (its observation moved out of `gym_env.py` first, with a parity test). Open: a
-    ROS-only CI job in a `ros:jazzy` container; whether `Twist` or `TwistStamped` suits Jazzy's controllers; MuJoCo
-    beside apt NumPy 1.26 for a virtual-robot bridge.
+    (CHANGELOG.md, 2026-12-09), and so is PR 2, the rclpy navigator and sim bridge nodes with `ros2/rl_ros_bringup`
+    (launch, parameters, RViz; `TESTING.md` `ROS-1` to `ROS-3`, run headless; CHANGELOG.md, 2026-12-10). Then a sonar
+    or drive node over `rl_hardware`, then a C++ policy node over the C export (its observation moved out of
+    `gym_env.py` first, with a parity test). Open: RViz on a display (`ROS-2`); a ROS-only CI job in a `ros:jazzy`
+    container; whether `Twist` or `TwistStamped` suits Jazzy's controllers; MuJoCo beside apt NumPy 1.26 for a
+    virtual-robot bridge.
   - **First step, acceptance criteria**: in CI with no ROS, the `rl_ros` cores in closed loop with the simulator give
     `E-slam`'s commands on a seeded layout and explore it to `complete`, and navigate mode reaches a goal given in
     `map` (both met by PR 1); the command is zero within `scan_timeout` of the last scan stepped and stays zero until a

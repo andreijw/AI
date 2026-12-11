@@ -286,6 +286,15 @@ def test_the_watchdog_stops_at_scan_timeout_and_not_before_then_a_scan_resumes()
     assert core.on_tick(now_ns=500 * MS) is None
 
 
+def test_the_watchdog_deadline_is_the_last_stepped_scans_receipt_plus_scan_timeout():
+    core, _ = _core(scan_timeout=0.3)
+    assert core.watchdog_deadline() is None  # nothing stepped: the tick zeroes already
+    core.on_odometry(_odom(0), now_ns=10 * MS)
+    core.on_scan(_scan(0), now_ns=40 * MS)  # received at 40 ms, stepped then
+    assert core.watchdog_deadline() == 340 * MS
+    assert core.on_tick(now_ns=core.watchdog_deadline()) == STOP
+
+
 def test_the_watchdog_measures_from_when_the_scan_was_received_not_its_stamp():
     core, _ = _core(scan_timeout=0.3)
     core.on_odometry(_odom(0), now_ns=0)

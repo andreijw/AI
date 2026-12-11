@@ -95,8 +95,9 @@ To optimize token usage and context window limits:
     right wheel travel), `layouts.py` (random layouts with a reachable goal), `world.py` (`World`: pose, motion
     with wheel slip, collision, goal, sensors), `render.py` (the arena as an RGB array, and the overlay painters
     `paint_points`, `paint_path` and `paint_pose`), `ultrasound.py` (the physics of an ultrasonic burst:
-    speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`) and `echoes.py` (specular echoes
-    and `ping`, read by `hc_sr04_physical`).
+    speed of sound, absorption, directivity, `TransducerModel`, `HC_SR04_MODEL`), `echoes.py` (specular echoes
+    and `ping`, read by `hc_sr04_physical`) and `streams.py` (`LAYOUT_STREAM`, `WORLD_STREAM`, `ENCODER_STREAM`: the
+    seeded runs' named random streams, shared by the comparisons and `rl_ros.sim_robot`).
   * `packages/rl-hardware/src/rl_hardware/` (the distribution `rl-hardware`, which requires `rl-navigation`; moved out
     of `rl_navigation.hardware` before any release): code against a robot's pins and motor boards, tested on fakes
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
@@ -147,8 +148,11 @@ To optimize token usage and context window limits:
     `OdomIntegrator` back, grid cells, quaternions, SE(2) `compose` and `invert`), `navigator_core.py`
     (`NavigatorCore`: odometry paired with each scan by its stamp, the watchdog, navigate or explore mode over
     `rl_navigation.autonomy`) and `sim_robot.py` (`SimRobot`: the simulator as the robot). NumPy and the robot side
-    of `rl_navigation` only; rclpy and the message packages come from apt (ROS 2 Jazzy), never pip, and only the
-    node modules of a later release import them.
+    of `rl_navigation` only; rclpy and the message packages come from apt (ROS 2 Jazzy), never pip, and only
+    `nodes/` imports them: `navigator.py` and `sim_bridge.py` (the rclpy nodes), `conversions.py` (messages to and
+    from `messages.py`), `parameters.py` (a dataclass's fields as ROS parameters) and `spin.py` (`run`: spin until
+    SIGINT or SIGTERM, then a zero command). The ament package `ros2/rl_ros_bringup` installs their entry points,
+    `sim.launch.py` and the configs (TESTING.md ROS-1).
   * `rl_navigation/stats.py`: the shared statistics, standard library only: `chi2_quantile`, `t_quantile` and
     `wilson_interval` (with `Z95`), used by `estimation`, `slam`, `planning_comparison` and
     `exploration_comparison`.

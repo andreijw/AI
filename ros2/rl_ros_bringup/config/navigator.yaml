@@ -1,0 +1,15 @@
+# The navigator node's parameters (rl_ros.nodes.navigator). sim.launch.py adds start_pose and
+# arena_size from the layout, and mode; on a real robot give them here.
+navigator:
+  ros__parameters:
+    mode: navigate          # navigate (goals on /goal_pose) or explore
+    wheel_base: 0.2         # m, the odometry's
+    v_max: 0.5              # m/s
+    omega_max: 2.0          # rad/s
+    control_period: 0.1     # s: the scan period (a warning in the log when it is not)
+    scan_timeout: 0.3       # s without a stepped scan before cmd_vel is zero (status stale)
+    odom_buffer: 1.0        # s of odometry kept to pair with each scan's stamp
+    jump_margin: 0.05       # m beyond v_max * dt: an odometry jump means lost
+    goal_radius: 0.2        # m: within it, status reached and cmd_vel zero
+    transform_tolerance: 0.1  # s ahead that map -> odom is stamped
+    map_period: 1.0         # s: the map is published on change, at most this often

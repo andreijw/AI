@@ -123,6 +123,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   loop with one. `rl_navigation.planning.tuned_params`, the tuned `NavigatorParams` and
   `FollowerParams` built in one place.
 
+- `rl_navigation.sim.streams`: `LAYOUT_STREAM`, `WORLD_STREAM` and `ENCODER_STREAM`, the seeded runs' named random
+  streams, defined once (the exploration and planning comparisons still export them, unchanged in value).
+
 ### Changed
 
 - `rl_navigation.exploration_comparison` and `rl_navigation.planning_comparison` build their navigator and

@@ -8,8 +8,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
-- The first release: the logic of the ROS 2 navigation nodes in plain Python, with no rclpy import (the nodes come
-  in a later release). `rl_ros.messages` (`Scan`, `Odom`, `Goal`, `GridCells`: float64 dataclasses shaped like the
+- The first release: the logic of the ROS 2 navigation nodes in plain Python, with no rclpy import outside
+  `rl_ros.nodes` (below). `rl_ros.messages` (`Scan`, `Odom`, `Goal`, `GridCells`: float64 dataclasses shaped like the
   ROS messages, stamps in integer nanoseconds); `rl_ros.convert` (scans to and from a `RangeSensor` and readings,
   odometry to `(left, right)` wheel travel and back with `OdomIntegrator`, SE(2) `compose`, `invert` and
   `interpolate_pose`, quaternions, the pose covariance, occupancy grids as `nav_msgs/OccupancyGrid` cells);
@@ -20,3 +20,15 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_ros.sim_robot.SimRobot` (the navigation simulator as a robot behind the `Robot` protocol: velocity commands
   in, a scan and odometry out each period, commands clamped and stopped after `cmd_timeout`). Requires NumPy and
   `rl-navigation` 0.3.
+- `rl_ros.nodes`: the ROS 2 Jazzy nodes, `navigator` (`NavigatorCore` on `/scan` and `/odom`, `/goal_pose` in;
+  `/cmd_vel`, `/map`, `/slam/pose`, `/plan`, `/navigator/status` and TF `map -> odom` out) and `sim_bridge`
+  (`SimRobot` on a seeded layout: `/cmd_vel` in, `/scan`, `/odom`, TF `odom -> base_link` and `/sim/true_pose` out),
+  with the message conversions in `rl_ros.nodes.conversions`. They need `rclpy` from ROS 2's apt packages, never from
+  pip, so a plain install does not import them. Receipt times and the watchdog run on a steady clock, so an ended bag
+  replay still stops the robot; a one-shot timer publishes the zero exactly `scan_timeout` after the last stepped scan
+  (`NavigatorCore.watchdog_deadline()`); Ctrl-C and SIGTERM publish a zero command before the node exits. Parameters
+  are converted by their default's type (`rl_ros.nodes.parameters`), so `v_max:=1` is a float, and a missing
+  `start_pose` or `arena_size` exits with status 2 and one line naming it. `rl_ros.sim_robot`: `seeded_layout` and
+  `seeded_robot`, the exploration comparison's layouts and streams.
+- The ament package `ros2/rl_ros_bringup` (in the repository, not in this distribution): `sim.launch.py`, the nodes'
+  parameter files and an RViz configuration.

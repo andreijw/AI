@@ -83,8 +83,9 @@ parameters in the simulator are placeholders until they are calibrated on the ro
 the open item "Sonar sensor library" and the encoder parameters in "Motor driving", both under "Robot Components" in
 [docs/roadmap.md](../../roadmap.md). The sim-to-real step, a report of what transferred and what did not, is the open
 item "Hardware and `ROS 2`" there: those components and a lidar on the robot, and `ROS 2` nodes for the sensor, the
-estimator, the mapper, the planner and the policy over this plain-Python core. Their logic has started, without ROS:
-`rl_ros.navigator_core.NavigatorCore` runs `rl_navigation.autonomy` on message-shaped scans and odometry, and
-`rl_ros.sim_robot.SimRobot` stands in for the robot; the rclpy nodes over them are not written yet. Training in a
-faster simulator and deploying through ONNX is a proposed item there too. Until then, read the exported file as a
+estimator, the mapper, the planner and the policy over this plain-Python core. Two nodes run now:
+`rl_ros.navigator_core.NavigatorCore` runs `rl_navigation.autonomy` on message-shaped scans and odometry inside the
+navigator node, and `rl_ros.sim_robot.SimRobot` stands in for the robot inside the sim bridge node
+([docs/navigation.md](../../navigation.md#running-the-ros-2-nodes)); nothing has run on the real robot yet. Training
+in a faster simulator and deploying through ONNX is a proposed item there too. Until then, read the exported file as a
 checked copy of the simulated policy, not as evidence that it works on a robot.
