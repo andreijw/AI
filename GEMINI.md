@@ -102,7 +102,7 @@ To optimize token usage and context window limits:
     of `rl_navigation.hardware` before any release): code against a robot's pins and motor boards, tested on fakes
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
     `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate`, `motorplate_device`, `motorplate_sim` and
-    `wheel_model` are standard library only;
+    `wheel_model`, with the `audio` and `voice` subpackages, are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
     `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe, stop and wheels-lifted
     spin; the device, driver and drive also use `sim`, the device NumPy; nothing in `rl_navigation` imports it):
@@ -121,8 +121,13 @@ To optimize token usage and context window limits:
     (`load_drive_config`: the robot's drive settings TOML, `[drive]`, `[odometry]` and `[motorplate]`, kept outside
     the repository; `drive_settings`, the rule from each wheel's dead zone and top speed to the `[drive]` lines),
     `wheel_model.py` (`MotorModel` and `WheelTruth`: a wheel's speed for a duty, with a breakaway and inversion),
-    `cli_args.py` (`bounded`, `POSITIVE`: the tools' argparse types), `motors.py` (the `MotorBoard`
-    and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]), `fake_motors.py` (`FakeMotorBoard`,
+    `cli_args.py` (`bounded`, `POSITIVE`: the tools' argparse types), `values.py` (`is_number`, `is_whole`,
+    `check_positive`, `check_positive_int`: the setting checks the modules share), `motors.py` (the `MotorBoard`
+    and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]; `Commands` and `DriveLike`, what a
+    command source needs of a drive), `audio/microphone.py` (the `Microphone` protocol, `AudioFormat`,
+    `AudioFrame`), `voice/` (`speech.py`, the `SpeechRecognizer` seam and `Transcript`; `fake_speech.py`,
+    `ScriptedRecognizer`; `intents.py`, the grammar; `dispatcher.py`, `VoiceDispatcher`, `VoiceSettings` and
+    `listen`, with a stop that does not depend on the model), `fake_motors.py` (`FakeMotorBoard`,
     which records every duty written), `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
     duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
     protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per

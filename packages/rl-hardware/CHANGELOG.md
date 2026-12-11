@@ -117,6 +117,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   refused, naming it. `--demo` plays the packaged `demo.keys` (every key at least once) with seed 3 for 19.5 s unless
   `--seed` or `--seconds` is given. `rl_hardware.virtual.key_script` (`KEYS`, `KeyEvent`, `parse_key_script`,
   `play_keys`, `demo_script`, `DEMO_SEED`, `DEMO_SECONDS`), standard library only.
+- `rl_hardware.audio.microphone` (`Microphone`, `AudioFormat`, `AudioFrame`, `MicrophoneError`, `DEFAULT_FORMAT`):
+  the interface a microphone implements, blocking reads of 16-bit PCM frames timed on a clock.
+- `rl_hardware.voice`: `speech` (`Transcript`, the `SpeechRecognizer` protocol), `fake_speech`
+  (`ScriptedRecognizer`), `intents` (`parse_intent`, `is_stop`, `Stop`, `Resume`, `Move`, `Lights`, `VOCABULARY`,
+  `STOP_WORDS`) and `dispatcher` (`VoiceDispatcher`, `VoiceSettings`, `listen`, `MAX_LEASE_NS`): spoken commands to
+  a drive and a light, with a stop believed at any confidence, leased moves and a loop that halts when it falls
+  behind. Standard library only.
+- `DifferentialDrive.halt()` returns whether the call set the halt latch.
+- `rl_hardware.values` (`is_number`, `is_whole`, `check_positive`, `check_positive_int`): the number checks the
+  drive, LED, motor plate and drive config shared (no behaviour change).
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
   one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
   and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.

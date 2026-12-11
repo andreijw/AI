@@ -225,10 +225,38 @@ PORTABLE_HARDWARE_MODULES = (
     "cli_args.py",
     "wheel_model.py",
     "motorplate_sim.py",
+    "values.py",
+    "audio/__init__.py",
+    "audio/microphone.py",
+    "voice/__init__.py",
+    "voice/speech.py",
+    "voice/fake_speech.py",
+    "voice/intents.py",
+    "voice/dispatcher.py",
 )
-PORTABLE_HARDWARE_IMPORTS = tuple(
-    f"rl_hardware.{name.removesuffix('.py')}" for name in PORTABLE_HARDWARE_MODULES
+# Full module names: a subpackage's portable module does not make its siblings portable. A package's
+# __init__ is scanned but is not a name to import through.
+PORTABLE_HARDWARE_IMPORTS = frozenset(
+    "rl_hardware." + name.removesuffix(".py").replace("/", ".")
+    for name in PORTABLE_HARDWARE_MODULES
+    if not name.endswith("__init__.py")
 )
+
+
+def _portable(module: str) -> bool:
+    """``module`` is a portable module, or a name imported from one (``from x import y`` gives
+    ``x.y``)."""
+    return (
+        module in PORTABLE_HARDWARE_IMPORTS
+        or module.rpartition(".")[0] in PORTABLE_HARDWARE_IMPORTS
+    )
+
+
+def test_the_portable_check_compares_full_module_names():
+    assert _portable("rl_hardware.voice.intents.Stop")
+    assert _portable("rl_hardware.gpio")
+    assert not _portable("rl_hardware.voice.not_portable"), "a sibling is not portable by package"
+    assert not _portable("rl_hardware.drive.DifferentialDrive")
 
 
 def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_library_and_each_other():
@@ -237,8 +265,7 @@ def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_librar
         f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
         for path in files
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
-        if module.split(".")[0] not in sys.stdlib_module_names
-        and module.split(".")[:2] not in [name.split(".") for name in PORTABLE_HARDWARE_IMPORTS]
+        if module.split(".")[0] not in sys.stdlib_module_names and not _portable(module)
     ]
     assert offenders == [], (
         f"{', '.join(PORTABLE_HARDWARE_MODULES)} may import the standard library and each other "

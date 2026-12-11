@@ -482,6 +482,101 @@ every key at least once) with seed 3 for 19.5 s; `--seed` and `--seconds` overri
 given with it. Without `--demo`, `--seed`
 defaults to 0.
 
+### Voice commands
+
+`rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. Speech
+recognition itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in), and
+neither is a microphone backend: `rl_hardware.audio.microphone` is the interface one implements, blocking reads of
+16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's control period) with their capture
+times on a clock. Each step of the listen loop (`listen(mic, recognizer, dispatcher)`) reads a frame, gives it to the
+recogniser, and hands each transcript to a `VoiceDispatcher`.
+
+The grammar (`rl_hardware.voice.intents.parse_intent`) is a closed table of phrases after a wake word, `robot` by
+default (`VoiceSettings(wake_word=...)`). The wake word is required: it must name at least one word and hold no
+stop word (`VoiceSettings` refuses None, an empty one and `robot stop`). A phrase with extra words, or anything else,
+is no command:
+
+| Say | Does |
+| :--- | :--- |
+| `robot forward` (`go forward`, `ahead`) / `robot back` (`backward`, `go back`, `reverse`) | Drive at 0.2 m/s for up to 3 s |
+| `robot turn left` (`left`) / `robot turn right` (`right`) | Turn on the spot at π/4 rad/s for up to 2 s, about a quarter turn |
+| `robot lights on` / `robot lights off` (`light on`, `turn on the lights`, `turn the lights on`, ...) | Switch the light |
+| `robot resume` | End a halt that voice set; the robot stays still until the next move |
+| `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt at once (`DifferentialDrive.halt()`) |
+
+The rules keep the stop independent of the speech model:
+
+- **A stop is believed; a move must convince.** A stop word halts the drive from any transcript: a partial one while
+  the speaker is still talking, at any confidence. A move, a resume or the lights need a final transcript with a
+  confidence of at least 0.6 (`min_confidence`; one with no confidence only with `allow_unscored=True`), the wake word
+  and an exact phrase.
+- **A voice command is leased.** A move lasts 3 s (`move_lease_ns`), a turn 2 s (`turn_lease_ns`), then the dispatcher
+  commands a stop: at most 0.6 m per command, however badly the model hears a later "stop". Neither lease may be set
+  above 3 s (`MAX_LEASE_NS`).
+- **Only a loop that keeps up feeds the watchdog.** The loop re-sends the leased command each frame, after the
+  recogniser has returned, and only while it is no more than 250 ms behind the microphone (`max_lag_ns`); past that it
+  halts. A recogniser that hangs stops the re-sends, so the drive's watchdog stops the motors (500 ms by default).
+  Audio lost to an overrun halts, and so does an error from the microphone or the recogniser, and a frame timed on
+  another clock than the dispatcher's is refused (its lag cannot be measured).
+- **Voice releases only its own halt.** `DifferentialDrive.halt()` returns whether the call set the latch, under the
+  drive's lock, and the dispatcher claims a halt only when it did. `robot resume`:
+  - **can release** a halt the dispatcher set while the drive was running: a heard stop word, or one of the listen
+    loop's own halts (lag, lost audio, an error from the microphone or the recogniser, a frame on another clock);
+  - **cannot release** a halt another source (a button, a planner, a `halt()` call) set while the drive was running,
+    even one set just before voice's (voice's halt then set nothing), nor a halt that began after the loop last saw
+    the drive running again; a stop word heard while already halted claims nothing either. Such a halt stays until
+    its source resumes;
+  - **will also release**, as the one limit, a halt another source sets while voice's is already in force: the latch
+    is a single flag, so that second halt is invisible to the dispatcher unless the loop saw the drive running in
+    between (`listen` checks every frame).
+
+The drive's watchdog and `halt()` remain the physical safety path. `VoiceDispatcher.events` records what was done and
+why:
+
+```python
+from rl_hardware.drive import DifferentialDrive, DriveParams
+from rl_hardware.fake_gpio import FakeChip, VirtualClock
+from rl_hardware.fake_motors import FakeMotorBoard
+from rl_hardware.led import Led
+from rl_hardware.voice.dispatcher import VoiceDispatcher
+from rl_hardware.voice.speech import Transcript
+
+clock = VirtualClock()
+board = FakeMotorBoard(clock, channels=2)
+params = DriveParams(
+    max_wheel_speed=0.5, max_accel=1.0, watchdog_ns=500_000_000, period_ns=20_000_000
+)
+with (
+    DifferentialDrive.on_board(board, 0, 1, clock, params) as drive,
+    Led.on_chip(FakeChip(clock), 0, clock) as led,
+):
+    voice = VoiceDispatcher(drive, clock, lights=led)
+    for text, confidence, final in [
+        ("robot lights on", 0.9, True),
+        ("robot forward", 0.4, True),  # not confident enough: ignored
+        ("robot forward", 0.9, True),  # drives at 0.2 m/s for up to 3 s
+        ("stop", 0.1, False),  # a partial, unsure stop still halts at once
+        ("robot forward", 0.9, True),  # ignored while halted
+        ("robot resume", 0.9, True),  # releases voice's own halt; the robot stays still
+    ]:
+        voice.handle(Transcript(text, confidence, final, clock.now_ns()))
+    for event in voice.events:
+        print(event.action.value, "-", event.reason)
+```
+
+```text
+lights - on
+ignore - not confident enough
+move - forward for 3 s
+halt - stop heard
+ignore - halted: say "robot resume" first
+resume - resumed
+```
+
+`ScriptedRecognizer` (`rl_hardware.voice.fake_speech`) returns a list of transcripts as the frames reach their times
+and records the frames it was given; with `delay_ns` it stands in for a slow model. `intents.VOCABULARY` lists every
+word the grammar uses, for a recogniser that can be limited to a word list.
+
 ## Training
 
 ### Quick Start: Train Your First Agent

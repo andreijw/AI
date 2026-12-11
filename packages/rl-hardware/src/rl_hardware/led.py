@@ -16,6 +16,7 @@ from types import TracebackType
 from typing import Self
 
 from rl_hardware.gpio import Clock, GpioChip, GpioError, OutputLine
+from rl_hardware.values import is_number, is_whole
 
 #: The shortest step of a pattern, in nanoseconds. Python's scheduling jitter on the robot is some
 #: hundreds of microseconds, so a shorter step would not be the step that was asked for.
@@ -28,10 +29,6 @@ SLICE_NS = 20_000_000
 STOP_JOIN_S = 2.0
 
 THREAD_NAME = "rl-hardware-led"
-
-
-def _whole(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 @dataclass(frozen=True)
@@ -57,12 +54,12 @@ class Pattern:
         if not steps:
             raise ValueError("A pattern needs at least one step.")
         for index, (_, duration) in enumerate(steps):
-            if not _whole(duration) or duration < MIN_STEP_NS:
+            if not is_whole(duration) or duration < MIN_STEP_NS:
                 raise ValueError(
                     f"Step {index} lasts {duration!r} ns: a step is a whole number of nanoseconds, "
                     f"at least {MIN_STEP_NS}."
                 )
-        if self.repeat is not None and (not _whole(self.repeat) or self.repeat < 1):
+        if self.repeat is not None and (not is_whole(self.repeat) or self.repeat < 1):
             raise ValueError(
                 f"repeat must be a positive whole number or None, got {self.repeat!r}."
             )
@@ -76,9 +73,9 @@ class Pattern:
             ValueError: ``hz`` is not a positive finite number, ``duty`` is not strictly between 0 and
                 1, or a step comes out shorter than :data:`MIN_STEP_NS`.
         """
-        if isinstance(hz, bool) or not isinstance(hz, (int, float)) or not 0 < hz < math.inf:
+        if not (is_number(hz) and 0 < hz < math.inf):
             raise ValueError(f"hz must be a positive finite number, got {hz!r}.")
-        if isinstance(duty, bool) or not isinstance(duty, (int, float)) or not 0 < duty < 1:
+        if not (is_number(duty) and 0 < duty < 1):
             raise ValueError(f"duty must be strictly between 0 and 1, got {duty!r}.")
         period_ns = 1e9 / hz
         if period_ns > 1e18:
