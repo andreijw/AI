@@ -178,6 +178,8 @@ project, such as a game, trains agents on its own environment by depending on `r
 - [docs/navigation.md](docs/navigation.md): installing the navigation libraries on a robot, and the index of the
   navigation track
 - [docs/external-challenges.md](docs/external-challenges.md): training on another project's environment (a game)
+- [docs/external-robot-model.md](docs/external-robot-model.md): driving your own robot's MuJoCo model in the virtual
+  robot (`--robot-xml`, `--check-model`)
 - [docs/releasing.md](docs/releasing.md): the distributions' versions, releases and installing them
 - [docs/results.md](docs/results.md): which agents solve which challenge, with the caveats
 - [docs/agents.md](docs/agents.md): the agent classes, the replay buffer, the PyTorch backend and policy export

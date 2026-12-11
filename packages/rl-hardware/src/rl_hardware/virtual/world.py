@@ -106,11 +106,14 @@ class RobotGeometry(NamedTuple):
         wheel_base: Distance between the wheels' centres along the axle, in metres.
         wheel_radius: The left wheel's radius in metres (the right one's is within 1 %).
         wheel_scale: ``(left, right)``: each wheel's ``gear * sign(axis . y)``.
+        footprint_radius: How far the robot reaches from the base's origin in the plane, in metres:
+            the farthest of its wheels' and colliding geoms' bounding spheres (generous for a mesh).
     """
 
     wheel_base: float
     wheel_radius: float
     wheel_scale: tuple[float, float]
+    footprint_radius: float
 
 
 def wheel_scale(gear: float, axis: ArrayLike) -> float:
@@ -177,6 +180,13 @@ def planar_pose(xpos: ArrayLike, xmat: ArrayLike) -> tuple[NDArray[np.float64], 
     x axis in radians, from MuJoCo's ``xpos`` and row-major ``xmat``."""
     rotation = np.asarray(xmat, dtype=float).ravel()
     return np.asarray(xpos, dtype=float)[:2].copy(), math.atan2(rotation[3], rotation[0])
+
+
+def footprint_radius(centres: ArrayLike, bounds: ArrayLike) -> float:
+    """The radius of the smallest circle about the origin holding every part in the plane: each
+    part's ``(2,)`` planar centre in ``centres`` ``(N, 2)``, its bounding radius in ``bounds`` ``(N,)``."""
+    distance = np.linalg.norm(np.asarray(centres, dtype=float), axis=1)
+    return float((distance + np.asarray(bounds, dtype=float)).max())
 
 
 def distance_to_axis(point: ArrayLike, anchor: ArrayLike, axis: ArrayLike) -> float:
@@ -406,7 +416,8 @@ def _model_problems(model: mujoco.MjModel) -> list[str]:
 
 
 def robot_geometry(model: mujoco.MjModel) -> RobotGeometry:
-    """The wheel base, radius and control scales of a compiled robot model, at its authored pose.
+    """The wheel base, radius, control scales and footprint of a compiled robot model, at its
+    authored pose.
 
     Raises:
         RobotModelError: The model breaks the contract (every problem named).
@@ -441,4 +452,14 @@ def robot_geometry(model: mujoco.MjModel) -> RobotGeometry:
         wheel_scale(model.actuator_gear[model.actuator(m).id][0], axis)
         for m, axis in zip(MOTORS, axes, strict=True)
     )
-    return RobotGeometry(float(centres[0][1] - centres[1][1]), radii[0], (left, right))
+    wheel_geoms = {model.geom(w).id for w in WHEELS}
+    colliding = [
+        geom
+        for geom in range(model.ngeom)
+        if model.body_rootid[model.geom_bodyid[geom]] == base
+        and (model.geom_contype[geom] or model.geom_conaffinity[geom] or geom in wheel_geoms)
+    ]
+    footprint = footprint_radius(
+        [in_base(data.geom_xpos[geom])[:2] for geom in colliding], model.geom_rbound[colliding]
+    )
+    return RobotGeometry(float(centres[0][1] - centres[1][1]), radii[0], (left, right), footprint)

@@ -16,6 +16,12 @@ runs without a window for ``--seconds`` of virtual time, as fast as it can.
 times, through the same loop. ``--record OUT.mp4`` renders the run offscreen to an MP4 instead of
 opening the viewer (no display needed; :mod:`rl_hardware.virtual.recording`), and ``--demo`` plays
 the packaged demo script in its room.
+
+``--robot-xml FILE`` drives your robot's model instead of the packaged one, in a room whose start
+keeps the model's footprint clear. ``--check-model`` loads the model, prints what the drivers will
+find in it (its geometry, each sonar's pins and mount, each LED's pin) and runs nothing. A model that
+breaks the contract (:mod:`rl_hardware.virtual.world`) is refused with every problem named and exit
+status :data:`MODEL_REFUSED_EXIT`.
 """
 
 from __future__ import annotations
@@ -50,7 +56,9 @@ from rl_hardware.virtual.key_script import (
     play_keys,
 )
 from rl_hardware.virtual.robot import VirtualRobot
-from rl_navigation.sim.layouts import Layout, generate_layout
+from rl_hardware.virtual.world import RobotModelError, build_world, robot_geometry
+from rl_navigation.sim.geometry import Arena
+from rl_navigation.sim.layouts import Layout, LayoutParams, generate_layout
 from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 
 if TYPE_CHECKING:
@@ -58,6 +66,7 @@ if TYPE_CHECKING:
 
 FRAME_NS = 16_666_667  # 60 frames a second
 INTERRUPTED = 130  # the shell's code for Ctrl-C
+MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 SONAR_PERIOD_NS = 250_000_000
 BLINK = Pattern.blink(5.0, repeat=2)
 
@@ -194,7 +203,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--seed", type=int, default=None, help="draws the room and the sonars' noise (default 0)"
     )
-    parser.add_argument("--robot-xml", help="a robot MJCF with the packaged model's named elements")
+    parser.add_argument(
+        "--robot-xml", help="your robot's MJCF model (the contract: rl_hardware.virtual.world)"
+    )
+    parser.add_argument(
+        "--check-model",
+        action="store_true",
+        help="print the model's geometry, sonars and LEDs, or every problem with it, and exit",
+    )
     parser.add_argument("--headless", action="store_true", help="no window; run --seconds and exit")
     parser.add_argument(
         "--seconds",
@@ -362,10 +378,74 @@ def _events(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[K
     return events
 
 
-def _layout(args: argparse.Namespace) -> tuple[Layout, np.random.SeedSequence]:
-    """The room drawn by ``--seed``, and the seed of the robot's own noise."""
-    layout_seed, robot_seed = np.random.SeedSequence(args.seed).spawn(2)
-    return generate_layout(np.random.default_rng(layout_seed)), robot_seed
+CHECK_ROOM = Arena(1.0, 1.0)  # an empty room: a model is checked at the corner, facing along x
+
+
+def room(seed: int, robot_xml: str | Path | None) -> tuple[Layout, np.random.SeedSequence]:
+    """The room drawn by ``seed`` for a robot model, and the seed of the robot's own noise.
+
+    With ``robot_xml`` the start keeps the model's footprint clear (``LayoutParams.robot_radius``);
+    without it (the packaged robot) the room is the default one, so a seed draws the room it always
+    did. Giving the packaged file's path sizes the room to its footprint like any other model's.
+
+    Raises:
+        RobotModelError: ``robot_xml`` does not load, breaks the contract, or is too big for the room.
+    """
+    layout_seed, robot_seed = np.random.SeedSequence(seed).spawn(2)
+    if robot_xml is None:
+        return generate_layout(np.random.default_rng(layout_seed)), robot_seed
+    footprint = robot_geometry(build_world(CHECK_ROOM, robot_xml)).footprint_radius
+    try:
+        params = LayoutParams(robot_radius=footprint)
+        return generate_layout(np.random.default_rng(layout_seed), params), robot_seed
+    except (ValueError, RuntimeError) as error:
+        size = LayoutParams()
+        raise RobotModelError(
+            f"The robot's footprint, {footprint:.2f} m, does not fit the {size.width:g} x "
+            f"{size.height:g} m room: check the model's units (metres) and that only the robot "
+            f"collides ({error})"
+        ) from error
+
+
+def _fixed(value: float, digits: int) -> str:
+    """``value`` to ``digits`` decimals, never ``-0.000``."""
+    return f"{round(value, digits) + 0.0:.{digits}f}"
+
+
+def check_model(robot_xml: str | Path | None, out: Lines) -> None:
+    """Print to ``out`` what the drivers will find in a robot model: the drive's geometry, each
+    sonar's trigger and echo offsets and its mount in the base's frame, each LED's offset.
+
+    The model is also given seed 0's room, as a run would be, so a model too big for the room is
+    refused here too.
+
+    Raises:
+        RobotModelError: The model does not load, breaks the contract, or is too big for the room.
+    """
+    room(0, robot_xml)
+    with VirtualRobot(CHECK_ROOM, (0.0, 0.0, 0.0), robot_xml=robot_xml) as robot:
+        geometry = robot.geometry
+        left, right = geometry.wheel_scale
+        source = "the packaged robot.xml" if robot_xml is None else str(robot_xml)
+        print(f"robot model: {source}", file=out)
+        print(
+            f"wheel radius {geometry.wheel_radius:.4f} m, wheel base {geometry.wheel_base:.4f} m, "
+            f"wheel scale left {left:+g}, right {right:+g}",
+            file=out,
+        )
+        print(f"footprint radius {geometry.footprint_radius:.4f} m", file=out)
+        print("sonars (fake chip offsets; mount in the base's frame):", file=out)
+        for name, (trigger, echo) in robot.sonar_pins.items():
+            origin, heading = robot.sonar_pose(name)
+            print(
+                f"  {name}: trigger {trigger}, echo {echo}, at ({_fixed(origin[0], 3)}, "
+                f"{_fixed(origin[1], 3)}) m facing {_fixed(math.degrees(heading), 1)} degrees",
+                file=out,
+            )
+        print("LEDs (fake chip offsets):", file=out)
+        for name, pin in robot.led_pins.items():
+            print(f"  {name}: pin {pin}", file=out)
+        print("the model follows the contract.", file=out)
 
 
 def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
@@ -375,7 +455,7 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     backend = recording.gl_backend(os.environ, sys.platform)
     if backend is not None:
         os.environ["MUJOCO_GL"] = backend  # before MuJoCo is imported
-    layout, robot_seed = _layout(args)
+    layout, robot_seed = room(args.seed, args.robot_xml)
     with (
         exit_on_signals(),
         VirtualRobot(
@@ -403,6 +483,22 @@ def main(argv: list[str] | None = None) -> int:
     """Run the virtual robot; returns the exit code."""
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.check_model:
+        given = [
+            flag
+            for flag, value in (
+                ("--headless", args.headless),
+                ("--seconds", args.seconds is not None),
+                ("--keys", args.keys is not None),
+                ("--demo", args.demo),
+                ("--record", args.record is not None),
+                ("--seed", args.seed is not None),
+            )
+            if value
+        ]
+        if given:
+            parser.error(f"--check-model runs nothing: drop {', '.join(given)}.")
+        return _refused_or(partial(check_model, args.robot_xml, sys.stdout))
     if args.demo:
         args.seed = DEMO_SEED if args.seed is None else args.seed
         args.seconds = DEMO_SECONDS if args.seconds is None else args.seconds
@@ -423,10 +519,25 @@ def main(argv: list[str] | None = None) -> int:
     elif not args.headless and not _has_display():
         print(NO_DISPLAY, file=sys.stderr)
         return NO_DISPLAY_EXIT
+    return _refused_or(partial(_run, args, events))
+
+
+def _refused_or(action: Callable[[], int | None]) -> int:
+    """Run ``action`` and return its exit status (0 for None), or print why the robot model was
+    refused and return :data:`MODEL_REFUSED_EXIT`."""
+    try:
+        return action() or 0
+    except RobotModelError as error:
+        print(f"the robot model was refused:\n{error}", file=sys.stderr)
+        return MODEL_REFUSED_EXIT
+
+
+def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
+    """Record, run headless or open the viewer, as the arguments ask."""
     try:
         if args.record is not None:
             return _record(args, events)
-        layout, robot_seed = _layout(args)
+        layout, robot_seed = room(args.seed, args.robot_xml)
         with (
             exit_on_signals(),
             VirtualRobot(

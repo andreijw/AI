@@ -1,6 +1,7 @@
 """rl_hardware.virtual with a robot model from elsewhere: the contract in rl_hardware.virtual.world's
-docstring, the maths behind its checks (NumPy only, so CI runs it), and a second model
-(tests/data/virtual_robot/) built every other way the contract allows, with each refusal.
+docstring, the maths behind its checks (NumPy only, so CI runs it), a second model
+(tests/data/virtual_robot/) built every other way the contract allows, with each refusal, and the
+command line's ``--check-model`` and ``--robot-xml``.
 """
 
 import math
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from rl_hardware.led import Led
-from rl_hardware.virtual import RobotModelError, build_world, robot_geometry, world
+from rl_hardware.virtual import RobotModelError, build_world, cli, robot_geometry, world
 from rl_hardware.virtual.world import (
     AXLE_ANGLE_TOLERANCE,
     AXLE_OFFSET_TOLERANCE,
@@ -21,12 +22,15 @@ from rl_hardware.virtual.world import (
     RESERVED_PREFIXES,
     axle_problems,
     distance_to_axis,
+    footprint_radius,
     led_colours,
     planar_pose,
     radius_problem,
     wheel_scale,
 )
-from tests.helpers import needs_mujoco
+from rl_navigation.sim.geometry import clearance
+from rl_navigation.sim.layouts import LayoutParams
+from tests.helpers import needs_mujoco, needs_video
 from tests.virtual_helpers import (
     MODELS,
     ROOM,
@@ -40,6 +44,7 @@ from tests.virtual_helpers import (
 LEFT = np.array([0.0, 0.15, 0.05])
 RIGHT = np.array([0.0, -0.15, 0.05])
 Y = np.array([0.0, 1.0, 0.0])
+WHEEL_REACH = 0.15 + math.hypot(0.05, 0.012)  # the test model's wheels: 0.15 m out, 0.05 x 0.012 m
 
 
 # --- The maths of the checks (no MuJoCo) ------------------------------------------------------------
@@ -124,6 +129,13 @@ def test_an_leds_own_rgba_wins_over_its_material():
     np.testing.assert_allclose(lit, [0.0, 0.4, 1.0, 1.0])
 
 
+def test_the_footprint_is_the_farthest_reach_of_any_part_in_the_plane():
+    centres = np.array([[0.1, 0.0], [0.0, -0.2], [-0.05, 0.05]])
+    assert footprint_radius(centres, np.array([0.05, 0.01, 0.2])) == pytest.approx(
+        math.hypot(0.05, 0.05) + 0.2
+    )
+
+
 def rotation_z(angle):
     c, s = math.cos(angle), math.sin(angle)
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
@@ -176,6 +188,15 @@ def mutated(tmp_path, *edits):
     return path
 
 
+def broken_model(tmp_path):
+    """The test model without its ``left_motor`` and ``right_wheel`` geom: refused by the names."""
+    return mutated(
+        tmp_path,
+        ('<velocity name="left_motor"', '<velocity name="other_motor"'),
+        ('<geom name="right_wheel"', '<geom name="other_wheel"'),
+    )
+
+
 @needs_mujoco
 def test_the_second_model_wires_its_one_sonar_and_two_leds_in_model_order():
     with model_robot(MODELS["second"]) as bot:
@@ -191,6 +212,53 @@ def test_the_second_models_geometry_is_read_through_its_nested_bodies():
     assert geometry.wheel_scale == pytest.approx((2.0, -1.0)), (
         "both axes point to -y: the left motor's gear of -2 gives +2, the right one's gear of 1 gives -1"
     )
+    assert geometry.footprint_radius == pytest.approx(WHEEL_REACH), (
+        "the wheels reach farthest (0.15 m out, a cylinder's bounding sphere each); the mesh shell "
+        "and the LEDs collide with nothing and do not count"
+    )
+
+
+FOOTPRINTS = {
+    "a visual geom far out does not count": (
+        [
+            (
+                '<geom class="ornament" name="led_power" type="sphere" size="0.01" pos="0 0.05 0.1"',
+                '<geom class="ornament" name="led_power" type="sphere" size="0.01" pos="0 0.5 0.1"',
+            )
+        ],
+        WHEEL_REACH,
+    ),
+    "a colliding geom far out does": (
+        [
+            (
+                '<geom name="caster" type="sphere" size="0.02" pos="0.12 0 -0.03"',
+                '<geom name="caster" type="sphere" size="0.02" pos="0.4 0 -0.03"',
+            )
+        ],
+        0.42,
+    ),
+    "a base authored away from the origin reaches as far": (
+        [('<body name="base" pos="0 0 0.05">', '<body name="base" pos="1 2 0.05">')],
+        WHEEL_REACH,
+    ),
+    "wheels that collide with nothing still do": (
+        [
+            (
+                f'<geom name="{wheel}" type="cylinder"',
+                f'<geom name="{wheel}" contype="0" conaffinity="0" type="cylinder"',
+            )
+            for wheel in ("left_wheel", "right_wheel")
+        ],
+        WHEEL_REACH,
+    ),
+}
+
+
+@needs_mujoco
+@pytest.mark.parametrize(("edits", "expected"), FOOTPRINTS.values(), ids=FOOTPRINTS.keys())
+def test_the_footprint_counts_the_wheels_and_what_collides(tmp_path, edits, expected):
+    path = mutated(tmp_path, *edits)
+    assert robot_geometry(build_world(ROOM, path)).footprint_radius == pytest.approx(expected)
 
 
 @needs_mujoco
@@ -242,11 +310,7 @@ def test_without_drive_params_the_drive_takes_the_models_wheel_base(robot_xml, w
 
 @needs_mujoco
 def test_every_missing_name_is_named_in_one_error(tmp_path):
-    path = mutated(
-        tmp_path,
-        ('<velocity name="left_motor"', '<velocity name="other_motor"'),
-        ('<geom name="right_wheel"', '<geom name="other_wheel"'),
-    )
+    path = broken_model(tmp_path)
     with pytest.raises(RobotModelError) as caught:
         build_world(ROOM, path)
     assert '"left_motor"' in str(caught.value) and '"right_wheel"' in str(caught.value)
@@ -368,3 +432,140 @@ def test_a_model_breaking_the_contract_is_refused_naming_the_part(tmp_path, edit
     with pytest.raises(RobotModelError) as caught:
         build_world(ROOM, path)
     assert match in str(caught.value), f"expected {match!r} in: {caught.value}"
+
+
+# --- The command line -------------------------------------------------------------------------------
+
+
+@needs_mujoco
+def test_check_model_prints_the_geometry_the_sonars_and_the_leds(capsys):
+    assert cli.main(["--check-model", "--robot-xml", str(TEST_MODEL)]) == 0
+    out = capsys.readouterr().out
+    for text in (
+        "wheel radius 0.0500 m",
+        "wheel base 0.3000 m",
+        "wheel scale left +2, right -1",
+        f"footprint radius {WHEEL_REACH:.4f} m",
+        "front: trigger 0, echo 1, at (0.150, 0.000) m facing 0.0 degrees",
+        "power: pin 2",
+        "warning: pin 3",
+    ):
+        assert text in out, f"expected {text!r} in:\n{out}"
+
+
+@needs_mujoco
+def test_check_model_prints_a_mount_just_off_zero_as_zero(capsys, tmp_path):
+    path = mutated(
+        tmp_path,
+        (
+            '<site name="sonar_front" pos="0.15 0 0.03"',
+            '<site name="sonar_front" pos="0.15 -0.0001 0.03"',
+        ),
+    )
+    assert cli.main(["--check-model", "--robot-xml", str(path)]) == 0
+    assert "at (0.150, 0.000) m" in capsys.readouterr().out
+
+
+@needs_mujoco
+def test_check_model_without_a_model_checks_the_packaged_one(capsys):
+    assert cli.main(["--check-model"]) == 0
+    out = capsys.readouterr().out
+    assert "wheel base 0.2000 m" in out
+    assert "left: trigger 2, echo 3, at (0.071, 0.071) m facing 45.0 degrees" in out
+
+
+REFUSED_RUNS = [
+    pytest.param(["--check-model"], id="check"),
+    pytest.param(["--headless", "--seconds", "1"], id="run"),
+    pytest.param(
+        ["--record", "{tmp}/refused.mp4", "--seconds", "1"], id="record", marks=needs_video
+    ),
+]
+
+
+def refused(capsys, tmp_path, argv, path):
+    """Run the command line on the model at ``path``: it must be refused, with no traceback, no
+    sonar line and no recording; returns what it printed to stderr."""
+    argv = [arg.replace("{tmp}", str(tmp_path)) for arg in argv]
+    assert cli.main([*argv, "--robot-xml", str(path)]) == cli.MODEL_REFUSED_EXIT
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err and "front" not in captured.out
+    assert not (tmp_path / "refused.mp4").exists(), "a refused model records nothing"
+    return captured.err
+
+
+def test_a_refused_model_has_its_own_exit_status_not_argparses():
+    assert cli.MODEL_REFUSED_EXIT == 3, "2 is argparse's usage error (and no display's)"
+
+
+@needs_mujoco
+@pytest.mark.parametrize("argv", REFUSED_RUNS)
+def test_a_refused_model_names_every_problem_without_a_traceback(capsys, tmp_path, argv):
+    err = refused(capsys, tmp_path, argv, broken_model(tmp_path))
+    assert '"left_motor"' in err and '"right_wheel"' in err
+
+
+@needs_mujoco
+@pytest.mark.parametrize("argv", REFUSED_RUNS)
+@pytest.mark.parametrize("caster_x", [1.2, 3.0], ids=["no room drawn", "room impossible"])
+def test_a_footprint_too_big_for_the_room_is_refused_naming_it(capsys, tmp_path, argv, caster_x):
+    path = mutated(
+        tmp_path,
+        (
+            '<geom name="caster" type="sphere" size="0.02" pos="0.12 0 -0.03"',
+            f'<geom name="caster" type="sphere" size="0.02" pos="{caster_x} 0 -0.03"',
+        ),
+    )
+    err = refused(capsys, tmp_path, argv, path)
+    assert f"footprint, {caster_x + 0.02:.2f} m, does not fit the 5 x 5 m room" in err
+    assert "units" in err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--headless"],
+        ["--seconds", "1"],
+        ["--keys", "drive.keys"],
+        ["--demo"],
+        ["--record", "out.mp4"],
+        ["--seed", "2"],
+    ],
+)
+def test_check_model_runs_nothing_so_run_flags_are_refused(capsys, monkeypatch, extra):
+    monkeypatch.setattr(cli, "VirtualRobot", None)  # nothing may run
+    with pytest.raises(SystemExit):
+        cli.main(["--check-model", *extra])
+    assert "--check-model runs nothing" in capsys.readouterr().err
+
+
+@needs_mujoco
+def test_a_model_drives_headless_from_the_command_line(capsys):
+    assert cli.main(["--robot-xml", str(TEST_MODEL), "--headless", "--seconds", "0.5"]) == 0
+    assert "front" in capsys.readouterr().out
+
+
+@needs_mujoco
+def test_the_room_keeps_a_bigger_robots_footprint_clear_at_the_start():
+    footprint = robot_geometry(build_world(ROOM, TEST_MODEL)).footprint_radius
+    gap = footprint + LayoutParams().margin
+    for seed in range(20):
+        layout, _ = cli.room(seed, TEST_MODEL)
+        assert clearance(layout.arena, layout.start[:2])[0] >= gap, f"seed {seed}"
+
+
+@needs_mujoco
+def test_the_packaged_robots_room_is_the_one_drawn_by_default():
+    layout_seed, _ = np.random.SeedSequence(3).spawn(2)
+    expected = cli.generate_layout(np.random.default_rng(layout_seed))
+    layout, _ = cli.room(3, None)
+    np.testing.assert_array_equal(layout.start, expected.start, err_msg="the demo's room moved")
+    np.testing.assert_array_equal(layout.arena.circle_centers, expected.arena.circle_centers)
+
+
+@needs_video
+def test_a_model_records_offscreen(mujoco_gl, capsys, tmp_path):
+    path = tmp_path / "model.mp4"
+    argv = ["--record", str(path), "--seconds", "1", "--fps", "5", "--size", "160x120"]
+    assert cli.main([*argv, "--robot-xml", str(TEST_MODEL)]) == 0
+    assert f"wrote 5 frames to {path}" in capsys.readouterr().out
