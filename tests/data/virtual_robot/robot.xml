@@ -1,0 +1,58 @@
+<!--
+  A second robot model for the tests of rl_hardware.virtual: everything the packaged robot.xml does
+  one way, done another way the contract allows (the contract: rl_hardware.virtual.world's docstring).
+  Angles in radians; a 1 ms timestep; a mesh shell found relative to this file (meshdir); the base's
+  origin behind the chassis' centre; the wheels and the sonar under a fixed "axle_mount" body; both
+  wheels' axes reversed, the left motor's gear -2 (a control scale of +2), the right motor's gear 1 (a
+  control scale of -1); one sonar; two LEDs, one coloured by its material only.
+-->
+<mujoco model="test robot">
+  <compiler angle="radian" meshdir="meshes"/>
+  <option timestep="0.001" integrator="implicitfast"/>
+  <asset>
+    <mesh name="shell" file="shell.obj" scale="0.12 0.1 0.02"/>
+    <material name="amber" rgba="1 0.6 0 1"/>
+  </asset>
+  <default>
+    <geom friction="1.0 0.005 0.0001"/>
+    <default class="ornament">
+      <geom contype="0" conaffinity="0" mass="0.001"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="base" pos="0 0 0.05">
+      <freejoint name="base"/>
+      <geom name="chassis" type="box" size="0.12 0.1 0.02" pos="0.03 0 0.03" mass="1.5"
+            rgba="0.4 0.45 0.5 1"/>
+      <geom class="ornament" name="shell" type="mesh" mesh="shell" pos="0.03 0 0.07"
+            rgba="0.8 0.8 0.85 1"/>
+      <geom name="caster" type="sphere" size="0.02" pos="0.12 0 -0.03" condim="1" priority="1"
+            mass="0.02" rgba="0.2 0.2 0.2 1"/>
+      <geom class="ornament" name="led_power" type="sphere" size="0.01" pos="0 0.05 0.1"
+            rgba="0 0.4 1 1"/>
+      <geom class="ornament" name="led_warning" type="sphere" size="0.01" pos="0 -0.05 0.1"
+            material="amber"/>
+      <body name="axle_mount">
+        <geom class="ornament" name="axle" type="capsule" fromto="0 0.13 0 0 -0.13 0" size="0.008"
+              mass="0.05" rgba="0.3 0.3 0.3 1"/>
+        <site name="sonar_front" pos="0.15 0 0.03" size="0.01"/>
+        <body name="left_wheel" pos="0 0.15 0" euler="-1.5707963267948966 0 0">
+          <joint name="left_wheel" type="hinge" axis="0 0 -1" damping="0.0001"/>
+          <geom name="left_wheel" type="cylinder" size="0.05 0.012" mass="0.08"
+                rgba="0.1 0.1 0.1 1"/>
+        </body>
+        <body name="right_wheel" pos="0 -0.15 0" euler="-1.5707963267948966 0 0">
+          <joint name="right_wheel" type="hinge" axis="0 0 -1" damping="0.0001"/>
+          <geom name="right_wheel" type="cylinder" size="0.05 0.012" mass="0.08"
+                rgba="0.1 0.1 0.1 1"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="left_motor" joint="left_wheel" gear="-2" kv="0.125" forcelimited="true"
+              forcerange="-0.1 0.1"/>
+    <velocity name="right_motor" joint="right_wheel" gear="1" kv="0.5" forcelimited="true"
+              forcerange="-0.2 0.2"/>
+  </actuator>
+</mujoco>

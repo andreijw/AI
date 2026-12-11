@@ -8,12 +8,17 @@ inside the functions that use it, so importing this package does not need it. Ru
 
 from rl_hardware.virtual.robot import (
     DEFAULT_PARAMS,
-    LED_DIM,
     LEFT_CHANNEL,
     RIGHT_CHANNEL,
     VirtualRobot,
 )
-from rl_hardware.virtual.world import RobotGeometry, build_world, robot_geometry
+from rl_hardware.virtual.world import (
+    LED_DIM,
+    RobotGeometry,
+    RobotModelError,
+    build_world,
+    robot_geometry,
+)
 from rl_hardware.wheel_model import MotorModel
 
 __all__ = [
@@ -23,6 +28,7 @@ __all__ = [
     "RIGHT_CHANNEL",
     "MotorModel",
     "RobotGeometry",
+    "RobotModelError",
     "VirtualRobot",
     "build_world",
     "robot_geometry",

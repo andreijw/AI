@@ -133,8 +133,9 @@ To optimize token usage and context window limits:
     `motorplate_cli.py` (`python -m rl_hardware.motorplate_cli probe|stop|spin [--simulate [--fast]]`, run as a
     module, imported by nothing). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
-    (the packaged two-wheeled base, package data; its header lists the names a user's own MJCF needs), `world.py`
-    (`build_world`: the robot and a `sim` `Arena` as one MuJoCo model; `robot_geometry`), `robot.py` (`VirtualRobot`:
+    (the packaged two-wheeled base, package data), `world.py` (the robot model contract in its docstring;
+    `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a
+    `RobotModelError`; `robot_geometry`), `robot.py` (`VirtualRobot`:
     the fake board, chip and drive on one `VirtualClock` that also steps the physics, with
     `wheel_model.MotorModel`), `key_script.py`
     (`parse_key_script`, `play_keys`, `KEYS`: keys at set virtual times, standard library only) with `demo.keys` (the

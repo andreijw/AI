@@ -16,6 +16,7 @@ Everything runs on one thread: the clock, the fake chip and the fake board are n
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import warnings
 from collections.abc import Callable
@@ -32,9 +33,13 @@ from rl_hardware.fake_motors import FakeMotorBoard
 from rl_hardware.hcsr04_device import EchoScene, HcSr04Device
 from rl_hardware.virtual.world import (
     LED_PREFIX,
+    MOTORS,
     SONAR_PREFIX,
+    WHEELS,
     RobotGeometry,
     build_world,
+    led_colours,
+    planar_pose,
     robot_geometry,
     timestep_ns,
 )
@@ -48,7 +53,6 @@ if TYPE_CHECKING:
 
 LEFT_CHANNEL = 0
 RIGHT_CHANNEL = 1
-LED_DIM = 0.2  # a dark LED's colour is its lit colour times this (alpha kept)
 DEFAULT_PARAMS = DriveParams(
     max_wheel_speed=0.5,
     max_accel=1.0,
@@ -72,10 +76,12 @@ class VirtualRobot:
         arena: The room, in whose frame the world is built (see
             :func:`~rl_hardware.virtual.world.build_world`).
         start: The start pose ``(x, y, theta)``.
-        params: The drive's settings. A wheel base that differs from the model's is reported with a
-            warning, not refused: it is how a calibration error is emulated.
-        motor: The motors' truth; default the one ``params`` believes.
-        robot_xml: A robot MJCF file; None for the packaged base.
+        params: The drive's settings; None for :data:`DEFAULT_PARAMS` with the model's own wheel
+            base. A wheel base that differs from the model's is reported with a warning, not
+            refused: it is how a calibration error is emulated.
+        motor: The motors' truth; default the one the drive's settings believe.
+        robot_xml: A robot MJCF file that follows the contract of
+            :mod:`rl_hardware.virtual.world`; None for the packaged base.
         seed: Seeds the sonars' amplitude jitter, one stream each, spawned from it.
         echo_model: The sonars' transducer and air.
     """
@@ -85,7 +91,7 @@ class VirtualRobot:
         arena: Arena,
         start: ArrayLike,
         *,
-        params: DriveParams = DEFAULT_PARAMS,
+        params: DriveParams | None = None,
         motor: MotorModel | None = None,
         robot_xml: str | Path | None = None,
         seed: int | np.random.SeedSequence = 0,
@@ -94,23 +100,30 @@ class VirtualRobot:
         import mujoco
 
         self.arena = arena
+        self.model: mujoco.MjModel = build_world(arena, robot_xml)
+        self.data: mujoco.MjData = mujoco.MjData(self.model)
+        self.geometry: RobotGeometry = robot_geometry(self.model)
+        if params is None:
+            params = dataclasses.replace(
+                DEFAULT_PARAMS, odometry=WheelOdometry(wheel_base=self.geometry.wheel_base)
+            )
         self.params = params
         self.motor = (
             motor if motor is not None else MotorModel(params.max_wheel_speed, params.dead_zone)
         )
-        self.model: mujoco.MjModel = build_world(arena, robot_xml)
-        self.data: mujoco.MjData = mujoco.MjData(self.model)
-        self.geometry: RobotGeometry = robot_geometry(self.model)
         self._warn_on_mismatch()
         self._timestep_ns = timestep_ns(self.model)
         self._steps = 0
         self._closed = False
         model = self.model
         self._base_qpos = int(model.jnt_qposadr[model.body("base").jntadr[0]])
-        self._wheel_qpos = [
-            int(model.joint(name).qposadr[0]) for name in ("left_wheel", "right_wheel")
+        self._wheel_qpos = [int(model.joint(name).qposadr[0]) for name in WHEELS]
+        self._motors = [int(model.actuator(name).id) for name in MOTORS]
+        # +1 where the joint's angle grows as the wheel rolls forward: sign(axis . y), from the scale.
+        self._wheel_forward = [
+            float(np.sign(scale * model.actuator_gear[motor][0]))
+            for scale, motor in zip(self.geometry.wheel_scale, self._motors, strict=True)
         ]
-        self._motors = [int(model.actuator(name).id) for name in ("left_motor", "right_motor")]
         self._place(np.asarray(start, dtype=float))
 
         self.clock = VirtualClock()
@@ -179,15 +192,17 @@ class VirtualRobot:
             name = self.model.geom(i).name
             if not name.startswith(LED_PREFIX):
                 continue
-            lit = self.model.geom_rgba[i].copy()
-            dark = np.append(lit[:3] * LED_DIM, lit[3])
+            material = self.model.geom_matid[i]
+            lit, dark = led_colours(
+                self.model.geom_rgba[i], self.model.mat_rgba[material] if material >= 0 else None
+            )
             self.led_pins[name.removeprefix(LED_PREFIX)] = offset
             self.model.geom_rgba[i] = dark
             self.chip.listen(offset, partial(self._show_led, i, lit, dark))
             offset += 1
 
     def _show_led(
-        self, geom: int, lit: NDArray[np.float32], dark: NDArray[np.float32], value: bool, _: int
+        self, geom: int, lit: NDArray[np.float64], dark: NDArray[np.float64], value: bool, _: int
     ) -> None:
         self.model.geom_rgba[geom] = lit if value else dark
 
@@ -244,8 +259,11 @@ class VirtualRobot:
         import mujoco
 
         radius = self.geometry.wheel_radius
-        for channel, actuator in zip((LEFT_CHANNEL, RIGHT_CHANNEL), self._motors, strict=True):
-            self.data.ctrl[actuator] = self.motor.speed(self.board.duty(channel)) / radius
+        for channel, actuator, scale in zip(
+            (LEFT_CHANNEL, RIGHT_CHANNEL), self._motors, self.geometry.wheel_scale, strict=True
+        ):
+            speed = self.motor.speed(self.board.duty(channel))
+            self.data.ctrl[actuator] = scale * speed / radius  # RobotGeometry's rule
         mujoco.mj_step(self.model, self.data)
         self._steps += 1
 
@@ -260,14 +278,18 @@ class VirtualRobot:
 
     def wheel_angles(self) -> NDArray[np.float64]:
         """The ``(left, right)`` wheel angles in radians, forward positive, since the start."""
-        return np.array([self.data.qpos[i] for i in self._wheel_qpos])
+        return np.array(
+            [
+                sign * self.data.qpos[i]
+                for sign, i in zip(self._wheel_forward, self._wheel_qpos, strict=True)
+            ]
+        )
 
     def sonar_pose(self, name: str) -> tuple[NDArray[np.float64], float]:
         """Sonar ``name``'s ``(origin, axis)`` in the arena's plane now: ``(2,)`` metres and the
         direction it points in radians."""
         site = self._sites[name]
-        xmat = self.data.site_xmat[site]
-        return self.data.site_xpos[site][:2].copy(), math.atan2(xmat[3], xmat[0])
+        return planar_pose(self.data.site_xpos[site], self.data.site_xmat[site])
 
     def _sonar_pose_at(self, name: str, _time_ns: int) -> tuple[NDArray[np.float64], float]:
         # Called at the trigger's time, on the clock: the physics has stepped up to it, and the site's

@@ -1,0 +1,85 @@
+"""Shared setup of the virtual robot's tests (tests/test_virtual_robot*.py): the room, the start, the
+drive's settings, the two robot models, driving with the watchdog fed, a sonar's driver and an LED's
+colour."""
+
+import math
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+
+from rl_hardware.drive import DriveParams
+from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.virtual import VirtualRobot
+from rl_navigation.sim.geometry import Arena
+from rl_navigation.sim.odometry import WheelOdometry
+
+ROBOT_XML = Path(__file__).parents[1] / "packages/rl-hardware/src/rl_hardware/virtual/robot.xml"
+# A second model, built every other way the contract allows (see its header).
+TEST_MODEL = Path(__file__).parent / "data/virtual_robot/robot.xml"
+
+
+class Model(NamedTuple):
+    """A robot model the motion and sonar tests run on, with what they need to know of it."""
+
+    path: Path | None  # None: the packaged base
+    wheel_base: float
+    front_sonar_x: float  # how far ahead of the base's origin the front sonar is, in metres
+
+
+MODELS = {"packaged": Model(None, 0.2, 0.1), "second": Model(TEST_MODEL, 0.3, 0.15)}
+PERIOD_NS = 20_000_000
+MS = 1_000_000
+ROOM = Arena(3.0, 3.0)
+START = (1.0, 1.5, 0.0)
+
+
+def mujoco():
+    import mujoco as module
+
+    return module
+
+
+def params(**overrides):
+    values = {
+        "max_wheel_speed": 0.5,
+        "max_accel": 2.0,
+        "watchdog_ns": 500 * MS,
+        "period_ns": PERIOD_NS,
+        "odometry": WheelOdometry(wheel_base=0.2),
+    }
+    values.update(overrides)
+    return DriveParams(**values)
+
+
+def robot(arena=ROOM, start=START, **kwargs):
+    kwargs.setdefault("params", params())
+    return VirtualRobot(arena, np.array(start), **kwargs)
+
+
+def drive_for(bot, v, omega, duration_ns, refresh_ns=100 * MS):
+    """Command ``(v, omega)`` and keep the watchdog fed for ``duration_ns``."""
+    end = bot.clock.now_ns() + duration_ns
+    while bot.clock.now_ns() < end:
+        bot.drive.command(v, omega)
+        bot.advance(min(refresh_ns, end - bot.clock.now_ns()))
+
+
+def wrapped(angle):
+    return (angle + math.pi) % (2 * math.pi) - math.pi
+
+
+def model_robot(model, **kwargs):
+    """A robot of ``model`` whose drive believes the model's wheel base."""
+    wheel_base = WheelOdometry(wheel_base=model.wheel_base)
+    return robot(robot_xml=model.path, params=params(odometry=wheel_base), **kwargs)
+
+
+def sonar(bot, name, **settings):
+    trigger, echo = bot.sonar_pins[name]
+    return HcSr04(bot.chip, bot.clock, HcSr04Settings(trigger, echo, **settings))
+
+
+def led_colour(bot, name):
+    mj = mujoco()
+    return bot.model.geom_rgba[mj.mj_name2id(bot.model, mj.mjtObj.mjOBJ_GEOM, f"led_{name}")].copy()
