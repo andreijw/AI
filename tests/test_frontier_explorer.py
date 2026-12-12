@@ -307,6 +307,193 @@ def test_a_target_whose_budget_runs_out_is_blacklisted():
 
 
 # ---------------------------------------------------------------------------
+# A target that vanishes on approach and reopens from afar (a ghost)
+# ---------------------------------------------------------------------------
+#
+# Found on tuning layout 12120 and judged layouts 80486, 80017 and 80126: a target against a
+# surface reads reachable from afar, where rays grazing the surface leave its cells free, and drops
+# out of the search up close, where the surface cells read occupied and the target falls in the
+# inflation band; its cell stays a frontier cell. Driving away it reopens and wins again.
+
+GHOST_ROWS, GHOST_COLS = (20, 40), (78, 88)
+NEAR_GHOST = centre(30, 68)  # from here the ghost scores 1.73 times the left end
+BAND = centre(16, 82)  # above the block, 0.1 m from the hidden ring: in the band, not arrived
+
+
+def ghost_scene(hidden, left=10, rows=GHOST_ROWS, cols=GHOST_COLS):
+    """A room with a real frontier at its left end and an unknown block, an obstacle's unseen
+    inside, ringed by known free cells: frontier cells. ``hidden``: the ring two cells out reads
+    occupied, the surface seen up close, which encloses those frontier cells and leaves them
+    known free beside the unknown."""
+    log_odds = scene(60, 100)
+    log_odds[:, :left] = UNKNOWN
+    (r0, r1), (c0, c1) = rows, cols
+    log_odds[r0:r1, c0:c1] = UNKNOWN
+    if hidden:
+        ring = log_odds[r0 - 2 : r1 + 2, c0 - 2 : c1 + 2]
+        ring[[0, -1], :] = OCCUPIED
+        ring[:, [0, -1]] = OCCUPIED
+    return log_odds
+
+
+def _on_ghost(point, rows=GHOST_ROWS, cols=GHOST_COLS):
+    row, col = cell_of(point)
+    return rows[0] - 1 <= row <= rows[1] and cols[0] - 1 <= col <= cols[1]
+
+
+def _one_vanishing(agent, navigator, pose=NEAR_GHOST, **scene_kwargs):
+    """The ghost in view until an evaluation chooses it, then hidden until the next one."""
+    rows = scene_kwargs.get("rows", GHOST_ROWS)
+    cols = scene_kwargs.get("cols", GHOST_COLS)
+    for hidden in (False, True):
+        evaluations = agent.evaluations
+        while agent.evaluations == evaluations:
+            agent.step(world(ghost_scene(hidden, **scene_kwargs)), pose, navigator)
+        if not hidden:
+            assert _on_ghost(agent.target, rows=rows, cols=cols), "premise: the ghost is chosen"
+
+
+def test_a_ghost_is_blacklisted_when_it_vanishes_vanish_limit_times():
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(ghost_scene(False)), NEAR_GHOST, navigator)
+    assert _on_ghost(agent.target), "the scene's premise: the ghost is chosen first"
+    run(agent, world(ghost_scene(True)), NEAR_GHOST, navigator, PARAMS.reselect_every)
+    assert agent.target[0] < 1.0 and agent.blacklisted == 0, "one vanishing: the left end"
+    run(agent, world(ghost_scene(False)), NEAR_GHOST, navigator, PARAMS.reselect_every)
+    assert _on_ghost(agent.target), "it reopened and won again"
+    run(agent, world(ghost_scene(True)), NEAR_GHOST, navigator, PARAMS.reselect_every)
+    assert agent.blacklisted == 1, "the second vanishing bans the place"
+    run(agent, world(ghost_scene(False)), NEAR_GHOST, navigator, 3 * PARAMS.reselect_every)
+    assert agent.target[0] < 1.0, "the ghost does not come back"
+
+
+def test_a_later_vanishing_at_a_banned_place_bans_again():
+    """A remnant of the ghost, 0.3 m along beyond the banned cells (the block seen 6 cells
+    farther west), vanishes once: within match_radius of the place, it is banned at once."""
+    agent, navigator = explorer(), FakeNavigator()
+    _one_vanishing(agent, navigator)
+    _one_vanishing(agent, navigator)
+    assert agent.blacklisted == 1
+    _one_vanishing(agent, navigator, pose=centre(30, 64), cols=(72, 82))
+    assert agent.blacklisted == 2
+
+
+def test_the_ban_covers_a_ghost_cluster_longer_than_the_blacklist_disk():
+    ghost = find_frontiers(world(ghost_scene(False)), NEAR_GHOST, PARAMS.frontier)[0]
+    assert ghost.extent > 2 * PARAMS.blacklist_radius, "the scene's premise"
+    agent, navigator = explorer(), FakeNavigator()
+    _one_vanishing(agent, navigator)
+    _one_vanishing(agent, navigator)
+    assert agent.blacklisted == 1
+    assert agent.blacklist[ghost.cells[:, 0], ghost.cells[:, 1]].all(), "every cell of it"
+    left = find_frontiers(
+        world(ghost_scene(False)), NEAR_GHOST, PARAMS.frontier, excluded=agent.blacklist
+    )
+    assert [f.point[0] < 1.0 for f in left] == [True], "only the left end is left"
+
+
+def test_a_target_closed_because_it_was_explored_is_never_counted():
+    """The same place closes (seen) and opens again (unseen) twice: each loss is a target that
+    is no frontier cell any more, not a ghost."""
+    agent, navigator = explorer(), FakeNavigator()
+    pose = centre(30, 45)
+    for _ in range(3):
+        agent.step(world(one_end(right=80)), pose, navigator)
+        assert agent.target is not None
+        agent.step(world(scene(60, 100)), pose, navigator)  # the right end seen
+        assert agent.target is None
+    assert agent.blacklisted == 0 and agent.status == EXPLORING
+
+
+def test_an_outscored_target_is_never_counted():
+    agent, navigator = explorer(), FakeNavigator()
+    pose = centre(30, 50)
+    for _ in range(4):  # each end in turn far better than the other, both still found
+        run(agent, world(two_ends(left=20, right=90)), pose, navigator, PARAMS.reselect_every)
+        run(agent, world(two_ends(left=10, right=80)), pose, navigator, PARAMS.reselect_every)
+    assert agent.switches >= 6, "the scene's premise: it switches every time"
+    assert agent.blacklisted == 0
+
+
+def test_a_target_the_existing_blacklist_expired_is_not_counted_again():
+    """Blacklisted after a rescan turn of "no_path": its loss is that ban's, not a vanishing, even
+    with vanish_limit 1 and its cell still a frontier cell."""
+    log_odds = scene(60, 100)
+    log_odds[26:34, 95:] = UNKNOWN  # a short frontier, which one blacklisting covers
+    agent, navigator = explorer(vanish_limit=1), FakeNavigator()
+    agent.step(world(log_odds), centre(30, 60), navigator)
+    navigator.status = NO_PATH
+    run(agent, world(log_odds), centre(30, 60), navigator, agent.no_path_steps)
+    assert agent.blacklisted == 1
+
+
+def test_an_arrived_ghost_is_counted():
+    """Arrived but not yet settled: the vanishing comes before the settle check would fire."""
+    agent, navigator = explorer(), FakeNavigator()
+    for _ in range(2):
+        run(agent, world(ghost_scene(False)), NEAR_GHOST, navigator, PARAMS.reselect_every - 2)
+        target = agent.target
+        assert _on_ghost(target)
+        at_target = np.array([target[0] - 0.15, target[1], 0.0])  # within arrival_radius
+        run(agent, world(ghost_scene(False)), at_target, navigator, 1)
+        run(agent, world(ghost_scene(True)), at_target, navigator, 1)
+        run(agent, world(ghost_scene(True)), NEAR_GHOST, navigator, PARAMS.reselect_every)
+    assert agent.blacklisted == 1
+
+
+def test_places_farther_apart_than_match_radius_keep_their_own_counts():
+    """Two ghosts 1.75 m apart vanish once each: no ban; vanish_limit 1 bans each at once."""
+    for limit, bans in ((2, 0), (1, 2)):
+        agent, navigator = explorer(vanish_limit=limit), FakeNavigator()
+        for rows in ((5, 15), (40, 50)):
+            _one_vanishing(agent, navigator, centre(sum(rows) // 2, 68), rows=rows, left=0)
+        assert agent.blacklisted == bans and agent.status == EXPLORING
+
+
+def test_each_place_keeps_its_count_while_another_vanishes_in_between():
+    agent, navigator = explorer(), FakeNavigator()
+    for rows, bans in (((5, 15), 0), ((40, 50), 0), ((5, 15), 1)):
+        _one_vanishing(agent, navigator, centre(sum(rows) // 2, 68), rows=rows, left=0)
+        assert agent.blacklisted == bans
+
+
+def test_a_vanishing_with_the_robot_in_the_band_counts_when_other_frontiers_are_found():
+    agent, navigator = explorer(), FakeNavigator()
+    _one_vanishing(agent, navigator)
+    _one_vanishing(agent, navigator, pose=BAND)  # in view from afar, hidden from the band
+    assert agent.blacklisted == 1 and agent.target[0] < 1.0
+
+
+def test_in_the_band_with_nothing_found_the_kept_target_is_not_counted():
+    band = BAND
+    agent, navigator = explorer(), FakeNavigator()
+    only_ghost = {"left": 0}
+    for _ in range(3):
+        run(
+            agent,
+            world(ghost_scene(False, **only_ghost)),
+            NEAR_GHOST,
+            navigator,
+            PARAMS.reselect_every,
+        )
+        assert _on_ghost(agent.target)
+        run(agent, world(ghost_scene(True, **only_ghost)), band, navigator, PARAMS.reselect_every)
+        assert agent.target is not None, "kept for the escape"
+    assert agent.blacklisted == 0
+
+
+def test_a_ghost_banned_when_nothing_else_is_found_lets_the_exploration_complete():
+    agent, navigator = explorer(), FakeNavigator()
+    only_ghost = {"left": 0}
+    _one_vanishing(agent, navigator, **only_ghost)
+    assert agent.status == EXPLORING and agent.blacklisted == 0
+    _one_vanishing(agent, navigator, **only_ghost)
+    assert agent.blacklisted == 1 and agent.target is None
+    run(agent, world(ghost_scene(False, **only_ghost)), NEAR_GHOST, navigator, 2)
+    assert agent.status == COMPLETE, "three empty evaluations: the ghost is not found again"
+
+
+# ---------------------------------------------------------------------------
 # Test 15: the stop rule
 # ---------------------------------------------------------------------------
 
@@ -560,6 +747,8 @@ def test_the_derived_settings_follow_the_robot():
         ({"hysteresis": -0.1}, "hysteresis"),
         ({"blacklist_radius": math.nan}, "blacklist_radius"),
         ({"budget_slack": -1.0}, "budget_slack"),
+        ({"vanish_limit": 0}, "vanish_limit"),
+        ({"vanish_limit": True}, "vanish_limit"),
     ],
 )
 def test_explorer_params_refuse_values_out_of_range(kwargs, name):

@@ -230,7 +230,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `explorer.FrontierExplorer` chooses the frontier a navigator drives to: once a step, before the navigator's
      command, it runs cheap checks on its target (closed, arrived, `"no_path"` for a rescan turn, out of budget) and at
      most one `find_frontiers` evaluation, keeps the continuing cluster unless another scores more than 1.25 times as
-     much, blacklists targets that never close, run out of budget or have no path for a whole rescan turn, and sets
+     much, blacklists targets that never close, run out of budget or have no path for a whole rescan turn, and places
+     whose target vanishes from the search while still open `vanish_limit` times (a ghost against a surface), and sets
      the goal with `Navigator.retarget` (a `Navigator` may have no goal,
      and then commands zero); it stops for good as `"complete"`, `"timeout"` or `"lost"`. The package imports NumPy,
      `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the Gymnasium layer or the planning
