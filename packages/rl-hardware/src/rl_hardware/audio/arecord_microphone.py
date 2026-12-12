@@ -41,11 +41,14 @@ the drive's clock). The stream is a sample index; a read returns no earlier than
 has arrived was captured, so ``a = return time - ns_at(index after the audio that has arrived)`` is
 at or after the true start of the stream. The estimate of the start is the minimum of these, from a
 first estimate when the open's first bytes arrive, and it may move later only on a read that is
-caught up, by at most 200 ppm of the time since the last read. Caught up means the read left less
-than one 20 ms period waiting in the pipe and read ahead (arecord writes a period at a time), whatever
-the read's size, and its audio came as it was captured: it needed one gulp of the pipe, or it found
-the pipe empty for 1 ms or more at least once (a frame larger than the pipe, read behind, takes
-several gulps, each refilled at once from ALSA's ring).
+caught up, by at most 200 ppm of the time since the last read. Caught up means the pipe had room for
+a period when the read began (arecord keeps it full while ALSA's ring holds a backlog, so room means
+it had nothing more to give), and the read left less than one 20 ms period waiting in the pipe and
+read ahead (arecord writes a period at a time), whatever the read's size. No clock decides it: how
+long a read waited says nothing on a loaded machine. A reader that reads again at once, before
+arecord has refilled the pipe, may pass for caught up, but the rise is 200 ppm of that short time.
+A reader that spends more than about 100 ms (the pipe's page, less a period) between 20 ms reads
+never passes, and does not follow a slow card's drift.
 A reader that falls behind therefore cannot drag it: its frames keep their capture times, the lag
 :func:`~rl_hardware.voice.dispatcher.listen` measures grows with the true backlog until the 250 ms
 guard halts, before the ring overruns, and a backlog that lasts keeps showing. The estimate is late
@@ -72,7 +75,6 @@ import re
 import shutil
 import struct
 import subprocess  # nosec B404
-import time
 import warnings
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -95,8 +97,6 @@ UNREPORTED_JUMP_NS = 50_000_000
 PERIOD_US = 20_000
 #: The pipe's size after shrinking it: one page.
 PIPE_BYTES = 4096
-#: A wait for the pipe this long means the audio is arriving as it is captured, not from a backlog.
-LIVE_WAIT_NS = 1_000_000
 #: How long ``arecord -l`` may take.
 LIST_TIMEOUT_S = 10.0
 # How long close waits for arecord to end after asking, before killing it, and after killing it.
@@ -313,6 +313,10 @@ class ArecordMicrophone:
         # Best effort: a pipe the size of one page cannot hide seconds of backlog.
         with contextlib.suppress(AttributeError, OSError):
             fcntl.fcntl(stdout, fcntl.F_SETPIPE_SZ, PIPE_BYTES)
+        try:
+            self._pipe_bytes = int(fcntl.fcntl(stdout, fcntl.F_GETPIPE_SZ))
+        except (AttributeError, OSError):
+            self._pipe_bytes = _DEFAULT_PIPE_BYTES
         self._poll = select.poll()
         self._poll.register(stdout, select.POLLIN)
         return stdout, stderr
@@ -350,7 +354,12 @@ class ArecordMicrophone:
             raise MicrophoneError("The arecord microphone is closed.")
         check_positive_int("A read's", "sample count", samples)
         size = self._format.bytes_for(samples)
-        live = self._fill(size)
+        # arecord keeps the pipe full while ALSA's ring holds a backlog: it blocks only when less
+        # than a period's room is left. A pipe with room for a period when the read begins means
+        # arecord had nothing more to give, whatever the clocks say.
+        at_start = self._waiting_bytes()
+        room_at_start = at_start is not None and at_start <= self._pipe_bytes - self._period_bytes
+        self._fill(size)
         now = self._clock.now_ns()
         pcm = bytes(self._pending[:size])
         del self._pending[:size]
@@ -365,11 +374,10 @@ class ArecordMicrophone:
         first = position + self._offset
         arrived = self._delivered + len(self._pending) // self._format.bytes_for(1)
         lost_before = self._offset + sum(lost for at, lost in self._gaps if at <= arrived)
-        # Caught up: the audio came as it was captured and less than a period is left waiting
-        # (arecord writes a period at a time), whatever the read's size: a frame larger than the
-        # pipe is read in several gulps, each refilled at once while seconds wait in ALSA's ring.
+        # Caught up: nothing waited behind a full pipe when the read began, and less than a period
+        # is left waiting now (arecord writes a period at a time), whatever the read's size.
         left = len(self._pending) + (waiting if waiting is not None else self._period_bytes)
-        caught_up = live and left < self._period_bytes
+        caught_up = room_at_start and left < self._period_bytes
         dropped = reported + self._update_anchor(now, arrived + lost_before, caught_up)
         dropped += self._lost_at_open
         self._lost_at_open = 0
@@ -427,32 +435,22 @@ class ArecordMicrophone:
             return 0
         return max(1, jump * self._format.sample_rate // _NS_PER_S)
 
-    def _fill(self, size: int) -> bool:
+    def _fill(self, size: int) -> None:
         """Read until at least ``size`` bytes are pending, waiting at most ``timeout_ns`` each
         time no data comes.
-
-        Returns:
-            Whether the audio came as it was captured: at most one read of the pipe was needed,
-            or the pipe was empty for :data:`LIVE_WAIT_NS` or more at least once. A reader that is
-            behind finds the pipe refilled at once from ALSA's ring, read after read.
 
         Raises:
             MicrophoneError: arecord ended, or sent nothing for ``timeout_ns``.
         """
-        reads, live = 0, False
         while len(self._pending) < size:
-            started = time.monotonic_ns()
             if not self._poll.poll(self._timeout_s * 1000):
                 raise MicrophoneError(
                     f"No audio from arecord ({self._device}) for {self._timeout_s:g} s."
                 )
-            live = live or time.monotonic_ns() - started >= LIVE_WAIT_NS
             chunk = os.read(self._stdout, max(size - len(self._pending), PIPE_BYTES))
             if not chunk:
                 raise self._ended()
             self._pending += chunk
-            reads += 1
-        return reads <= 1 or live
 
     def _ended(self) -> MicrophoneError:
         """The error for arecord having closed its output: its exit code and last messages."""

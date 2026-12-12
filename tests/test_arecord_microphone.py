@@ -407,16 +407,29 @@ def test_a_card_running_fast_is_followed_at_once(make_rig):
 
 @pytest.mark.parametrize(
     "periods, stall, reads",
-    [(1, 11, 15_000), (5, 11, 1_000), (10, 28, 500)],
-    ids=["20 ms frames for 300 s", "100 ms frames for 100 s", "200 ms frames for 100 s"],
+    [(1, 3, 15_000), (1, 11, 15_000), (5, 11, 1_000), (10, 28, 500)],
+    ids=[
+        "60 ms behind, 20 ms frames for 300 s",
+        "20 ms frames for 300 s",
+        "100 ms frames for 100 s",
+        "200 ms frames for 100 s",
+    ],
 )
-def test_a_lasting_backlog_does_not_melt_away(make_rig, periods, stall, reads):
-    """A stall of 200 ms (or 360 ms), then a loop at exactly real time: it stays that far behind,
-    and the measured lag must stay there. A start estimate that rose by its drift allowance on reads
-    that found audio waiting would shrink it by 60 ms over 300 s (20 ms over 100 s). After a 100 ms
-    frame read behind, less than a frame but more than a period is left waiting: not caught up. A
-    200 ms frame is larger than the pipe and is read in several gulps, each refilled at once: not
-    caught up either."""
+@pytest.mark.parametrize("noise", [False, True], ids=["quiet", "scheduling noise"])
+def test_a_lasting_backlog_does_not_melt_away(make_rig, monkeypatch, periods, stall, reads, noise):
+    """A stall of 60 ms, 200 ms or 540 ms, then a loop at exactly real time: it stays that far
+    behind, and the measured lag must stay there. 60 ms behind, the pipe has room when each read
+    begins, and the read ahead of it counts as arrived, so the estimate stays true. A start
+    estimate that rose by its drift allowance on reads that found audio waiting would shrink it by
+    60 ms over 300 s (20 ms over 100 s). After a 100 ms frame read behind, less than a frame but
+    more than a period is left waiting: not caught up. A 200 ms frame is larger than the pipe and
+    is read in several gulps, each refilled at once, and may leave it empty: but the pipe was full
+    when the read began, so not caught up either. The module reads no clock to decide this; the
+    scheduling-noise cases (every wait looks 2 ms long, as on a loaded machine) keep it that way,
+    failing if a wall-clock test of "the read waited" comes back."""
+    if noise:
+        ticks = iter(range(0, 1 << 62, 2 * MS))
+        monkeypatch.setattr(time, "monotonic_ns", lambda: next(ticks))
     rig = make_rig()
     samples = periods * FRAME_SAMPLES
     rig.deliver(periods - 1)
@@ -428,7 +441,7 @@ def test_a_lasting_backlog_does_not_melt_away(make_rig, periods, stall, reads):
         rig.deliver(periods)
         if k in (0, reads - 1):
             lags.append(rig.clock.now_ns() - frame.end_ns)
-    assert lags[0] >= 200 * MS
+    assert lags[0] >= stall * PERIOD_NS
     assert lags[1] >= lags[0] - MS, f"the lag fell from {lags[0] / MS} to {lags[1] / MS} ms"
 
 

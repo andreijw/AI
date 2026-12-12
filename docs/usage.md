@@ -796,8 +796,11 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
   before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures the robot's microphone.
 - **Capture times.** A frame's `timestamp_ns` and `end_ns` are on `clock`: the stream's start, estimated from when the
   audio arrives, plus the sample index. The estimate is the earliest arrival seen, and it may move later only on a read
-  that is caught up (its audio came as it was captured, and it left less than one 20 ms period waiting, whatever the
-  frame's size), by at most 200 ppm of the time since the last read (a sound card's crystal drifts by tens of ppm).
+  that is caught up (the pipe had room for a period when the read began, so nothing waited behind it in ALSA's ring,
+  and the read left less than one 20 ms period waiting, whatever the frame's size), by at most 200 ppm
+  of the time since the last read (a sound card's crystal drifts by tens of ppm). No clock decides it: how long a read
+  waited says nothing on a loaded machine. A reader that spends more than about 100 ms between 20 ms reads finds the
+  pipe full and does not follow a slow card's drift.
   A reader that falls behind cannot drag it: its frames keep their capture times, the lag the listen loop measures
   grows with the real backlog and keeps showing while the backlog lasts, and the loop halts at 250 ms
   behind, before the 500 ms ring overruns. Audio lost with no message makes the frames after it look older by the loss
