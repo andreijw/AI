@@ -434,6 +434,20 @@ them:
     is their full power on a coarser PWM, not a lower speed).
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
 
+- [~] **The virtual robot loads an external robot model** (picked 2026-12-10)
+  - **Progress**: two stacked PRs. PR 1, the model contract in `rl_hardware.virtual.world`'s docstring and its checks
+    (`RobotModelError`), geometry from the kinematics and `RobotGeometry.wheel_scale`, is done (CHANGELOG.md,
+    2026-12-10). PR 2: `--check-model` (prints the geometry and sonar mounts, or the problems, exit 2), the room sized
+    to the robot's footprint (`LayoutParams(robot_radius=...)`), and `docs/external-robot-model.md`, a worked page for
+    a downstream project with the frame figure. Follow-up: `--drive-config` with a `DriveParams` TOML.
+  - **Description**: a downstream project (its own repository, installing the `rl-*` wheels) supplies its own MuJoCo
+    model of a robot, meshes exported from CAD included, and gets the emulated motor board, sonars and LEDs on it
+    without editing this repository.
+  - **Acceptance criteria**: a model with nested wheels, reversed axes, gears other than 1, one sonar and two LEDs
+    drives, senses and lights as the packaged one does; a model that breaks the contract is refused with one message
+    that names each problem.
+  - **Out of scope**: URDF; shipping an example model in the wheel; CI installing the `virtual` extra.
+
 - [ ] **Voice commands**
   - **Description**: a module that listens on a microphone and turns a spoken command ("forward", "turn left",
     "stop", "lights on") into an intent that drives the motors and LED modules through their interfaces. Speech

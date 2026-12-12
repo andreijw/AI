@@ -9,20 +9,16 @@ import io
 import itertools
 import math
 import queue
-import re
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from rl_hardware.drive import DriveParams, speed_to_duty
-from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.drive import speed_to_duty
 from rl_hardware.led import Led, Pattern
 from rl_hardware.range_finder import Status
 from rl_hardware.virtual import (
     LED_DIM,
     MotorModel,
-    VirtualRobot,
     build_world,
     cli,
     robot_geometry,
@@ -31,48 +27,22 @@ from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
 from tests.helpers import needs_mujoco
-
-ROBOT_XML = Path(__file__).parents[1] / "packages/rl-hardware/src/rl_hardware/virtual/robot.xml"
-PERIOD_NS = 20_000_000
-MS = 1_000_000
-ROOM = Arena(3.0, 3.0)
-START = (1.0, 1.5, 0.0)
-
-
-def mujoco():
-    import mujoco as module
-
-    return module
-
-
-def params(**overrides):
-    values = {
-        "max_wheel_speed": 0.5,
-        "max_accel": 2.0,
-        "watchdog_ns": 500 * MS,
-        "period_ns": PERIOD_NS,
-        "odometry": WheelOdometry(wheel_base=0.2),
-    }
-    values.update(overrides)
-    return DriveParams(**values)
-
-
-def robot(arena=ROOM, start=START, **kwargs):
-    kwargs.setdefault("params", params())
-    return VirtualRobot(arena, np.array(start), **kwargs)
-
-
-def drive_for(bot, v, omega, duration_ns, refresh_ns=100 * MS):
-    """Command ``(v, omega)`` and keep the watchdog fed for ``duration_ns``."""
-    end = bot.clock.now_ns() + duration_ns
-    while bot.clock.now_ns() < end:
-        bot.drive.command(v, omega)
-        bot.advance(min(refresh_ns, end - bot.clock.now_ns()))
-
-
-def wrapped(angle):
-    return (angle + math.pi) % (2 * math.pi) - math.pi
-
+from tests.virtual_helpers import (
+    MODELS,
+    MS,
+    PERIOD_NS,
+    ROBOT_XML,
+    ROOM,
+    START,
+    drive_for,
+    led_colour,
+    model_robot,
+    mujoco,
+    params,
+    robot,
+    sonar,
+    wrapped,
+)
 
 # --- The motor plant (no MuJoCo) -------------------------------------------------------------------
 
@@ -205,17 +175,6 @@ def test_a_robot_model_whose_base_is_not_free_is_refused(tmp_path):
 
 
 @needs_mujoco
-def test_a_wheel_that_is_not_on_the_base_is_refused(tmp_path):
-    original = ROBOT_XML.read_text(encoding="utf-8")
-    wheel = re.search(r'\s*<body name="left_wheel".*?</body>', original, flags=re.DOTALL).group(0)
-    text = original.replace(wheel, "").replace("  </worldbody>", wheel + "\n  </worldbody>")
-    path = tmp_path / "robot.xml"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(ValueError, match='children of the body "base"'):
-        robot_geometry(build_world(ROOM, robot_xml=path))
-
-
-@needs_mujoco
 def test_a_timestep_that_is_not_whole_nanoseconds_is_refused(tmp_path):
     text = ROBOT_XML.read_text(encoding="utf-8").replace(
         'timestep="0.002"', 'timestep="0.0020000005"'
@@ -293,13 +252,16 @@ def test_a_closed_robot_refuses_to_advance():
 
 
 @needs_mujoco
-def test_forward_goes_forward_and_straight_stays_straight():
-    with robot() as bot:
-        drive_for(bot, 0.3, 0.0, 1000 * MS)
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_forward_goes_forward_straight_at_the_commanded_speed(model):
+    with model_robot(model) as bot:
+        drive_for(bot, 0.3, 0.0, 400 * MS)  # past the ramp
+        before = bot.true_pose()
+        drive_for(bot, 0.3, 0.0, 500 * MS)
         x, y, theta = bot.true_pose()
-    assert x - START[0] > 0.2
-    assert abs(y - START[1]) < 1e-3
-    assert abs(theta) < 1e-3
+    assert x - before[0] == pytest.approx(0.15, rel=0.03), "0.3 m/s for 0.5 s"
+    assert abs(y - START[1]) < 1e-3, "both wheels at one speed"
+    assert abs(theta) < 1e-3, "both wheels at one speed"
 
 
 @needs_mujoco
@@ -310,8 +272,9 @@ def test_backward_goes_backward():
 
 
 @needs_mujoco
-def test_a_left_turn_is_counter_clockwise_on_the_spot():
-    with robot() as bot:
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_a_left_turn_is_counter_clockwise_on_the_spot(model):
+    with model_robot(model) as bot:
         drive_for(bot, 0.0, 1.0, 1000 * MS)
         x, y, theta = bot.true_pose()
     assert 0.8 < theta < 1.0
@@ -365,8 +328,9 @@ def test_a_turn_follows_the_drives_heading_within_the_scrub_of_its_wheels():
 
 
 @needs_mujoco
-def test_wheels_roll_without_slipping_at_a_steady_speed():
-    with robot() as bot:
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_wheels_roll_forward_positive_without_slipping_at_a_steady_speed(model):
+    with model_robot(model) as bot:
         drive_for(
             bot, 0.3, 0.0, 300 * MS
         )  # past the ramp, where a wheel may slip as it accelerates
@@ -414,17 +378,13 @@ def test_a_slower_motor_than_the_drive_believes_drives_slower():
 # --- Sonars -------------------------------------------------------------------------------------------
 
 
-def sonar(bot, name, **settings):
-    trigger, echo = bot.sonar_pins[name]
-    return HcSr04(bot.chip, bot.clock, HcSr04Settings(trigger, echo, **settings))
-
-
 @needs_mujoco
-def test_a_sonar_reads_the_distance_to_the_wall_it_faces():
-    with robot() as bot:
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_a_sonar_reads_the_distance_to_the_wall_it_faces(model):
+    with model_robot(model) as bot:
         reading = sonar(bot, "front").measure()
     assert reading.status is Status.OK
-    assert reading.range_m == pytest.approx(3.0 - (START[0] + 0.1), abs=0.02)
+    assert reading.range_m == pytest.approx(3.0 - (START[0] + model.front_sonar_x), abs=0.02)
 
 
 @needs_mujoco
@@ -472,11 +432,6 @@ def test_the_watchdog_stops_the_wheels_during_a_long_measurement():
 
 
 # --- LEDs -----------------------------------------------------------------------------------------------
-
-
-def led_colour(bot, name):
-    mj = mujoco()
-    return bot.model.geom_rgba[mj.mj_name2id(bot.model, mj.mjtObj.mjOBJ_GEOM, f"led_{name}")].copy()
 
 
 LIT = np.array([0.1, 1.0, 0.2, 1.0])

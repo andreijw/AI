@@ -4,13 +4,8 @@
   on hinge joints with velocity actuators, and two frictionless casters (priority 1, so their
   condim 1 wins over the floor's).
 
-  rl_hardware.virtual.build_world needs these names in any robot model it is given:
-    body "base" with a free joint; hinge joints "left_wheel" and "right_wheel", each the joint of a
-    body of the same name holding a cylinder geom of the same name (the wheel radius is read from it);
-    velocity actuators "left_motor" and "right_motor" on those joints, positive turning drives the
-    robot forward.
-  Optional: sites named "sonar_<name>" (an HC-SR04 each, pointing along the site's x axis) and geoms
-  named "led_<name>" (an LED each, its colour as authored when lit).
+  The names a robot model must have, and the rules it must follow: the docstring of
+  rl_hardware.virtual.world.
 -->
 <mujoco model="two-wheeled base">
   <compiler angle="degree"/>

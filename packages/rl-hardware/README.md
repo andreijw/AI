@@ -49,7 +49,7 @@ and HC-SR04 sonars are emulated behind the same interfaces, all on one virtual c
 (`--headless --seconds S` runs without a window); `--record OUT.mp4 --seconds S` renders the run offscreen to a new
 MP4, with no display needed (`rl_hardware.virtual.recording`); `--keys FILE` presses keys from a key script at set
 virtual times (`rl_hardware.virtual.key_script`), and `--demo` plays the packaged `demo.keys`; `--robot-xml` loads your
-own MJCF robot, with the element names listed in the packaged `robot.xml` (the repository's `docs/usage.md`). MuJoCo
+own MJCF robot, following the robot model contract in the docstring of `rl_hardware.virtual.world`. MuJoCo
 is imported only when a world is built or a frame rendered, so the package imports without it.
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with

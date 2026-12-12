@@ -90,10 +90,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   types, moved out of `gpio_cli`.
 - `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
   functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
-  with the same named elements) inside a navigation `Arena`, in the arena's frame; `VirtualRobot` emulates its motor
-  board (`FakeMotorBoard` through a `MotorModel` plant), HC-SR04 sonars (`HcSr04Device` with `EchoScene`) and LEDs on
-  one `VirtualClock` that steps the physics and ticks the `DifferentialDrive`, so the drivers run on it unchanged.
+  that follows the model contract in `rl_hardware.virtual.world`'s docstring) inside a navigation `Arena`, in the
+  arena's frame; `VirtualRobot` emulates its motor board (`FakeMotorBoard` through a `MotorModel` plant), HC-SR04
+  sonars (`HcSr04Device` with `EchoScene`) and LEDs on one `VirtualClock` that steps the physics and ticks the
+  `DifferentialDrive`, so the drivers run on it unchanged.
   `python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, or `--headless --seconds N`.
+- `rl_hardware.virtual` loads a user's robot model, meshes and CAD exports included: the contract (base, wheels,
+  motors, `sonar_*` sites, `led_*` geoms, reserved arena names) is written once, in `rl_hardware.virtual.world`'s
+  docstring. `RobotModelError` (a `ValueError`) lists every problem a model has, per stage (names, then the compiled
+  model), each naming the element. Wheel geometry comes from the kinematics in the base's frame (wheels may sit under
+  fixed bodies); `RobotGeometry.wheel_scale` is `gear * sign(axis . y_base)`, so a reversed axis or a gear other than
+  1 drives forward at the commanded speed, and `wheel_angles()` is forward-positive. An LED coloured only by a
+  material shows that colour. `VirtualRobot(params=None)` takes the model's own wheel base. NumPy-only checks
+  (`wheel_scale`, `axle_problems`, `radius_problem`, `distance_to_axis`, `led_colours`, `planar_pose`) run without
+  MuJoCo.
 - `python -m rl_hardware.virtual --record OUT.mp4 --seconds N [--fps 30] [--size 1280x720]`: renders the virtual
   robot offscreen (no display; on Linux `MUJOCO_GL=egl` unless `MUJOCO_GL` is set) to a new H.264 MP4, refusing an
   existing file; frame k is at k/fps virtual seconds. Each frame has a camera following the robot, MuJoCo's text

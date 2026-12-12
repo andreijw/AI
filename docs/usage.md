@@ -418,13 +418,11 @@ with VirtualRobot(layout.arena, layout.start, seed=1) as robot:
 ```
 
 `--robot-xml PATH` (or `VirtualRobot(..., robot_xml=PATH)`) loads your own MJCF robot instead of the packaged base
-(`packages/rl-hardware/src/rl_hardware/virtual/robot.xml`). It must have a body `base` with a free joint; hinge joints
-`left_wheel` and `right_wheel`, each the joint of a body of the same name holding a cylinder geom of the same name
-(the wheel radius is read from it); and velocity actuators `left_motor` and `right_motor` on them, positive driving the
-robot forward. Sites named `sonar_<name>` (a sonar each, along the site's x axis) and geoms named `led_<name>` (an LED
-each, its authored colour when lit and a fifth of it when dark) are optional. `build_world` refuses a model missing a
-required name, naming it, and a timestep that is not a whole number of nanoseconds. The header of the packaged
-`robot.xml` lists the same names.
+(`packages/rl-hardware/src/rl_hardware/virtual/robot.xml`): an exported model with meshes beside it, nested bodies, any
+gear and any number of sonars and LEDs. The names it must have and the rules it must follow are the robot model
+contract, in the docstring of `rl_hardware.virtual.world` (`python -c "import rl_hardware.virtual.world as w;
+help(w)"`). `build_world` refuses a model that breaks it with one `RobotModelError` naming every problem, and a file
+that does not load naming the file. Without `params`, `VirtualRobot` takes the model's wheel base for the drive.
 
 #### Recording the virtual robot
 

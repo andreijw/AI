@@ -42,6 +42,19 @@ Acrobot-v1) and
     `episode_rngs` once (they were written in the exploration and planning comparisons, and the bridge would have been
     a third copy).
 
+- **The virtual robot loads an external robot model, PR 1: the model contract and its checks**
+  (`feature/virtual-robot-model-file`). A downstream project passes its own MuJoCo model (`robot_xml=`,
+  `--robot-xml`), meshes from a CAD export included, and gets the emulated motors, sonars and LEDs on it. The
+  contract is written once, in `rl_hardware.virtual.world`'s docstring; `RobotModelError` lists every problem per
+  stage. Refused: mesh or non-cylinder/sphere wheels, a wheel body without exactly one hinge, a wheel motor that is
+  not a velocity actuator on its joint or has gear 0, wheels not welded to the base, swapped or unequal wheels, wheels
+  off one axle or a geom off its hinge axis, and arena names. Wheel direction and speed follow the model's axis and
+  gear (`RobotGeometry.wheel_scale`), and `params=None` takes the model's wheel base. A second test model (an OBJ
+  shell, nested wheels, both axes reversed, gears -2 and 1, one sonar, two LEDs) runs the driving, sonar and LED
+  tests beside the packaged one. CI does not install the `virtual` extra (the maintainer's decision, 2026-12-10): its
+  NumPy-only checks run there, the MuJoCo tests run locally. PR 2 adds `--check-model`, a room sized to the robot and
+  a worked page for downstream projects.
+
 ## 2026-12-09
 
 ### Added
