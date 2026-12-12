@@ -221,6 +221,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.voice.fake_speech",
         "rl_hardware.voice.intents",
         "rl_hardware.voice.dispatcher",
+        "rl_hardware.voice.vosk_recognizer",
+        "rl_hardware.voice.cli",
         "rl_navigation.video",
         "rl_navigation.stats",
         "rl_navigation.estimation",
@@ -339,6 +341,78 @@ def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", f"Importing {module} loaded {result.stdout.strip()}"
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "rl_hardware.voice",
+        "rl_hardware.voice.vosk_recognizer",
+        "rl_hardware.voice.cli",
+        "rl_hardware.voice.__main__",
+    ],
+)
+def test_the_voice_modules_load_no_vosk_until_a_recogniser_is_opened(module):
+    """vosk is the voice extra (and slow to import: it loads libvosk, requests and tqdm): the voice
+    package and its tool import without it. A fresh process, with vosk made unimportable so that an
+    import of it fails loudly even where it is installed."""
+    code = (
+        "import sys; sys.modules['vosk'] = None; "
+        f"import {module}; "
+        "print(sorted(m for m, mod in sys.modules.items() if mod is not None "
+        "and m.split('.')[0] in ('vosk', 'requests', 'tqdm', 'gymnasium', 'rl_core')))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"Importing {module} loaded {result.stdout.strip()}"
+
+
+# A dry run of the voice tool with a scripted recogniser and a silent microphone, in a fresh process:
+# the real MOTORplate (rl_hardware.motorplate) and the SPI device (rl_hardware.linux_spi) must never
+# be loaded, so the dry run cannot reach a motor even by mistake.
+VOICE_DRY_RUN = """
+import sys
+from pathlib import Path
+sys.modules['vosk'] = None
+from rl_hardware.fake_gpio import VirtualClock
+from rl_hardware.voice import cli
+from rl_hardware.voice.fake_speech import ScriptedRecognizer
+from rl_hardware.voice.speech import Transcript
+from tests.voice_doubles import ClockMicrophone
+
+config = Path(sys.argv[1])
+script = [Transcript("robot forward", 0.9, True, 200_000_000), Transcript("stop", None, False, 600_000_000)]
+code = cli.main(
+    ["listen", "--drive-config", str(config), "--model", "unused", "--seconds", "1"],
+    open_recognizer=lambda model_dir, settings: ScriptedRecognizer(script),
+    open_microphone=lambda args, clock: ClockMicrophone(clock),
+    clock=VirtualClock(),
+)
+assert code == 0, code
+loaded = sorted(m for m in ("rl_hardware.motorplate", "rl_hardware.linux_spi", "vosk") if sys.modules.get(m))
+print(loaded)
+"""
+
+
+def test_a_voice_dry_run_loads_neither_the_motorplate_nor_spi(tmp_path):
+    config = tmp_path / "robot.toml"
+    config.write_text(
+        "[drive]\nmax_wheel_speed = 0.4\nmax_accel = 1.0\nwatchdog_ms = 200\nperiod_ms = 20\n"
+        "[odometry]\nwheel_base = 0.2\n[motorplate]\nleft_channel = 0\nright_channel = 1\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", VOICE_DRY_RUN, str(config)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.strip().splitlines()
+    assert "halt" in result.stdout and "move" in result.stdout, "the dry run ran"
+    assert lines[-1] == "[]", f"A voice dry run loaded {lines[-1]}"
 
 
 def test_navigation_estimation_imports_only_the_simulator():

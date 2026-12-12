@@ -228,3 +228,7 @@ videos/
 
 # brooks-lint review history (written by the Claude Code plugin)
 .brooks-lint-history.json
+
+# Vosk speech models are a manual download (docs/usage.md, Speech recognition with Vosk), never committed
+vosk-model-*/
+vosk-model-*.zip

@@ -3,6 +3,8 @@
 import pytest
 
 from rl_hardware.voice.intents import (
+    COMMAND_WORDS,
+    DEFAULT_WAKE_WORD,
     STOP_WORDS,
     VOCABULARY,
     Direction,
@@ -10,6 +12,7 @@ from rl_hardware.voice.intents import (
     Move,
     Resume,
     Stop,
+    grammar_words,
     is_stop,
     normalise,
     parse_intent,
@@ -118,3 +121,41 @@ def test_the_vocabulary_holds_every_word_the_grammar_can_use():
     words = {word for text, _ in PHRASES for word in text.split()}
     assert words | STOP_WORDS <= VOCABULARY, f"missing: {sorted(words | STOP_WORDS - VOCABULARY)}"
     assert "go" in VOCABULARY and "dance" not in VOCABULARY
+
+
+def test_the_command_words_are_the_phrases_words_without_wake_or_stop_words():
+    assert {word for text, _ in PHRASES for word in text.split()[1:]} == COMMAND_WORDS
+    assert COMMAND_WORDS.isdisjoint(STOP_WORDS) and DEFAULT_WAKE_WORD not in COMMAND_WORDS
+
+
+# --- Configurable stop words ----------------------------------------------------------------------
+
+
+def test_other_stop_words_replace_the_default_ones():
+    words = frozenset({"whoa", "enough"})
+    assert is_stop("whoa there", words) and is_stop("ENOUGH!", words)
+    assert not is_stop("stop", words), "the default stop words no longer stop"
+    assert parse_intent("robot forward whoa", stop_words=words) == Stop()
+    assert parse_intent("stop", stop_words=words) is None
+    assert parse_intent("robot forward", stop_words=words) == Move(Direction.FORWARD)
+
+
+# --- The grammar a recogniser is limited to ------------------------------------------------------
+
+
+def test_the_vocabulary_is_the_grammar_of_the_default_wake_and_stop_words():
+    assert grammar_words(DEFAULT_WAKE_WORD) == VOCABULARY
+    assert grammar_words() == VOCABULARY
+
+
+def test_the_grammar_follows_the_wake_word():
+    words = grammar_words("Hey, Rover")
+    assert {"hey", "rover"} <= words, "the wake word's words, normalised as the parser does"
+    assert "robot" not in words, "the default wake word is no longer heard"
+    assert words >= COMMAND_WORDS | STOP_WORDS
+
+
+def test_the_grammar_follows_the_stop_words():
+    words = grammar_words("robot", frozenset({"whoa"}))
+    assert "whoa" in words
+    assert STOP_WORDS.isdisjoint(words), "a stop word that no longer stops is not listened for"

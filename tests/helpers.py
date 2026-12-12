@@ -462,6 +462,51 @@ needs_audio_device = pytest.mark.skipif(
     reason=NEEDS_AUDIO_DEVICE_REASON,
 )
 
+# Speech recognition: Vosk is rl-hardware's voice extra (./setup.sh installs it on Linux; CI does not), and
+# its model (40 MB) is a manual download named by RL_VOSK_MODEL, the directory holding am/ conf/ graph/.
+# The recorded clips (TESTING.md VOICE-2) are named by RL_VOICE_CLIPS and kept outside the repository. CI
+# sets neither (test_vosk_recognizer.test_ci_has_no_vosk_model).
+VOSK_MODEL_ENV = "RL_VOSK_MODEL"
+VOICE_CLIPS_ENV = "RL_VOICE_CLIPS"
+
+
+def vosk_missing() -> bool:
+    """Whether ``import vosk`` would fail (also where a test hid it with ``sys.modules['vosk'] = None``)."""
+    return importlib.util.find_spec("vosk") is None
+
+
+def vosk_model_dir() -> str | None:
+    """The speech model's directory, from RL_VOSK_MODEL, when vosk is installed and the directory holds
+    a model (``conf/model.conf``); otherwise None."""
+    path = os.environ.get(VOSK_MODEL_ENV)
+    if vosk_missing() or not path or not os.path.isfile(os.path.join(path, "conf", "model.conf")):
+        return None
+    return path
+
+
+def voice_clips_dir() -> str | None:
+    """The recorded clips' directory, from RL_VOICE_CLIPS, when it holds a WAV file; otherwise None."""
+    path = os.environ.get(VOICE_CLIPS_ENV)
+    if not path or not os.path.isdir(path):
+        return None
+    return path if any(name.endswith(".wav") for name in os.listdir(path)) else None
+
+
+NEEDS_VOSK_REASON = (
+    'the voice extra is not installed (pip install -e "./packages/rl-hardware[voice]")'
+)
+NEEDS_VOSK_MODEL_REASON = (
+    f"the speech model is used only when vosk is installed and {VOSK_MODEL_ENV} names its directory "
+    "(docs/usage.md, Speech recognition with Vosk)"
+)
+NEEDS_VOICE_CLIPS_REASON = (
+    f"the recorded clips are used only when {VOICE_CLIPS_ENV} names a directory of WAV files "
+    "(TESTING.md VOICE-2)"
+)
+needs_vosk = pytest.mark.skipif(vosk_missing(), reason=NEEDS_VOSK_REASON)
+needs_vosk_model = pytest.mark.skipif(vosk_model_dir() is None, reason=NEEDS_VOSK_MODEL_REASON)
+needs_voice_clips = pytest.mark.skipif(voice_clips_dir() is None, reason=NEEDS_VOICE_CLIPS_REASON)
+
 
 def uses_onnx(item: pytest.Item) -> bool:
     """Whether a collected test is marked ``needs_onnx``."""

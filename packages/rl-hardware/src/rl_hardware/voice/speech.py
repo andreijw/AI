@@ -22,12 +22,15 @@ class Transcript(NamedTuple):
         confidence: The recogniser's score in [0, 1], or None for a model that gives none.
         final: True for an utterance's result, False for a partial hypothesis while it goes on.
         timestamp_ns: When it was recognised, on the microphone's clock.
+        speech_end_ns: When the last word heard ended, on the microphone's clock; None when the
+            recogniser does not say.
     """
 
     text: str
     confidence: float | None
     final: bool
     timestamp_ns: int
+    speech_end_ns: int | None = None
 
 
 @runtime_checkable

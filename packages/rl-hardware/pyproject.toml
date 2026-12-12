@@ -42,6 +42,14 @@ virtual = [
     "imageio-ffmpeg>=0.4.0",
     "mujoco>=4.1",
 ]
+# rl_hardware.voice.vosk_recognizer: offline speech recognition with Vosk (Kaldi), imported only when a
+# recogniser is opened. 0.3.45 is the version probed on the Jetson Orin Nano (aarch64 wheel), the oldest
+# tested and the last on PyPI (2022-12); it pulls in cffi, requests, srt, tqdm and websockets. Linux only:
+# 0.3.45 has no macOS wheel, and the microphone's backend (arecord) is Linux's. The speech model is a
+# separate download (docs/usage.md, Speech recognition with Vosk).
+voice = [
+    "vosk>=0.3.45; sys_platform == \"linux\"",
+]
 
 [project.urls]
 Homepage = "https://github.com/andreijw/AI"
