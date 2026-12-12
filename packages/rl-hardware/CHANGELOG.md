@@ -129,6 +129,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   a drive and a light, with a stop believed at any confidence, leased moves and a loop that halts when it falls
   behind. Standard library only.
 - `DifferentialDrive.halt()` returns whether the call set the halt latch.
+- `rl_hardware.audio.virtual_microphone` (`VirtualMicrophone`, `NoiseSource`, `MotorNoise`) and `rl_hardware.audio.pcm`
+  (`samples`, `to_float`, `to_pcm`, `tone`, `white_noise`, `mix`), NumPy: a microphone on any clock that plays clips on
+  a timeline with noise, exact sample times and counted drops; motor noise that follows the wheels (placeholder gains).
+  `VirtualRobot.wheel_rim_speeds()` and `VirtualRobot.spawn_rng()`; `rl_hardware.values.check_non_negative`.
 - `rl_hardware.values` (`is_number`, `is_whole`, `check_positive`, `check_positive_int`): the number checks the
   drive, LED, motor plate and drive config shared (no behaviour change).
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on

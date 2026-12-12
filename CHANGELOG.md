@@ -28,6 +28,18 @@ Acrobot-v1) and
   `VR-3` (run from the editable install; not yet from built wheels). The roadmap item is complete; `--drive-config`
   is a new proposed item.
 
+- **Voice commands, PR 1b: a virtual microphone on the virtual robot, with motor noise**
+  (`feature/virtual-microphone-1b`). `rl_hardware.audio.virtual_microphone.VirtualMicrophone` implements `Microphone` on
+  any clock: clips are placed on a timeline (overlaps add), a read sleeps the clock until its last sample is captured
+  (on the virtual robot that steps the physics), sample times are exact integers, and a reader more than `buffer_ns`
+  behind loses the oldest audio and is told how many samples (`dropped`). `MotorNoise` adds a hum per wheel that follows
+  its speed (harmonics below Nyquist only) and a hiss that grows with speed, silent at rest; its gains are placeholders
+  until real motors are recorded. `rl_hardware.audio.pcm` (NumPy): `to_pcm` rounds and saturates like an ADC, counts
+  what fell outside full scale and refuses NaN; `tone`, `white_noise` and `mix`. `VirtualRobot.wheel_rim_speeds()` and
+  `spawn_rng()` (the sonars' random streams are unchanged, tested on their generator state). On the virtual robot a
+  scripted "robot forward" drives it and a partial "stop" at confidence 0.3 halts it within 20 ms; a recogniser slower
+  than real time halts the loop for lag (`TESTING.md` `VOICE-1`). PR 2 adds a real recogniser and a microphone backend.
+
 - **Voice commands, PR 1a: the microphone interface, the intent grammar and a stop that does not depend on the
   model** (`feature/microphone-interface`). `rl_hardware.audio.microphone` defines the `Microphone` protocol: blocking
   reads of 16-bit PCM `AudioFrame`s, each with its capture time on a clock. `rl_hardware.voice` turns a recogniser's

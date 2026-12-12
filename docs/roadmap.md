@@ -444,9 +444,9 @@ them:
 
 - [~] **Voice commands** (picked 2026-12-10)
   - **Progress**: PR 1a, the microphone interface, the intent grammar and the dispatcher with its model-independent
-    stop, is done (CHANGELOG.md, 2026-12-11). PR 1b: a NumPy virtual microphone on the virtual robot that plays
-    clips with motor noise from the wheels mixed in, a demo and a `TESTING.md` row. PR 2: a real recogniser (Vosk or
-    `whisper.cpp`, the maintainer's choice) and a microphone backend.
+    stop, and PR 1b, a virtual microphone on the virtual robot with placeholder motor noise (`VOICE-1`), are done
+    (CHANGELOG.md, 2026-12-11). Next, PR 2: a real recogniser (Vosk or `whisper.cpp`, the maintainer's choice), an
+    `arecord` microphone backend, WAV loading and resampling, and motor noise measured on the robot.
   - **Description**: a module that listens on a microphone and turns a spoken command ("forward", "turn left",
     "stop", "lights on") into an intent that drives the motors and LED modules through their interfaces. Speech
     recognition runs offline on the Jetson, behind a wake word; the candidates are Vosk (small, on the CPU) and a

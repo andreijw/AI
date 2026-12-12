@@ -211,6 +211,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.values",
         "rl_hardware.audio",
         "rl_hardware.audio.microphone",
+        "rl_hardware.audio.pcm",
+        "rl_hardware.audio.virtual_microphone",
         "rl_hardware.voice",
         "rl_hardware.voice.speech",
         "rl_hardware.voice.fake_speech",

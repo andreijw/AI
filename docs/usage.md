@@ -497,12 +497,12 @@ defaults to 0.
 
 ### Voice commands
 
-`rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. Speech
-recognition itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in), and
-neither is a microphone backend: `rl_hardware.audio.microphone` is the interface one implements, blocking reads of
-16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's control period) with their capture
-times on a clock. Each step of the listen loop (`listen(mic, recognizer, dispatcher)`) reads a frame, gives it to the
-recogniser, and hands each transcript to a `VoiceDispatcher`.
+`rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. Speech recognition
+itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in), and neither is a real
+microphone's backend, only a virtual one (below): `rl_hardware.audio.microphone` is the interface one implements,
+blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's control period)
+with their capture times on a clock. Each step of the listen loop (`listen(mic, recognizer, dispatcher)`) reads a frame,
+gives it to the recogniser, and hands each transcript to a `VoiceDispatcher`.
 
 The grammar (`rl_hardware.voice.intents.parse_intent`) is a closed table of phrases after a wake word, `robot` by
 default (`VoiceSettings(wake_word=...)`). The wake word is required: it must name at least one word and hold no
@@ -516,6 +516,49 @@ is no command:
 | `robot lights on` / `robot lights off` (`light on`, `turn on the lights`, `turn the lights on`, ...) | Switch the light |
 | `robot resume` | End a halt that voice set; the robot stays still until the next move |
 | `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt at once (`DifferentialDrive.halt()`) |
+
+How each transcript becomes a command (the defaults of `VoiceSettings`):
+
+```mermaid
+flowchart TD
+    MIC["Microphone frames: 16-bit PCM, 20 ms each"] --> REC["Speech recogniser (SpeechRecognizer)"]
+    REC --> T["Transcript: text, final or partial, confidence"]
+
+    T --> S{"'stop', 'halt' or 'freeze' anywhere?"}
+    S -- yes --> HALT["Halt at once: any confidence, partial too, no wake word"]
+    HALT --> H2{"Drive already halted?"}
+    H2 -- no --> HALTED["drive.halt() sets the latch: logged as a halt"]
+    H2 -- yes --> IGN0["Ignored: already halted"]
+
+    S -- no --> F{"Final transcript?"}
+    F -- no --> IGN1["Ignored: partial"]
+    F -- yes --> C{"Confidence at least 0.6?"}
+    C -- no --> IGN2["Ignored: not confident enough"]
+    C -- yes --> W{"Starts with the wake word 'robot'?"}
+    W -- no --> IGN3["Ignored: no command"]
+    W -- yes --> P{"The rest is exactly one phrase?"}
+    P -- no --> IGN3
+
+    P -- "forward, go forward, ahead" --> FWD["Forward: v = 0.2 m/s, lease 3 s"]
+    P -- "back, backward, go back, reverse" --> BACK["Back: v = -0.2 m/s, lease 3 s"]
+    P -- "turn left, left" --> LEFT["Turn left on the spot: omega = pi/4 rad/s, lease 2 s"]
+    P -- "turn right, right" --> RIGHT["Turn right on the spot: omega = -pi/4 rad/s, lease 2 s"]
+    P -- "lights on, light on, turn on the lights, turn the lights on" --> LON["Light on"]
+    P -- "lights off, light off, turn off the lights, turn the lights off" --> LOFF["Light off"]
+    P -- "resume" --> RES["End the halt, only if voice set it"]
+
+    FWD & BACK & LEFT & RIGHT --> HQ{"Drive halted?"}
+    HQ -- yes --> IGN4["Ignored: say 'robot resume' first"]
+    HQ -- no --> DRIVE["drive.command(v, omega), re-sent each step while the lease lasts"]
+    DRIVE --> EXP["Lease over: one stop command"]
+
+    subgraph LOOP["The listen loop halts the drive on"]
+        G1["a frame more than 250 ms old"]
+        G2["lost audio (an overrun)"]
+        G3["a microphone or recogniser error"]
+        G4["a frame timed on another clock"]
+    end
+```
 
 The rules keep the stop independent of the speech model:
 
@@ -589,6 +632,72 @@ resume - resumed
 `ScriptedRecognizer` (`rl_hardware.voice.fake_speech`) returns a list of transcripts as the frames reach their times
 and records the frames it was given; with `delay_ns` it stands in for a slow model. `intents.VOCABULARY` lists every
 word the grammar uses, for a recogniser that can be limited to a word list.
+
+#### Speaking to the virtual robot
+
+`rl_hardware.audio.virtual_microphone.VirtualMicrophone` is a `Microphone` on a clock, the virtual robot's included.
+Its stream starts when it is made and is silence until something plays: `play(clip, at_ns=None)` places float samples
+(full scale [-1, 1), at the microphone's sample rate) on the stream's timeline, now by default, and clips that overlap
+add up. A read of 320 samples covers the next 20 ms of the stream and sleeps the clock until its last sample is heard,
+so on the virtual robot each read steps the physics 10 times and ticks the drive once, as a sonar's measurement does:
+read it from your own loop, never from an action scheduled on the clock. A reader that falls behind gets the buffered
+audio at once; more than `buffer_ns` behind (1 s by default) the oldest audio is lost and the next frame's `dropped`
+counts it, which the listen loop treats as a halt. A mix louder than full scale saturates, as an ADC does, and
+`clipped` counts the samples. `rl_hardware.audio.pcm` has the conversions (`samples`, `to_float`, `to_pcm`) and test
+signals (`tone`, `white_noise`, `mix`); reading WAV files comes with the speech model.
+
+`MotorNoise(speeds, rng)` is the noise of the robot's own motors, added to every frame: a hum at 400 Hz per m/s of each
+wheel's speed, four harmonics (the fundamental included) falling as 1/h, and a hiss that grows with the wheels' mean
+speed. It reads the speeds once per frame, `VirtualRobot.wheel_rim_speeds()` on the virtual robot (the wheels' rim
+speeds from the physics), and is silent at rest. A frame read late from the buffer gets the speeds at the time it is
+read, not at the time it was captured. **Its gains are placeholders**, chosen to be heard over silence, not measured:
+they will be replaced by a recording of the real motors. Its random stream comes from `VirtualRobot.spawn_rng()`, a new
+stream from the robot's seed each call; the sonars' streams are spawned first, so they are the same as without it.
+
+The recogniser is still scripted, so the audio is measured, not understood: here the robot hears "robot lights on",
+then "robot forward", and halts on an unsure, partial "stop", with its motors' noise in every frame
+(`tests/test_virtual_robot_voice.py` runs the same and checks it):
+
+```python
+import numpy as np
+
+from rl_hardware.audio.virtual_microphone import MotorNoise, VirtualMicrophone
+from rl_hardware.led import Led
+from rl_hardware.virtual import VirtualRobot
+from rl_hardware.voice.dispatcher import VoiceDispatcher, listen
+from rl_hardware.voice.fake_speech import ScriptedRecognizer
+from rl_hardware.voice.speech import Transcript
+from rl_navigation.sim.geometry import Arena
+
+MS = 1_000_000
+script = [
+    Transcript("robot lights on", 0.9, True, 500 * MS),
+    Transcript("robot forward", 0.9, True, 1000 * MS),
+    Transcript("stop", 0.3, False, 2500 * MS),  # a partial, unsure stop
+]
+with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), seed=3) as robot:
+    led = Led.on_chip(robot.chip, robot.led_pins["status"], robot.clock)
+    noise = MotorNoise(robot.wheel_rim_speeds, robot.spawn_rng())  # placeholder gains
+    mic = VirtualMicrophone(robot.clock, noise=noise)
+    recognizer = ScriptedRecognizer(script)
+    voice = VoiceDispatcher(robot.drive, robot.clock, lights=led)
+    while robot.clock.now_ns() < 4000 * MS:
+        listen(mic, recognizer, voice)  # one 20 ms frame: the world steps while it is heard
+    for event in voice.events:
+        print(f"{event.time_ns / 1e9:.2f} s  {event.action.value} - {event.reason}")
+    x, y, theta = robot.true_pose()
+    print(f"pose at 4 s: x {x:.3f} m, y {y:.3f} m; halted: {robot.drive.halted}")
+```
+
+```text
+0.50 s  lights - on
+1.00 s  move - forward for 3 s
+2.50 s  halt - stop heard
+pose at 4 s: x 1.277 m, y 1.500 m; halted: True
+```
+
+It needs the `virtual` extra (MuJoCo). There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
+`VOICE-1` is the procedure.
 
 ## Training
 

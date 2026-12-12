@@ -62,7 +62,10 @@ transcript, partial or final, at any confidence; a move needs the wake word, a f
 threshold, and lasts a few seconds at most; the listen loop (`dispatcher.listen`) feeds the drive's watchdog only while
 recognition keeps up. The recogniser is a seam (`speech.SpeechRecognizer`, with `fake_speech.ScriptedRecognizer` for
 tests), and `rl_hardware.audio.microphone` is the interface a microphone implements (16-bit PCM frames with their
-capture times); no speech model or microphone backend is included yet (the repository's `docs/usage.md`).
+capture times). `rl_hardware.audio.virtual_microphone.VirtualMicrophone` implements it on a virtual clock: it hears
+clips placed on a timeline and, with `MotorNoise`, a hum and hiss that follow the virtual robot's wheels (placeholder
+gains, not a recording), so the virtual robot can be spoken to. No speech model or real microphone backend is included
+yet (the repository's `docs/usage.md`).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

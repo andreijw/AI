@@ -4,7 +4,13 @@ import math
 
 import pytest
 
-from rl_hardware.values import check_positive, check_positive_int, is_number, is_whole
+from rl_hardware.values import (
+    check_non_negative,
+    check_positive,
+    check_positive_int,
+    is_number,
+    is_whole,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,3 +42,14 @@ def test_check_positive_int_refuses_what_is_not_a_positive_whole_number(value):
 
 def test_check_positive_int_accepts_a_positive_whole_number():
     check_positive_int("Owner", "period_ns", 1)
+
+
+@pytest.mark.parametrize("value", [-1, -1e-9, math.nan, math.inf, True, "0", None])
+def test_check_non_negative_refuses_what_is_not_a_finite_number_of_at_least_zero(value):
+    with pytest.raises(ValueError, match=r"^Owner rms must be a finite number of at least 0, got "):
+        check_non_negative("Owner", "rms", value)
+
+
+@pytest.mark.parametrize("value", [0, 0.0, 0.25, 3])
+def test_check_non_negative_accepts_zero_and_more(value):
+    check_non_negative("Owner", "rms", value)
