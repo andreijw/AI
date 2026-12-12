@@ -49,9 +49,10 @@ Each creates its environment if missing, brings its packages to the versions in 
 CI checks (`--skip-checks` to skip). Both build Box2D for LunarLander and BipedalWalker first (see
 [LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-hardware`'s `virtual` extra, MuJoCo, for
 [the virtual robot](#the-virtual-robot), and on Linux `rl-hardware[voice]` (Vosk, for
-[speech recognition](#speech-recognition-with-vosk)); CI installs neither PyTorch, Box2D, MuJoCo nor Vosk and skips
-their tests. Both profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the
-ONNX export.
+[speech recognition](#speech-recognition-with-vosk)); CI's test job installs neither PyTorch, Box2D, MuJoCo nor Vosk and
+skips their tests; a separate Virtual Robot job installs MuJoCo (with software rendering) and runs the virtual robot's
+tests. Both profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX
+export.
 
 ### LunarLander (Box2D)
 

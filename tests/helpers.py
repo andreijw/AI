@@ -394,7 +394,7 @@ needs_onnx = pytest.mark.skipif(
 )
 
 # The virtual robot needs rl-hardware's virtual extra (pip install -e "./packages/rl-hardware[virtual]"): MuJoCo.
-# ./setup.sh installs it; CI does not.
+# ./setup.sh installs it; CI's Unit Tests job does not, its Virtual Robot job does.
 needs_mujoco = pytest.mark.skipif(
     importlib.util.find_spec("mujoco") is None,
     reason='the virtual extra is not installed (pip install -e "./packages/rl-hardware[virtual]")',

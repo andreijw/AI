@@ -34,6 +34,12 @@ Acrobot-v1) and
 
 ### Added
 
+- **CI: a Virtual Robot job** (`ci/virtual-robot-job`). A separate job in `ci.yml` installs `rl-hardware[virtual]`
+  (MuJoCo) and OSMesa and runs the virtual robot's tests with software rendering (`MUJOCO_GL=osmesa`), which the Unit
+  Tests job skips. It is not a required check (maintainer's decision, 2026-12-11).
+  `test_the_virtual_robot_job_has_mujoco_and_rendering` fails in that job if MuJoCo or rendering is missing, so its
+  tests cannot silently all skip.
+
 - **Voice commands, PR 2b: speech recognition with Vosk, and the voice tool** (`feature/voice-vosk`).
   `rl_hardware.voice.vosk_recognizer.VoskRecognizer` puts Vosk (offline, on the CPU, restricted to the grammar's words
   plus `[unk]`) behind `SpeechRecognizer`; `open_vosk(model_dir, settings)` loads a model from a path only (never the
