@@ -47,26 +47,13 @@ from typing import Self
 
 from rl_hardware.gpio import Clock
 from rl_hardware.motors import MotorBoard, MotorChannel, MotorError
+from rl_hardware.values import check_positive, check_positive_int, is_number
 from rl_navigation.sim.odometry import WheelOdometry
 
 #: How long :meth:`DifferentialDrive.close` waits for the control thread, in seconds.
 STOP_JOIN_S = 2.0
 
 THREAD_NAME = "rl-hardware-drive"
-
-
-def _is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def _check_positive(name: str, value: object) -> None:
-    if not (_is_number(value) and math.isfinite(value) and value > 0):  # type: ignore[arg-type,operator]
-        raise ValueError(f"DriveParams {name} must be a positive finite number, got {value!r}.")
-
-
-def _check_positive_int(name: str, value: object) -> None:
-    if not (isinstance(value, int) and not isinstance(value, bool) and value > 0):
-        raise ValueError(f"DriveParams {name} must be a positive whole number, got {value!r}.")
 
 
 @dataclass(frozen=True)
@@ -111,14 +98,14 @@ class DriveParams:
 
     def __post_init__(self) -> None:
         for name in ("max_wheel_speed", "max_accel", "left_gain", "right_gain"):
-            _check_positive(name, getattr(self, name))
+            check_positive("DriveParams", name, getattr(self, name))
         for name in ("watchdog_ns", "period_ns"):
-            _check_positive_int(name, getattr(self, name))
+            check_positive_int("DriveParams", name, getattr(self, name))
         for name in ("dead_zone", "left_dead_zone", "right_dead_zone"):
             value = getattr(self, name)
             if value is None and name != "dead_zone":
                 continue
-            if not (_is_number(value) and 0.0 <= value < 1.0):
+            if not (is_number(value) and 0.0 <= value < 1.0):
                 raise ValueError(f"DriveParams {name} must be in [0, 1), got {value!r}.")
 
     @property
@@ -283,20 +270,26 @@ class DifferentialDrive:
             self._target = target
             self._last_command_ns = self._clock.now_ns()
 
-    def halt(self) -> None:
+    def halt(self) -> bool:
         """Write 0 to both motors now, with no ramp, and ignore commands until :meth:`resume`.
 
-        A no-op once closed, so an emergency path never raises for that.
+        A no-op once closed (beyond setting the latch), so an emergency path never raises for that.
+
+        Returns:
+            Whether this call set the latch: False when the drive was already halted. A caller that
+            may release only its own halt learns it here, under the same lock, with no race against
+            another caller's halt.
 
         Raises:
-            Exception: A motor write failed (both are attempted).
+            Exception: A motor write failed (both are attempted); the latch is set.
         """
         with self._lock:
+            set_latch = not self._halted
             self._halted = True
-            if self._closed:
-                return
-            self._target = self._speeds = (0.0, 0.0)
-            self._write_zeros()
+            if not self._closed:
+                self._target = self._speeds = (0.0, 0.0)
+                self._write_zeros()
+            return set_latch
 
     def resume(self) -> None:
         """End a :meth:`halt`. The robot stays still until the next :meth:`command`."""

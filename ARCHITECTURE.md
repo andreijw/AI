@@ -76,7 +76,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, and the MOTORplate backend"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface and voice commands"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -341,10 +341,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      direction: a dead zone, then a line up to full speed) and `WheelTruth` (a model for each sign of duty, inversion,
      and a breakaway margin above the dead zone that holds a wheel at rest, with hysteresis once it turns), used by
      the virtual robot and the simulated plate. `cli_args` holds the argparse types the tools share (`bounded`,
-     `POSITIVE`), standard library only. The dependency runs one way: `rl_hardware` imports `rl_navigation.sim`,
-     `rl_navigation.stats` and
-     (for the virtual robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation`
-     imports `rl_hardware` (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet.
+     `POSITIVE`), standard library only, and `values` the setting checks the modules share (`is_number`, `is_whole`:
+     a bool is neither; `check_positive`, `check_positive_int`), standard library only. The dependency runs one way:
+     `rl_hardware` imports `rl_navigation.sim`, `rl_navigation.stats` and (for the virtual robot's recordings)
+     `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
      delay_us=)` returns the bytes clocked in, `close()`, a context manager) and `SpiError`. `linux_spi` is the real
@@ -439,6 +440,33 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Robot -- "every 1/fps virtual s" --> Recorder
          Script -- "caption" --> Recorder
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
+     ```
+
+     `audio` and `voice` are voice commands, standard library only (`tests/test_source_conventions.py`).
+     `audio.microphone` is the interface a microphone implements: `AudioFormat` (16-bit mono PCM at a rate, with
+     `ns_at`, exact integer sample times), `AudioFrame` (the samples, the first one's capture time and the frame's end
+     on a named clock, and the samples an overrun dropped before it) and the `Microphone` protocol (`read(samples)`
+     blocks until the last sample is captured). `voice.speech` is the recogniser seam: `SpeechRecognizer.accept(frame)`
+     returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
+     returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
+     only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, or None; `is_stop` alone for the stop words); the
+     intent types may move to a behaviour layer that takes commands from several sources, when there is one.
+     `voice.dispatcher` applies intents through `motors.DriveLike` (the `Commands` protocol the virtual robot's keys
+     also use, plus `halted`) and a `LightsLike`, with the stop kept independent of the model: a stop word halts from
+     any transcript at any confidence, a move passes a gate and is leased, `listen` feeds the drive's watchdog only
+     while recognition keeps up (`max_lag_ns`), lost audio and errors halt, and voice resumes only a halt it set:
+
+     ```mermaid
+     flowchart LR
+         Mic["Microphone.read: AudioFrame"] --> Rec["SpeechRecognizer.accept"]
+         Rec -- "Transcript" --> Stop{"is_stop?"}
+         Stop -- "yes, any confidence" --> Halt["drive.halt(), lease ended"]
+         Stop -- "no: final, confident" --> Parse["parse_intent"]
+         Parse --> Disp["VoiceDispatcher: move (leased), lights, resume (own halt only)"]
+         Disp --> Drive["DriveLike"]
+         Disp --> Light["LightsLike"]
+         Loop["listen: lag within max_lag_ns?"] -- "yes: refresh the lease" --> Drive
+         Loop -- "no, or audio lost, or an error" --> Halt
      ```
 
      **Moved out of `rl-navigation` (before any release; the
@@ -569,7 +597,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model (stdlib); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone and voice: speech, fake_speech, intents, dispatcher (stdlib); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

@@ -1,4 +1,5 @@
-"""The interface a motor board implements: channels that take a signed duty.
+"""The interface a motor board implements (channels that take a signed duty), and what a command
+source needs of a drive (:class:`Commands`, :class:`DriveLike`).
 
 A :class:`MotorBoard` (the fake, or a real board's backend) hands out :class:`MotorChannel` objects,
 one per motor output, as :class:`~rl_hardware.gpio.GpioChip` hands out lines. A channel's duty is a
@@ -69,3 +70,37 @@ class MotorBoard(Protocol):
     def __enter__(self) -> Self: ...
 
     def __exit__(self, *exc_info: object) -> None: ...
+
+
+@runtime_checkable
+class Commands(Protocol):
+    """What a command source (the virtual robot's keys, the voice dispatcher) needs of a drive:
+    :class:`~rl_hardware.drive.DifferentialDrive` is one."""
+
+    def command(self, v: float, omega: float) -> None:
+        """Drive at forward speed ``v`` (m/s) and turn rate ``omega`` (rad/s); ignored while halted."""
+        ...
+
+    def halt(self) -> object:
+        """Stop the motors now and ignore commands until :meth:`resume`; any return value is
+        ignored."""
+        ...
+
+    def resume(self) -> None:
+        """End a halt; the robot stays still until the next command."""
+        ...
+
+
+@runtime_checkable
+class DriveLike(Commands, Protocol):
+    """A drive whose halt can be seen: what a source that must not release another's halt needs."""
+
+    def halt(self) -> bool:
+        """Stop the motors now and ignore commands until :meth:`resume`; returns whether this call
+        set the latch (False when the drive was already halted)."""
+        ...
+
+    @property
+    def halted(self) -> bool:
+        """Whether a halt holds until a resume."""
+        ...

@@ -12,6 +12,24 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-11
+
+### Added
+
+- **Voice commands, PR 1a: the microphone interface, the intent grammar and a stop that does not depend on the
+  model** (`feature/microphone-interface`). `rl_hardware.audio.microphone` defines the `Microphone` protocol: blocking
+  reads of 16-bit PCM `AudioFrame`s, each with its capture time on a clock. `rl_hardware.voice` turns a recogniser's
+  `Transcript`s (the `SpeechRecognizer` seam; `ScriptedRecognizer` for tests) into `Stop`, `Resume`, `Move` and
+  `Lights` intents with `parse_intent`, from a fixed grammar behind a wake word. `VoiceDispatcher` applies them to a
+  drive and a light, and `listen` runs one step of the loop. A stop word halts at once, partial or final, at any
+  confidence, with or without the wake word; a move needs a final transcript at `min_confidence`, the wake word and
+  an exact phrase. A move or turn is leased (3 s at most, `MAX_LEASE_NS`). The loop halts on lag over 250 ms, lost
+  audio, a microphone or recogniser error, or a frame on another clock. A resume releases only voice's own halt:
+  `DifferentialDrive.halt()` now returns whether the call set the latch. Standard library only; no recogniser yet.
+  `rl_hardware.values` holds the number checks that the drive, LED, motor plate and drive config repeated. PR 1b
+  adds a virtual microphone with motor noise on the virtual robot; PR 2 a real recogniser (the maintainer's choice of
+  model).
+
 ## 2026-12-10
 
 ### Added

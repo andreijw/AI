@@ -312,6 +312,19 @@ def test_halt_stops_both_wheels_at_once_without_a_ramp():
     assert drive.halted
 
 
+def test_halt_returns_whether_it_set_the_latch():
+    clock, board, drive = make_drive()
+    assert drive.halt() is True, "the first halt sets the latch"
+    assert drive.halt() is False, "a halt while halted sets nothing"
+    assert duties(board) == (0.0, 0.0), "and still writes zeros"
+    drive.resume()
+    assert drive.halt() is True, "after a resume, a halt sets the latch again"
+    drive.resume()
+    drive.close()
+    assert drive.halt() is True and drive.halted, "closed: the latch is still set, nothing written"
+    assert drive.halt() is False
+
+
 def test_a_halt_wins_over_every_command_until_resume():
     clock, board, drive = make_drive(max_wheel_speed=1.0)
     drive.halt()

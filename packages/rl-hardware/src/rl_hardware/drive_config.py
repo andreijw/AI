@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from rl_hardware.drive import DriveParams
+from rl_hardware.values import is_number, is_whole
 from rl_navigation.sim.odometry import WheelOdometry
 
 NS_PER_MS = 1_000_000
@@ -70,7 +71,7 @@ class DriveConfig(NamedTuple):
 
 
 def _number(section: str, key: str, value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if not is_number(value):
         raise ValueError(f"[{section}] {key} must be a number, got {value!r}.")
     return float(value)
 
@@ -106,7 +107,7 @@ def _plate(values: dict[str, Any]) -> tuple[int, int, int]:
     settings = {}
     for key in _INTS:
         value = values.get(key, 0)
-        if isinstance(value, bool) or not isinstance(value, int):
+        if not is_whole(value):
             raise ValueError(f"[motorplate] {key} must be a whole number, got {value!r}.")
         settings[key] = value
     for key in ("left_channel", "right_channel"):

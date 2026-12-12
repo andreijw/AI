@@ -21,12 +21,17 @@ written and tested before anything is wired.
   board over SPI, and the plate simulated at its pins; :mod:`~rl_hardware.motorplate_cli` finds it, stops its
   motors and spins one wheel, lifted, for the drive's calibration (or, with ``--simulate``, rehearses it on
   :mod:`~rl_hardware.motorplate_sim`, the plate with simulated wheels).
+- :mod:`~rl_hardware.audio.microphone`: the microphone interface (16-bit PCM frames, timed on a clock);
+  :mod:`~rl_hardware.voice`: a recogniser's transcripts to intents (:mod:`~rl_hardware.voice.intents`) applied
+  to the drive and a light with a stop that does not depend on the model
+  (:mod:`~rl_hardware.voice.dispatcher`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`.
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
 
 - :mod:`~rl_hardware.calibration` and :mod:`~rl_hardware.drive_calibration`: desk tools that fit an HC-SR04's
   log of pings and the wheels' spins, on the least-squares line of :mod:`~rl_hardware.line_fit`.
-- :mod:`~rl_hardware.cli_args`: the argparse types the tools share.
+- :mod:`~rl_hardware.cli_args`: the argparse types the tools share; :mod:`~rl_hardware.values`: the checks
+  of setting values the modules share (a bool is not a number).
 - :mod:`~rl_hardware.pin_map` and :mod:`~rl_hardware.orin_nano_pins`: a header's pins by number and by
   name, and the Jetson Orin Nano's table, with a guard that the board is one.
 - :mod:`~rl_hardware.linux_gpio`: the real chip, through libgpiod (the ``gpio`` extra), with edges stamped
@@ -35,7 +40,8 @@ written and tested before anything is wired.
 The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
-``motorplate_sim``, ``wheel_model``, ``cli_args``) import the standard library and each other only; the simulated devices, drivers,
+``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone`` and the ``voice`` subpackage) import
+the standard library and each other only; the simulated devices, drivers,
 the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.

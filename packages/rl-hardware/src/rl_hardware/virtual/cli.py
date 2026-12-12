@@ -38,6 +38,7 @@ import numpy as np
 from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import exit_on_signals
+from rl_hardware.motors import Commands
 from rl_hardware.range_finder import Reading, Status
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -65,16 +66,6 @@ class Lines(Protocol):
     """Where :func:`run` prints the sonar lines: a text stream, or anything ``print`` can write to."""
 
     def write(self, text: str, /) -> int: ...
-
-
-class Commands(Protocol):
-    """What :class:`Teleop` needs of a drive."""
-
-    def command(self, v: float, omega: float) -> None: ...
-
-    def halt(self) -> None: ...
-
-    def resume(self) -> None: ...
 
 
 class Teleop:

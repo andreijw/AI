@@ -43,6 +43,7 @@ from typing import NamedTuple, Self
 from rl_hardware.gpio import Clock, GpioChip, OutputLine
 from rl_hardware.motors import ChannelBusyError, MotorError
 from rl_hardware.spi import SpiDevice
+from rl_hardware.values import is_number, is_whole
 
 BASE_ADDRESS = 16
 MAX_ADDRESS = 7
@@ -64,7 +65,7 @@ CLOSE_WAIT_S = 1.0
 
 
 def _check_int(name: str, value: object, high: int, low: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+    if not (is_whole(value) and low <= value <= high):
         raise ValueError(
             f"A MOTORplate {name} must be a whole number in [{low}, {high}], got {value!r}."
         )
@@ -72,9 +73,7 @@ def _check_int(name: str, value: object, high: int, low: int = 0) -> int:
 
 
 def _check_duty(duty: float) -> float:
-    if isinstance(duty, bool) or not (
-        isinstance(duty, int | float) and math.isfinite(duty) and -1.0 <= duty <= 1.0
-    ):
+    if not (is_number(duty) and math.isfinite(duty) and -1.0 <= duty <= 1.0):
         raise ValueError(f"A motor duty must be a number in [-1, 1], got {duty!r}.")
     return float(duty)
 
@@ -293,7 +292,7 @@ class MotorPlate:
         """
         with self._lock:
             self._check_open()
-            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < CHANNELS:
+            if not (is_whole(index) and 0 <= index < CHANNELS):
                 raise ValueError(f"The MOTORplate has channels 0-{CHANNELS - 1}, not {index!r}.")
             holder = self._channels.get(index)
             if holder is not None:

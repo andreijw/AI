@@ -52,5 +52,14 @@ virtual times (`rl_hardware.virtual.key_script`), and `--demo` plays the package
 own MJCF robot, following the robot model contract in the docstring of `rl_hardware.virtual.world`. MuJoCo
 is imported only when a world is built or a frame rendered, so the package imports without it.
 
+For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`:
+a closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no
+command) and applies them to the drive and a light (`dispatcher.VoiceDispatcher`). A stop word halts the drive from any
+transcript, partial or final, at any confidence; a move needs the wake word, a final transcript and a confidence
+threshold, and lasts a few seconds at most; the listen loop (`dispatcher.listen`) feeds the drive's watchdog only while
+recognition keeps up. The recogniser is a seam (`speech.SpeechRecognizer`, with `fake_speech.ScriptedRecognizer` for
+tests), and `rl_hardware.audio.microphone` is the interface a microphone implements (16-bit PCM frames with their
+capture times); no speech model or microphone backend is included yet (the repository's `docs/usage.md`).
+
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).
