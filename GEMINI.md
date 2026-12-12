@@ -103,7 +103,8 @@ To optimize token usage and context window limits:
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
     `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate`, `motorplate_device`, `motorplate_sim` and
     `wheel_model`, with the `audio` and `voice` subpackages but for `audio/pcm.py`,
-    `audio/virtual_microphone.py`, `audio/wav.py` and `audio/resample.py` (NumPy), are standard library only;
+    `audio/virtual_microphone.py`, `audio/wav.py` and `audio/resample.py` (NumPy), `voice/cli.py` (NumPy) and
+    `voice/vosk_recognizer.py` (vosk, the `voice` extra, imported when a model is opened), are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
     `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe, stop and wheels-lifted
     spin; the device, driver and drive also use `sim`, the device NumPy; nothing in `rl_navigation` imports it):
@@ -133,8 +134,11 @@ To optimize token usage and context window limits:
     (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `voice/` (`speech.py`,
     the `SpeechRecognizer` seam and `Transcript`;
     `fake_speech.py`,
-    `ScriptedRecognizer`; `intents.py`, the grammar; `dispatcher.py`, `VoiceDispatcher`, `VoiceSettings` and
-    `listen`, with a stop that does not depend on the model), `fake_motors.py` (`FakeMotorBoard`,
+    `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `dispatcher.py`, `VoiceDispatcher`,
+    `VoiceSettings` (stop words too) and `listen`, with a stop that does not depend on the model;
+    `vosk_recognizer.py`, `VoskRecognizer` and `open_vosk`, Vosk behind the seam; `cli.py`, `python -m
+    rl_hardware.voice`: `devices`, `transcribe`, and `listen` as a dry run on a fake motor board),
+    `fake_motors.py` (`FakeMotorBoard`,
     which records every duty written), `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
     duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
     protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per

@@ -136,6 +136,7 @@ IMPORT_DISTS = {
     "rl_core": "rl-core",
     "rl_navigation": "rl-navigation",
     "torch": "torch",
+    "vosk": "vosk",
     "yaml": "pyyaml",
 }
 

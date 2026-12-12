@@ -5,10 +5,15 @@
 back, then keep the current command alive. The rules keep a stop independent of the speech model:
 
 1. **A stop is believed; a move must convince.** A transcript with a stop word
-   (:func:`~rl_hardware.voice.intents.is_stop`) halts the drive at once: partial or final, at any
-   confidence, with or without the wake word. A move, a resume or the lights need a final transcript
-   whose confidence reaches ``min_confidence`` (an unscored one only with ``allow_unscored``), the
-   wake word and an exact phrase. A false stop costs a "resume"; a false move can hit something.
+   (:func:`~rl_hardware.voice.intents.is_stop`, with the settings' ``stop_words``) halts the drive
+   as soon as it arrives: partial or final, at any confidence, with or without the wake word. A
+   move, a resume or the lights need a final transcript whose confidence reaches ``min_confidence``
+   (an unscored one only with ``allow_unscored``), the wake word and an exact phrase. A false stop
+   costs a "resume"; a false move can hit something. How soon a spoken stop arrives is the
+   recogniser's, and it is not instant: with Vosk a partial holding the word came with its 240 ms
+   decode block on synthetic clips, and the final, the worst case, 0.7 to 1.0 s after the word
+   (:mod:`~rl_hardware.voice.vosk_recognizer`; a real voice is still to be measured). A spoken stop
+   is a convenience, not the safety path.
 2. **A voice command is leased.** A move drives for ``move_lease_ns`` (a turn for ``turn_lease_ns``),
    then the dispatcher commands a stop once. A model that never hears "stop" still cannot keep the
    robot moving.
@@ -27,14 +32,15 @@ back, then keep the current command alive. The rules keep a stop independent of 
 5. **Frames are timed on the dispatcher's clock.** :func:`listen` refuses one from another clock, as
    its lag could not be measured.
 
-The drive's own watchdog and :meth:`~rl_hardware.drive.DifferentialDrive.halt` stay the physical
-safety path; this module adds to them and replaces neither.
+The drive's own watchdog and :meth:`~rl_hardware.drive.DifferentialDrive.halt` (a physical stop
+button, a planner) stay the safety path; this module adds to them and replaces neither.
 
 Standard library only: the drive and the LED are reached through the structural protocols
 :class:`~rl_hardware.motors.DriveLike` and :class:`LightsLike`.
 """
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import NamedTuple, Protocol
@@ -44,7 +50,10 @@ from rl_hardware.gpio import Clock
 from rl_hardware.motors import DriveLike
 from rl_hardware.values import check_positive, check_positive_int, is_number
 from rl_hardware.voice.intents import (
+    COMMAND_WORDS,
     DEFAULT_WAKE_WORD,
+    STOP_WORDS,
+    UNKNOWN_WORD,
     Direction,
     Intent,
     Lights,
@@ -113,6 +122,12 @@ class VoiceSettings:
         wake_word: What a command other than a stop starts with: at least one word, and no stop word
             (every utterance holding it would halt).
         max_lag_ns: How far behind the microphone the loop may fall before it halts.
+        stop_words: The words that halt wherever they are heard: at least one, each a single
+            normalised word (:func:`~rl_hardware.voice.intents.normalise`), none of them a word of
+            the wake word or of a command phrase (``robot back`` would halt), and not ``unk`` (a
+            recogniser hears noise as ``[unk]``). Any collection of words; kept as a frozenset. A
+            recogniser's grammar takes them from here too
+            (:func:`~rl_hardware.voice.intents.grammar_words`).
 
     Raises:
         ValueError: A value out of its range, not a number, or a bool where a number is due.
@@ -126,6 +141,7 @@ class VoiceSettings:
     allow_unscored: bool = False
     wake_word: str = DEFAULT_WAKE_WORD
     max_lag_ns: int = 250_000_000
+    stop_words: frozenset[str] = STOP_WORDS
 
     def __post_init__(self) -> None:
         for name in ("forward_speed", "turn_rate"):
@@ -148,8 +164,60 @@ class VoiceSettings:
         wake = self.wake_word
         if not isinstance(wake, str) or not normalise(wake):
             raise ValueError(f"VoiceSettings wake_word must name at least one word, got {wake!r}.")
-        if is_stop(wake):
-            raise ValueError(f"VoiceSettings wake_word must not hold a stop word, got {wake!r}.")
+        object.__setattr__(self, "stop_words", _stop_words(self.stop_words))
+        if is_stop(wake, self.stop_words):
+            raise ValueError(
+                f"VoiceSettings wake_word must not hold one of the stop_words "
+                f"{sorted(self.stop_words)}, got {wake!r}."
+            )
+
+    def confident(self, transcript: Transcript) -> bool:
+        """Whether ``transcript``'s confidence passes the gate for a command other than a stop."""
+        if transcript.confidence is None:
+            return self.allow_unscored
+        return transcript.confidence >= self.min_confidence
+
+    def intent_of(self, transcript: Transcript) -> Intent | None:
+        """What a dispatcher with these settings would act on ``transcript`` as, whatever the drive's
+        state: :class:`~rl_hardware.voice.intents.Stop` for any transcript holding a stop word;
+        otherwise a final, confident transcript's command; otherwise None."""
+        if is_stop(transcript.text, self.stop_words):
+            return Stop()
+        if not transcript.final or not self.confident(transcript):
+            return None
+        return parse_intent(transcript.text, self.wake_word, self.stop_words)
+
+
+def _stop_words(words: object) -> frozenset[str]:
+    """``words`` as a frozenset of stop words, checked as :class:`VoiceSettings` documents (the wake
+    word is checked against them by the settings).
+
+    Raises:
+        ValueError: Not a collection of single normalised words, empty, or sharing a word with a
+            command phrase.
+    """
+    if isinstance(words, str | bytes) or not isinstance(words, Iterable):
+        raise ValueError(f"VoiceSettings stop_words must be a collection of words, got {words!r}.")
+    found = frozenset(words)
+    if not found:
+        raise ValueError("VoiceSettings stop_words must name at least one word.")
+    for word in found:
+        if not isinstance(word, str) or normalise(word) != word or len(word.split()) != 1:
+            raise ValueError(
+                f"VoiceSettings stop_words must be single lower-case words, got {word!r}."
+            )
+    shared = found & COMMAND_WORDS
+    if shared:
+        raise ValueError(
+            f"VoiceSettings stop_words must not be words of a command, got {sorted(shared)}."
+        )
+    unknown = normalise(UNKNOWN_WORD)
+    if unknown in found:
+        raise ValueError(
+            f"VoiceSettings stop_words must not hold {unknown!r}: a recogniser hears noise as "
+            f"{UNKNOWN_WORD!r}."
+        )
+    return found
 
 
 class _Lease(NamedTuple):
@@ -224,26 +292,22 @@ class VoiceDispatcher:
             Exception: The drive or the light failed.
         """
         self._sync()
-        if is_stop(transcript.text):
-            self._stop(transcript, Stop())
-            return
-        if not transcript.final:
-            return
-        if not self._confident(transcript):
-            self._record(Action.IGNORE, "not confident enough", transcript)
-            return
-        intent = parse_intent(transcript.text, self.settings.wake_word)
+        intent = self.settings.intent_of(transcript)  # the one rule; below, only why not
         match intent:
+            case None if not transcript.final:
+                return
+            case None if not self.settings.confident(transcript):
+                self._record(Action.IGNORE, "not confident enough", transcript)
             case None:
                 self._record(Action.IGNORE, "no command", transcript)
+            case Stop():
+                self._stop(transcript, intent)
             case Move():
                 self._move(transcript, intent)
             case Lights(on=on):
                 self._switch(transcript, intent, on)
             case Resume():
                 self._resume(transcript, intent)
-            case Stop():  # is_stop caught it; kept so the match is exhaustive
-                self._stop(transcript, intent)
 
     def _stop(self, transcript: Transcript, intent: Stop) -> None:
         # Reported as a halt only when this halt set the latch; otherwise it was already in force.
@@ -251,11 +315,6 @@ class VoiceDispatcher:
             self._record(Action.HALT, "stop heard", transcript, intent)
         else:
             self._record(Action.IGNORE, "stop heard: already halted", transcript, intent)
-
-    def _confident(self, transcript: Transcript) -> bool:
-        if transcript.confidence is None:
-            return self.settings.allow_unscored
-        return transcript.confidence >= self.settings.min_confidence
 
     def _move(self, transcript: Transcript, intent: Move) -> None:
         if self.drive.halted:
