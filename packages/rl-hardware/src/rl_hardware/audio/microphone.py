@@ -9,7 +9,10 @@ the backend's buffer loses the oldest audio, which the next frame's ``dropped`` 
 
 The samples are signed 16-bit little-endian mono PCM, as bytes: what ALSA's ``S16_LE`` capture and
 the common offline recognisers take. Sample times are whole nanoseconds by integer arithmetic on the
-sample index (:meth:`AudioFormat.ns_at`), so a stream's timestamps never drift, at 44.1 kHz too.
+sample index (:meth:`AudioFormat.ns_at`), so a stream's timestamps never drift, at 44.1 kHz too. A
+real device's capture times are estimates: consecutive frames may overlap or leave a small gap where a
+backend corrects its estimate (the arecord backend's notes say by how much), so a reader takes each
+frame's own times rather than the previous frame's end.
 
 Standard library only, like :mod:`~rl_hardware.gpio` and :mod:`~rl_hardware.range_finder`.
 """

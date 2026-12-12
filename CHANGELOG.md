@@ -16,6 +16,19 @@ Acrobot-v1) and
 
 ### Added
 
+- **Voice commands, PR 2a: a real microphone through `arecord`, WAV clips and resampling**
+  (`feature/voice-arecord-wav`). `rl_hardware.audio.arecord_microphone.ArecordMicrophone` runs ALSA's `arecord` as a
+  child process (an argument list, no shell, `LC_ALL=C`, a leading `-` and relative `PATH` entries refused) and reads
+  exact frames with a timeout. Capture times come from a lower bound on the stream's start that may rise only 200 ppm,
+  and only on reads with less than one period waiting, so frames look at most one period fresher than they are: a reader
+  5% slower than real time halts the loop for lag at 4.65 s, before any overrun. arecord's `overrun!!!` lines become
+  `dropped`, placed after all audio already buffered (audio from before the gap keeps its true age), and a wrong-rate
+  device is refused. A dead or hung `arecord` raises `MicrophoneError`, which halts the loop; closing it terminates,
+  kills and reaps the process. `list_capture_devices()`. `rl_hardware.audio.wav` (`read_wav`, `write_wav`, `play_wav`)
+  and `rl_hardware.audio.resample` (windowed sinc, about 100 dB down from 8 kHz). `TESTING.md` `VOICE-2` (arecord probed
+  on the board; clips and motor noise with a USB microphone still to record). No new dependency. Next: Vosk (2b), the
+  real drive (2c).
+
 - **The virtual robot loads an external robot model, PR 2: `--check-model`, a room sized to the robot, and a page
   for downstream projects** (`feature/virtual-robot-model-cli`). `python -m rl_hardware.virtual --check-model
   [--robot-xml F]` prints the wheel radius, wheel base, wheel scales, footprint radius, each sonar's pins and mount and

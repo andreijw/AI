@@ -450,6 +450,18 @@ needs_gpio_wiring = pytest.mark.skipif(
     reason=NEEDS_GPIO_WIRING_REASON,
 )
 
+# The robot's microphone, read through arecord only when RL_AUDIO_DEVICE names its ALSA device
+# (plughw:C,D, from arecord -l). CI sets none (test_arecord_microphone.test_ci_has_no_audio_device).
+AUDIO_DEVICE_ENV = "RL_AUDIO_DEVICE"
+NEEDS_AUDIO_DEVICE_REASON = (
+    f"the robot's microphone is read only when {AUDIO_DEVICE_ENV} names its ALSA device "
+    "(plughw:C,D) and arecord (alsa-utils) is on PATH"
+)
+needs_audio_device = pytest.mark.skipif(
+    not os.environ.get(AUDIO_DEVICE_ENV) or shutil.which("arecord") is None,
+    reason=NEEDS_AUDIO_DEVICE_REASON,
+)
+
 
 def uses_onnx(item: pytest.Item) -> bool:
     """Whether a collected test is marked ``needs_onnx``."""

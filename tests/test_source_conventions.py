@@ -228,6 +228,7 @@ PORTABLE_HARDWARE_MODULES = (
     "values.py",
     "audio/__init__.py",
     "audio/microphone.py",
+    "audio/arecord_microphone.py",
     "voice/__init__.py",
     "voice/speech.py",
     "voice/fake_speech.py",
@@ -343,6 +344,55 @@ def test_the_spidev_backend_imports_only_the_standard_library_and_fcntl_only_whe
     top = [m for _, m in _module_level_imports(path) if m == "fcntl"]
     assert top == [], "linux_spi.py imports fcntl when imported"
     assert "fcntl" in {m for _, m in imported}, "the scan found no fcntl import to guard"
+
+
+def test_only_the_arecord_backend_runs_processes_in_rl_hardware():
+    """The microphone's backend is the one place rl_hardware starts a process (arecord, from an
+    argument list); select, fcntl and termios, Linux's, are imported only when it opens, so the module
+    imports on Windows."""
+    backend = HARDWARE_SRC / "audio" / "arecord_microphone.py"
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line}"
+        for path in sorted(HARDWARE_SRC.rglob("*.py"))
+        if path != backend
+        for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+        if module.split(".")[0] == "subprocess"
+    ]
+    assert offenders == [], f"only audio/arecord_microphone.py may import subprocess: {offenders}"
+    imported = {
+        m for _, m in resolved_imports(backend.read_text(encoding="utf-8"), package_of(backend))
+    }
+    assert {"subprocess", "select", "fcntl", "termios"} <= imported, "the scan found the imports"
+    top = {m for _, m in _module_level_imports(backend)}
+    assert top.isdisjoint({"select", "fcntl", "termios"}), "Linux modules only when opening"
+
+
+# A Bandit waiver names the checks it waives (``# nosec B603``), never all of them (``# nosec``).
+NOSEC = re.compile(r"#\s*nosec\b(.*)")
+
+
+def nosec_without_a_check(source: str) -> list[int]:
+    """The lines of ``source`` whose ``# nosec`` names no Bandit check (``B`` and three digits)."""
+    return [
+        number
+        for number, line in enumerate(source.splitlines(), start=1)
+        if (found := NOSEC.search(line)) and not re.match(r"\s*B\d{3}\b", found.group(1))
+    ]
+
+
+def test_every_bandit_waiver_names_the_checks_it_waives():
+    scripts = sorted((REPO_ROOT / "scripts").glob("*.py"))
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line}"
+        for path in SOURCE_FILES + scripts
+        for line in nosec_without_a_check(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == [], f"a bare # nosec waives every check: name them {offenders}"
+
+
+def test_the_waiver_scan_sees_a_bare_nosec():
+    source = "import subprocess  # nosec\nimport os  # nosec B404 - why\nx = 1  # nosec: B603\n"
+    assert nosec_without_a_check(source) == [1, 3]
 
 
 # What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never

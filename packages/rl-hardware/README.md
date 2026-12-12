@@ -64,8 +64,11 @@ recognition keeps up. The recogniser is a seam (`speech.SpeechRecognizer`, with 
 tests), and `rl_hardware.audio.microphone` is the interface a microphone implements (16-bit PCM frames with their
 capture times). `rl_hardware.audio.virtual_microphone.VirtualMicrophone` implements it on a virtual clock: it hears
 clips placed on a timeline and, with `MotorNoise`, a hum and hiss that follow the virtual robot's wheels (placeholder
-gains, not a recording), so the virtual robot can be spoken to. No speech model or real microphone backend is included
-yet (the repository's `docs/usage.md`).
+gains, not a recording), so the virtual robot can be spoken to. `rl_hardware.audio.arecord_microphone.ArecordMicrophone`
+is the real microphone: ALSA's `arecord` as a child process (Linux, standard library only), with lost audio reported
+and capture times that keep a slow reader's lag visible; `list_capture_devices` names the `plughw` devices.
+`rl_hardware.audio.wav` reads and writes 16-bit WAV clips and plays one into a virtual microphone, resampled without
+aliasing (`rl_hardware.audio.resample`). No speech model is included yet (the repository's `docs/usage.md`).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

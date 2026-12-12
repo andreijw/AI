@@ -23,7 +23,9 @@ written and tested before anything is wired.
   :mod:`~rl_hardware.motorplate_sim`, the plate with simulated wheels).
 - :mod:`~rl_hardware.audio.microphone`: the microphone interface (16-bit PCM frames, timed on a clock), and
   :mod:`~rl_hardware.audio.virtual_microphone`, one on a virtual clock that hears clips and the motors' noise
-  (NumPy, with the PCM helpers of :mod:`~rl_hardware.audio.pcm`);
+  (NumPy, with the PCM helpers of :mod:`~rl_hardware.audio.pcm`); :mod:`~rl_hardware.audio.arecord_microphone`,
+  the real one, ALSA's ``arecord`` as a child process (standard library, Linux); 16-bit WAV files
+  (:mod:`~rl_hardware.audio.wav`) and resampling without aliasing (:mod:`~rl_hardware.audio.resample`), NumPy;
   :mod:`~rl_hardware.voice`: a recogniser's transcripts to intents (:mod:`~rl_hardware.voice.intents`) applied
   to the drive and a light with a stop that does not depend on the model
   (:mod:`~rl_hardware.voice.dispatcher`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`.
@@ -42,7 +44,8 @@ written and tested before anything is wired.
 The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
-``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone`` and the ``voice`` subpackage) import
+``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``
+and the ``voice`` subpackage) import
 the standard library and each other only; the simulated devices, drivers,
 the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in
