@@ -243,12 +243,17 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
 
 - [ ] **Frontier exploration follow-ups (proposed)**
-  - **Frontiers that reopen on curved obstacles** (the maintainer, 2026-12-09): on tuning layout 12120 the explorer
-    switched target 62 times. From afar, rays glancing off a round obstacle clear its edge cells; up close they are
-    marked occupied again, so two frontiers keep reopening and the robot shuttles between them. The judged run's three
-    timeouts (80486 on SLAM, 80017 and 80126 on the true pose, 69 to 76 switches, about 100 m driven) have the same
-    signature; their mechanism was not checked. Candidate fix: a memory per place that bans it after it has reopened a
-    few times; or a mapping change for grazing rays.
+  - **The judged exploration rerun after the ghost fix** (the maintainer's decision, 2026-12-11): the explorer now
+    blacklists ghosts, targets against a surface that vanish on approach and reopen from afar (CHANGELOG.md,
+    2026-12-11), so `docs/benchmarks/exploration_results.md` is the record of commit 47caffb's explorer. Rerun `EXPL-2`
+    with the registered gates on fresh layouts 81000 to 81499 (80000 to 80499 have been read and diagnosed) and
+    regenerate the report.
+  - **Grazing rays clear surface cells** (the ghost fix's root cause, CHANGELOG.md, 2026-12-11): a lidar ray that
+    passes the edge of a cell holding part of a surface marks it free, and at +0.85 per hit and -0.20 per miss about 18
+    grazing scans turn a saturated surface cell free; on tuning layout 12120 the two touching circles' surface cells
+    reopened up to 50 times on SLAM. The explorer now works around it; a mapping fix (no free update where a ray only
+    clips a cell, or none near another ray's end point) would also sharpen walls, but the grid is the scan matcher's
+    map, so it moves every `SLAM-*`, `PLAN-*`, `FMAP-*` and `EXPL-*` number.
   - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): on tuning layouts 12025 and 12057
     coverage is 0.91 to 0.95 on both `E-slam` and `E-truepose`: the map draws walls about a cell thicker than the
     arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The judged gates keep
