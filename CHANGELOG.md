@@ -12,6 +12,32 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-11
+
+### Fixed
+
+- **The explorer blacklists ghosts: targets against a surface that vanish on approach and reopen from afar**
+  (`fix/frontier-reopen`). From afar, lidar rays grazing a surface leave its cells free and a target 0 to 0.034 m
+  from it reads reachable; up close the cells read occupied, the target falls in the inflation band and its cluster
+  drops out of the search while its cell is still a frontier cell; driving away, it reopens and outscores the real
+  frontier, so the robot shuttled between the two until the timeout (tuning layout 12120 on SLAM: 62 switches,
+  2499 steps; judged layouts 80486 on SLAM, 80017 and 80126 on the true pose: timeouts with 69 to 76 switches, none
+  blacklisted). `FrontierExplorer` now counts a *vanishing* (a target not expired, its cell still a frontier cell,
+  with no frontier found continuing it) against the nearest place within `match_radius`, and at
+  `ExplorerParams.vanish_limit` (new, default 2) blacklists the disk around the target and its whole cluster as last
+  chosen, again at every later vanishing there. A target explored away or outscored is never counted.
+  - Replayed: 12120 `E-slam` completes in 504 steps with 14 switches; 80486 `E-slam`, 80017 and 80126 `E-truepose`
+    complete in 340, 516 and 289 steps, one blacklisting each.
+  - Tuning A/B on layouts 12000 to 12199 (`TESTING.md` `EXPL-1`, frozen copies of `origin/develop` ea6fd79 and the
+    fix; tuning, not judged): `E-slam` and `E-truepose` 200 of 200 on both, no premature stop, coverage median,
+    5th percentile and least unchanged (0.993, 0.983, 0.912 and 0.997, 0.986, 0.914), median distance and time
+    unchanged (11.4 m, 28.5 s and 11.4 m, 28.1 s), mean distance 12.47 to 12.10 m and 12.16 to 11.85 m;
+    blacklistings 7 to 28 and 5 to 29, of which 3 and 6 runs changed, every one shorter (12120 on SLAM 83.7 to
+    18.6 m, 12082 on the true pose 48.0 to 16.3 m) with coverage within 0.0011; no layout lost more than 0.01 of
+    coverage. `E-oracle` and `E-edge` play exactly as before.
+  - `docs/benchmarks/exploration_results.md` stays the judged record of commit 47caffb's explorer; its rerun on fresh
+    layouts, and a mapping fix for the grazing rays themselves, are roadmap follow-ups.
+
 ## 2026-12-10
 
 ### Added

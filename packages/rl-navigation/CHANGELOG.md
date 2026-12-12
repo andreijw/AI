@@ -161,6 +161,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- `FrontierExplorer` blacklists a *ghost*, a target against a surface that drops out of the frontier search on
+  approach while its cell is still a frontier cell and reopens from afar, at its `vanish_limit`-th vanishing at one
+  place (`ExplorerParams.vanish_limit`, new, default 2); the ban covers the target's disk and its last cluster. The
+  robot no longer shuttles between such a target and a real frontier until the timeout.
 - `Navigator` no longer raises an `IndexError` when a new map version puts the last point of its path, the only one
   left once the robot has passed the path's end, inside the inflation band: it replans. Found by the noisy-start SLAM
   row on tuning layouts; any run that did not raise plays as before.

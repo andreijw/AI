@@ -102,6 +102,12 @@ Its settings are `rl_navigation.planning.explorer.ExplorerParams`.
 - **Blacklist.** Some targets never work. A target still open 5 steps after arrival (a frontier that never closes), one
   that runs past its budget of `2 d / v_max + 10 s`, and one the navigator finds no path to for a whole rescan turn
   are *blacklisted*: the cells within 0.3 m of it are excluded for the rest of the run (CHANGELOG.md, 2026-12-08).
+  So is a *ghost*, a target against a surface (CHANGELOG.md, 2026-12-11). From afar, rays that graze the surface leave
+  its cells free and the target looks reachable; up close they read occupied, the target falls inside the inflation
+  band and drops out of the search, though its cell is still a frontier cell; driving away, it reopens and wins again.
+  When a target vanishes that way twice at one place (within `match_radius`, 0.5 m here), the place is blacklisted
+  with its whole cluster.
+  A target that closes because it was explored is not a ghost, and is never counted.
 - **Stop.** When no reachable frontier is found at 3 searches in a row, the exploration is `"complete"` and the robot
   commands zero for good. A search that cannot place the robot, or that finds nothing while the robot is in an
   inflation band and holds a target, does not count. It also ends `"timeout"` after 3000 steps (300 s) and `"lost"`
