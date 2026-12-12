@@ -12,6 +12,24 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-12
+
+### Changed
+
+- **The judged exploration run, rerun after the ghost fix: 10 of 10 gates pass** (`feature/exploration-rerun`, the
+  maintainer's decision of 2026-12-11). `TESTING.md` `EXPL-2` played once from a frozen worktree of abdfe13 on fresh
+  layouts 81000 to 81499, with the gates registered on 2026-12-09 unchanged; `docs/benchmarks/exploration_results.md`
+  is regenerated (the 47caffb report is in its history). `E-slam` 500 of 500, no collision, no timeout, 2 premature
+  stops, least clearance 0.143 m, coverage median 0.9941 (5th percentile 0.9852), occupied precision mean 0.9987,
+  coverage 0.0028 below `E-truepose`, distance and time ratios to `E-oracle` 1.429 and 1.4706 against bounds of 1.461
+  and 1.472.
+  - The time gate passes by 0.0014, and `E-truepose` (not gated) is at 1.486; with different layouts and commits, the
+    pass does not measure the ghost fix, and the roadmap's ratio-gate follow-up stands.
+  - The premature stops (81087 and 81151) happen on `E-truepose` as well and identically on the commit before the fix;
+    they join the roadmap's premature-stop follow-up with judged layout 80409.
+  - `E-big` (reported only) 500 of 500; one core, layouts 81000 to 81099: sliding 10-step p99 29.52 ms, worst step
+    91.3 ms.
+
 ## 2026-12-11
 
 ### Added

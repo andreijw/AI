@@ -91,9 +91,9 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   Driving on the scan-matching SLAM's own pose and map instead of the truth, it reaches 99.8 % of fresh layouts with no
   collision and no divergence, about 2 cm from the true pose, but misses two of its registered gates: a little slower
   than on the true pose (continuous) and a heavier pose-error tail (discrete) (TESTING.md `PLAN-7`). With no goal, the
-  frontier explorer maps an unknown arena on its own SLAM: 499 of 500 fresh layouts explored with no collision and a
-  coverage median of 99.4 %, but it drives about 1.5 times as far as exploring on the true map, missing its two distance
-  and time gates ([exploration report](docs/benchmarks/exploration_results.md)). Next, proposed: a behaviour layer for
+  frontier explorer maps an unknown arena on its own SLAM: 500 of 500 fresh layouts explored with no collision and a
+  coverage median of 99.4 %, passing all ten registered gates, its time against exploring on the true map by a hair
+  ([exploration report](docs/benchmarks/exploration_results.md)). Next, proposed: a behaviour layer for
   tasks, and camera perception.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
