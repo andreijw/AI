@@ -41,15 +41,17 @@ If script execution is disabled, run it once with `powershell -ExecutionPolicy B
 ### Linux and macOS Setup
 
 ```bash
-./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d and virtual extras
+./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d, virtual (and voice) extras
 ./setup.sh --profile gpu    # .venv-gpu, adds PyTorch for the DDPG, TD3 and SAC backend (backend: torch); ~5 GiB
 ```
 
 Each creates its environment if missing, brings its packages to the versions in `requirements-lock.txt` and runs the
 CI checks (`--skip-checks` to skip). Both build Box2D for LunarLander and BipedalWalker first (see
 [LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-hardware`'s `virtual` extra, MuJoCo, for
-[the virtual robot](#the-virtual-robot); CI installs neither PyTorch, Box2D nor MuJoCo and skips their tests. Both
-profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the ONNX export.
+[the virtual robot](#the-virtual-robot), and on Linux `rl-hardware[voice]` (Vosk, for
+[speech recognition](#speech-recognition-with-vosk)); CI installs neither PyTorch, Box2D, MuJoCo nor Vosk and skips
+their tests. Both profiles, `setup.ps1` and CI's test job install the `onnx` extra (`onnx` and `onnxruntime`) for the
+ONNX export.
 
 ### LunarLander (Box2D)
 
@@ -497,10 +499,10 @@ defaults to 0.
 
 ### Voice commands
 
-`rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. Speech recognition
-itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in). A microphone is a real
-one through ALSA's `arecord` or a virtual one (both below): `rl_hardware.audio.microphone` is the interface they
-implement, blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's
+`rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. The recogniser is a
+seam, `SpeechRecognizer`, with Vosk behind it on the robot and a scripted stand-in for tests (both below). A microphone
+is a real one through ALSA's `arecord` or a virtual one (both below): `rl_hardware.audio.microphone` is the interface
+they implement, blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's
 control period) with their capture times on a clock. Each step of the listen loop
 (`listen(mic, recognizer, dispatcher)`) reads a frame, gives it to the recogniser, and hands each transcript to a
 `VoiceDispatcher`.
@@ -516,7 +518,7 @@ is no command:
 | `robot turn left` (`left`) / `robot turn right` (`right`) | Turn on the spot at π/4 rad/s for up to 2 s, about a quarter turn |
 | `robot lights on` / `robot lights off` (`light on`, `turn on the lights`, `turn the lights on`, ...) | Switch the light |
 | `robot resume` | End a halt that voice set; the robot stays still until the next move |
-| `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt at once (`DifferentialDrive.halt()`) |
+| `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt as soon as it is heard (`DifferentialDrive.halt()`) |
 
 How each transcript becomes a command (the defaults of `VoiceSettings`):
 
@@ -525,8 +527,8 @@ flowchart TD
     MIC["Microphone frames: 16-bit PCM, 20 ms each"] --> REC["Speech recogniser (SpeechRecognizer)"]
     REC --> T["Transcript: text, final or partial, confidence"]
 
-    T --> S{"'stop', 'halt' or 'freeze' anywhere?"}
-    S -- yes --> HALT["Halt at once: any confidence, partial too, no wake word"]
+    T --> S{"A stop word anywhere? ('stop', 'halt', 'freeze')"}
+    S -- yes --> HALT["Halt as soon as heard: any confidence, partial too, no wake word"]
     HALT --> H2{"Drive already halted?"}
     H2 -- no --> HALTED["drive.halt() sets the latch: logged as a halt"]
     H2 -- yes --> IGN0["Ignored: already halted"]
@@ -563,10 +565,11 @@ flowchart TD
 
 The rules keep the stop independent of the speech model:
 
-- **A stop is believed; a move must convince.** A stop word halts the drive from any transcript: a partial one while
-  the speaker is still talking, at any confidence. A move, a resume or the lights need a final transcript with a
-  confidence of at least 0.6 (`min_confidence`; one with no confidence only with `allow_unscored=True`), the wake word
-  and an exact phrase.
+- **A stop is believed; a move must convince.** A stop word halts the drive from any transcript: a partial one, which
+  may come before the utterance has ended, at any confidence. A move, a resume or the lights need a final transcript
+  with a confidence of at least 0.6 (`min_confidence`; one with no confidence only with `allow_unscored=True`), the
+  wake word and an exact phrase. A spoken stop is **not instant**: it acts when the recogniser reports it, with Vosk up
+  to about 1 s after the word (Speech recognition with Vosk, below).
 - **A voice command is leased.** A move lasts 3 s (`move_lease_ns`), a turn 2 s (`turn_lease_ns`), then the dispatcher
   commands a stop: at most 0.6 m per command, however badly the model hears a later "stop". Neither lease may be set
   above 3 s (`MAX_LEASE_NS`).
@@ -587,8 +590,13 @@ The rules keep the stop independent of the speech model:
     is a single flag, so that second halt is invisible to the dispatcher unless the loop saw the drive running in
     between (`listen` checks every frame).
 
-The drive's watchdog and `halt()` remain the physical safety path. `VoiceDispatcher.events` records what was done and
-why:
+The stop words are `stop`, `halt` and `freeze` by default; `VoiceSettings(stop_words=...)` replaces them: single
+lower-case words, at least one, none of them a word of the wake word or of a command phrase (`back` would halt
+`robot back`), and not `unk` (Vosk hears noise as `[unk]`). `VoiceSettings.intent_of(transcript)` says what the
+dispatcher acts on a transcript as, whatever the drive's state; the dispatcher decides by it.
+
+The drive's watchdog and `halt()` (a physical stop button, a planner) remain the safety path. `VoiceDispatcher.events`
+records what was done and why:
 
 ```python
 from rl_hardware.drive import DifferentialDrive, DriveParams
@@ -612,7 +620,7 @@ with (
         ("robot lights on", 0.9, True),
         ("robot forward", 0.4, True),  # not confident enough: ignored
         ("robot forward", 0.9, True),  # drives at 0.2 m/s for up to 3 s
-        ("stop", 0.1, False),  # a partial, unsure stop still halts at once
+        ("stop", 0.1, False),  # a partial, unsure stop still halts
         ("robot forward", 0.9, True),  # ignored while halted
         ("robot resume", 0.9, True),  # releases voice's own halt; the robot stays still
     ]:
@@ -631,8 +639,9 @@ resume - resumed
 ```
 
 `ScriptedRecognizer` (`rl_hardware.voice.fake_speech`) returns a list of transcripts as the frames reach their times
-and records the frames it was given; with `delay_ns` it stands in for a slow model. `intents.VOCABULARY` lists every
-word the grammar uses, for a recogniser that can be limited to a word list.
+and records the frames it was given; with `delay_ns` it stands in for a slow model.
+`intents.grammar_words(wake_word, stop_words)` lists every word the grammar uses with that wake word and those stop
+words, for a recogniser that can be limited to a word list (`intents.VOCABULARY` is it with the defaults).
 
 #### Speaking to the virtual robot
 
@@ -791,9 +800,10 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
   audio from before the gap first, so the frames still waiting in the pipe keep their times and the timeline jumps
   only after them. X is a lower bound: on the Jetson's `default` device a 1.5 s stall reported 1202 ms and the frames
   after it looked about 160 ms older than they were, so the measured lag stays that much higher until the estimate
-  catches up at 200 ppm (or the microphone is reopened). A device may grant a smaller ring than `buffer_ns`: the
-  Jetson's `default` grants about 160 ms (a 350 ms stall lost 213 ms and reported 52 ms), so there an overrun comes
-  before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures the robot's microphone.
+  catches up at 200 ppm, or the microphone is reopened (the voice tool's `listen` reopens it after lost audio). A
+  device may grant a smaller ring than `buffer_ns`: the Jetson's `default` grants about 160 ms (a 350 ms stall lost
+  213 ms and reported 52 ms), so there an overrun comes before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures
+  the robot's microphone.
 - **Capture times.** A frame's `timestamp_ns` and `end_ns` are on `clock`: the stream's start, estimated from when the
   audio arrives, plus the sample index. The estimate is the earliest arrival seen, and it may move later only on a read
   that is caught up (the pipe had room for a period when the read began, so nothing waited behind it in ALSA's ring,
@@ -807,6 +817,144 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
   (the safe direction). Consecutive frames may overlap or leave a gap of a few microseconds where the estimate is
   corrected. Audio that arrives more than 50 ms ahead of the timeline, with no overrun reported, counts as lost (the
   timeline is broken); a device whose first audio at open were more than 50 ms old would trip this once at start.
+
+#### Speech recognition with Vosk
+
+`rl_hardware.voice.vosk_recognizer` puts [Vosk](https://alphacephei.com/vosk/) (Kaldi, offline, on the CPU) behind the
+recogniser seam. It needs the `voice` extra, Linux only (`./setup.sh` installs it there; CI does not):
+
+```bash
+.venv/bin/python -m pip install -e "./packages/rl-hardware[voice]" -c requirements-lock.txt
+```
+
+and a model, downloaded by hand: nothing in rl-hardware fetches one, and the code loads a model only from a path
+(never by name or language, which make Vosk download one). The small English model, about 40 MB, checked against
+the sha256 of the copy this repository was tested with on 2026-12-11 (Alpha Cephei publishes none):
+
+```bash
+mkdir -p ~/.cache/vosk && cd ~/.cache/vosk
+curl -LO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+sha256sum vosk-model-small-en-us-0.15.zip  # 30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498
+unzip vosk-model-small-en-us-0.15.zip
+export RL_VOSK_MODEL=~/.cache/vosk/vosk-model-small-en-us-0.15
+```
+
+`open_vosk(model_dir, settings)` loads the model and returns a `VoskRecognizer` limited to the grammar of the
+settings' wake word and stop words (`intents.grammar_words`, each word on its own, plus `[unk]` for anything else);
+give the dispatcher the same `VoiceSettings`, so the grammar and the parser agree. Every word is checked against the
+model when it opens, since Vosk silently drops a word it does not know (a stop word it could never hear). A directory
+that is no model, a missing `vosk` and an unknown word are refused by name, before the microphone opens.
+
+- **What it reports.** A partial transcript (no confidence) when Vosk's hypothesis changes; Vosk repeats it every
+  frame, so the same partial is reported once, until it changes, a final arrives or `reset()` is called. A final
+  transcript when Vosk's endpoint decides the utterance ended, with the confidence of its least sure word (one doubtful
+  word turns "robot back" into "robot left"; a mean would hide it) and `speech_end_ns`, when its last word ended on the
+  microphone's clock. A final with no text (silence, a tone) reports nothing. `[unk]` stays in the text, so an
+  utterance holding it is no command. `finish()` ends the utterance in progress, at the end of a clip.
+- **How late.** Measured on the Jetson Orin Nano with this model and grammar on synthetic speech (a real voice is
+  `TESTING.md` `VOICE-3` and `VOICE-4`): Vosk decodes in blocks of 240 ms; the final comes 0.7 to 1.0 s after the last
+  word ends; a partial holding "stop" came with the block that held the word's end. So a spoken stop acts when that
+  partial arrives and at worst with the final, up to about 1 s after the word: **not instantly**. The drive's watchdog
+  and a physical stop are the safety path. (Vosk's partial words option, which delays every partial to about the
+  final, is left off.)
+- **Mistakes.** With a grammar this small, wrong words come out with full confidence too: synthetic "hello there" was
+  heard as "halt go the" (the least sure word at 0.53), and steady white noise as "halt" (a false stop, the safe
+  direction); the 0.6 confidence gate, the wake word and the exact phrase are the filters for moves. Speech that is no
+  command (`[unk]`) may not reach its endpoint for 5 s. `VOICE-3` counts the false accepts and the false stops.
+- **Cost.** About 1.1 ms of decoding per 20 ms frame (real-time factor 0.06) and about 180 MB of memory with the model
+  loaded.
+
+```python
+import os
+
+from rl_hardware.audio.virtual_microphone import VirtualMicrophone
+from rl_hardware.audio.wav import play_wav
+from rl_hardware.fake_gpio import VirtualClock
+from rl_hardware.voice.dispatcher import VoiceSettings
+from rl_hardware.voice.vosk_recognizer import open_vosk
+
+settings = VoiceSettings()
+recognizer = open_vosk(os.environ["RL_VOSK_MODEL"], settings)
+clock = VirtualClock()
+mic = VirtualMicrophone(clock)
+play_wav(mic, "robot_forward__01.wav")
+for _ in range(200):  # 4 s of 20 ms frames
+    for transcript in recognizer.accept(mic.read(320)):
+        print(transcript.text, transcript.confidence, settings.intent_of(transcript))
+```
+
+With a synthetic "robot forward" as the clip, two partials, then the final:
+
+```text
+robot None None
+robot forward None None
+robot forward 1.0 Move(direction=<Direction.FORWARD: 'forward'>)
+```
+
+#### The voice tool
+
+`python -m rl_hardware.voice` (`--model` defaults to `$RL_VOSK_MODEL`; `--wake-word`, `--stop-word` (repeated for
+several) and `--min-confidence` set `VoiceSettings`):
+
+- `devices` lists the capture devices by the `plughw:C,D` names to record from.
+- `transcribe CLIP.wav ...` plays each clip into a virtual microphone (resampled to 16 kHz, then 1.5 s of silence so
+  the endpoint can fire) and through the recogniser, and prints each transcript, what the dispatcher would act on it as
+  and how long after the speech the final came. `--noise MOTORS.wav` mixes a recording into every clip. A clip named
+  `<phrase with underscores>__<nn>.wav` is scored against its phrase's intent (`unknown__<nn>.wav` expects none), and
+  the summary gives the share of commands recognised, the false accepts (a command acted on that was not said), the
+  stops heard in scored clips where none was said, the stops heard in unscored clips (a motor recording alone, say),
+  the delays and the decoding speed:
+
+  ```text
+  stop__flite_kal16.wav (expects stop)
+      0.88 s  partial "stop"  -> stop
+      1.84 s  final   "stop" conf 1.00  -> stop  0.88 s after the speech ended
+    recognised
+  unknown__flite_kal16.wav (expects nothing)
+      0.88 s  partial "halt"  -> stop
+      1.12 s  partial "go the"  -> nothing
+      2.08 s  final   "go the" conf 1.00  -> nothing  0.85 s after the speech ended
+    no command, as expected
+
+  Commands recognised: 12 of 12 (100 %)
+  False accepts: 0 (a command acted on that was not said)
+  Stops heard where none was said: 1
+  Not scored (no __ in the name): 2
+  Stops heard in unscored clips: 0
+  Speech end to final: median 0.76 s, max 0.88 s (12 clips)
+  Decoding: 79.3 s of audio in 4.44 s (real-time factor 0.056); peak memory 184 MB
+  ```
+
+  (Synthetic speech from two speech synthesisers, three voices; a real voice is `VOICE-3`.)
+- `listen --drive-config ROBOT.toml` runs the listen loop live, from `--device` (ALSA, `default` by default) or from
+  WAV clips played in real time (`--wav CLIP.wav ...`, each followed by 1.5 s of silence; the run ends after them), for
+  `--seconds` or until Ctrl-C. It is a **dry run**: the drive is a real `DifferentialDrive` (ramp, watchdog, halt
+  latch, its control thread) from the robot's drive settings (`[drive]` and `[motorplate]`; required, as the drive has
+  no default limits), on a fake motor board, with a stand-in light. It prints each `VoiceEvent`, how long after the
+  speech it came, and the board's duties; no motor is driven, and the dry run does not load the MOTORplate's or the
+  SPI device's modules. `--drive` is refused: driving the real motors comes with its own review. The model loads
+  before the microphone starts. After lost audio the loop has halted the drive, and arecord is closed and opened
+  again, since it under-reports an overrun and the frames after one look older than they are until the capture-time
+  estimate catches up (`--wav` keeps its microphone: a new one would play the clips again). The fake board keeps every
+  write, about 100 a second, so a dry run of hours holds a few hundred thousand of them in memory.
+
+  ```text
+  DRY RUN: no motor is driven; the drive runs on a fake motor board and its duties are printed.
+  listening on robot_forward__flite_kal16.wav, stop__flite_kal16.wav, robot_lights_on__flite_slt.wav; Ctrl-C ends
+     2.34 s  move      forward for 3 s  ("robot forward" conf 1.00)  0.90 s after the speech ended  | left +0.00 ...
+     2.36 s  duties    left +0.05 right +0.05, light off
+     2.62 s  duties    left +0.50 right +0.50, light off
+     5.34 s  lease_end lease over  | left +0.50 right +0.50, light off
+     5.36 s  duties    left +0.45 right +0.45, light off
+     5.54 s  duties    left +0.00 right +0.00, light off
+     5.69 s  halt      stop heard  ("stop")  | left +0.00 right +0.00, light off
+     6.65 s  ignore    stop heard: already halted  ("stop" conf 1.00)  0.86 s after the speech ended  | ...
+    11.69 s  lights    on  ("robot lights on" conf 1.00)  0.89 s after the speech ended  | ..., light on
+  ```
+
+  The halt came from the partial "stop", 0.10 s before the end of the word that the final reported; the final itself
+  came 0.86 s after it. Exit status 0, 1 when a device, the model or a clip fails, 2 on a usage error, 130 after
+  Ctrl-C (SIGTERM and SIGHUP close the microphone the same way).
 
 ## Training
 

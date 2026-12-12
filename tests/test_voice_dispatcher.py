@@ -23,7 +23,7 @@ from rl_hardware.voice.dispatcher import (
     listen,
 )
 from rl_hardware.voice.fake_speech import FrameSeen, ScriptedRecognizer
-from rl_hardware.voice.intents import Direction, Move
+from rl_hardware.voice.intents import STOP_WORDS, Direction, Lights, Move, Stop
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 from rl_navigation.sim.odometry import WheelOdometry
 from tests.voice_doubles import ClockMicrophone
@@ -186,6 +186,22 @@ def test_a_drive_command_that_fails_the_gate_does_nothing(make_rig, text, confid
     rig.wait(200 * MS)
     assert rig.duties() == (0.0, 0.0), f"{text!r} should not move the robot: {why}"
     assert Action.MOVE not in actions(rig)
+
+
+@pytest.mark.parametrize(
+    "text, confidence, final, reason",
+    [
+        ("robot forward", 0.59, True, "not confident enough"),
+        ("robot forward", None, True, "not confident enough"),
+        ("robot dance", 0.95, True, "no command"),
+        ("robot forward", 0.95, False, None),  # a partial is not recorded
+    ],
+)
+def test_a_declined_command_says_why(make_rig, text, confidence, final, reason):
+    rig = make_rig()
+    rig.hear(text, confidence=confidence, final=final)
+    reasons = [(e.action, e.reason) for e in rig.dispatcher.events]
+    assert reasons == ([] if reason is None else [(Action.IGNORE, reason)])
 
 
 @pytest.mark.parametrize(
@@ -571,6 +587,16 @@ def test_lights_work_while_halted(make_rig):
         ("wake_word", " ?! "),
         ("wake_word", "robot stop"),
         ("wake_word", "Halt"),
+        ("stop_words", frozenset()),
+        ("stop_words", "stop"),  # a string is not a set of words
+        ("stop_words", frozenset({"Stop"})),  # not normalised
+        ("stop_words", frozenset({"stop now"})),  # one word each
+        ("stop_words", frozenset({""})),
+        ("stop_words", frozenset({3})),
+        ("stop_words", frozenset({"robot"})),  # the wake word would halt every command
+        ("stop_words", frozenset({"stop", "back"})),  # "robot back" would halt
+        ("stop_words", frozenset({"lights"})),
+        ("stop_words", frozenset({"unk"})),  # what a recogniser hears in noise ("[unk]")
     ],
 )
 def test_settings_refuse_values_out_of_range(field, value):
@@ -590,6 +616,27 @@ def test_the_default_settings_are_the_agreed_ones():
     assert (settings.move_lease_ns, settings.turn_lease_ns) == (3000 * MS, 2000 * MS)
     assert settings.min_confidence == 0.6 and settings.allow_unscored is False
     assert settings.wake_word == "robot" and settings.max_lag_ns == 250 * MS
+    assert settings.stop_words == STOP_WORDS == {"stop", "halt", "freeze"}
+
+
+def test_settings_take_stop_words_from_any_collection_of_words():
+    assert VoiceSettings(stop_words=["whoa", "enough"]).stop_words == frozenset({"whoa", "enough"})
+
+
+def test_a_wake_word_holding_a_configured_stop_word_is_refused_by_the_settings():
+    with pytest.raises(ValueError, match="wake_word"):
+        VoiceSettings(wake_word="hey whoa", stop_words=frozenset({"whoa"}))
+    assert VoiceSettings(wake_word="halt", stop_words=frozenset({"whoa"})).wake_word == "halt"
+
+
+def test_configured_stop_words_halt_and_the_default_ones_do_not(make_rig):
+    rig = make_rig(stop_words=frozenset({"whoa"}))
+    rig.hear("robot forward")
+    rig.hear("stop", confidence=0.99)
+    assert rig.dispatcher.lease_active, "'stop' is no stop word here: a final without a command"
+    rig.hear("whoa", final=False, confidence=None)
+    assert rig.drive.halted
+    assert actions(rig) == [Action.MOVE, Action.IGNORE, Action.HALT]
 
 
 # --- The scripted recogniser -----------------------------------------------------------------------
@@ -651,3 +698,50 @@ def test_resetting_the_scripted_recogniser_keeps_its_script():
     recognizer.accept(mic.read(320))
     recognizer.reset()
     assert recognizer.accept(mic.read(320)) == [transcript], "the script is keyed on time"
+
+
+# --- What the gate lets through, without a drive -------------------------------------------------
+
+
+INTENT_CASES = [
+    (Transcript("stop", None, False, 0), Stop()),  # a partial, unscored stop
+    (Transcript("robot forward stop", 0.1, True, 0), Stop()),
+    (Transcript("robot forward", 0.9, True, 0), Move(Direction.FORWARD)),
+    (Transcript("robot forward", 0.9, False, 0), None),  # a partial moves nothing
+    (Transcript("robot forward", 0.5, True, 0), None),  # not confident enough
+    (Transcript("robot forward", None, True, 0), None),  # unscored
+    (Transcript("forward", 0.9, True, 0), None),  # no wake word
+    (Transcript("robot lights on", 0.6, True, 0), Lights(on=True)),
+]
+
+
+@pytest.mark.parametrize("transcript, intent", INTENT_CASES)
+def test_the_settings_say_which_intent_a_transcript_would_be_acted_on_as(transcript, intent):
+    assert VoiceSettings().intent_of(transcript) == intent
+
+
+@pytest.mark.parametrize("transcript, intent", INTENT_CASES)
+def test_the_dispatcher_acts_on_what_the_settings_say(make_rig, transcript, intent):
+    """One rule: on a running drive, the dispatcher acts on exactly ``intent_of``'s answer."""
+    rig = make_rig()
+    rig.dispatcher.handle(transcript)
+    acted = [(e.action, e.intent) for e in rig.dispatcher.events if e.action is not Action.IGNORE]
+    expected = {
+        Stop: Action.HALT,
+        Move: Action.MOVE,
+        Lights: Action.LIGHTS,
+    }
+    assert acted == ([] if intent is None else [(expected[type(intent)], intent)])
+
+
+def test_the_gate_follows_the_settings():
+    settings = VoiceSettings(wake_word="rover", stop_words=frozenset({"whoa"}), allow_unscored=True)
+    assert settings.intent_of(Transcript("rover forward", None, True, 0)) == Move(Direction.FORWARD)
+    assert settings.intent_of(Transcript("whoa", None, False, 0)) == Stop()
+    assert settings.intent_of(Transcript("stop", 1.0, True, 0)) is None
+
+
+def test_a_transcript_built_without_the_speech_end_does_not_know_it():
+    transcript = Transcript("stop", 0.9, True, 5)
+    assert transcript.speech_end_ns is None
+    assert Transcript("stop", 0.9, True, 5, 3).speech_end_ns == 3

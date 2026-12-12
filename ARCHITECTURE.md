@@ -76,7 +76,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips and voice commands"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands and Vosk speech recognition"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -447,8 +447,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      ```
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
-     `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy
-     (`tests/test_source_conventions.py`).
+     `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,
+     and `voice.vosk_recognizer`, which imports vosk (the `voice` extra) when a model is opened and is the only
+     module that does (`tests/test_source_conventions.py`).
      `audio.microphone` is the interface a microphone implements: `AudioFormat` (16-bit mono PCM at a rate, with
      `ns_at`, exact integer sample times), `AudioFrame` (the samples, the first one's capture time and the frame's end
      on a named clock, and the samples an overrun dropped before it) and the `Microphone` protocol (`read(samples)`
@@ -470,12 +471,23 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
-     only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, or None; `is_stop` alone for the stop words); the
-     intent types may move to a behaviour layer that takes commands from several sources, when there is one.
+     only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, or None; `is_stop` alone for the stop words, which
+     `VoiceSettings.stop_words` sets; `grammar_words` the words a recogniser listens for, from the same wake word and
+     stop words); the intent types may move to a behaviour layer that takes commands from several sources, when there
+     is one.
      `voice.dispatcher` applies intents through `motors.DriveLike` (the `Commands` protocol the virtual robot's keys
      also use, plus `halted`) and a `LightsLike`, with the stop kept independent of the model: a stop word halts from
      any transcript at any confidence, a move passes a gate and is leased, `listen` feeds the drive's watchdog only
-     while recognition keeps up (`max_lag_ns`), lost audio and errors halt, and voice resumes only a halt it set:
+     while recognition keeps up (`max_lag_ns`), lost audio and errors halt, and voice resumes only a halt it set.
+     `voice.vosk_recognizer.VoskRecognizer` is the `SpeechRecognizer` on the robot: Vosk's `KaldiRecognizer` behind
+     a small `KaldiLike` protocol (what the tests fake, from JSON recorded on the Jetson), restricted to the grammar's
+     words plus `[unk]`, partials reported when they change, finals with the least sure word's confidence and
+     `Transcript.speech_end_ns`; `open_vosk` loads a model by its path only. A spoken stop is not instant (a partial
+     in a 240 ms decode block, at worst the final 0.7 to 1.0 s after the word), so the drive's watchdog and a
+     physical stop stay the safety path. `voice.cli` (`python -m rl_hardware.voice`) lists devices, scores recorded
+     clips (`transcribe`), and runs `listen` as a dry run on a real `DifferentialDrive` over a `FakeMotorBoard`;
+     driving the real motors is not wired yet, and a dry run loads neither `motorplate` nor `linux_spi`
+     (`tests/test_import_footprint.py`):
 
      ```mermaid
      flowchart LR
@@ -618,7 +630,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

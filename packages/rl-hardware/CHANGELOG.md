@@ -138,6 +138,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   period fresher than they are, overruns counted as `dropped`, and a wrong-rate device refused. `rl_hardware.audio.wav`
   (`read_wav`, `write_wav`, `play_wav`, `Playable`) and `rl_hardware.audio.resample` (`resample`), and
   `rl_hardware.audio.pcm.one_channel`.
+- `rl_hardware.voice.vosk_recognizer` (`VoskRecognizer`, `open_vosk`, `grammar_json`), behind a new `voice` extra
+  (`vosk>=0.3.45`, Linux only): Vosk speech recognition restricted to the grammar, loaded from a path only. `python -m
+  rl_hardware.voice devices | transcribe | listen` (`listen` a dry run on a fake motor board).
+  `VoiceSettings(stop_words=...)` and `VoiceSettings.intent_of`; `Transcript.speech_end_ns`; `intents.grammar_words`,
+  `COMMAND_WORDS`, `UNKNOWN_WORD`. `cli_args.INTERRUPTED`.
 - `rl_hardware.values` (`is_number`, `is_whole`, `check_positive`, `check_positive_int`): the number checks the
   drive, LED, motor plate and drive config shared (no behaviour change).
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on

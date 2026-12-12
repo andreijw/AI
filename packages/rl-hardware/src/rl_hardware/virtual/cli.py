@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
+from rl_hardware.cli_args import INTERRUPTED
 from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import exit_on_signals
@@ -65,7 +66,6 @@ if TYPE_CHECKING:
     import mujoco
 
 FRAME_NS = 16_666_667  # 60 frames a second
-INTERRUPTED = 130  # the shell's code for Ctrl-C
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 SONAR_PERIOD_NS = 250_000_000
 BLINK = Pattern.blink(5.0, repeat=2)
