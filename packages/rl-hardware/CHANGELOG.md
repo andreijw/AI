@@ -104,6 +104,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   material shows that colour. `VirtualRobot(params=None)` takes the model's own wheel base. NumPy-only checks
   (`wheel_scale`, `axle_problems`, `radius_problem`, `distance_to_axis`, `led_colours`, `planar_pose`) run without
   MuJoCo.
+- `python -m rl_hardware.virtual --check-model [--robot-xml F]`: the model's geometry, sonar mounts and LED pins, or
+  every problem, without running; a refused model exits 3 (`MODEL_REFUSED_EXIT`) on every path, without a traceback.
+  `RobotGeometry.footprint_radius`; with `--robot-xml` the room keeps the footprint clear at the start (`cli.room`),
+  and a footprint too big for the room is refused.
 - `python -m rl_hardware.virtual --record OUT.mp4 --seconds N [--fps 30] [--size 1280x720]`: renders the virtual
   robot offscreen (no display; on Linux `MUJOCO_GL=egl` unless `MUJOCO_GL` is set) to a new H.264 MP4, refusing an
   existing file; frame k is at k/fps virtual seconds. Each frame has a camera following the robot, MuJoCo's text

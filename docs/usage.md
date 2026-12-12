@@ -422,7 +422,20 @@ with VirtualRobot(layout.arena, layout.start, seed=1) as robot:
 gear and any number of sonars and LEDs. The names it must have and the rules it must follow are the robot model
 contract, in the docstring of `rl_hardware.virtual.world` (`python -c "import rl_hardware.virtual.world as w;
 help(w)"`). `build_world` refuses a model that breaks it with one `RobotModelError` naming every problem, and a file
-that does not load naming the file. Without `params`, `VirtualRobot` takes the model's wheel base for the drive.
+that does not load naming the file; the command line prints them and exits with 3. Without `params`, `VirtualRobot`
+takes the model's wheel base for the drive. With `--robot-xml`, the command line draws the room (`cli.room`) so that
+its start keeps the model's footprint clear, and refuses a model too big for the 5 x 5 m room; without `--robot-xml`
+the packaged robot gets the default room, so each seed draws the room it always did (passing the packaged file's path
+sizes the room to its footprint, 0.136 m). `--check-model` loads the model and prints its wheel radius, wheel base,
+wheel scales and footprint radius, each sonar's pins and mount and each LED's pin, then exits (0, or 3 with the
+problems), running nothing:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --check-model --robot-xml tests/data/virtual_robot/robot.xml
+```
+
+[Driving your robot's model](external-robot-model.md) walks a downstream project through it: a minimal model,
+exporting one from CAD, checking it and driving it.
 
 #### Recording the virtual robot
 

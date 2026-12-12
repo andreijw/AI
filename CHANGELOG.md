@@ -16,6 +16,18 @@ Acrobot-v1) and
 
 ### Added
 
+- **The virtual robot loads an external robot model, PR 2: `--check-model`, a room sized to the robot, and a page
+  for downstream projects** (`feature/virtual-robot-model-cli`). `python -m rl_hardware.virtual --check-model
+  [--robot-xml F]` prints the wheel radius, wheel base, wheel scales, footprint radius, each sonar's pins and mount and
+  each LED's pin, and runs nothing; a refused model lists every problem and exits 3 (`MODEL_REFUSED_EXIT`; argparse
+  keeps 2) on every path, with no traceback. `RobotGeometry.footprint_radius` (NumPy-only `footprint_radius`) is how
+  far the robot's colliding geoms reach; with `--robot-xml` the room keeps that clear at the start (`cli.room`), and a
+  footprint the 5 x 5 m room cannot hold is refused naming it (a model left in millimetres). Without `--robot-xml`
+  the packaged robot keeps the default room, so every seed's room and the `--demo` room are unchanged.
+  `docs/external-robot-model.md` walks a downstream project from a CAD export to driving its model; `TESTING.md`
+  `VR-3` (run from the editable install; not yet from built wheels). The roadmap item is complete; `--drive-config`
+  is a new proposed item.
+
 - **Voice commands, PR 1a: the microphone interface, the intent grammar and a stop that does not depend on the
   model** (`feature/microphone-interface`). `rl_hardware.audio.microphone` defines the `Microphone` protocol: blocking
   reads of 16-bit PCM `AudioFrame`s, each with its capture time on a clock. `rl_hardware.voice` turns a recogniser's

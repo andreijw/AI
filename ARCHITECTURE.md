@@ -398,14 +398,18 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      MJCF (the packaged `robot.xml`, or the user's own that follows the robot model contract, which lives only in
      `world`'s docstring) with a navigation `Arena` in the arena's frame. It checks the contract in two stages, the
      names on the spec, then the compiled model, and raises one `RobotModelError` per stage naming every problem; the
-     checks' maths (`axle_problems`, `distance_to_axis`, `wheel_scale`, `radius_problem`, `led_colours`, `planar_pose`)
-     are NumPy functions on arrays, so CI tests them without MuJoCo. `world.robot_geometry` reads the wheel base, radius
-     and each wheel's control scale from the model's kinematics in the base's frame, and `robot.VirtualRobot` wires the
-     emulated hardware to it. One `VirtualClock` is the master: it steps the physics every timestep, ticks the drive
-     every period (the drive never `start()`s its thread), and runs any other repeating action; a blocking driver call
-     (`HcSr04.measure()`, `Led.play()`) sleeps on that clock and so runs the world on. A scheduled action must never
-     call a driver, and an exception in one surfaces from the waiting call (`advance()` closes the robot). The sonars
-     hear the 2D `Arena` through `EchoScene`, at the poses of the model's `sonar_*` sites, not MuJoCo's geometry:
+     checks' maths (`axle_problems`, `distance_to_axis`, `wheel_scale`, `radius_problem`, `led_colours`, `planar_pose`,
+     `footprint_radius`) are NumPy functions on arrays, so CI tests them without MuJoCo. `world.robot_geometry` reads
+     the wheel base, radius, each wheel's control scale and the footprint radius from the model's kinematics in the
+     base's frame, and `robot.VirtualRobot` wires the emulated hardware to it. `cli.room` sizes the room's start
+     clearance to a given model's footprint (`LayoutParams.robot_radius`) and refuses one too big for it, and
+     `cli.check_model` prints what the drivers will find in a model (`--check-model`). One `VirtualClock` is the
+     master: it steps the physics every timestep, ticks the drive every period (the drive never `start()`s its
+     thread), and runs any other repeating action; a blocking driver call (`HcSr04.measure()`, `Led.play()`) sleeps on
+     that clock and so runs the world on.
+     A scheduled action must never call a driver, and an exception in one surfaces from the waiting call (`advance()`
+     closes the robot). The sonars hear the 2D `Arena` through `EchoScene`, at the poses of the model's `sonar_*`
+     sites, not MuJoCo's geometry:
 
      ```mermaid
      flowchart LR
