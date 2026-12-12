@@ -76,7 +76,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, a virtual microphone and voice commands"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips and voice commands"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -446,8 +446,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
      ```
 
-     `audio` and `voice` are voice commands, standard library only but for `audio.pcm` and
-     `audio.virtual_microphone`, which use NumPy (`tests/test_source_conventions.py`).
+     `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
+     `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy
+     (`tests/test_source_conventions.py`).
      `audio.microphone` is the interface a microphone implements: `AudioFormat` (16-bit mono PCM at a rate, with
      `ns_at`, exact integer sample times), `AudioFrame` (the samples, the first one's capture time and the frame's end
      on a named clock, and the samples an overrun dropped before it) and the `Microphone` protocol (`read(samples)`
@@ -457,7 +458,16 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      its last sample (on the virtual robot that steps the world, as a sonar's measurement does), and a reader more
      than `buffer_ns` behind loses the oldest audio. `MotorNoise` is a hum and a hiss that follow
      `VirtualRobot.wheel_rim_speeds`, with placeholder gains, on a stream from `VirtualRobot.spawn_rng` (spawned after
-     the sonars', which stay as they were). `voice.speech` is the recogniser seam: `SpeechRecognizer.accept(frame)`
+     the sonars', which stay as they were). `audio.arecord_microphone.ArecordMicrophone` is the real `Microphone`:
+     ALSA's `arecord` as a child process (an argument list with an absolute path, `LC_ALL=C`, the only module of
+     `rl_hardware` that starts a process), with arecord's overrun lines as `dropped`, and capture times from a
+     start-of-stream estimate that may rise only on a caught-up read and only at 200 ppm, so a slow reader's
+     backlog shows as lag in `listen`, for as long as it lasts, instead of being absorbed (an overrun moves the
+     timeline only after the audio already in the pipe); `clock` is required, so it stays portable
+     (`linux_gpio.MonotonicClock` on the robot).
+     `audio.wav` reads and writes 16-bit WAV clips and plays one into a `Playable` (a `VirtualMicrophone`),
+     resampled by `audio.resample` (windowed sinc, Kaiser). `voice.speech` is the recogniser seam:
+     `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
      only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, or None; `is_stop` alone for the stop words); the
@@ -608,7 +618,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone (NumPy); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

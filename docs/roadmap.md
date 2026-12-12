@@ -444,9 +444,13 @@ them:
 
 - [~] **Voice commands** (picked 2026-12-10)
   - **Progress**: PR 1a, the microphone interface, the intent grammar and the dispatcher with its model-independent
-    stop, and PR 1b, a virtual microphone on the virtual robot with placeholder motor noise (`VOICE-1`), are done
-    (CHANGELOG.md, 2026-12-11). Next, PR 2: a real recogniser (Vosk or `whisper.cpp`, the maintainer's choice), an
-    `arecord` microphone backend, WAV loading and resampling, and motor noise measured on the robot.
+    stop, PR 1b, a virtual microphone on the virtual robot with placeholder motor noise (`VOICE-1`), and PR 2a, the
+    `arecord` microphone with WAV clips and resampling (`VOICE-2`), are done (CHANGELOG.md, 2026-12-11). PR 2 is three
+    stacked PRs (the maintainer's decisions, 2026-12-11: Vosk on the CPU, restricted to the grammar's words; a `voice`
+    extra on Linux only, not installed in CI; clips kept local; the model a documented manual download). Next, 2b:
+    `VoskRecognizer` and `python -m rl_hardware.voice` with a dry run on a fake motor board; then 2c, the real drive.
+    A probe on the board found a spoken stop acts 0.7-1.0 s after the word (Vosk's partials come no sooner than its
+    final), and steady noise can decode as "halt": `VOICE-3` measures both with the motors running.
   - **Description**: a module that listens on a microphone and turns a spoken command ("forward", "turn left",
     "stop", "lights on") into an intent that drives the motors and LED modules through their interfaces. Speech
     recognition runs offline on the Jetson, behind a wake word; the candidates are Vosk (small, on the CPU) and a

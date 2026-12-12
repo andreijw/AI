@@ -133,6 +133,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   (`samples`, `to_float`, `to_pcm`, `tone`, `white_noise`, `mix`), NumPy: a microphone on any clock that plays clips on
   a timeline with noise, exact sample times and counted drops; motor noise that follows the wheels (placeholder gains).
   `VirtualRobot.wheel_rim_speeds()` and `VirtualRobot.spawn_rng()`; `rl_hardware.values.check_non_negative`.
+- `rl_hardware.audio.arecord_microphone` (`ArecordMicrophone`, `CaptureDevice`, `list_capture_devices`,
+  `parse_capture_devices`): a `Microphone` over ALSA's `arecord` (Linux), with capture times that look at most one
+  period fresher than they are, overruns counted as `dropped`, and a wrong-rate device refused. `rl_hardware.audio.wav`
+  (`read_wav`, `write_wav`, `play_wav`, `Playable`) and `rl_hardware.audio.resample` (`resample`), and
+  `rl_hardware.audio.pcm.one_channel`.
 - `rl_hardware.values` (`is_number`, `is_whole`, `check_positive`, `check_positive_int`): the number checks the
   drive, LED, motor plate and drive config shared (no behaviour change).
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on

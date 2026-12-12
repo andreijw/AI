@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from rl_hardware.audio.microphone import AudioFrame
-from rl_hardware.audio.pcm import mix, samples, to_float, to_pcm, tone, white_noise
+from rl_hardware.audio.pcm import mix, one_channel, samples, to_float, to_pcm, tone, white_noise
 
 
 def test_float_samples_round_trip_through_pcm_within_half_a_step():
@@ -108,3 +108,15 @@ def test_a_tone_at_or_above_half_the_rate_is_refused(frequency):
 def test_a_tone_refuses_an_amplitude_that_is_not_a_finite_number(amplitude):
     with pytest.raises(ValueError, match="amplitude"):
         tone(440.0, 1.0, 16_000, amplitude=amplitude)
+
+
+def test_one_channel_returns_a_float64_copy_and_names_what_it_refuses():
+    clip = np.array([0.5, -0.25], dtype=np.float32)
+    checked = one_channel(clip, "A clip")
+    assert checked.dtype == np.float64 and checked.tolist() == [0.5, -0.25]
+    checked[0] = 9.0
+    assert clip[0] == 0.5, "a copy"
+    with pytest.raises(ValueError, match=r"^A clip must be one channel"):
+        one_channel(np.zeros((2, 3)), "A clip")
+    with pytest.raises(ValueError, match=r"^A clip's samples must be finite"):
+        one_channel([0.0, np.inf], "A clip")

@@ -27,6 +27,21 @@ def samples(pcm: AudioFrame | bytes) -> NDArray[np.int16]:
     return np.frombuffer(data, dtype=PCM_DTYPE)
 
 
+def one_channel(signal: ArrayLike, what: str) -> NDArray[np.float64]:
+    """``signal`` as a ``float64`` array (a copy), checked to be one channel of finite samples.
+
+    Raises:
+        ValueError: ``signal`` is not one-dimensional, or holds NaN or infinity; the message
+            starts with ``what`` ("A clip").
+    """
+    array = np.array(signal, dtype=np.float64)
+    if array.ndim != 1:
+        raise ValueError(f"{what} must be one channel of samples, got shape {array.shape}.")
+    if not np.all(np.isfinite(array)):
+        raise ValueError(f"{what}'s samples must be finite.")
+    return array
+
+
 def to_float(pcm: NDArray[np.int16]) -> NDArray[np.float32]:
     """16-bit samples as ``float32`` in ``[-1, 1)``."""
     return (np.asarray(pcm, dtype=np.float32) / np.float32(_FULL_SCALE)).astype(np.float32)

@@ -30,7 +30,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame, MicrophoneError
-from rl_hardware.audio.pcm import to_pcm
+from rl_hardware.audio.pcm import one_channel, to_pcm
 from rl_hardware.gpio import Clock
 from rl_hardware.values import check_non_negative, check_positive, check_positive_int
 
@@ -104,11 +104,7 @@ class VirtualMicrophone:
         Raises:
             ValueError: ``clip`` is not one channel of finite samples.
         """
-        samples = np.array(clip, dtype=np.float32)
-        if samples.ndim != 1:
-            raise ValueError(f"A clip must be one channel of samples, got shape {samples.shape}.")
-        if not np.all(np.isfinite(samples)):
-            raise ValueError("A clip's samples must be finite.")
+        samples = one_channel(clip, "A clip").astype(np.float32)
         start = self._first_index_at(self._clock.now_ns() if at_ns is None else at_ns)
         self._clips.append((start, samples))  # the next read forgets it if it is already past
 

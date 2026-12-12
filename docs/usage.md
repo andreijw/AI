@@ -498,11 +498,12 @@ defaults to 0.
 ### Voice commands
 
 `rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. Speech recognition
-itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in), and neither is a real
-microphone's backend, only a virtual one (below): `rl_hardware.audio.microphone` is the interface one implements,
-blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's control period)
-with their capture times on a clock. Each step of the listen loop (`listen(mic, recognizer, dispatcher)`) reads a frame,
-gives it to the recogniser, and hands each transcript to a `VoiceDispatcher`.
+itself is not built yet (the recogniser is a seam, `SpeechRecognizer`, with a scripted stand-in). A microphone is a real
+one through ALSA's `arecord` or a virtual one (both below): `rl_hardware.audio.microphone` is the interface they
+implement, blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's
+control period) with their capture times on a clock. Each step of the listen loop
+(`listen(mic, recognizer, dispatcher)`) reads a frame, gives it to the recogniser, and hands each transcript to a
+`VoiceDispatcher`.
 
 The grammar (`rl_hardware.voice.intents.parse_intent`) is a closed table of phrases after a wake word, `robot` by
 default (`VoiceSettings(wake_word=...)`). The wake word is required: it must name at least one word and hold no
@@ -644,7 +645,7 @@ read it from your own loop, never from an action scheduled on the clock. A reade
 audio at once; more than `buffer_ns` behind (1 s by default) the oldest audio is lost and the next frame's `dropped`
 counts it, which the listen loop treats as a halt. A mix louder than full scale saturates, as an ADC does, and
 `clipped` counts the samples. `rl_hardware.audio.pcm` has the conversions (`samples`, `to_float`, `to_pcm`) and test
-signals (`tone`, `white_noise`, `mix`); reading WAV files comes with the speech model.
+signals (`tone`, `white_noise`, `mix`); recorded clips are played from WAV files (WAV clips, below).
 
 `MotorNoise(speeds, rng)` is the noise of the robot's own motors, added to every frame: a hum at 400 Hz per m/s of each
 wheel's speed, four harmonics (the fundamental included) falling as 1/h, and a hiss that grows with the wheels' mean
@@ -698,6 +699,111 @@ pose at 4 s: x 1.277 m, y 1.500 m; halted: True
 
 It needs the `virtual` extra (MuJoCo). There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
 `VOICE-1` is the procedure.
+
+#### WAV clips
+
+`rl_hardware.audio.wav` reads and writes WAV files as float samples: `read_wav(path)` returns the samples (full scale
+[-1, 1), `float32`) and the rate, `write_wav(path, samples, rate)` writes one channel and returns how many samples
+saturated. Only 16-bit PCM is read (convert another width with `sox in.wav -b 16 out.wav`), and several channels are
+averaged to one. `play_wav(mic, path, at_ns=None)` reads a file, resamples it to the microphone's rate and plays it on
+the microphone's timeline (any microphone with `format` and `play`, the `Playable` protocol: `VirtualMicrophone`).
+
+`rl_hardware.audio.resample.resample(signal, from_rate, to_rate)` changes a whole clip's rate by the rational factor
+of the two rates (48 kHz to 16 kHz is 1/3, 44.1 kHz to 16 kHz is 160/441) with a windowed-sinc filter: cutoff at 0.9
+of the lower Nyquist frequency, 32 zero crossings each side, a Kaiser window of beta 8.6 (about 80 dB of stopband),
+DC gain 1. A tone above the new Nyquist frequency is suppressed rather than folded into the speech band; a linear
+interpolation would keep it at about -13 dB. The clip's first and last 2 ms or so are attenuated (beyond its ends is
+taken as silence). The live path never resamples: a `plughw` device delivers 16 kHz itself.
+
+```python
+import numpy as np
+
+from rl_hardware.audio.pcm import samples, tone
+from rl_hardware.audio.virtual_microphone import VirtualMicrophone
+from rl_hardware.audio.wav import play_wav, write_wav
+from rl_hardware.fake_gpio import VirtualClock
+
+write_wav("beep.wav", tone(1000.0, 0.5, 48_000), 48_000)  # a 48 kHz clip
+clock = VirtualClock()
+mic = VirtualMicrophone(clock)  # 16 kHz
+played = play_wav(mic, "beep.wav", at_ns=100_000_000)  # resampled to 16 kHz, heard from 0.1 s
+print(played.size, "samples at", mic.format.sample_rate, "Hz")
+frames = [mic.read(320) for _ in range(40)]
+loud = [f.timestamp_ns / 1e9 for f in frames if np.abs(samples(f)).max() > 1000]
+print(f"heard from {loud[0]:.2f} s to {loud[-1] + 0.02:.2f} s")
+```
+
+```text
+8000 samples at 16000 Hz
+heard from 0.10 s to 0.60 s
+```
+
+Record clips on the robot with `arecord -D plughw:C,D -f S16_LE -r 16000 -c 1 -d 3 robot_forward__01.wav`
+(`TESTING.md` `VOICE-2`): name each `<phrase with underscores>__<nn>.wav`, and `unknown__<nn>.wav` for speech that must
+be no command. Keep them out of the repository.
+
+#### A real microphone (arecord)
+
+`rl_hardware.audio.arecord_microphone.ArecordMicrophone(device, *, clock)` is a `Microphone` that runs ALSA's
+`arecord` (the `alsa-utils` package) as a child process and reads its raw 16-bit mono PCM from a pipe: Linux only, no
+audio library and no extra. Use a `plughw:CARD,DEV` device: the plug layer converts the card's rate to 16 kHz, where a
+`hw:` device that cannot record at 16 kHz would record at its own rate, which the microphone refuses at open
+("rate is not accurate"). `list_capture_devices()` lists the cards' capture devices from `arecord -l`, each with its
+`alsa_name`. `clock` is required: pass the drive's, `rl_hardware.linux_gpio.MonotonicClock()` on the robot, since the
+listen loop refuses frames timed on another clock than its dispatcher's.
+
+```python
+from rl_hardware.audio.arecord_microphone import ArecordMicrophone, list_capture_devices
+from rl_hardware.audio.pcm import samples
+from rl_hardware.linux_gpio import MonotonicClock
+
+for device in list_capture_devices()[:2]:
+    print(device.alsa_name, "-", device.card_name, "/", device.device_name)
+clock = MonotonicClock()
+with ArecordMicrophone("default", clock=clock) as mic:
+    for _ in range(50):  # one second
+        frame = mic.read(320)  # 20 ms at 16 kHz
+    lag_ms = (clock.now_ns() - frame.end_ns) / 1e6
+    print(
+        f"last frame ends {lag_ms:.1f} ms ago, peak {abs(samples(frame)).max()}, dropped {frame.dropped}"
+    )
+```
+
+On the Jetson Orin Nano with no microphone attached it lists the board's own audio engine (APE) and reads silence:
+
+```text
+plughw:1,0 - NVIDIA Jetson Orin Nano APE / fe.admaif@290f000.ADMAIF1 (*)
+plughw:1,1 - NVIDIA Jetson Orin Nano APE / fe.admaif@290f000.ADMAIF2 (*)
+last frame ends 0.1 ms ago, peak 0, dropped 0
+```
+
+- **The process.** arecord is run by its absolute path from an argument list, never a shell, with the device as one
+  `--device=NAME` argument (a name starting with `-` is refused), stdin closed, and `LC_ALL=C`, so its messages are in
+  its own words in any locale; an arecord found only through a relative PATH entry is refused. Closing, leaving a
+  `with` block or dropping the microphone terminates arecord, waits 0.5 s, kills it if it is still running and reaps
+  it (a process that outlives the kill by 2 s is left with a warning rather than hanging).
+- **Failures halt.** A read that gets no audio for `timeout_ns` (1 s, wall time) and arecord exiting (device busy or
+  unplugged; the exit code and its last messages are in the error) raise `MicrophoneError`, which halts the drive
+  through `listen`.
+- **Lost audio.** A reader that falls behind leaves the audio in ALSA's ring (`buffer_ns`, 500 ms); the pipe is shrunk
+  to one page so it cannot hide more. Past the ring arecord prints `overrun!!! (at least X ms long)`, and the frame
+  read when the line is seen counts that many samples in `dropped`, which halts the listen loop. arecord writes the
+  audio from before the gap first, so the frames still waiting in the pipe keep their times and the timeline jumps
+  only after them. X is a lower bound: on the Jetson's `default` device a 1.5 s stall reported 1202 ms and the frames
+  after it looked about 160 ms older than they were, so the measured lag stays that much higher until the estimate
+  catches up at 200 ppm (or the microphone is reopened). A device may grant a smaller ring than `buffer_ns`: the
+  Jetson's `default` grants about 160 ms (a 350 ms stall lost 213 ms and reported 52 ms), so there an overrun comes
+  before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures the robot's microphone.
+- **Capture times.** A frame's `timestamp_ns` and `end_ns` are on `clock`: the stream's start, estimated from when the
+  audio arrives, plus the sample index. The estimate is the earliest arrival seen, and it may move later only on a read
+  that is caught up (its audio came as it was captured, and it left less than one 20 ms period waiting, whatever the
+  frame's size), by at most 200 ppm of the time since the last read (a sound card's crystal drifts by tens of ppm).
+  A reader that falls behind cannot drag it: its frames keep their capture times, the lag the listen loop measures
+  grows with the real backlog and keeps showing while the backlog lasts, and the loop halts at 250 ms
+  behind, before the 500 ms ring overruns. Audio lost with no message makes the frames after it look older by the loss
+  (the safe direction). Consecutive frames may overlap or leave a gap of a few microseconds where the estimate is
+  corrected. Audio that arrives more than 50 ms ahead of the timeline, with no overrun reported, counts as lost (the
+  timeline is broken); a device whose first audio at open were more than 50 ms old would trip this once at start.
 
 ## Training
 
