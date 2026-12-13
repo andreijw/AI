@@ -346,17 +346,6 @@ def test_drive_settings_that_cannot_be_read_are_a_usage_error(tmp_path, model):
     assert error.value.code == 2
 
 
-def test_driving_is_refused_before_anything_opens(drive_config, model, capsys):
-    with pytest.raises(SystemExit) as error:
-        cli.main(
-            ["listen", "--drive-config", str(drive_config), "--drive"],
-            open_recognizer=pytest.fail,
-            open_microphone=pytest.fail,
-        )
-    assert error.value.code == 2
-    assert "dry run only" in capsys.readouterr().err
-
-
 def _duties(line):
     """The (left, right) duties a line of ``listen`` prints, or None."""
     found = re.search(r"left ([-+]\d+\.\d+) right ([-+]\d+\.\d+)", line)

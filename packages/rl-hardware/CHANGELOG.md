@@ -129,6 +129,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   a drive and a light, with a stop believed at any confidence, leased moves and a loop that halts when it falls
   behind. Standard library only.
 - `DifferentialDrive.halt()` returns whether the call set the halt latch.
+- `python -m rl_hardware.voice listen --drive`: voice commands on the MOTORplate's real motors, starting halted;
+  `cli.open_board`, `weakens_a_stop`, `WATCHDOG_MS`, `MAX_PERIOD_MS`. `rl_hardware.orin_nano_motorplate`
+  (`open_motorplate`, `open_header`): the plate on the Orin Nano's header behind one `with`.
+  `DifferentialDrive.duties`: the duties last written. `FRAME_PIN` moved from `motorplate_sim` to `motorplate`.
 - `rl_hardware.linux_gpio.MOTOR_SIGNALS` for `exit_on_signals`: SIGINT, SIGTERM, SIGHUP, SIGQUIT (Ctrl-\), SIGTSTP
   (Ctrl-Z), SIGTTIN and SIGTTOU, on which `motorplate_cli` now stops its motors. `exit_on_signals` drops further
   signals for `UNWIND_S` (1 s) after one, and leaves a signal the process ignores ignored. `rl_hardware.closing`

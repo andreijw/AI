@@ -53,12 +53,13 @@ from typing import Protocol
 from rl_hardware.cli_args import INTERRUPTED, bounded
 from rl_hardware.fake_gpio import PacedClock, VirtualClock
 from rl_hardware.gpio import Clock, GpioChip, GpioError
-from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
 from rl_hardware.linux_spi import LinuxSpiDevice
-from rl_hardware.motorplate import MAX_ADDRESS, MotorPlate
-from rl_hardware.motorplate_sim import FRAME_PIN, SimulatedPlate
+from rl_hardware.motorplate import FRAME_PIN, MAX_ADDRESS, MotorPlate
+from rl_hardware.motorplate_sim import SimulatedPlate
 from rl_hardware.motors import MotorChannel, MotorError
-from rl_hardware.orin_nano_pins import CHIP_LABEL, COMPATIBLE_PATH, ORIN_NANO_HEADER, check_board
+from rl_hardware.orin_nano_motorplate import SPI_BUS, SPI_CS, OpenSpi, open_header
+from rl_hardware.orin_nano_pins import COMPATIBLE_PATH
 from rl_hardware.spi import SpiDevice, SpiError
 
 PERIOD_NS = 20_000_000  # how often spin writes the duty
@@ -84,10 +85,6 @@ def _spin_seconds(text: str) -> float:
 
 
 _STEP = bounded(0.0, 0.5, "in (0, 0.5)")  # 0 would never reach the duty
-
-
-def _open_linux_spi(bus: int, cs: int) -> SpiDevice:
-    return LinuxSpiDevice(bus, cs)
 
 
 def _hold(channel: MotorChannel, duty: float, seconds: float, clock: Clock) -> None:
@@ -158,24 +155,19 @@ def _breakaway(
 def _run(
     args: argparse.Namespace,
     dev_dir: str,
+    compatible_path: Path,
     clock: Clock,
-    open_spi: Callable[[int, int], SpiDevice],
+    open_spi: OpenSpi,
 ) -> int:
-    frame = ORIN_NANO_HEADER.by_header(FRAME_PIN)
-    where = f"/dev/spidev{args.bus}.{args.cs}, FRAME on pin {FRAME_PIN} (line {frame.offset})"
-    with open_chip(CHIP_LABEL, dev_dir=dev_dir) as chip:
-        status = chip.line_status(frame.offset)
-        if status.used:
-            holder = status.consumer or "something"
-            print(
-                f"motorplate_cli: FRAME, pin {FRAME_PIN} (line {frame.offset}), is held by {holder}: "
-                "another process has the plate. Stop it first (after kill -9 the kernel frees the "
-                "line), then run this again.",
-                file=sys.stderr,
-            )
-            return 2
-        spi = open_spi(args.bus, args.cs)
-        return _with_plate(args, chip, spi, clock, frame.offset, where)
+    with open_header(
+        bus=args.bus,
+        cs=args.cs,
+        dev_dir=dev_dir,
+        compatible_path=compatible_path,
+        open_spi=open_spi,
+    ) as header:
+        where = f"/dev/spidev{args.bus}.{args.cs}, FRAME on pin {FRAME_PIN} (line {header.frame_offset})"
+        return _with_plate(args, header.chip, header.spi, clock, header.frame_offset, where)
 
 
 def _run_simulated(args: argparse.Namespace, clock: Clock | None) -> int:
@@ -310,7 +302,7 @@ def main(
     dev_dir: str = "/dev",
     compatible_path: Path = COMPATIBLE_PATH,
     clock: Clock | None = None,
-    open_spi: Callable[[int, int], SpiDevice] = _open_linux_spi,
+    open_spi: OpenSpi = LinuxSpiDevice,
 ) -> int:
     """Run the tool; returns the exit code (0, 130 after a Ctrl-C other than the one that ends a
     breakaway, or 2 when the board, the line, the SPI device or the plate cannot be used). ``clock``
@@ -335,10 +327,14 @@ def main(
             help="the plate's jumpered address (default 0)",
         )
         command.add_argument(
-            "--bus", type=int, choices=(0, 1), default=0, help="the SPI controller (default 0)"
+            "--bus",
+            type=int,
+            choices=(0, 1),
+            default=SPI_BUS,
+            help="the SPI controller (default 0)",
         )
         command.add_argument(
-            "--cs", type=int, choices=(0, 1), default=1, help="the chip select (default 1)"
+            "--cs", type=int, choices=(0, 1), default=SPI_CS, help="the chip select (default 1)"
         )
         command.add_argument(
             "--simulate",
@@ -360,8 +356,7 @@ def main(
     try:
         if args.simulate:
             return _run_simulated(args, clock)
-        check_board(compatible_path)
-        return _run(args, dev_dir, clock or MonotonicClock(), open_spi)
+        return _run(args, dev_dir, compatible_path, clock or MonotonicClock(), open_spi)
     except (GpioError, SpiError, MotorError, ValueError) as error:  # ValueError includes PinError
         print(f"motorplate_cli: {error}", file=sys.stderr)
         return 2

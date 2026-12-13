@@ -18,7 +18,7 @@ import pytest
 from rl_hardware import drive as drive_module
 from rl_hardware.drive import DifferentialDrive, DriveParams, speed_to_duty, wheel_speeds
 from rl_hardware.fake_gpio import VirtualClock
-from rl_hardware.fake_motors import FakeMotorBoard
+from rl_hardware.fake_motors import FakeMotorBoard, FakeMotorChannel
 from rl_hardware.linux_gpio import MonotonicClock
 from rl_hardware.motors import ChannelBusyError, MotorError
 from rl_navigation.sim.kinematics import unicycle_step
@@ -194,6 +194,34 @@ def test_an_inverted_side_writes_the_opposite_sign():
     drive.command(0.5, 0.0)
     step(clock, drive)
     assert duties(board) == pytest.approx((0.5, -0.5))
+
+
+def test_duties_are_the_ones_last_written_and_a_stopped_inverted_side_reads_plain_zero():
+    clock, board, drive = make_drive(max_wheel_speed=1.0, right_inverted=True)
+    assert drive.duties == (0.0, 0.0)
+    drive.command(0.5, 0.0)
+    step(clock, drive)
+    assert drive.duties == duties(board) == pytest.approx((0.5, -0.5))
+    drive.command(0.0, 0.0)
+    step(clock, drive)
+    assert [f"{duty:+.2f}" for duty in drive.duties] == ["+0.00", "+0.00"], "no -0.00"
+
+
+def test_a_write_that_fails_leaves_the_duties_before_it(monkeypatch):
+    clock, board, drive = make_drive(max_wheel_speed=1.0)
+    drive.command(0.5, 0.0)
+    step(clock, drive)
+    before = drive.duties
+
+    def fail(self, duty):
+        raise RuntimeError("the write failed")
+
+    monkeypatch.setattr(FakeMotorChannel, "set_duty", fail)
+    drive.command(0.2, 0.0)
+    with pytest.raises(RuntimeError, match="the write failed"):
+        step(clock, drive)
+    assert drive.duties == before
+    monkeypatch.undo()  # the drive's close writes zeros
 
 
 # --- Commands -----------------------------------------------------------------------------------

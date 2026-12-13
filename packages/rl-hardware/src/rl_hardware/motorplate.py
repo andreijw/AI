@@ -53,6 +53,7 @@ from rl_hardware.values import is_number, is_whole
 BASE_ADDRESS = 16
 MAX_ADDRESS = 7
 CHANNELS = 4
+FRAME_PIN = 22  # the header pin the plate's FRAME line is on
 FULL_SPEED = 1023
 MAX_INCREMENT = 0x7FFF
 CONSUMER = "rl-hardware-motorplate"

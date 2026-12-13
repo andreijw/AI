@@ -363,14 +363,16 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      The board has no watchdog of its own, so a `SIGKILL` leaves its motors running until a STOP or RESET
      (`motorplate_cli stop`). `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
      (`MotorPlateDevice`: answers a `FakeSpiDevice`, watches FRAME on a `FakeChip`, records frames, gap violations
-     and torn frames), and `motorplate_cli` (`probe`, `stop`, and `spin` of one channel with the wheels lifted, for
-     the drive's calibration) a tool run as a module that nothing imports. `motorplate_sim` puts wheels on that
-     simulated plate for a desk rehearsal of the calibration: `SimulatedPlate` assembles the `FakeChip`, the
-     `FakeSpiDevice`, the `MotorPlateDevice` and `SimWheels` (each wheel turning as its `WheelTruth` says for the duty
-     the plate holds, integrated between commands by wrapping the SPI device's peer), counts a window as a person
-     would (`count_window`) and presses Ctrl-C a reaction after a wheel starts (`pressing_ctrl_c`); `motorplate_cli
-     ... --simulate` runs the real driver on it, on a `PacedClock` (or a `VirtualClock` with `--fast`), and
-     `drive_calibration --compare-simulated` checks a fit against its `DEFAULT_WHEELS`. `spi`, `fake_spi`,
+     and torn frames). `orin_nano_motorplate` (`open_motorplate`) opens the plate on this board's header, refusing
+     another board or a FRAME line something holds; `motorplate_cli` and the voice tool use it. `motorplate_cli`
+     (`probe`, `stop`, and `spin` of one channel with the wheels lifted, for the drive's calibration) is a tool run as
+     a module that nothing imports. `motorplate_sim` puts wheels on that simulated plate for a desk rehearsal of the
+     calibration: `SimulatedPlate` assembles the `FakeChip`, the `FakeSpiDevice`, the `MotorPlateDevice` and
+     `SimWheels` (each wheel turning as its `WheelTruth` says for the duty the plate holds, integrated between
+     commands by wrapping the SPI device's peer), counts a window as a person would (`count_window`) and presses
+     Ctrl-C a reaction after a wheel starts (`pressing_ctrl_c`); `motorplate_cli ... --simulate` runs the real driver
+     on it, on a `PacedClock` (or a `VirtualClock` with `--fast`), and `drive_calibration --compare-simulated` checks
+     a fit against its `DEFAULT_WHEELS`. `spi`, `fake_spi`,
      `motorplate`, `motorplate_device` and `motorplate_sim` are standard library only; `linux_spi` adds `fcntl`, and
      the tool adds `linux_gpio` for FRAME (the `gpio` extra, `tests/test_source_conventions.py`) and NumPy, imported
      only for a simulated spin's counting errors. The same code runs on the fakes in tests and on the header on the
@@ -487,9 +489,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `Transcript.speech_end_ns`; `open_vosk` loads a model by its path only. A spoken stop is not instant (a partial
      in a 240 ms decode block, at worst the final 0.7 to 1.0 s after the word), so the drive's watchdog and a
      physical stop stay the safety path. `voice.cli` (`python -m rl_hardware.voice`) lists devices, scores recorded
-     clips (`transcribe`), and runs `listen` as a dry run on a real `DifferentialDrive` over a `FakeMotorBoard`;
-     driving the real motors is not wired yet, and a dry run loads neither `motorplate` nor `linux_spi`
-     (`tests/test_import_footprint.py`):
+     clips (`transcribe`), and runs `listen` on a real `DifferentialDrive`: over a `FakeMotorBoard` as a dry run,
+     which loads neither `motorplate` nor `linux_spi` (`tests/test_import_footprint.py`), or with `--drive` over the
+     MOTORplate, starting halted, with the board closed before the microphone on every way out:
 
      ```mermaid
      flowchart LR

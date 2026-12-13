@@ -456,8 +456,8 @@ them:
     2026-12-11; the maintainer's decisions: Vosk on the CPU, restricted to the grammar's words; a `voice` extra on
     Linux only, not installed in CI; clips kept local; the model a documented manual download; stop words
     configurable). PR 2c-1, the motors stopping on Ctrl-Z, a second Ctrl-C and behind a hung write, found by the
-    safety review of 2c, is done too (CHANGELOG.md, 2026-12-12). Next, 2c-2: `listen --drive`, the real drive from the
-    drive config, starting halted; then a guardian process that stops the motors after a SIGKILL or a crash (the
+    safety review of 2c, and PR 2c-2, `listen --drive`, the real motors, starting halted (`VOICE-5`), are done too
+    (CHANGELOG.md, 2026-12-12). Next, a guardian process that stops the motors after a SIGKILL or a crash (the
     maintainer's decisions, 2026-12-12). On synthetic clips a partial "stop" usually comes within about 240 ms and a
     final 0.7-0.9 s after speech ends, and steady noise can decode as "halt": `VOICE-3` and `VOICE-4` measure both
     with a real voice and the motors running.

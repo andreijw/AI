@@ -76,7 +76,9 @@ the `voice` extra, `rl-hardware[voice]`, Linux), limited to the grammar's words;
 partial or, at worst, its final result holds the word, up to about 1 s after it, so the drive's watchdog and a
 physical stop stay the safety path. `python -m rl_hardware.voice` lists the microphones (`devices`), runs recorded
 clips through the model and scores them (`transcribe`), and runs voice commands as a dry run on a fake motor board
-from a microphone or WAV clips (`listen --drive-config ROBOT.toml`).
+from a microphone or WAV clips (`listen --drive-config ROBOT.toml`), or with `--drive` on the MOTORplate's real motors:
+it starts halted, and a killed process leaves them running (the repository's `docs/usage.md` and `TESTING.md`
+`VOICE-5` first).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

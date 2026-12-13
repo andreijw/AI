@@ -354,6 +354,19 @@ def test_lost_audio_halts(make_rig):
     assert "audio lost" in rig.dispatcher.events[-1].reason
 
 
+@pytest.mark.parametrize("texts", [["robot resume"], ["robot resume", "robot forward"]])
+def test_what_is_heard_in_a_frame_that_lost_audio_cannot_release_its_halt(make_rig, texts):
+    rig = make_rig()
+    rig.hear("robot forward")
+    rig.run(silence(), 200 * MS)
+    rig.mic.lose(320)
+    heard = ScriptedRecognizer([Transcript(text, 0.9, True, 0) for text in texts])
+    listen(rig.mic, heard, rig.dispatcher)
+    assert rig.drive.halted, "the lost audio may have held a stop said after the resume"
+    rig.run(silence(), 200 * MS)
+    assert rig.duties() == (0.0, 0.0)
+
+
 def test_the_loop_records_one_halt_while_it_stays_halted(make_rig):
     rig = make_rig()
     for _ in range(3):

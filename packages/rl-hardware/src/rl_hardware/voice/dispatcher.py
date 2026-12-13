@@ -383,7 +383,8 @@ def listen(
     """One step of the listen loop: read a frame, recognise it, dispatch, keep the command alive.
 
     A frame timed on another clock than the dispatcher's is refused, as its lag cannot be measured.
-    Lost audio halts before the frame is recognised. After it, the leased command is re-sent only if
+    Lost audio halts before the frame is recognised, and again after it, so that only a resume heard
+    in a later frame releases that halt. After the frame, the leased command is re-sent only if
     the loop is no more than ``max_lag_ns`` behind the frame's end; past that the drive is halted
     and nothing is re-sent.
 
@@ -408,6 +409,8 @@ def listen(
         lag_ns = dispatcher.clock.now_ns() - frame.end_ns
         if lag_ns > dispatcher.settings.max_lag_ns:
             dispatcher.halt(f"recognition {lag_ns / 1e6:.0f} ms behind the microphone")
+        elif frame.dropped:  # again, after a resume heard in this frame: a lost stop may follow it
+            dispatcher.halt("audio lost: a resume heard with it does not count")
         else:
             dispatcher.refresh()
     except BaseException as error:

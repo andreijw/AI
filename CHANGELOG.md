@@ -14,6 +14,17 @@ Acrobot-v1) and
 
 ## 2026-12-12
 
+### Added
+
+- **Voice commands, PR 2c-2: `listen --drive`, the real motors** (`feature/voice-drive`). The listen loop of the dry
+  run on the MOTORplate, at the address and channels of the drive settings. It starts halted and moves only after
+  "robot resume"; it refuses `--wav`, a confidence under 0.6, stop words without "stop", a watchdog outside 100 to 300
+  ms and a period over 50 ms (the maintainer's decisions, 2026-12-12); a drive whose control thread died ends the run
+  with its cause; and every way out closes the motor board before the microphone, which can take 2.5 s. `listen()` now
+  halts again after a frame that lost audio, so a "resume" heard in that frame does not release the halt. The plate's
+  opening moved out of `motorplate_cli` into `rl_hardware.orin_nano_motorplate`. After SIGKILL or a native crash the
+  motors keep running: a guardian process is next. Tested on the simulated plate, not on the real one (`VOICE-5`).
+
 ### Fixed
 
 - **Motors stop on Ctrl-Z, on a second Ctrl-C and behind a hung write** (`fix/motor-stop-on-exit`), found by the

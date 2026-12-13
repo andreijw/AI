@@ -215,6 +215,7 @@ class DifferentialDrive:
         self._lock = threading.RLock()
         self._target = (0.0, 0.0)
         self._speeds = (0.0, 0.0)
+        self._duties = (0.0, 0.0)
         self._last_command_ns: int | None = None
         self._last_tick_ns = clock.now_ns()
         self._halted = False
@@ -258,6 +259,12 @@ class DifferentialDrive:
     def speeds(self) -> tuple[float, float]:
         """The ``(left, right)`` wheel speeds in m/s the last write was for, before gain."""
         return self._speeds
+
+    @property
+    def duties(self) -> tuple[float, float]:
+        """The ``(left, right)`` duties last written, in the board's sign: an inverted side's is
+        negative for a forward speed. A write that failed leaves the ones before it."""
+        return self._duties
 
     @property
     def halted(self) -> bool:
@@ -372,7 +379,7 @@ class DifferentialDrive:
 
     def _duty(self, speed: float, gain: float, dead_zone: float, inverted: bool) -> float:
         duty = speed_to_duty(gain * speed, self._params, dead_zone)
-        return -duty if inverted else duty
+        return (-duty if inverted else duty) + 0.0  # no -0.0
 
     def _write(self) -> None:
         params = self._params
@@ -381,13 +388,15 @@ class DifferentialDrive:
         right = self._duty(self._speeds[1], params.right_gain, right_zone, params.right_inverted)
         self._left.set_duty(left)
         self._right.set_duty(right)
+        self._duties = (left, right)
 
     def _write_zeros(self) -> None:
         """Write 0 to both channels, the second even if the first fails or is interrupted, then raise
         what went wrong first."""
-        run_all(
-            [functools.partial(c.set_duty, 0.0) for c in (self._left, self._right)]
-        ).raise_first()
+        outcome = run_all([functools.partial(c.set_duty, 0.0) for c in (self._left, self._right)])
+        if not outcome.errors:
+            self._duties = (0.0, 0.0)
+        outcome.raise_first()
 
     # --- The control thread --------------------------------------------------------------------
 
@@ -456,6 +465,8 @@ class DifferentialDrive:
                 [functools.partial(channel.set_duty, 0.0) for channel in channels]
                 + [channel.release for channel in channels]
             )
+            if not outcome.errors:
+                self._duties = (0.0, 0.0)
             self._shut_down = True
             atexit.unregister(self._exit_hook)
             outcome.raise_first()
