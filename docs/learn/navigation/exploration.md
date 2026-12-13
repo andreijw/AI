@@ -102,6 +102,12 @@ Its settings are `rl_navigation.planning.explorer.ExplorerParams`.
 - **Blacklist.** Some targets never work. A target still open 5 steps after arrival (a frontier that never closes), one
   that runs past its budget of `2 d / v_max + 10 s`, and one the navigator finds no path to for a whole rescan turn
   are *blacklisted*: the cells within 0.3 m of it are excluded for the rest of the run (CHANGELOG.md, 2026-12-08).
+  So is a *ghost*, a target against a surface (CHANGELOG.md, 2026-12-11). From afar, rays that graze the surface leave
+  its cells free and the target looks reachable; up close they read occupied, the target falls inside the inflation
+  band and drops out of the search, though its cell is still a frontier cell; driving away, it reopens and wins again.
+  When a target vanishes that way twice at one place (within `match_radius`, 0.5 m here), the place is blacklisted
+  with its whole cluster.
+  A target that closes because it was explored is not a ghost, and is never counted.
 - **Stop.** When no reachable frontier is found at 3 searches in a row, the exploration is `"complete"` and the robot
   commands zero for good. A search that cannot place the robot, or that finds nothing while the robot is in an
   inflation band and holds a target, does not count. It also ends `"timeout"` after 3000 steps (300 s) and `"lost"`
@@ -174,14 +180,15 @@ on.
 - `E-big` is reported only: in tuning it explored 199 of 200 ten-metre arenas (1 timeout), with no collision and a
   coverage median of 0.992 (TESTING.md `EXPL-1`).
 
-Two open problems are on the roadmap: frontiers that keep reopening on curved obstacles, so the robot shuttles between
-two of them, and map walls a cell thicker than the arena's, which close narrow passages the region counts as open (the
-"Frontier exploration follow-ups" item of [docs/roadmap.md](../../roadmap.md)).
+Open problems are on the roadmap: lidar rays grazing a surface clear its cells (the root cause of the frontiers that
+kept reopening, which the explorer now blacklists), map walls a cell thicker than the arena's close narrow passages
+the region counts as open, and a few runs stop early where the true map explores on (the "Frontier exploration
+follow-ups" item of [docs/roadmap.md](../../roadmap.md)).
 
-## What the judged run showed
+## What the judged runs showed
 
 The gates were registered from the tuning run before layouts 80000 to 80499 were read, and those layouts were then
-played once ([the judged results](../../benchmarks/exploration_results.md)). Eight of the ten gates pass: `E-slam`
+played once (CHANGELOG.md, 2026-12-09). Eight of the ten gates pass: `E-slam`
 explored 499 of 500 layouts with no collision and no premature stop, a coverage median of 0.9938 and an occupied
 precision mean of 0.9980. Two **fail**: its median distance and time were 1.493 and 1.533 times `E-oracle`'s, against
 bounds of 1.461 and 1.472.
@@ -194,5 +201,12 @@ was also tight: the tuning median's own 95 % interval, 1.31 to 1.49, held both t
 and the bound was simulated around that median without its error. Three runs timed out with 69 to 76 target switches,
 the signature of frontiers that keep reopening. A failed gate is kept as a failure, not moved after the fact; the lesson
 goes into how the next ratio gate is set (TESTING.md `EXPL-2`).
+
+After the fix for those reopening frontiers (CHANGELOG.md, 2026-12-11), the same gates were judged again on fresh
+layouts 81000 to 81499 ([the judged results](../../benchmarks/exploration_results.md)). All ten pass: every layout
+explored, no collision and no timeout, distance and time 1.429 and 1.4706 times `E-oracle`'s. The time gate passed by
+0.0014, and the true-pose run was above it at 1.486, so the explorer's longer tour is still there; the two runs played
+different layouts, so the pass does not measure what the fix changed. Two layouts stopped early on both the SLAM and
+the true-pose run, a cause that predates the fix and is still open.
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.

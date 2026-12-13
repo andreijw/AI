@@ -21,7 +21,15 @@ command, so that a new target is driven to on the step it is chosen. Each :meth:
    closes), when its budget ``2 d / v_max + budget_slack`` (``d`` its distance when its cluster
    was chosen) runs out, or after ``"no_path"`` for a whole rescan turn,
    ``ceil(2 pi / (omega_max dt))`` steps. The budget and the ``"no_path"`` count belong to the
-   cluster: a new target in the continuing cluster carries them on.
+   cluster: a new target in the continuing cluster carries them on. The third cause is a *ghost*:
+   a target against a surface reads reachable from afar, where rays grazing the surface leave its
+   cells free, and drops out of the search up close, where they read occupied and the target falls
+   in the inflation band; driving away, it reopens. An evaluation *vanishes* a target that is not
+   expired when no frontier found continues it while its cell is still a frontier cell (a target
+   explored away is no frontier cell any more). Vanishings count against the nearest place within
+   ``match_radius`` of the target; the ``vanish_limit``-th at one place blacklists the disk around
+   the target and its whole cluster as last chosen, as does every later one there (a remnant of
+   the same ghost sliding along the surface).
 4. **Stop.** No reachable frontier at ``stop_confirm`` evaluations in a row completes the
    exploration for good. An evaluation that cannot place the robot (a NaN pose, or one outside
    the map's window) runs no search and is not counted, and a diverged estimate is the lost
@@ -85,6 +93,8 @@ class ExplorerParams:
         budget_slack: Seconds added to a target's ``2 d / v_max`` budget (>= 0).
         stop_confirm: Empty evaluations in a row that complete the exploration (>= 1).
         max_steps: Steps after which the exploration times out (>= 1); 3000 is 300 s at 10 Hz.
+        vanish_limit: Vanishings at one place that blacklist it (>= 1); 2 tolerates one
+            reopening (see the module docstring, step 3).
 
     Raises:
         ValueError: A value out of range.
@@ -99,9 +109,10 @@ class ExplorerParams:
     budget_slack: float = 10.0
     stop_confirm: int = 3
     max_steps: int = 3000
+    vanish_limit: int = 2
 
     def __post_init__(self) -> None:
-        for name in ("reselect_every", "settle_steps", "stop_confirm", "max_steps"):
+        for name in ("reselect_every", "settle_steps", "stop_confirm", "max_steps", "vanish_limit"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int | np.integer) or value < 1:
                 raise ValueError(f"ExplorerParams {name} must be an integer >= 1, got {value!r}.")
@@ -150,6 +161,7 @@ class FrontierExplorer:
         self._evaluations = 0
         self._switches = 0
         self._blacklisted = 0
+        self._places: list[tuple[FloatArray, int]] = []  # (point, vanishings) per place
 
     @property
     def status(self) -> str:
@@ -257,11 +269,15 @@ class FrontierExplorer:
             return True
         return self._since >= self.params.reselect_every
 
-    def _ban(self, world_map: FrontierMap, point: FloatArray) -> None:
+    def _ban(
+        self, world_map: FrontierMap, point: FloatArray, cluster: NDArray[np.bool_] | None = None
+    ) -> None:
         grid = world_map.grid(
             base_inflation(self.params.frontier.robot_radius, world_map.resolution)
         )
         near = cell_distances(grid, point) <= self.params.blacklist_radius + GRID_TOLERANCE
+        if cluster is not None:
+            near |= cluster
         self._blacklisted += 1
         self._blacklist = near if self._blacklist is None else self._blacklist | near
 
@@ -278,6 +294,8 @@ class FrontierExplorer:
             escaping = self._target is not None and not self._expired  # a blacklisted one is not
             if escaping and cspace.blocked[int(cells[0, 0]), int(cells[0, 1])]:
                 return  # in the band: keep the target the navigator escapes towards, then decide
+        self._count_vanishing(world_map, found)
+        if not found:
             self._empty += 1
             if self._target is not None:
                 self._target = self._cluster = None
@@ -287,6 +305,27 @@ class FrontierExplorer:
             return
         self._empty = 0
         self._choose(found, navigator, cspace.shape)
+
+    def _count_vanishing(self, world_map: FrontierMap, found: list[Frontier]) -> None:
+        """Count a vanishing of the current target (see the module docstring, step 3), and ban its
+        place at the ``vanish_limit``-th."""
+        target = self._target
+        if target is None or self._expired or any(self._continues(f, target) for f in found):
+            return
+        if not is_frontier_cell(*world_map.window_state(), target.target):
+            return  # explored away, not a ghost
+        near = [
+            (math.hypot(*(point - target.point)), k) for k, (point, _) in enumerate(self._places)
+        ]
+        distance, k = min(near, default=(math.inf, -1))
+        if distance > self._match_radius + GRID_TOLERANCE:
+            self._places.append((target.point, 0))
+            k = len(self._places) - 1
+        point, count = self._places[k]
+        count += 1
+        self._places[k] = (point, count)
+        if count >= self.params.vanish_limit:  # and again at every later vanishing there
+            self._ban(world_map, target.point, self._cluster)
 
     def _choose(self, found: list[Frontier], navigator: Steerable, shape: tuple[int, int]) -> None:
         current, choice = self._target, found[0]

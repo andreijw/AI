@@ -12,6 +12,24 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-12
+
+### Changed
+
+- **The judged exploration run, rerun after the ghost fix: 10 of 10 gates pass** (`feature/exploration-rerun`, the
+  maintainer's decision of 2026-12-11). `TESTING.md` `EXPL-2` played once from a frozen worktree of abdfe13 on fresh
+  layouts 81000 to 81499, with the gates registered on 2026-12-09 unchanged; `docs/benchmarks/exploration_results.md`
+  is regenerated (the 47caffb report is in its history). `E-slam` 500 of 500, no collision, no timeout, 2 premature
+  stops, least clearance 0.143 m, coverage median 0.9941 (5th percentile 0.9852), occupied precision mean 0.9987,
+  coverage 0.0028 below `E-truepose`, distance and time ratios to `E-oracle` 1.429 and 1.4706 against bounds of 1.461
+  and 1.472.
+  - The time gate passes by 0.0014, and `E-truepose` (not gated) is at 1.486; with different layouts and commits, the
+    pass does not measure the ghost fix, and the roadmap's ratio-gate follow-up stands.
+  - The premature stops (81087 and 81151) happen on `E-truepose` as well and identically on the commit before the fix;
+    they join the roadmap's premature-stop follow-up with judged layout 80409.
+  - `E-big` (reported only) 500 of 500; one core, layouts 81000 to 81099: sliding 10-step p99 29.52 ms, worst step
+    91.3 ms.
+
 ## 2026-12-11
 
 ### Added
@@ -66,6 +84,30 @@ Acrobot-v1) and
   `rl_hardware.values` holds the number checks that the drive, LED, motor plate and drive config repeated. PR 1b
   adds a virtual microphone with motor noise on the virtual robot; PR 2 a real recogniser (the maintainer's choice of
   model).
+
+### Fixed
+
+- **The explorer blacklists ghosts: targets against a surface that vanish on approach and reopen from afar**
+  (`fix/frontier-reopen`). From afar, lidar rays grazing a surface leave its cells free and a target 0 to 0.034 m
+  from it reads reachable; up close the cells read occupied, the target falls in the inflation band and its cluster
+  drops out of the search while its cell is still a frontier cell; driving away, it reopens and outscores the real
+  frontier, so the robot shuttled between the two until the timeout (tuning layout 12120 on SLAM: 62 switches,
+  2499 steps; judged layouts 80486 on SLAM, 80017 and 80126 on the true pose: timeouts with 69 to 76 switches, none
+  blacklisted). `FrontierExplorer` now counts a *vanishing* (a target not expired, its cell still a frontier cell,
+  with no frontier found continuing it) against the nearest place within `match_radius`, and at
+  `ExplorerParams.vanish_limit` (new, default 2) blacklists the disk around the target and its whole cluster as last
+  chosen, again at every later vanishing there. A target explored away or outscored is never counted.
+  - Replayed: 12120 `E-slam` completes in 504 steps with 14 switches; 80486 `E-slam`, 80017 and 80126 `E-truepose`
+    complete in 340, 516 and 289 steps, one blacklisting each.
+  - Tuning A/B on layouts 12000 to 12199 (`TESTING.md` `EXPL-1`, frozen copies of `origin/develop` ea6fd79 and the
+    fix; tuning, not judged): `E-slam` and `E-truepose` 200 of 200 on both, no premature stop, coverage median,
+    5th percentile and least unchanged (0.993, 0.983, 0.912 and 0.997, 0.986, 0.914), median distance and time
+    unchanged (11.4 m, 28.5 s and 11.4 m, 28.1 s), mean distance 12.47 to 12.10 m and 12.16 to 11.85 m;
+    blacklistings 7 to 28 and 5 to 29, of which 3 and 6 runs changed, every one shorter (12120 on SLAM 83.7 to
+    18.6 m, 12082 on the true pose 48.0 to 16.3 m) with coverage within 0.0011; no layout lost more than 0.01 of
+    coverage. `E-oracle` and `E-edge` play exactly as before.
+  - `docs/benchmarks/exploration_results.md` stays the judged record of commit 47caffb's explorer; its rerun on fresh
+    layouts, and a mapping fix for the grazing rays themselves, are roadmap follow-ups.
 
 ## 2026-12-10
 

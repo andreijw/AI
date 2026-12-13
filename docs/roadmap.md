@@ -243,12 +243,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
 
 - [ ] **Frontier exploration follow-ups (proposed)**
-  - **Frontiers that reopen on curved obstacles** (the maintainer, 2026-12-09): on tuning layout 12120 the explorer
-    switched target 62 times. From afar, rays glancing off a round obstacle clear its edge cells; up close they are
-    marked occupied again, so two frontiers keep reopening and the robot shuttles between them. The judged run's three
-    timeouts (80486 on SLAM, 80017 and 80126 on the true pose, 69 to 76 switches, about 100 m driven) have the same
-    signature; their mechanism was not checked. Candidate fix: a memory per place that bans it after it has reopened a
-    few times; or a mapping change for grazing rays.
+  - **Grazing rays clear surface cells** (the ghost fix's root cause, CHANGELOG.md, 2026-12-11): a lidar ray that
+    passes the edge of a cell holding part of a surface marks it free, and at +0.85 per hit and -0.20 per miss about 18
+    grazing scans turn a saturated surface cell free; on tuning layout 12120 the two touching circles' surface cells
+    reopened up to 50 times on SLAM. The explorer now works around it; a mapping fix (no free update where a ray only
+    clips a cell, or none near another ray's end point) would also sharpen walls, but the grid is the scan matcher's
+    map, so it moves every `SLAM-*`, `PLAN-*`, `FMAP-*` and `EXPL-*` number.
   - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): on tuning layouts 12025 and 12057
     coverage is 0.91 to 0.95 on both `E-slam` and `E-truepose`: the map draws walls about a cell thicker than the
     arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The judged gates keep
@@ -257,13 +257,19 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     rather than the hand-built `E-edge` arenas (the maintainer's decision, 2026-12-08).
   - **Ratio gates from a widely spread tuning sample** (the judged run, 2026-12-09): `E-slam`'s distance and time ratios
     to `E-oracle` failed at 1.493 and 1.533 against bounds of 1.461 and 1.472; `E-truepose` was at 1.458 and 1.506, and
-    `E-slam` at 1.008 against it (`docs/benchmarks/exploration_results.md`). The tuning median's own 95 % bootstrap
+    `E-slam` at 1.008 against it (CHANGELOG.md, 2026-12-09; the 47caffb report in the history of
+    `docs/benchmarks/exploration_results.md`). The tuning median's own 95 % bootstrap
     interval, 1.309 to 1.491, held the bound: `FMAP-1`'s rule resamples the tuning layouts, so it covers a judged run's
     spread around the tuning median but not that median's error. Set the next ratio gate from a two-sample bound (or
     more tuning layouts), and find why the explorer's tour is about 1.5 times the true map's: choosing on a map still
-    being built, or `E-oracle` ordering its targets with the whole arena known.
-  - **`E-truepose` stopped after 44 steps on judged layout 80409** (coverage 0.219), a premature stop on the true
-    pose that `E-slam` does not make there; not investigated.
+    being built, or `E-oracle` ordering its targets with the whole arena known. The rerun after the ghost fix
+    (2026-12-12, layouts 81000 to 81499) passed both at 1.429 and 1.471, but `E-truepose` was at 1.433 and 1.486, over
+    the time bound: the gap and the question stand.
+  - **Premature stops in a region the true map explores**: `E-truepose` stopped after 44 steps on judged layout 80409
+    (coverage 0.219), where `E-slam` does not; in the rerun both rows stopped on 81087 (coverage 0.33 after about 25
+    steps) and 81151 (0.05 after about 33 steps, one blacklisting), the same on the commit before the ghost fix, while
+    `E-oracle` covers both. Not investigated; the start may sit behind a passage the inflated map closes (see "Walls a
+    cell thick close narrow passages").
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [ ] **Behaviour layer (proposed)**
