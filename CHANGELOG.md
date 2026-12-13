@@ -12,6 +12,38 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-13
+
+### Fixed
+
+- **The frontier explorer no longer stops at a gap its map draws too narrow** (`fix/explorer-early-stops`). It reported
+  `"complete"` with most of the arena unseen on judged layouts 81087 and 81151 (and 80409 on the true pose): the only
+  way out of the start was a real opening (0.34 to 0.41 m, the robot 0.20 m) that came out a cell too narrow once the
+  map had filled the walls' cells and the navigator had added half a cell, or a target banned for staying open after
+  arrival. Before `"complete"` the explorer now tries a last resort, once: such bans are forgiven, and a second search
+  at the robot's radius alone finds gaps with at least 1.5 m² of unknown space behind them
+  (`ExplorerParams.last_resort_area`). On by default in the library and the simulation, off in the ROS 2 explore mode
+  (`last_resort`), and not used by `E-oracle`.
+  - Before and after (develop 579c69b against this branch; layouts already read, so a regression check, not a judged
+    run; `TESTING.md` `EXPL-2`). Layouts 81000 to 81499: premature stops 2 to 0 on `E-slam` and on `E-truepose`; 81087
+    from 0.331 to 0.993 coverage and 81151 from 0.048 to 0.978 on `E-slam`. Layouts 80000 to 80499: 0 to 0 and 1 to 0.
+    No collision in any run, no layout lost more than 0.01 coverage, and `E-oracle` is identical on the 700 layouts
+    played.
+  - Clearance, centre to obstacle, limits set by the maintainer: at least 0.14 m outside a squeeze (`E-slam` least
+    0.143 m) and 0.11 m inside (least 0.118 m, on the stress run). `E-truepose`, which the limit does not cover, came to
+    0.108 m; the robot's radius is 0.10 m.
+  - **One check fixed before the run fails**: `E-slam`'s median time ratio to `E-oracle` on 81000 to 81499 went from
+    1.4706 to 1.4781, over the 1.472 bound (the distance ratio, 1.4304, passes its 1.461). Four layouts drive to gaps
+    that hide mostly the inside of obstacles and gain no coverage; total steps rise 0.5 %. The maintainer accepted the
+    miss and kept 1.5 m² (2026-12-13) rather than fit the area to layouts already seen.
+  - The first version hit a wall in 14 of 400 stress runs (the area limit lowered to 0.05 m², so that most runs
+    squeeze): a wider margin level planned through its own escape bubble and cut a jamb's corner, and the explorer kept
+    a target the map had closed. `Navigator` now leaves those levels out during a squeeze and the explorer drops such a
+    target; the rerun has 0 collisions in 400, 278 of them squeezing, which still allows about 1 % per squeezing run.
+  - Still open: large arena 12158 (`E-big`) stops at 0.897 coverage with and without the fix (the roadmap's "Frontier
+    exploration follow-ups"). The published judged report stays the one of abdfe13; no judged run on fresh layouts has
+    been made with this change, and the time gate could fail there.
+
 ## 2026-12-12
 
 ### Added

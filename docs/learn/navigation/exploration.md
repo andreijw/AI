@@ -20,7 +20,9 @@ flowchart LR
     Choose -->|"retarget(goal)"| Nav["Navigator: plan and follow"]
     Nav --> Robot["command v, omega"]
     Robot -->|"next scan"| Scan
-    Choose -->|"nothing reachable, three times"| Done["complete: zero commands"]
+    Choose -->|"nothing reachable, three times"| Last["last resort, once: tighter gaps, forgiven targets"]
+    Last -->|"something found"| Nav
+    Last -->|"nothing"| Done["complete: zero commands"]
 ```
 
 ## What a frontier is
@@ -108,10 +110,39 @@ Its settings are `rl_navigation.planning.explorer.ExplorerParams`.
   When a target vanishes that way twice at one place (within `match_radius`, 0.5 m here), the place is blacklisted
   with its whole cluster.
   A target that closes because it was explored is not a ghost, and is never counted.
-- **Stop.** When no reachable frontier is found at 3 searches in a row, the exploration is `"complete"` and the robot
-  commands zero for good. A search that cannot place the robot, or that finds nothing while the robot is in an
-  inflation band and holds a target, does not count. It also ends `"timeout"` after 3000 steps (300 s) and `"lost"`
-  when SLAM diverges (CHANGELOG.md, 2026-12-08).
+- **Stop.** When no reachable frontier is found at 3 searches in a row, and the last resort below finds none either, the
+  exploration is `"complete"` and the robot commands zero for good. A search that cannot place the robot, or that finds
+  nothing while the robot is in an inflation band and holds a target, does not count. It also ends `"timeout"` after
+  3000 steps (300 s) and `"lost"` when SLAM diverges (CHANGELOG.md, 2026-12-08).
+
+### The last resort
+
+The map is a little more crowded than the room. A wall that ends in the middle of a cell fills that cell, and the
+navigator keeps half a cell more than the robot's radius on top. A real opening of 0.34 m can so be six free cells on
+the map, one too few for a robot 0.2 m wide. When that opening is the only way out of the corner the robot starts in,
+the explorer used to report `"complete"` with almost the whole arena unseen (CHANGELOG.md, 2026-12-13).
+
+So the third empty search in a row now starts a *last resort*, once, which lasts for the rest of the run
+(CHANGELOG.md, 2026-12-13):
+
+- Targets blacklisted only because they stayed open after arrival are allowed again, once. Such a target may be the exit
+  itself: a beam that finds no echo within 4 m clears no cells, so a gap onto a large room can stay unknown however long
+  the robot looks through it (CHANGELOG.md, 2026-12-13).
+- Where the normal search finds nothing, a second one uses the robot's radius alone, without the half cell: 5 free cells
+  pass. A gap found that way is tried only when at least 1.5 m² of unknown space lies behind it, `last_resort_area`
+  (CHANGELOG.md, 2026-12-13), so that the robot does not squeeze through gaps to look at a corner
+  (`rl_navigation.planning.frontiers.opens_onto`).
+- The navigator may follow it there: `Navigator.retarget(goal, squeeze=True)` adds one last rung to the
+  [margin ladder](planning.md#the-navigator), and the wider rungs are still tried first. Once it plans on that rung, a
+  wider one counts again only when the robot's own cell is free on it. Otherwise the navigator's way out of an inflated
+  wall, which frees the cells around the robot, would free the jamb's too, and the path would cut its corner: 14 of 400
+  stress runs hit a wall before this rule (CHANGELOG.md, 2026-12-13).
+
+If there is nothing to squeeze into, the run ends on the same step as it would have without the last resort. The price
+is clearance: on the whole drive to such a gap, the open floor before it included, the robot's edge may pass about a
+centimetre from an obstacle. `E-oracle` therefore runs without
+it, its map being exact, and so does the ROS 2 navigator unless `last_resort` is set in
+`rl_ros.navigator_core.NavigatorCoreParams` (CHANGELOG.md, 2026-12-13).
 
 The blacklist and the stop rule were each tuned against a failure. The first tuning run, before two fixes, had 76 and
 85 blacklistings, one of the fixes being for a target blacklisted while the robot sat in an obstacle's inflation band:
@@ -150,8 +181,8 @@ completes below 90 % coverage is counted a *premature stop*. **Occupied precisio
 calls occupied that really hold an obstacle; **surface recall** is the share of the obstacle surfaces next to the region
 with an occupied cell within one cell of them: how much of the true wall is on the map
 (`rl_navigation.exploration_comparison.map_scores`). The other columns are completion with its Wilson interval,
-collisions, the least clearance, the distance and time medians, target switches and blacklistings, and each row paired
-with the references layout by layout (CHANGELOG.md, 2026-12-08).
+collisions, the least clearance (apart for the steps in a squeeze), the distance and time medians, target switches and
+blacklistings, and each row paired with the references layout by layout (CHANGELOG.md, 2026-12-08).
 
 ![Coverage against time on one layout, on SLAM and on the true pose](../../images/exploration_coverage.png)
 
@@ -182,8 +213,9 @@ on.
 
 Open problems are on the roadmap: lidar rays grazing a surface clear its cells (the root cause of the frontiers that
 kept reopening, which the explorer now blacklists), map walls a cell thicker than the arena's close narrow passages
-the region counts as open, and a few runs stop early where the true map explores on (the "Frontier exploration
-follow-ups" item of [docs/roadmap.md](../../roadmap.md)).
+the region counts as open, of which the last resort opens only some, and the last resort sometimes drives to a gap that
+hides nothing but the inside of an obstacle (the "Frontier exploration follow-ups" item of
+[docs/roadmap.md](../../roadmap.md)).
 
 ## What the judged runs showed
 
@@ -207,6 +239,11 @@ layouts 81000 to 81499 ([the judged results](../../benchmarks/exploration_result
 explored, no collision and no timeout, distance and time 1.429 and 1.4706 times `E-oracle`'s. The time gate passed by
 0.0014, and the true-pose run was above it at 1.486, so the explorer's longer tour is still there; the two runs played
 different layouts, so the pass does not measure what the fix changed. Two layouts stopped early on both the SLAM and
-the true-pose run, a cause that predates the fix and is still open.
+the true-pose run, a cause that predates the fix.
+
+That cause was a gap the map drew too narrow, and [the last resort](#the-last-resort) answers it. Played again on the
+same 500 layouts, the explorer stops early on none, with no collision. Its time ratio rises from 1.4706 to 1.4781, over
+the 1.472 bound: a few robots now drive to a gap that shows them nothing new. These layouts had been read before, so
+this is a check, not a third judgement, and the miss is recorded as one (CHANGELOG.md, 2026-12-13).
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.

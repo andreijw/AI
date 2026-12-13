@@ -132,6 +132,11 @@ ros2 run rl_ros_bringup navigator --ros-args \
   -p start_pose:=[x,y,yaw] -p arena_size:=[w,h]
 ```
 
+With `-p mode:=explore` the robot stops exploring at gaps its map draws too narrow. `-p last_resort:=true` lets it
+squeeze through them before it reports `complete`. On the whole drive to such a gap its edge may then pass about a
+centimetre from an obstacle in simulation: leave it off until you have measured how closely your robot follows a path
+([exploration](learn/navigation/exploration.md#the-last-resort)).
+
 **The base's driver must stop its motors by itself when `/cmd_vel` stops for about 0.5 s**, as `rl_hardware`'s
 `DifferentialDrive` watchdog does (`watchdog_ns` about 0.5 s, its process alive): a navigator that is killed with
 SIGKILL, by the kernel's out-of-memory killer, or that hangs, sends no zero, and only the driver can stop the robot

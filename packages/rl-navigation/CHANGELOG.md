@@ -165,6 +165,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   approach while its cell is still a frontier cell and reopens from afar, at its `vanish_limit`-th vanishing at one
   place (`ExplorerParams.vanish_limit`, new, default 2); the ban covers the target's disk and its last cluster. The
   robot no longer shuttles between such a target and a real frontier until the timeout.
+- `FrontierExplorer` no longer completes at a gap the robot fits through but its map draws a cell too narrow: before
+  `"complete"` it tries a last resort, once (`ExplorerParams.last_resort_area`, new, default 1.5 m²; None for off;
+  `FrontierExplorer.last_resort`). Bans for not closing after arrival are forgiven, and where the search finds nothing a
+  second one at the robot's radius alone (`find_frontiers(inflation=...)`, new) finds gaps that at least that much
+  unknown space lies behind (`planning.frontiers.opens_onto`, new). `Navigator.retarget(goal, squeeze=True)` (new) adds
+  that radius as the margin ladder's last level and `Navigator.squeezing` says when it is in use; a navigator of your
+  own behind the explorer's `Steerable` protocol needs the keyword too. On the whole drive to such a gap the robot's
+  edge may pass about a centimetre from an obstacle: pass None for a robot whose tracking error is not known. The
+  exploration comparison's records and report give the least clearance in a squeeze apart (`squeezed_steps`,
+  `squeezed_clearance`; older records load), and `E-oracle` runs without the last resort.
 - `Navigator` no longer raises an `IndexError` when a new map version puts the last point of its path, the only one
   left once the robot has passed the path's end, inside the inflation band: it replans. Found by the noisy-start SLAM
   row on tuning layouts; any run that did not raise plays as before.

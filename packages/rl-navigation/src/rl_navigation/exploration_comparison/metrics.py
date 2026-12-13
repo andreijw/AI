@@ -17,11 +17,12 @@ the region with an occupied cell within one cell (the surfaces the robot could h
 :func:`~rl_navigation.mapping.evaluation.score_cells`'s ``occupied_precision`` and
 ``cell_accuracy``.
 
-**A row** (:func:`summarize`): completions with their Wilson interval, collisions, coverage's
-median, 5th percentile and minimum, the map figures' means and minima, the medians of distance
-and time, timeouts, lost runs, premature stops (complete below 90 % coverage), switches and
-blacklisted targets, and the step times (sliding 10-step 99th percentile, worst, and the median
-of the steps that ran an evaluation).
+**A row** (:func:`summarize`): completions with their Wilson interval, collisions, the least
+clearance outside and inside a squeeze and the episodes that squeezed, coverage's median, 5th
+percentile and minimum, the map figures' means and minima, the medians of distance and time,
+timeouts, lost runs, premature stops (complete below 90 % coverage), switches and blacklisted
+targets, and the step times (sliding 10-step 99th percentile, worst, and the median of the steps
+that ran an evaluation).
 
 **A pair of rows** played on the same seeds (:func:`pair`): the median ratio of the first's
 distance and time to the second's on the layouts both completed, the one-sided sign test of which
@@ -115,6 +116,8 @@ class RowSummary:
     collisions: int
     collision_free_interval: tuple[float, float]
     least_clearance: float
+    squeezed: int
+    squeezed_clearance: float
     coverage_median: float
     coverage_p5: float
     coverage_min: float
@@ -163,6 +166,8 @@ def summarize(records: Sequence[ExplorationRecord]) -> RowSummary:
         collisions=collisions,
         collision_free_interval=wilson_interval(n - collisions, n),
         least_clearance=_min([r.least_clearance for r in records]),
+        squeezed=sum(r.squeezed_steps > 0 for r in records),
+        squeezed_clearance=_min([r.squeezed_clearance for r in records]),
         coverage_median=median_or_nan(coverage),
         coverage_p5=float(np.percentile(coverage, 5)),
         coverage_min=_min(coverage),

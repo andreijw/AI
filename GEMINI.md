@@ -220,7 +220,7 @@ To optimize token usage and context window limits:
     `OnlineMap`) and
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
     grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a
-    navigator drives to, the blacklist and the stop rule).
+    navigator drives to, the blacklist, the last resort and the stop rule).
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
     scan per step, with an opt-in `goal_radius` that latches `reached`; `slam_explorer.py` (`SlamExplorer`): the

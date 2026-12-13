@@ -31,12 +31,33 @@ command, so that a new target is driven to on the step it is chosen. Each :meth:
    the target and its whole cluster as last chosen, as does every later one there (a remnant of
    the same ghost sliding along the surface).
 4. **Stop.** No reachable frontier at ``stop_confirm`` evaluations in a row completes the
-   exploration for good. An evaluation that cannot place the robot (a NaN pose, or one outside
-   the map's window) runs no search and is not counted, and a diverged estimate is the lost
-   check's to catch. One that finds nothing while the robot's cell lies in the inflation band
-   and it has a target keeps the target and is not counted: the navigator's escape towards it
-   moves the robot out first. Without a target, or with one just blacklisted, it counts (the
-   target is dropped), since :func:`find_frontiers` already searched from the escape bubble.
+   exploration for good, unless the last resort (step 5) finds one in that same evaluation. An
+   evaluation that cannot place the robot (a NaN pose, or one outside the map's window) runs no
+   search and is not counted, and a diverged estimate is the lost check's to catch. One that finds
+   nothing while the robot's cell lies in the inflation band and it has a target keeps the target
+   and is not counted: the navigator's escape towards it moves the robot out first. Without a
+   target, or with one just blacklisted, it counts (the target is dropped), since
+   :func:`find_frontiers` already searched from the escape bubble.
+5. **Last resort** (``last_resort_area``; None leaves it out). The robot's own map may close the
+   only way on: it draws a wall a cell thick and the inflation adds half a cell, so a gap of 0.30 m
+   is shut to a robot 0.2 m wide. Before completing, once, and from then on for the episode:
+
+   - The cells blacklisted for not closing after arrival (``settle_steps``) alone are free again:
+     beams that find no echo clear nothing, so such a target may be an exit that could not close
+     from there. The other causes' cells, and later bans of any cause, stay.
+   - Where the search finds nothing, a second one at the robot's radius alone finds *tight*
+     frontiers. A new one is driven to only when an unknown region beside it holds at least
+     ``last_resort_area``, so that the robot does not squeeze through gaps to look at a corner;
+     the one it is driving to is kept as that region shrinks.
+   - Every target is given to the navigator with ``squeeze=True``, so that it may plan through
+     those gaps where no wider way is left
+     (:meth:`~rl_navigation.planning.navigator.Navigator.retarget`).
+   - A tight target passed over because the first search found something has not vanished (step 3).
+
+   ``stop_confirm`` empty evaluations then complete the exploration. On the whole drive to such a
+   gap, not only between its walls, the robot's edge may pass an obstacle by about a centimetre
+   (simulated, continuous actions): turn it off for a robot whose tracking error is not known to
+   be smaller, and on an exact map, which has no such half cell to give.
 
 Statuses: ``"starting"`` until the first mapped scan, ``"exploring"``, then ``"complete"``,
 ``"timeout"`` (after ``max_steps``) or ``"lost"`` (:meth:`~FrontierExplorer.halt`), each for good.
@@ -58,6 +79,8 @@ from rl_navigation.planning.frontiers import (
     FrontierParams,
     find_frontiers,
     is_frontier_cell,
+    map_masks,
+    opens_onto,
 )
 from rl_navigation.planning.grid import base_inflation, cell_distances
 from rl_navigation.planning.navigator import NO_PATH
@@ -95,6 +118,12 @@ class ExplorerParams:
         max_steps: Steps after which the exploration times out (>= 1); 3000 is 300 s at 10 Hz.
         vanish_limit: Vanishings at one place that blacklist it (>= 1); 2 tolerates one
             reopening (see the module docstring, step 3).
+        last_resort_area: The unknown region, in square metres, that a gap passable only at the
+            robot's radius must open onto to be tried before completing (>= 0), or None to
+            complete without the last resort (see the module docstring, step 5). A compromise: the
+            arenas left unexplored had 9.7 m2 or more behind the gap, but regions of 1.5 to 2.1 m2
+            are mostly the inside of an obstacle and only sometimes worth the trip
+            (CHANGELOG.md, 2026-12-13).
 
     Raises:
         ValueError: A value out of range.
@@ -110,6 +139,7 @@ class ExplorerParams:
     stop_confirm: int = 3
     max_steps: int = 3000
     vanish_limit: int = 2
+    last_resort_area: float | None = 1.5
 
     def __post_init__(self) -> None:
         for name in ("reselect_every", "settle_steps", "stop_confirm", "max_steps", "vanish_limit"):
@@ -120,16 +150,21 @@ class ExplorerParams:
             value = getattr(self, name)
             if not (math.isfinite(value) and value >= 0.0):
                 raise ValueError(f"ExplorerParams {name} must be at least 0, got {value}.")
+        area = self.last_resort_area
+        if area is not None and not (math.isfinite(area) and area >= 0.0):
+            raise ValueError(
+                f"ExplorerParams last_resort_area must be at least 0 or None, got {area}."
+            )
 
 
 class Steerable(Protocol):
     """What the explorer needs of a navigator (:class:`~rl_navigation.planning.navigator.Navigator`
-    is one): its status after its last command, and a new goal."""
+    is one): its status after its last command, and a new goal, to which it may ``squeeze``."""
 
     @property
     def status(self) -> str: ...
 
-    def retarget(self, goal: ArrayLike | None) -> None: ...
+    def retarget(self, goal: ArrayLike | None, *, squeeze: bool = False) -> None: ...
 
 
 class FrontierExplorer:
@@ -150,7 +185,10 @@ class FrontierExplorer:
         self._steps = 0
         self._target: Frontier | None = None
         self._cluster: NDArray[np.bool_] | None = None  # the target's cluster, as a mask
+        self._tight = False  # the target was found at the robot's radius only
+        self._last_resort = False
         self._blacklist: NDArray[np.bool_] | None = None
+        self._lasting: NDArray[np.bool_] | None = None  # the blacklist but for the settle rule's
         self._chosen_at = 0
         self._budget = 0
         self._since = 0
@@ -210,6 +248,11 @@ class FrontierExplorer:
         return view
 
     @property
+    def last_resort(self) -> bool:
+        """Whether the last resort has begun (see the module docstring, step 5)."""
+        return self._last_resort
+
+    @property
     def steps(self) -> int:
         return self._steps
 
@@ -255,12 +298,13 @@ class FrontierExplorer:
             self._arrived += 1
         elif math.hypot(*(pose[:2] - target.point)) <= self.params.arrival_radius:
             self._arrived = 0
-        if (
-            self._no_path >= self._no_path_steps
-            or self._steps - self._chosen_at >= self._budget
-            or (self._arrived is not None and self._arrived >= self.params.settle_steps)
-        ):  # checked first: a target that keeps closing and reopening still runs out
-            self._ban(world_map, target.point)
+        unreached = (
+            self._no_path >= self._no_path_steps or self._steps - self._chosen_at >= self._budget
+        )
+        unsettled = self._arrived is not None and self._arrived >= self.params.settle_steps
+        if unreached or unsettled:
+            # Checked first: a target that keeps closing and reopening still runs out.
+            self._ban(world_map, target.point, lasting=unreached)
             # The counts start again, for the next target even in this cluster.
             self._expired = True
             self._no_path, self._chosen_at, self._arrived = 0, self._steps, None
@@ -270,8 +314,15 @@ class FrontierExplorer:
         return self._since >= self.params.reselect_every
 
     def _ban(
-        self, world_map: FrontierMap, point: FloatArray, cluster: NDArray[np.bool_] | None = None
+        self,
+        world_map: FrontierMap,
+        point: FloatArray,
+        cluster: NDArray[np.bool_] | None = None,
+        *,
+        lasting: bool = True,
     ) -> None:
+        """Blacklist the disk around ``point`` and ``cluster``; the last resort forgives a ban
+        that is not ``lasting``."""
         grid = world_map.grid(
             base_inflation(self.params.frontier.robot_radius, world_map.resolution)
         )
@@ -280,6 +331,8 @@ class FrontierExplorer:
             near |= cluster
         self._blacklisted += 1
         self._blacklist = near if self._blacklist is None else self._blacklist | near
+        if lasting:
+            self._lasting = near if self._lasting is None else self._lasting | near
 
     def _evaluate(self, world_map: FrontierMap, pose: FloatArray, navigator: Steerable) -> None:
         frontier = self.params.frontier
@@ -289,22 +342,53 @@ class FrontierExplorer:
             return  # nowhere on the map: keep the target, count nothing
         self._evaluations += 1
         self._since = 0
-        found = find_frontiers(world_map, pose, frontier, excluded=self._blacklist)
+        found, tight = self._search(world_map, pose)
         if not found:
             escaping = self._target is not None and not self._expired  # a blacklisted one is not
+            if self._tight:  # searched for from the robot's radius: that band, or none
+                cspace = world_map.grid(frontier.robot_radius)
             if escaping and cspace.blocked[int(cells[0, 0]), int(cells[0, 1])]:
                 return  # in the band: keep the target the navigator escapes towards, then decide
-        self._count_vanishing(world_map, found)
+        if tight or not (found and self._tight):  # else the tight target was not searched for
+            self._count_vanishing(world_map, found)
         if not found:
             self._empty += 1
             if self._target is not None:
                 self._target = self._cluster = None
                 navigator.retarget(None)
-            if self._empty >= self.params.stop_confirm:
+            if self._empty < self.params.stop_confirm:
+                return
+            if not self._last_resort and self.params.last_resort_area is not None:
+                self._last_resort = True
+                self._blacklist = self._lasting
+                found, tight = self._search(world_map, pose)
+            if not found:
                 self._stop(COMPLETE, navigator)
-            return
+                return
         self._empty = 0
         self._choose(found, navigator, cspace.shape)
+        self._tight = tight
+
+    def _search(self, world_map: FrontierMap, pose: FloatArray) -> tuple[list[Frontier], bool]:
+        """The frontiers to choose from, and whether they are tight (see the module docstring,
+        step 5)."""
+        params, area = self.params.frontier, self.params.last_resort_area
+        found = find_frontiers(world_map, pose, params, excluded=self._blacklist)
+        if found or not self._last_resort or area is None:
+            return found, False
+        gaps = find_frontiers(
+            world_map, pose, params, excluded=self._blacklist, inflation=params.robot_radius
+        )
+        _, unknown = map_masks(*world_map.window_state())
+        min_cells = math.ceil(area / world_map.resolution**2 - GRID_TOLERANCE)
+        current = self._target if self._tight else None
+        tight = [
+            f
+            for f in gaps
+            if (current is not None and self._continues(f, current))
+            or opens_onto(unknown, f.cells, min_cells)
+        ]
+        return tight, bool(tight)
 
     def _count_vanishing(self, world_map: FrontierMap, found: list[Frontier]) -> None:
         """Count a vanishing of the current target (see the module docstring, step 3), and ban its
@@ -339,7 +423,7 @@ class FrontierExplorer:
             else:  # the best does not continue, or it would be the first continuing one
                 self._switches += 1
         if current is None or choice.target != current.target:
-            navigator.retarget(choice.point)
+            navigator.retarget(choice.point, squeeze=self._last_resort)
             self._arrived = None
         if not continued or self._expired:  # its own budget and "no_path" count
             self._expired = False

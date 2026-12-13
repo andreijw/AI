@@ -169,26 +169,54 @@ def is_frontier_cell(log_odds: ArrayLike, observed: ArrayLike, cell: Cell) -> bo
 def view_gap_pockets(unknown: BoolGrid, known_free: BoolGrid, max_cells: int) -> BoolGrid:
     """The unknown cells of the 4-connected unknown pockets beside known free space that hold
     fewer than ``max_cells`` cells (see the module docstring, step 2)."""
-    rows, cols = unknown.shape
     open_cells = unknown.tolist()
     settled = np.zeros_like(unknown)
     pockets = np.zeros_like(unknown)
     for i, j in zip(*np.nonzero(grow(known_free, unknown) & unknown), strict=True):
         if settled[i, j]:
             continue
-        seen = {(int(i), int(j))}
-        queue = deque(seen)
-        while queue and len(seen) < max_cells:
-            a, b = queue.popleft()
-            for da, db in _EDGE:
-                k, m = a + da, b + db
-                if 0 <= k < rows and 0 <= m < cols and open_cells[k][m] and (k, m) not in seen:
-                    seen.add((k, m))
-                    queue.append((k, m))
+        seen = _region(open_cells, (int(i), int(j)), max_cells)
         index = tuple(np.array(list(seen)).T)
         settled[index] = True
         pockets[index] = len(seen) < max_cells
     return pockets
+
+
+def _region(open_cells: list[list[bool]], start: Cell, max_cells: int) -> set[Cell]:
+    """The cells of ``start``'s 4-connected region of ``open_cells``, the search stopping once it
+    has seen ``max_cells`` (it may hold a few more)."""
+    rows, cols = len(open_cells), len(open_cells[0])
+    seen = {start}
+    queue = deque(seen)
+    while queue and len(seen) < max_cells:
+        a, b = queue.popleft()
+        for da, db in _EDGE:
+            k, m = a + da, b + db
+            if 0 <= k < rows and 0 <= m < cols and open_cells[k][m] and (k, m) not in seen:
+                seen.add((k, m))
+                queue.append((k, m))
+    return seen
+
+
+def opens_onto(unknown: BoolGrid, cluster: NDArray[np.intp], min_cells: int) -> bool:
+    """Whether a 4-connected region of ``unknown`` beside ``cluster`` (``(K, 2)`` cells) holds at
+    least ``min_cells`` cells: how much there is to see behind a frontier, where its ``gain``
+    counts only what lies within ``gain_radius``. The search stops at ``min_cells``."""
+    open_cells = unknown.tolist()
+    rows, cols = unknown.shape
+    searched: set[Cell] = set()
+    for i, j in cluster.tolist():
+        for di, dj in _EDGE:
+            cell = (i + di, j + dj)
+            if not (0 <= cell[0] < rows and 0 <= cell[1] < cols and open_cells[cell[0]][cell[1]]):
+                continue
+            if cell in searched:
+                continue
+            region = _region(open_cells, cell, min_cells)
+            if len(region) >= min_cells:
+                return True
+            searched |= region
+    return False
 
 
 def frontier_clusters(mask: BoolGrid) -> list[NDArray[np.intp]]:
@@ -227,6 +255,7 @@ def find_frontiers(
     params: FrontierParams,
     *,
     excluded: BoolGrid | None = None,
+    inflation: float | None = None,
 ) -> list[Frontier]:
     """The frontiers the robot at ``position`` can reach, best first (see the module docstring).
 
@@ -236,6 +265,10 @@ def find_frontiers(
         params: How frontiers are found and scored.
         excluded: ``(rows, cols)`` cells of the window that may not be a target (a blacklist), or
             None.
+        inflation: The configuration space's inflation in metres, or None for the planner's
+            smallest (step 5). The robot's radius alone lets it through gaps the half cell closes,
+            for a navigator that may follow it there
+            (:meth:`~rl_navigation.planning.navigator.Navigator.retarget`'s ``squeeze``).
 
     Returns:
         The frontiers; empty when the robot lies outside the window (or its position is NaN) or
@@ -256,7 +289,8 @@ def find_frontiers(
     mask = frontier_mask(known_free, unexplored)
     if not mask.any():
         return []
-    inflation = base_inflation(params.robot_radius, resolution)
+    if inflation is None:
+        inflation = base_inflation(params.robot_radius, resolution)
     cspace = world_map.grid(inflation)
     xy = np.asarray(position, dtype=np.float64).reshape(-1)[:2]
     cells, inside = cspace.cells_of(xy[None])

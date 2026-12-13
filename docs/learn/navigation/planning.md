@@ -78,7 +78,8 @@ log-odds grid built only from the readings already in each observation. A plan i
 
 1. **Margin ladder.** The map is inflated by the radius, half a cell and a margin `m` taken from `(margin, margin / 2,
    0)` in turn, and the first inflation that holds a path wins. The last rung is where the layout generator's guarantee
-   of a path holds.
+   of a path holds. A goal given with `retarget(goal, squeeze=True)` adds one more, the radius alone, for gaps the map
+   draws a cell too narrow (the explorer's [last resort](exploration.md#the-last-resort)).
 2. **Escape bubble.** If the robot's own cell is blocked, the cells blocked only by the inflation round it are freed for
    this search, so a robot caught inside the band can leave it; a cell holding an obstacle is never freed
    (`rl_navigation.planning.escape_bubble`).

@@ -34,7 +34,7 @@ import math
 import statistics
 from collections import Counter, deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
@@ -43,6 +43,7 @@ from numpy.typing import ArrayLike
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator, SlamNavigatorParams
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.planning import Command, tuned_params
+from rl_navigation.planning.explorer import ExplorerParams, FrontierExplorer
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
@@ -89,6 +90,11 @@ class NavigatorCoreParams:
             span before it counts as a jump (0.05 m; the maintainer's choice, 2026-12-09).
         goal_radius: The arrival radius in metres in navigate mode (0.2 m, the simulator's
             ``World`` goal radius; the maintainer's choice, 2026-12-09).
+        last_resort: Whether an exploring robot may, before it reports ``complete``, squeeze
+            through gaps, its edge about a centimetre from an obstacle anywhere on the way there
+            (:mod:`rl_navigation.planning.explorer`, step 5). Off by default: turn it on once the
+            robot is known to follow a path more closely than that (the maintainer's choice,
+            2026-12-13).
 
     Raises:
         ValueError: An unknown mode, or a value that is not positive and finite (``jump_margin``
@@ -106,6 +112,7 @@ class NavigatorCoreParams:
     odom_buffer: float = 1.0
     jump_margin: float = 0.05
     goal_radius: float = 0.2
+    last_resort: bool = False
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -193,6 +200,11 @@ class ExploreMode:
         return self._explorer.loop
 
     @property
+    def explorer(self) -> FrontierExplorer:
+        """The frontier explorer (read it)."""
+        return self._explorer.explorer
+
+    @property
     def status(self) -> str:
         """The explorer's: ``starting``, ``exploring``, ``complete``, ``timeout`` or ``lost``."""
         return self._explorer.status
@@ -211,8 +223,17 @@ def build_mode(sensor: RangeSensor, params: NavigatorCoreParams) -> Mode:
     navigator, follower = tuned_params(params.v_max, params.omega_max, params.control_period)
     odometry = WheelOdometry(wheel_base=params.wheel_base)
     if params.mode == "explore":
+        settings = ExplorerParams()
+        if not params.last_resort:
+            settings = replace(settings, last_resort_area=None)
         explorer = SlamExplorer.build(
-            sensor, odometry, params.start_pose, navigator, follower, params.arena_size
+            sensor,
+            odometry,
+            params.start_pose,
+            navigator,
+            follower,
+            params.arena_size,
+            explorer=settings,
         )
         return ExploreMode(explorer)
     loop = SlamNavigator.build(

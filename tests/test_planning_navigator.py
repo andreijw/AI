@@ -22,6 +22,8 @@ from rl_navigation.planning.navigator import (
     tuned_params,
 )
 from rl_navigation.sim import Arena, World, hc_sr04, lidar
+from tests.test_frontiers import centre, room_behind_a_gap
+from tests.test_frontiers import world as mapped
 
 V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
 FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
@@ -573,6 +575,124 @@ def test_retarget_chooses_the_spin_direction_afresh():
     assert navigator.command([1.0, 1.5, math.pi], world_map).omega < 0.0
     navigator.retarget([4.0, 1.0])  # now to the right
     assert navigator.command([1.0, 1.5, math.pi], world_map).omega > 0.0
+
+
+def _through_the_gap(gap_cells, squeeze, pose=(30, 30)):
+    """A navigator given a goal behind a mapped gap of ``gap_cells`` cells, after one command."""
+    navigator = Navigator(None, NavigatorParams(), FOLLOWER)
+    navigator.retarget(centre(30, 55), squeeze=squeeze)
+    navigator.command([*centre(*pose), 0.0], mapped(room_behind_a_gap(gap_cells)))
+    return navigator
+
+
+def test_squeeze_adds_the_robots_radius_below_the_ladder():
+    """A 6-cell gap (0.30 m) holds no path at r + res/2 and one at r."""
+    plain, squeezed = (_through_the_gap(6, squeeze) for squeeze in (False, True))
+    assert plain.status == NO_PATH and not plain.squeezing
+    assert squeezed.status == "following" and squeezed.squeezing
+    assert squeezed.inflation == pytest.approx(0.1) and squeezed.reduced_margin_plans == 1
+    assert _through_the_gap(4, True).status == NO_PATH, "never a gap as wide as the robot"
+
+
+def test_a_squeeze_is_taken_only_when_every_wider_level_fails():
+    navigator = _through_the_gap(7, True)
+    assert navigator.inflation == pytest.approx(0.1 + RES / 2 + 0.025), "the second level"
+    assert not navigator.squeezing
+
+
+def test_a_plain_retarget_ends_the_squeeze():
+    navigator = _through_the_gap(6, True)
+    navigator.retarget(centre(30, 55))
+    navigator.command([*centre(30, 30), 0.0], mapped(room_behind_a_gap(6)))
+    assert navigator.status == NO_PATH and not navigator.squeezing
+
+
+def test_a_failing_retry_of_a_squeeze_looks_at_the_robots_radius_only():
+    navigator = Navigator(None, NavigatorParams(), FOLLOWER)
+    navigator.retarget(centre(30, 55), squeeze=True)
+    world_map, pose = mapped(room_behind_a_gap(4)), [*centre(30, 30), 0.0]
+    navigator.command(pose, world_map)
+    asked, original = [], world_map.grid
+    world_map.grid = lambda inflation: asked.append(inflation) or original(inflation)
+    for _ in range(navigator.params.replan_every):
+        navigator.command(pose, world_map)
+    assert asked == [pytest.approx(0.1)]
+
+
+def test_a_squeeze_lasts_until_the_robot_is_out_of_the_band():
+    """Off the gap's middle, where the tight grid blocks its cell as a tracking error may leave it,
+    the robot still plans through, at its radius: the escape bubble would let the widest level
+    plan there too, and that plan cuts the corner of the jamb. Once its cell is free at r + res/2
+    the widest level comes first again."""
+    navigator = Navigator(None, NavigatorParams(), FOLLOWER)
+    navigator.retarget(centre(30, 55), squeeze=True)
+    world_map = mapped(room_behind_a_gap(5))  # rows 28 to 32
+    assert world_map.grid(0.1).blocked[31, 40], "the scene's premise"
+    states = []
+    for row, col in ((30, 30), (31, 40), (30, 46)):
+        navigator.invalidate()
+        navigator.command([*centre(row, col), 0.0], world_map)
+        states.append((navigator.status, navigator.squeezing, navigator.inflation))
+    widest = NavigatorParams().inflations(RES)[0]
+    assert states == [
+        ("following", True, 0.1),
+        ("following", True, 0.1),
+        ("following", False, widest),
+    ]
+
+
+def test_a_new_goal_in_the_gap_goes_on_at_the_robots_radius():
+    """The explorer changes its target while the robot is between the walls."""
+    navigator = _through_the_gap(5, True)
+    navigator.retarget(centre(45, 44), squeeze=True)
+    navigator.command([*centre(30, 40), 0.0], mapped(room_behind_a_gap(5)))
+    assert navigator.inflation == pytest.approx(0.1) and navigator.squeezing
+
+
+def test_in_a_squeeze_no_wider_level_plans_through_what_the_robots_radius_cannot():
+    """The gap turns out too narrow: the widest level's larger escape bubble would still reach past
+    the jambs, through cells that the robot does not fit in."""
+    navigator = _through_the_gap(5, True)
+    navigator.invalidate()
+    navigator.command([*centre(30, 40), 0.0], mapped(room_behind_a_gap(2)))
+    assert navigator.status == NO_PATH
+
+
+def test_after_a_squeeze_the_wider_levels_come_back_once_they_need_no_escape_bubble():
+    """Out of the smallest level's band but not of the widest's: the smallest plans, and the squeeze
+    lasts; out of both, it ends."""
+    navigator, world_map = _through_the_gap(5, True), mapped(room_behind_a_gap(5))
+    base, _, widest = sorted(NavigatorParams().inflations(RES))
+    seen = []
+    for col in (42, 46):
+        blocked = [bool(world_map.grid(i).blocked[30, col]) for i in (base, widest)]
+        navigator.invalidate()
+        navigator.command([*centre(30, col), 0.0], world_map)
+        seen.append((blocked, navigator.inflation, navigator.squeezing))
+    assert navigator.reduced_margin_plans == 2, "the tight one and the smallest level's"
+    assert seen == [([False, True], base, True), ([False, False], widest, False)]
+
+
+def test_a_plain_goal_given_between_the_walls_may_still_leave_the_gap():
+    navigator = _through_the_gap(5, True)
+    navigator.retarget(centre(30, 55))
+    navigator.command([*centre(30, 40), 0.0], mapped(room_behind_a_gap(5)))
+    assert navigator.status == "following" and navigator.inflation == pytest.approx(0.1)
+
+
+def test_a_wide_plan_in_the_band_is_no_squeeze():
+    """Beside a wall with no squeeze before: the escape bubble alone."""
+    navigator = Navigator(None, NavigatorParams(), FOLLOWER)
+    navigator.retarget(centre(30, 20), squeeze=True)
+    navigator.command([*centre(10, 38), 0.0], mapped(room_behind_a_gap(5)))
+    assert navigator.status == "following" and not navigator.squeezing
+
+
+def test_the_safety_grid_and_the_prepared_grids_leave_the_squeeze_out():
+    navigator = _through_the_gap(6, True)
+    world_map = mapped(room_behind_a_gap(6))
+    assert navigator.safety_grid(world_map) is world_map.grid(NavigatorParams().inflations(RES)[-1])
+    assert len(navigator.prepare(world_map)) == 3
 
 
 def test_a_navigator_without_a_goal_commands_zero_and_never_plans():

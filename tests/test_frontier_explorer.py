@@ -23,7 +23,7 @@ from rl_navigation.planning.explorer import (
 from rl_navigation.planning.follower import FollowerParams
 from rl_navigation.planning.frontiers import find_frontiers
 from rl_navigation.planning.navigator import FOLLOWING, NO_PATH
-from tests.test_frontiers import RES, UNKNOWN, centre, scene, world
+from tests.test_frontiers import RES, UNKNOWN, centre, room_behind_a_gap, scene, world
 
 V_MAX, OMEGA_MAX, DT = 0.5, 2.0, 0.1
 FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
@@ -37,9 +37,11 @@ class FakeNavigator:
     def __init__(self, status=FOLLOWING):
         self.status = status
         self.goals = []
+        self.squeezes = []
 
-    def retarget(self, goal):
+    def retarget(self, goal, *, squeeze=False):
         self.goals.append(None if goal is None else np.array(goal, dtype=float))
+        self.squeezes.append(squeeze)
 
 
 def two_ends(left=10, right=90, cols=100):
@@ -696,6 +698,266 @@ def test_a_pose_outside_the_window_keeps_the_current_target():
 
 
 # ---------------------------------------------------------------------------
+# The last resort: what it tries before it completes
+# ---------------------------------------------------------------------------
+#
+# Found on the judged layouts 81087 and 81151 (and 80409 on the true pose): the only exit is a gap
+# the robot fits through, which its own map draws too narrow for the half-cell allowance.
+
+HERE = centre(30, 10)  # the near side of ``room_behind_a_gap``'s wall
+
+
+def _gap(gap_cells=6, unknown_cols=20):
+    """``room_behind_a_gap`` with ``unknown_cols`` unknown columns of 60 cells, 0.15 m^2 each."""
+    log_odds = room_behind_a_gap(gap_cells)
+    log_odds[:, 41 : 80 - unknown_cols] = -1.0
+    log_odds[:, 80 - unknown_cols :] = UNKNOWN
+    return log_odds
+
+
+def _resorted(log_odds, **kwargs):
+    """An explorer after the ``stop_confirm`` evaluations that used to complete it."""
+    agent, navigator = explorer(**kwargs), FakeNavigator()
+    run(agent, world(log_odds), HERE, navigator, agent.params.stop_confirm - 1)
+    assert agent.status == EXPLORING and agent.target is None and not agent.last_resort
+    agent.step(world(log_odds), HERE, navigator)
+    return agent, navigator
+
+
+@pytest.mark.parametrize("gap_cells, found", [(4, False), (5, True), (6, True)])
+def test_before_completing_it_tries_the_gaps_the_robot_itself_fits_through(gap_cells, found):
+    agent, navigator = _resorted(_gap(gap_cells))
+    assert agent.evaluations == 3, "within the evaluation that used to complete it"
+    assert agent.status == (EXPLORING if found else COMPLETE)
+    assert agent.last_resort, "begun, whatever it found"
+    if found:
+        assert cell_of(agent.target)[1] == 59 and navigator.squeezes == [True]
+
+
+def test_with_nothing_to_squeeze_into_it_completes_on_the_same_step_as_before():
+    agent, _ = _resorted(scene(60, 80))
+    assert agent.status == COMPLETE and agent.steps == 3 and agent.evaluations == 3
+
+
+def test_without_a_last_resort_area_it_completes_as_before():
+    agent, navigator = _resorted(_gap(), last_resort_area=None)
+    assert agent.status == COMPLETE and not agent.last_resort
+    assert navigator.goals == [None]
+
+
+def test_a_frontier_found_by_the_normal_search_is_never_squeezed_to_before_the_last_resort():
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_gap(7)), HERE, navigator)
+    assert navigator.squeezes == [False] and not agent.last_resort
+
+
+@pytest.mark.parametrize("seen, found", [(0, True), (1, False)], ids=["1.5 m2", "a cell less"])
+def test_it_starts_towards_a_tight_frontier_only_for_last_resort_area(seen, found):
+    log_odds = _gap(unknown_cols=10)  # 600 cells of 25 cm^2: 1.5 m^2
+    log_odds[0, 79 : 79 + seen] = -1.0
+    agent, _ = _resorted(log_odds)
+    assert agent.status == (EXPLORING if found else COMPLETE)
+
+
+def test_a_tight_frontier_it_is_driving_to_is_kept_when_the_region_shrinks():
+    """Seen on the way, the region falls below the area: it goes on rather than turn back."""
+    agent, _ = _resorted(_gap(unknown_cols=12))
+    first = agent.target
+    small = _gap(unknown_cols=7)
+    agent.step(world(small), HERE, navigator := FakeNavigator())
+    assert agent.target is not None and agent.target[0] > first[0]
+    assert navigator.squeezes == [True]
+    assert _resorted(small)[0].status == COMPLETE, "the premise: too small to start towards"
+
+
+def test_the_last_resort_ends_after_stop_confirm_empty_evaluations():
+    agent, _ = _resorted(_gap())
+    closed = world(scene(60, 80))
+    run(agent, closed, HERE, FakeNavigator(), 2)
+    assert agent.status == EXPLORING and agent.last_resort
+    agent.step(closed, HERE, FakeNavigator())
+    assert agent.status == COMPLETE
+
+
+def test_between_the_walls_a_tight_target_that_is_gone_is_dropped():
+    """In the gap the robot's cell is blocked at r + res/2 but free at r, where the last resort
+    searched from: there is no band to escape from first, so the target must not be kept."""
+    agent, navigator = _resorted(_gap())
+    between, closed = centre(30, 40), world(_gap(unknown_cols=0))
+    assert [bool(closed.grid(i).blocked[30, 40]) for i in (0.125, 0.1)] == [True, False]
+    run(agent, closed, between, navigator, PARAMS.reselect_every)
+    assert agent.target is None and navigator.goals[-1] is None
+    run(agent, closed, between, navigator, PARAMS.stop_confirm - 1)
+    assert agent.status == COMPLETE
+
+
+def test_between_the_walls_a_normal_target_is_kept_in_the_last_resort_too():
+    """Between thick walls the normal search reaches nothing from inside the band, and the tight
+    one finds only the near side's 0.75 m2, too little to start towards: the robot must leave the
+    band towards the target it has, not stop there (tuning layout 12057)."""
+    agent, navigator = _resorted(_gap())
+    near_side = _gap(unknown_cols=0)
+    near_side[:, 35:41] = near_side[:, 40:41]
+    near_side[:, :5] = UNKNOWN
+    run(agent, world(near_side), HERE, navigator, PARAMS.reselect_every)
+    target, between = agent.target, centre(30, 39)
+    assert target[0] < 1.0
+    assert not find_frontiers(world(near_side), between, PARAMS.frontier)
+    run(agent, world(near_side), between, navigator, 2 * PARAMS.reselect_every)
+    assert agent.status == EXPLORING
+    np.testing.assert_array_equal(agent.target, target)
+
+
+def test_only_a_tight_target_is_exempt_from_the_area_as_its_region_shrinks():
+    """A normal target whose way closes to a gap is a new tight one: 0.75 m2 is too little."""
+    agent, navigator = _resorted(_gap())
+    run(agent, world(_gap(10, unknown_cols=5)), HERE, navigator, PARAMS.reselect_every)
+    assert agent.target is not None
+    run(agent, world(_gap(6, unknown_cols=5)), HERE, navigator, PARAMS.reselect_every)
+    assert agent.target is None
+
+
+def test_in_the_last_resort_the_normal_search_comes_first_and_its_targets_may_squeeze():
+    """A frontier opens on the near side on the way: it is taken before the tight one, and the
+    navigator may squeeze to it as well."""
+    agent, navigator = _resorted(_gap())
+    opened = _gap()
+    opened[:, :5] = UNKNOWN
+    run(agent, world(opened), HERE, navigator, PARAMS.reselect_every)
+    assert agent.target[0] < 1.0 and navigator.squeezes == [True, True]
+
+
+def test_a_tight_target_passed_over_for_a_normal_one_has_not_vanished():
+    """A near-side frontier that flickers takes the target over twice; a ghost at that count, the
+    tight one was only not searched for."""
+    agent, navigator = _resorted(_gap())
+    tight = agent.target
+    opened = _gap()
+    opened[:, :5] = UNKNOWN
+    for _ in range(PARAMS.vanish_limit + 1):
+        run(agent, world(opened), HERE, navigator, PARAMS.reselect_every)
+        assert agent.target[0] < 1.0
+        run(agent, world(_gap()), HERE, navigator, PARAMS.reselect_every)
+        np.testing.assert_array_equal(agent.target, tight)
+    assert agent.blacklisted == 0
+
+
+def test_a_tight_target_the_tight_search_loses_has_vanished():
+    """The gap closes to four cells twice, with another tight frontier to go to."""
+
+    def two_gaps(first):
+        log_odds = scene(120, 80)
+        log_odds[:60], log_odds[60:] = _gap(first), _gap()
+        log_odds[58:62, 41:] = OCCUPIED  # two rooms
+        return log_odds
+
+    agent, navigator = explorer(), FakeNavigator()
+    pose = centre(30, 30)
+    run(agent, world(two_gaps(6)), pose, navigator, 3)
+    for closing in range(PARAMS.vanish_limit):
+        assert agent.target[1] < 3.0 and agent.blacklisted == 0, f"before closing {closing}"
+        run(agent, world(two_gaps(4)), pose, navigator, PARAMS.reselect_every)
+        assert agent.target[1] > 3.0, "the other room"
+        run(agent, world(two_gaps(6)), pose, navigator, PARAMS.reselect_every)
+    assert agent.blacklisted == 1
+
+
+def test_a_tight_target_without_a_path_is_banned_from_the_tight_search_too():
+    agent, navigator = _resorted(_gap())
+    tight = agent.target
+    navigator.status = NO_PATH
+    run(agent, world(_gap()), HERE, navigator, agent.no_path_steps)
+    assert agent.blacklisted == 1
+    assert math.hypot(*(agent.target - tight)) > PARAMS.blacklist_radius
+
+
+def test_the_target_it_already_had_is_given_again_with_the_squeeze():
+    """A 7-cell gap drawn a cell narrower on the way: the navigator has the goal already, and must
+    be told that it may squeeze."""
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_gap(7)), HERE, navigator)
+    first = agent.target
+    run(agent, world(_gap(6)), HERE, navigator, PARAMS.reselect_every + PARAMS.stop_confirm)
+    np.testing.assert_array_equal(agent.target, first)
+    assert navigator.squeezes == [False, False, True] and navigator.goals[1] is None
+
+
+def _short_end():
+    """One short frontier, which one ban covers; no gap."""
+    log_odds = scene(60, 100)
+    log_odds[26:34, 95:] = UNKNOWN
+    return log_odds
+
+
+def _settled(agent, navigator):
+    """Arrive at the target and stay until the settle rule bans it."""
+    at_target = np.array([*agent.target, 0.0])
+    bans = agent.blacklisted
+    run(agent, world(_short_end()), at_target, navigator, PARAMS.settle_steps + 1)
+    assert agent.blacklisted == bans + 1 and agent.target is None
+
+
+def test_a_target_banned_for_not_settling_is_forgiven_once():
+    """81151: the target in the exit could not close from there, every beam through it finding no
+    echo. The last resort goes back to it, once."""
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_short_end()), centre(30, 60), navigator)
+    first = agent.target
+    _settled(agent, navigator)  # its last step was the first empty evaluation
+    run(agent, world(_short_end()), centre(30, 60), navigator, 2)
+    assert agent.status == EXPLORING and agent.last_resort
+    np.testing.assert_array_equal(agent.target, first)
+    _settled(agent, navigator)
+    run(agent, world(_short_end()), centre(30, 60), navigator, 2)
+    assert agent.status == COMPLETE and agent.blacklisted == 2, "not twice"
+
+
+def test_a_target_banned_without_a_path_is_not_forgiven():
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_short_end()), centre(30, 60), navigator)
+    navigator.status = NO_PATH
+    run(agent, world(_short_end()), centre(30, 60), navigator, agent.no_path_steps + 2)
+    assert agent.blacklisted == 1 and agent.status == COMPLETE
+
+
+def test_another_cause_on_the_settle_step_is_not_forgiven():
+    """Arrived 5 steps before the 32nd without a path: both rules fire on one step."""
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_short_end()), centre(30, 60), navigator)
+    at_target = np.array([*agent.target, 0.0])
+    navigator.status = NO_PATH
+    before = agent.no_path_steps - PARAMS.settle_steps - 1
+    run(agent, world(_short_end()), centre(30, 60), navigator, before)
+    run(agent, world(_short_end()), at_target, navigator, PARAMS.settle_steps)
+    assert agent.blacklisted == 0
+    agent.step(world(_short_end()), at_target, navigator)
+    assert agent.blacklisted == 1
+    run(agent, world(_short_end()), centre(30, 60), navigator, 2)
+    assert agent.status == COMPLETE
+
+
+def test_a_ghost_is_not_forgiven():
+    agent, navigator = explorer(), FakeNavigator()
+    _one_vanishing(agent, navigator, left=0)
+    _one_vanishing(agent, navigator, left=0)
+    banned = agent.blacklist.copy()
+    run(agent, world(ghost_scene(False, left=0)), NEAR_GHOST, navigator, 2)
+    assert agent.last_resort and agent.status == COMPLETE
+    np.testing.assert_array_equal(agent.blacklist, banned)
+
+
+def test_a_ghost_the_normal_search_finds_is_still_counted_in_the_last_resort():
+    agent, navigator = explorer(), FakeNavigator()
+    agent.step(world(_short_end()), centre(30, 60), navigator)
+    _settled(agent, navigator)
+    run(agent, world(_short_end()), centre(30, 60), navigator, 2)
+    assert agent.last_resort and agent.blacklisted == 1
+    _one_vanishing(agent, navigator)
+    _one_vanishing(agent, navigator)
+    assert agent.blacklisted == 2
+
+
+# ---------------------------------------------------------------------------
 # Test 16: starting, timeout, lost
 # ---------------------------------------------------------------------------
 
@@ -749,6 +1011,8 @@ def test_the_derived_settings_follow_the_robot():
         ({"budget_slack": -1.0}, "budget_slack"),
         ({"vanish_limit": 0}, "vanish_limit"),
         ({"vanish_limit": True}, "vanish_limit"),
+        ({"last_resort_area": -0.1}, "last_resort_area"),
+        ({"last_resort_area": math.nan}, "last_resort_area"),
     ],
 )
 def test_explorer_params_refuse_values_out_of_range(kwargs, name):

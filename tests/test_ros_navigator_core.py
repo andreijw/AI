@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from rl_navigation.planning import Command, tuned_params
+from rl_navigation.planning.explorer import ExplorerParams
 from rl_navigation.sim import lidar
 from rl_ros.convert import compose
 from rl_ros.messages import Goal, Odom, Scan
@@ -474,3 +475,13 @@ def test_build_mode_explores_without_a_goal_radius():
     assert mode.loop.params.goal_radius is None and mode.status == "starting"
     with pytest.raises(ValueError, match="explor"):
         mode.set_goal([1.0, 1.0])
+
+
+@pytest.mark.parametrize("last_resort", [False, True])
+def test_the_explorers_last_resort_is_off_unless_asked_for(last_resort):
+    """It squeezes through gaps with about a centimetre to spare: not before the robot's tracking
+    error is measured (the maintainer's choice, 2026-12-13)."""
+    given = {"last_resort": True} if last_resort else {}
+    mode = build_mode(lidar(num_beams=36), _params(mode="explore", **given))
+    area = mode.explorer.params.last_resort_area
+    assert area == (ExplorerParams().last_resort_area if last_resort else None)

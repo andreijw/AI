@@ -11,5 +11,6 @@ navigator:
     odom_buffer: 1.0        # s of odometry kept to pair with each scan's stamp
     jump_margin: 0.05       # m beyond v_max * dt: an odometry jump means lost
     goal_radius: 0.2        # m: within it, status reached and cmd_vel zero
+    last_resort: false      # explore: squeeze through gaps with about 1 cm to spare before completing
     transform_tolerance: 0.1  # s ahead that map -> odom is stamped
     map_period: 1.0         # s: the map is published on change, at most this often

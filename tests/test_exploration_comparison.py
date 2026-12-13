@@ -4,6 +4,7 @@ the records, the summaries and pairings, and the report."""
 
 import dataclasses
 import inspect
+import json
 import math
 
 import numpy as np
@@ -33,7 +34,8 @@ from rl_navigation.exploration_comparison import rows as rows_module
 from rl_navigation.gym_env import NavigationGymEnv
 from rl_navigation.mapping.evaluation import true_maps
 from rl_navigation.planning import NavigatorParams, TrueMap
-from rl_navigation.sim import Arena, World, lidar
+from rl_navigation.planning.explorer import ExplorerParams
+from rl_navigation.sim import Arena, WheelOdometry, World, lidar
 from rl_navigation.slam import ScanMatchSettings
 
 RES = 0.05
@@ -165,6 +167,39 @@ def test_an_episode_counts_the_steps_the_robot_drove():
     assert len(record.step_ms) == 6, "every call is timed, the last one too"
 
 
+#: The two rooms of the hand-built arenas with a 0.32 m opening: the robot (0.2 m) passes with 6 cm
+#: to spare on each side, and the map draws it 6 free cells wide, one too few for the half-cell
+#: allowance. The start sees little of the far room.
+NARROW = Case(
+    "narrow",
+    Arena(5.0, 3.0, boxes=[[2.45, 0.0, 2.55, 1.34], [2.45, 1.66, 2.55, 3.0]]),
+    (0.6, 0.6, 0.0),
+)
+
+
+def test_an_episode_splits_the_least_clearance_into_squeezed_and_other_steps():
+    record = run_episode(ROWS["E-truepose"], NARROW, seed=0)
+    assert record.status == "complete" and record.coverage > 0.95, "it went through"
+    assert 0 < record.squeezed_steps < record.steps
+    assert 0.1 < record.squeezed_clearance <= 0.16 < record.least_clearance
+
+
+def test_an_episode_that_never_squeezes_says_so():
+    record = run_episode(ROWS["E-truepose"], EDGE_CASES[0], seed=0, max_steps=5)
+    assert record.squeezed_steps == 0 and math.isnan(record.squeezed_clearance)
+
+
+def test_the_oracle_never_squeezes():
+    """Its map is exact: the radius alone leaves the robot no slack at all."""
+    case, sensor = NARROW, lidar(num_beams=36)
+    for name, area in (("E-oracle", None), ("E-truepose", 1.5), ("E-slam", 1.5)):
+        world = World(case.arena, sensor, case.start, case.start[:2])
+        runner = rows_module.make_runner(
+            ROWS[name], world, sensor, WheelOdometry(), ExplorerParams()
+        )
+        assert runner.explorer.params.last_resort_area == area, name
+
+
 def test_the_same_seed_plays_the_same_episode():
     case = Case("open", Arena(2.0, 2.0), (0.5, 0.5, 0.0))
     first, second = (run_episode(ROWS["E-slam"], case, seed=3) for _ in range(2))
@@ -245,6 +280,32 @@ def test_a_summary_counts_completions_with_their_interval_and_the_coverage_tail(
     assert summary.step_p99_ms == pytest.approx(10.0) and summary.worst_step_ms == 10.0
 
 
+def test_a_summary_keeps_the_squeezes_clearance_apart():
+    records = [
+        _record(0, least_clearance=0.18),
+        _record(1, least_clearance=0.17, squeezed_steps=9, squeezed_clearance=0.12),
+        _record(2, least_clearance=0.19, squeezed_steps=4, squeezed_clearance=0.13),
+    ]
+    summary = summarize(records)
+    assert summary.least_clearance == 0.17 and summary.squeezed_clearance == 0.12
+    assert summary.squeezed == 2
+    assert summarize(records[:1]).squeezed == 0
+    assert math.isnan(summarize(records[:1]).squeezed_clearance)
+    text = render_report([Row("E-slam", tuple(records))], title="Exploration", header=[])
+    assert "| 0.170 | 2 | 0.120 |" in text
+
+
+def test_records_written_before_the_squeeze_still_load(tmp_path):
+    path = tmp_path / "old.json"
+    save_records(path, [Row("E-slam", (_record(0),))], [])
+    data = json.loads(path.read_text())
+    for name in ("squeezed_steps", "squeezed_clearance"):
+        del data["rows"][0]["episodes"][0][name]
+    path.write_text(json.dumps(data))
+    ((row,), _) = load_records(path)
+    assert row.episodes[0].squeezed_steps == 0 and row.episodes[0].least_clearance == 0.2
+
+
 def test_a_summary_skips_an_episode_without_step_times(recwarn):
     summary = summarize([_record(0), _record(1, step_ms=())])
     assert summary.step_p99_ms == pytest.approx(10.0)
@@ -295,6 +356,7 @@ def test_the_report_has_every_row_and_pairs_slam_with_both_references():
         assert f"| {name} |" in text
     assert "E-slam against E-truepose" in text and "E-slam against E-oracle" in text
     assert "not an optimal tour" in text
+    assert "E-oracle runs without the last resort" in text
 
 
 def test_the_robot_is_the_navigation_environments_robot():

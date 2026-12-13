@@ -6,7 +6,9 @@
   (a :class:`~rl_navigation.autonomy.Slam` double): SLAM's cost, isolated.
 - ``E-oracle``: the same frontier code on the true map's knowledge (:class:`OracleMap`): a cell
   is known once a noise-free ray from a visited true pose has reached it, with its true label,
-  and the navigator plans on :class:`~rl_navigation.planning.TrueMap`.
+  and the navigator plans on :class:`~rl_navigation.planning.TrueMap`. It runs without the
+  explorer's last resort: an exact map has no half cell to give, and the robot's radius alone
+  leaves no room for the follower's tracking error (2 of 200 tuning layouts collided).
 - ``E-big``: ``E-slam`` on the 10 x 10 m arenas of ``SLAM-4``'s ``BIG_ARENA`` (reported only).
 - ``E-edge``: ``E-slam`` on the hand-built arenas (:mod:`.arenas`, reported only).
 
@@ -16,7 +18,7 @@ None is an optimal tour (that is NP-hard): the references only bound what the ex
 SLAM and to the map it builds.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
@@ -175,6 +177,9 @@ class Runner(Protocol):
     @property
     def lost(self) -> bool: ...
 
+    @property
+    def squeezing(self) -> bool: ...
+
     def window(self) -> tuple[FloatArray, NDArray[np.bool_]]: ...
 
     def step(
@@ -202,6 +207,10 @@ class _SlamRunner:
     def lost(self) -> bool:
         return self._explorer.loop.halted
 
+    @property
+    def squeezing(self) -> bool:
+        return self._explorer.loop.navigator.squeezing
+
     def window(self) -> tuple[FloatArray, NDArray[np.bool_]]:
         return self._explorer.loop.world_map.window_state()
 
@@ -216,7 +225,7 @@ class _OracleRunner:
         self._map = OracleMap(world.arena, sensor, ScanMatchSettings().resolution)
         self._navigator = Navigator(None, NAVIGATOR, FOLLOWER)
         self._navigator.prepare(self._map.true_map)
-        self._explorer = FrontierExplorer(params, FOLLOWER)
+        self._explorer = FrontierExplorer(replace(params, last_resort_area=None), FOLLOWER)
 
     @property
     def status(self) -> str:
@@ -233,6 +242,10 @@ class _OracleRunner:
     @property
     def lost(self) -> bool:
         return False
+
+    @property
+    def squeezing(self) -> bool:
+        return self._navigator.squeezing
 
     def window(self) -> tuple[FloatArray, NDArray[np.bool_]]:
         return self._map.window_state()
