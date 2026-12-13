@@ -14,6 +14,19 @@ Acrobot-v1) and
 
 ## 2026-12-12
 
+### Fixed
+
+- **Motors stop on Ctrl-Z, on a second Ctrl-C and behind a hung write** (`fix/motor-stop-on-exit`), found by the
+  safety review of `listen --drive`, on simulated boards. The MOTORplate has no failsafe, and three ways out left its
+  motors at their last speed. (1) Ctrl-Z suspended `motorplate_cli spin`, watchdog and all, and Ctrl-\ killed it: it
+  now takes `MOTOR_SIGNALS` and exits with the motor stopped. (2) A second Ctrl-C during `MotorPlate.close()` skipped
+  the remaining STOPs, and no later close sent them: the plate's and the drive's close now run every step, the
+  interrupted one again (`rl_hardware.closing`), and a signal within 1 s of another is dropped, as two sent together
+  could skip the close altogether. (3) A hung motor write made the drive's `halt()` and `close()` wait for ever, so
+  the plate's close was never reached: they now raise `MotorError` after 0.5 s, and the motors stop after about 1.5 s.
+  SIGKILL, SIGSTOP, a crash in native code and signals outside `MOTOR_SIGNALS` still leave them running. Not run on
+  the real plate (`MOT-2`).
+
 ### Changed
 
 - **The judged exploration run, rerun after the ghost fix: 10 of 10 gates pass** (`feature/exploration-rerun`, the

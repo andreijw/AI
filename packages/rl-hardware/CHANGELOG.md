@@ -129,6 +129,13 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   a drive and a light, with a stop believed at any confidence, leased moves and a loop that halts when it falls
   behind. Standard library only.
 - `DifferentialDrive.halt()` returns whether the call set the halt latch.
+- `rl_hardware.linux_gpio.MOTOR_SIGNALS` for `exit_on_signals`: SIGINT, SIGTERM, SIGHUP, SIGQUIT (Ctrl-\), SIGTSTP
+  (Ctrl-Z), SIGTTIN and SIGTTOU, on which `motorplate_cli` now stops its motors. `exit_on_signals` drops further
+  signals for `UNWIND_S` (1 s) after one, and leaves a signal the process ignores ignored. `rl_hardware.closing`
+  (`run_all`, `Outcome`, `MAX_INTERRUPTS`, `acquire_within`): an interrupted close of `MotorPlate` or
+  `DifferentialDrive` still sends every STOP and releases everything, then raises the interrupt.
+  `DifferentialDrive.command`, `halt`, `resume` and `close` raise `MotorError` when a motor write has not returned
+  within `drive.LOCK_WAIT_S` (0.5 s), so the board's close is reached.
 - `rl_hardware.audio.virtual_microphone` (`VirtualMicrophone`, `NoiseSource`, `MotorNoise`) and `rl_hardware.audio.pcm`
   (`samples`, `to_float`, `to_pcm`, `tone`, `white_noise`, `mix`), NumPy: a microphone on any clock that plays clips on
   a timeline with noise, exact sample times and counted drops; motor noise that follows the wheels (placeholder gains).

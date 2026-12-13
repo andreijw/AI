@@ -8,17 +8,21 @@ specification: address byte 16 + address, then a command and two parameters.
 import gc
 import sys
 import threading
+import time
 
 import pytest
 
+from rl_hardware import drive as drive_module
 from rl_hardware import motorplate
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.fake_gpio import FakeChip, VirtualClock
 from rl_hardware.fake_spi import FakeSpiDevice
+from rl_hardware.linux_gpio import MonotonicClock
 from rl_hardware.motorplate import MotorPlate, PlateInfo
 from rl_hardware.motorplate_device import MotorPlateDevice
 from rl_hardware.motors import ChannelBusyError, MotorBoard, MotorChannel, MotorError
 from rl_hardware.spi import SpiError
+from tests.interrupted_locks import interrupted_rlocks
 
 FRAME = 7  # the FRAME line's offset on the fake chip
 CONFIG, START, STOP, SPEED, RESET, ADDR, ID = 0x30, 0x31, 0x32, 0x33, 0x0F, 0x00, 0x01
@@ -522,6 +526,92 @@ def test_a_hung_write_that_wakes_while_the_close_stops_the_motors_sends_nothing_
     assert len(outcome) == 1 and isinstance(outcome[0], MotorError)
 
 
+def running_plate(rig):
+    """A plate whose four motors run."""
+    plate = rig.open()
+    for index in range(4):
+        plate.request_channel(index, f"m{index}").set_duty(0.5)
+    assert all(rig.device.duty(motor) > 0.0 for motor in range(1, 5))
+    return plate
+
+
+def interrupt_stops(rig, at):
+    """Press Ctrl-C in the STOPs numbered in ``at`` (from 0, the repeats counted), before the byte."""
+    peer, seen = rig.spi.peer, []
+
+    def interrupted(tx):
+        if tx[1:2] == bytes([STOP]):
+            seen.append(tx)
+            if len(seen) - 1 in at:
+                raise KeyboardInterrupt
+        return peer(tx)
+
+    rig.spi.connect(interrupted)
+
+
+@pytest.mark.parametrize("at", [{0}, {3}, {0, 1}, {0, 2, 4}])
+def test_interrupts_during_a_close_still_stop_every_motor_and_give_everything_back(rig, at):
+    """A second Ctrl-C lands in the close of the first: no STOP may be skipped, the interrupted one
+    included, as the board has no failsafe."""
+    plate = running_plate(rig)
+    interrupt_stops(rig, at)
+    with pytest.raises(KeyboardInterrupt):
+        plate.close()
+    assert [rig.device.duty(motor) for motor in range(1, 5)] == [0.0] * 4
+    assert FRAME not in rig.chip.held and rig.spi.closed
+
+
+@pytest.mark.parametrize("taken", [True, False])  # as the close gets the bus, or while it waits
+def test_an_interrupt_as_the_close_takes_the_bus_still_stops_every_motor(rig, monkeypatch, taken):
+    with monkeypatch.context() as patch:
+        presses = interrupted_rlocks(patch, motorplate, taken=taken)
+        plate = rig.open()
+    channels = [plate.request_channel(index, f"m{index}") for index in range(4)]
+    for channel in channels:
+        channel.set_duty(0.5)
+    assert all(rig.device.duty(motor) > 0.0 for motor in range(1, 5))
+    presses.append(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        plate.close()
+    assert presses == []
+    assert [rig.device.duty(motor) for motor in range(1, 5)] == [0.0] * 4
+    assert rig.spi.closed
+    release = threading.Thread(target=channels[0].release, daemon=True)
+    release.start()
+    release.join(2)
+    assert not release.is_alive(), "the interrupted close left the plate's lock held"
+
+
+def test_an_interrupt_while_the_close_prepares_its_stops_still_stops_every_motor(rig, monkeypatch):
+    plate = running_plate(rig)
+    build, presses = motorplate.stop_command, [KeyboardInterrupt()]
+
+    def interrupted(address, channel):
+        if presses:
+            raise presses.pop()
+        return build(address, channel)
+
+    monkeypatch.setattr(motorplate, "stop_command", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        plate.close()
+    assert [rig.device.duty(motor) for motor in range(1, 5)] == [0.0] * 4
+    assert rig.spi.closed
+
+
+def test_an_interrupt_while_the_plate_opens_gives_back_the_line_and_the_device(rig):
+    peer = rig.spi.peer
+
+    def interrupted(tx):
+        if tx[1:2] == bytes([RESET]):
+            raise KeyboardInterrupt
+        return peer(tx)
+
+    rig.spi.connect(interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        rig.open()
+    assert FRAME not in rig.chip.held and rig.spi.closed
+
+
 def test_a_configuration_that_failed_is_redone_on_the_next_write(rig):
     with rig.open() as plate:
         channel = plate.request_channel(2, "test")
@@ -679,3 +769,63 @@ def test_a_reversing_tick_fits_in_the_drive_period(rig):
         drive.tick()  # both motors configure and start: the most frames a tick sends
         assert rig.clock.now_ns() - before < 20 * MS
         assert rig.device.duty(3) < 0 and rig.device.duty(4) < 0
+
+
+@pytest.mark.parametrize("at", [{0, 1}, {0, 5}])  # 5: a STOP of the plate's own close
+def test_interrupts_in_the_drives_close_and_the_plates_leave_the_motors_stopped(rig, at):
+    plate = rig.open()
+    drive = DifferentialDrive.on_board(plate, 2, 3, rig.clock, drive_params())
+    drive.command(0.2, 0.0)
+    tick(rig, drive)
+    assert rig.device.duty(3) > 0.0 and rig.device.duty(4) > 0.0
+    interrupt_stops(rig, at)
+    with pytest.raises(KeyboardInterrupt), plate, drive:
+        pass
+    assert rig.device.duty(3) == rig.device.duty(4) == 0.0
+    assert rig.spi.closed
+
+
+def test_leaving_the_blocks_stops_the_motors_although_the_drives_write_hangs(rig, monkeypatch):
+    """The drive's close gives up on the hung write, so the plate's close is reached and takes over."""
+    monkeypatch.setattr(motorplate, "CLOSE_WAIT_S", 0.05)
+    monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 0.05)
+    plate = rig.open()
+    clock = MonotonicClock()  # the control thread's; the plate's own clock is the rig's
+    drive = DifferentialDrive.on_board(plate, 2, 3, clock, drive_params(period_ns=2 * MS))
+    inside, go_on, left = threading.Event(), threading.Event(), threading.Event()
+    peer, outcome = rig.spi.peer, []
+
+    def hang(tx):
+        if tx[1:2] == bytes([SPEED]):
+            inside.set()
+            go_on.wait(10)
+        return peer(tx)
+
+    rig.spi.connect(hang)
+    drive.start()
+    drive.command(0.2, 0.0)
+    assert inside.wait(5)
+    assert rig.device.duty(3) > 0.0
+
+    def leave():
+        try:
+            with plate, drive:
+                pass
+        except MotorError as error:
+            outcome.append(error)
+        left.set()
+
+    thread = threading.Thread(target=leave, daemon=True)
+    thread.start()
+    try:
+        assert left.wait(5), "the close waits for the hung write"
+        assert rig.device.duty(3) == rig.device.duty(4) == 0.0
+        assert "has not returned" in str(outcome[0])
+    finally:
+        go_on.set()
+        thread.join(5)
+    deadline = time.monotonic() + 5
+    while drive.running and time.monotonic() < deadline:
+        time.sleep(0.002)
+    assert not drive.running
+    assert rig.device.duty(3) == rig.device.duty(4) == 0.0  # the write that woke changed nothing

@@ -204,7 +204,7 @@ In code, the plate takes the chip, the SPI device, a clock and FRAME's line offs
 `DifferentialDrive` drives (`DifferentialDrive.on_board(plate, 0, 1, clock, params)`, as above):
 
 ```python
-from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals, open_chip
 from rl_hardware.linux_spi import LinuxSpiDevice
 from rl_hardware.motorplate import MotorPlate
 from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
@@ -212,7 +212,9 @@ from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
 frame = ORIN_NANO_HEADER.by_header(22).offset
 with (
     open_chip(CHIP_LABEL) as chip,
-    exit_on_signals(),  # SIGTERM and SIGHUP leave the block too, so the motors are stopped
+    exit_on_signals(
+        MOTOR_SIGNALS
+    ),  # kill, a lost terminal, Ctrl-\ and Ctrl-Z leave the block and stop the motors
     MotorPlate.on_chip(chip, LinuxSpiDevice(0, 1), MonotonicClock(), frame) as plate,
 ):
     print(plate.info())  # PlateInfo(ident=..., hardware=..., firmware=..., address=0)
@@ -226,11 +228,20 @@ reversal keeps the old direction until the next reversal (whether the plate take
 jetson-io's own display, is what shows that the header is wired through.
 
 **The MOTORplate has no failsafe.** It keeps its last speed until it is told otherwise, and the drive's watchdog dies
-with the process. Closing the plate (also on leaving its `with` block, on Ctrl-C, on `SIGTERM` and `SIGHUP` inside
-`exit_on_signals()`, and from an `atexit` hook for a plate never closed) sends STOP to all four motors. A process
-killed with `SIGKILL`, or one that hangs, leaves the motors running until a STOP or a RESET: run
-`.venv/bin/python -m rl_hardware.motorplate_cli stop` (the kernel frees the FRAME line when the process dies), or cut
-the motor supply. Lift the wheels off the ground for the first runs.
+with the process. Closing the plate sends STOP to all four motors: on leaving its `with` block, on Ctrl-C, from an
+`atexit` hook for a plate never closed (while the chip of its FRAME line is open), and, inside
+`exit_on_signals(MOTOR_SIGNALS)`, on `SIGTERM`, `SIGHUP`, `SIGQUIT` (Ctrl-\), `SIGTSTP` (Ctrl-Z), `SIGTTIN` and
+`SIGTTOU`. A second signal does not cut the close short: inside that block, those within 1 s of the first are dropped.
+So Ctrl-Z ends `motorplate_cli` rather than suspending it: a suspended process writes nothing, and its motors would
+run on. `exit_on_signals()` with no argument takes `SIGTERM` and `SIGHUP` only, which is not enough where motors run.
+
+A process ended by `SIGKILL`, by a crash in native code or by a signal not listed above, and one that is suspended
+with `SIGSTOP`, leaves the motors running until a STOP or a RESET. Cut the motor supply, or end the process (`kill -9
+<pid>`: while it lives it holds the FRAME line, and `stop` is refused), then run `.venv/bin/python -m
+rl_hardware.motorplate_cli stop`. A motor write that has not returned after 0.5 s makes the drive's `command()`,
+`halt()`, `resume()` and `close()` raise `MotorError` instead of waiting, so that the plate's own close is reached;
+that waits 1 s more, then sends the STOPs, so the motors can run on for about 1.5 s. If the SPI bus itself is stuck,
+only the motor supply's switch helps. Lift the wheels off the ground for the first runs.
 
 ##### Calibrating the drive, wheels lifted
 
@@ -248,7 +259,7 @@ terminal (TESTING.md `MOT-2`). `spin` drives one channel at one duty and says wh
 
 `spin` refuses to run without `--yes-wheels-lifted`. It ramps up from rest rather than starting at full duty, whose
 stall current is the largest, writes the duty every 20 ms so a lost frame is put right at once, and always ends with
-the motor stopped (also on Ctrl-C, `SIGTERM` and `SIGHUP`). It prints `Spinning channel 2 at duty 0.5: count from now
+the motor stopped (also on Ctrl-C, Ctrl-Z and `SIGTERM`). It prints `Spinning channel 2 at duty 0.5: count from now
 for 10 s.` when the count starts and `Now stop counting: the motor is stopped.` when it ends; a slow-motion phone video
 of a mark on the tyre makes the count easier. `--breakaway` prints each duty as it steps and, on Ctrl-C, `breakaway at
 duty <d>: the motor is stopped.`: the duty the wheel started on, give or take a step for your reaction.

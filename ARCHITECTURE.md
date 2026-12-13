@@ -359,6 +359,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      does. Opening checks the address (ADDR) and resets the board (RESET); the board's acceleration is always 0
      because the drive ramps; while a motor runs each write is resent (SPEED, or STOP for 0), since the board answers
      nothing; one lock covers each operation's frames; `close()`, a `with` block and an `atexit` hook stop all four.
+     `closing` (`run_all`) runs every step of the plate's and the drive's close, whatever fails or interrupts it.
      The board has no watchdog of its own, so a `SIGKILL` leaves its motors running until a STOP or RESET
      (`motorplate_cli stop`). `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
      (`MotorPlateDevice`: answers a `FakeSpiDevice`, watches FRAME on a `FakeChip`, records frames, gap violations

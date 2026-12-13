@@ -24,7 +24,9 @@ printing each; press Ctrl-C the moment the wheel starts to turn, and it prints t
 breakaway, and stops. Either way the motor is stopped when it ends.
 
 A FRAME line something holds means another process has the plate: the tool says so and sends nothing.
-SIGTERM and SIGHUP end it as Ctrl-C does, the motors stopped and the line released.
+SIGTERM, SIGHUP, Ctrl-backslash and Ctrl-Z end it as Ctrl-C does, the motors stopped and the line released
+(:data:`~rl_hardware.linux_gpio.MOTOR_SIGNALS`): a terminal cannot suspend it, as its motors
+would run on.
 
 ``--simulate`` (every command) runs the same code on :class:`~rl_hardware.motorplate_sim.SimulatedPlate`
 instead of the header, a rehearsal of TESTING.md ``MOT-1`` and ``MOT-2`` on any machine: no board check,
@@ -51,7 +53,7 @@ from typing import Protocol
 from rl_hardware.cli_args import INTERRUPTED, bounded
 from rl_hardware.fake_gpio import PacedClock, VirtualClock
 from rl_hardware.gpio import Clock, GpioChip, GpioError
-from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals, open_chip
 from rl_hardware.linux_spi import LinuxSpiDevice
 from rl_hardware.motorplate import MAX_ADDRESS, MotorPlate
 from rl_hardware.motorplate_sim import FRAME_PIN, SimulatedPlate
@@ -221,7 +223,7 @@ def _with_plate(
     """Open the plate on ``chip`` and ``spi`` and run the command, on the robot or simulated."""
     try:
         with (
-            exit_on_signals(),
+            exit_on_signals(MOTOR_SIGNALS),  # before the plate opens, until it is closed
             MotorPlate.on_chip(
                 chip, spi, clock, frame_offset, address=args.address, consumer=CONSUMER
             ) as plate,

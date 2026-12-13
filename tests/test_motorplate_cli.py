@@ -2,13 +2,16 @@
 
 import itertools
 import math
+import os
 import re
+import signal
 
 import pytest
 
 from rl_hardware import motorplate_cli
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_spi import FakeSpiDevice
+from rl_hardware.motorplate import MotorPlate
 from rl_hardware.motorplate_device import MotorPlateDevice
 from rl_hardware.motorplate_sim import DEFAULT_DIAMETER_M, DEFAULT_WHEELS
 from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
@@ -489,3 +492,74 @@ def test_the_simulation_keeps_pace_with_the_wall_clock_unless_fast(
     argv = ["probe", "--simulate", *(["--fast"] if fast else [])]
     assert motorplate_cli.main(argv, **{**desk, "clock": None}) == 0
     assert bool(made) == paced
+
+
+POSIX = pytest.mark.skipif(os.name != "posix", reason="needs POSIX signals")
+
+
+def signal_at(robot, name, when):
+    """Send this process the signal ``name`` in the first frame ``when(tx)`` picks. Without a handler
+    it is an error instead: the signal would end or suspend the test run."""
+    number, peer, sent = signal.Signals[name], robot.spi.peer, []
+
+    def peer_then_signal(tx):
+        reply = peer(tx)
+        if not sent and when(tx):
+            assert callable(signal.getsignal(number)), f"{name} is not handled"
+            sent.append([robot.device.duty(motor) for motor in range(1, 5)])
+            os.kill(os.getpid(), number)
+        return reply
+
+    robot.spi.connect(peer_then_signal)
+    return sent
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "name", ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP", "SIGTTIN", "SIGTTOU"]
+)
+def test_a_signal_that_would_end_or_suspend_the_tool_stops_the_spinning_motor(robot, capsys, name):
+    """Ctrl-Z (SIGTSTP) used to suspend the tool, and Ctrl-backslash (SIGQUIT) to kill it, with the
+    motor running: the board has no failsafe. SIGTTIN and SIGTTOU suspend a background job that uses
+    the terminal."""
+    number = signal.Signals[name]
+    before = signal.getsignal(number)
+    sent = signal_at(robot, name, lambda tx: tx[1:2] == bytes([SPEED_CMD]))
+    try:
+        code, _, _ = spin(robot, capsys, "--duty", "0.5", "--seconds", "2")
+    except SystemExit as exit_:
+        code = exit_.code
+    assert code == 128 + number
+    assert sent[0][2] > 0.0  # motor 3, channel 2, was running
+    assert [robot.device.duty(motor) for motor in range(1, 5)] == [0.0] * 4
+    assert robot.spi.closed
+    assert signal.getsignal(number) == before
+
+
+@POSIX
+def test_a_signal_while_the_plate_opens_gives_the_line_and_the_device_back(robot, capsys):
+    sent = signal_at(robot, "SIGTSTP", lambda tx: tx[1:2] == bytes([0x0F]))  # the RESET
+    with pytest.raises(SystemExit):
+        spin(robot, capsys, "--duty", "0.5", "--seconds", "2")
+    assert sent and robot.spi.closed
+    assert robot.kernel.lines[robot.path][FRAME].request is None
+
+
+@POSIX
+def test_a_second_signal_as_the_plates_close_begins_does_not_skip_it(robot, capsys, monkeypatch):
+    """Ctrl-C and SIGTERM together. Nothing later could stop the motor: the chip's own block releases
+    the FRAME line before the plate's exit hook runs."""
+    leave, entered = MotorPlate.__exit__, []
+
+    def interrupted(plate, *exc_info):
+        entered.append(robot.device.duty(3))
+        os.kill(os.getpid(), signal.SIGTERM)
+        leave(plate, *exc_info)
+
+    monkeypatch.setattr(MotorPlate, "__exit__", interrupted)
+    signal_at(robot, "SIGINT", lambda tx: tx[1:2] == bytes([SPEED_CMD]))
+    code, _, _ = spin(robot, capsys, "--duty", "0.5", "--seconds", "2")
+    assert code == 130
+    assert entered[0] > 0.0
+    assert [robot.device.duty(motor) for motor in range(1, 5)] == [0.0] * 4
+    assert robot.spi.closed
