@@ -19,27 +19,32 @@ CONFIG or START is not: the direction is only in CONFIG, so a CONFIG lost at a r
 direction until the next one (whether the board takes a CONFIG while running is for ``MOT-2``). A
 nonzero duty too small to encode is a STOP.
 
-**Safety.** The board has no watchdog or failsafe: a process killed with SIGKILL leaves the motors at
-their last speed until a STOP or RESET. Opening checks that the board answers at its address, then
-RESETs it, which stops every motor at once (whatever acceleration an earlier program left) and clears
-its configuration. Releasing a channel stops its motor; closing (also on leaving a ``with`` block, and
-from an :mod:`atexit` hook for a plate never closed) sends STOP to all four whatever fails, then gives
-back the FRAME line and the SPI device. One lock covers each operation's frames, so two threads, or a
-close and a write, never interleave bytes on the bus; a close waits at most 1 s for an operation under
-way, then ends its frame itself, and that operation sends nothing more and raises
-:class:`~rl_hardware.motors.MotorError`. A plate nobody closed is kept alive by its exit hook, so its
-motors are stopped at exit even if the script let go of it. ``python -m rl_hardware.motorplate_cli stop`` recovers a board after a
-killed process.
+**Safety.** The board has no watchdog or failsafe: a process killed with SIGKILL leaves the motors
+at their last speed until a STOP or RESET. Opening checks that the board answers at its address,
+then RESETs it, which stops every motor at once (whatever acceleration an earlier program left) and
+clears its configuration. Releasing a channel stops its motor; closing (also on leaving a ``with``
+block, and from an :mod:`atexit` hook for a plate never closed) sends STOP to all four whatever
+fails and whatever interrupts it (a second Ctrl-C), then gives back the FRAME line and the SPI
+device. One lock covers each operation's frames, so two threads, or a close and a write, never
+interleave bytes on the bus; a close waits at most 1 s for an operation under way, then ends its
+frame itself, and that operation sends nothing more and raises
+:class:`~rl_hardware.motors.MotorError`. A plate nobody closed is kept alive by its exit hook, so
+its motors are stopped at exit even if the script let go of it, as long as the chip of its FRAME
+line is still open: inside ``with open_chip(...)`` only the plate's own block stops them. ``python
+-m rl_hardware.motorplate_cli stop`` recovers a board after a killed process.
 
 Standard library and the GPIO, SPI and motor interfaces only.
 """
 
 import atexit
 import contextlib
+import functools
 import math
 import threading
+from collections.abc import Callable
 from typing import NamedTuple, Self
 
+from rl_hardware.closing import acquire_within, run_all
 from rl_hardware.gpio import Clock, GpioChip, OutputLine
 from rl_hardware.motors import ChannelBusyError, MotorError
 from rl_hardware.spi import SpiDevice
@@ -48,6 +53,7 @@ from rl_hardware.values import is_number, is_whole
 BASE_ADDRESS = 16
 MAX_ADDRESS = 7
 CHANNELS = 4
+FRAME_PIN = 22  # the header pin the plate's FRAME line is on
 FULL_SPEED = 1023
 MAX_INCREMENT = 0x7FFF
 CONSUMER = "rl-hardware-motorplate"
@@ -183,9 +189,10 @@ class MotorPlate:
         self._spi = spi
         self._frame = frame
         self._clock = clock
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # acquire_within needs an owned one
         self._channels: dict[int, MotorPlateChannel] = {}
-        self._closed = False
+        self._closed = False  # nothing more is sent but the close's own STOPs
+        self._shut_down = False  # they were sent, and the line and the device given back
         try:
             self._address = _check_int("address", address, MAX_ADDRESS)
             with self._lock:
@@ -201,7 +208,7 @@ class MotorPlate:
                 self._send(command(address, RESET))
                 self._clock.sleep_ns(RESET_WAIT_NS)
         except BaseException:
-            self._give_back()
+            run_all([self._frame.release, self._spi.close])
             raise
         atexit.register(self._close_at_exit)  # a strong reference: a plate let go of still stops
 
@@ -349,50 +356,53 @@ class MotorPlate:
             if not self._closed:
                 self._send(stop_command(self._address, channel.index))
 
-    def _give_back(self) -> list[Exception]:
-        errors: list[Exception] = []
-        for give_back in (self._frame.release, self._spi.close):
-            try:
-                give_back()
-            except Exception as error:  # noqa: BLE001 - every resource is given back
-                errors.append(error)
-        return errors
+    def _forget_channels(self) -> None:
+        for channel in self._channels.values():
+            channel.released = True
+            channel.running = False
+        self._channels.clear()
+
+    def _shut(self) -> None:
+        """Everything a close does, once; interrupted part-way, it is run again from the start."""
+        acquired = acquire_within(self._lock, CLOSE_WAIT_S)
+        try:
+            if self._shut_down:
+                return
+            self._closed = True
+            steps: list[Callable[[], object]] = []
+            if not acquired:  # an operation hung mid-frame: end its frame before sending
+                steps += [
+                    functools.partial(self._frame.set, False),
+                    functools.partial(self._clock.sleep_ns, GAP_NS),
+                ]
+            steps += [
+                functools.partial(self._send, stop_command(self._address, index))
+                for index in range(CHANNELS)
+            ]
+            steps += [self._forget_channels, self._frame.release, self._spi.close]
+            outcome = run_all(steps)
+            self._shut_down = True
+            atexit.unregister(self._close_at_exit)
+            if outcome.interrupt is None and outcome.errors:
+                error = outcome.first()
+                raise MotorError(f"Closing the MOTORplate: {error}") from error
+            outcome.raise_first()
+        finally:
+            if acquired:
+                self._lock.release()
 
     def close(self) -> None:
         """Stop all four motors, then give back the FRAME line and the SPI device; later requests and
         writes raise :class:`~rl_hardware.motors.MotorError`. Closing twice is harmless.
 
+        An interrupt (``KeyboardInterrupt``, ``SystemExit``) during the close does not cut it short: what
+        it hit runs again, then the rest (:func:`~rl_hardware.closing.run_all`).
+
         Raises:
             MotorError: A STOP or a release failed; every one was still tried.
+            BaseException: The interrupt, after everything else is done.
         """
-        acquired = self._lock.acquire(timeout=CLOSE_WAIT_S)
-        try:
-            if self._closed:
-                return
-            self._closed = True
-            errors: list[Exception] = []
-            if not acquired:  # an operation hung mid-frame: end its frame before sending
-                try:
-                    self._frame.set(False)
-                    self._clock.sleep_ns(GAP_NS)
-                except Exception as error:  # noqa: BLE001
-                    errors.append(error)
-            for index in range(CHANNELS):
-                try:
-                    self._send(stop_command(self._address, index))
-                except Exception as error:  # noqa: BLE001 - the other motors are still stopped
-                    errors.append(error)
-            for channel in self._channels.values():
-                channel.released = True
-                channel.running = False
-            self._channels.clear()
-            errors.extend(self._give_back())
-        finally:
-            if acquired:
-                self._lock.release()
-        atexit.unregister(self._close_at_exit)
-        if errors:
-            raise MotorError(f"Closing the MOTORplate: {errors[0]}") from errors[0]
+        run_all([self._shut]).raise_first()
 
     def _close_at_exit(self) -> None:
         with contextlib.suppress(

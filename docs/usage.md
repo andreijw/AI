@@ -204,7 +204,7 @@ In code, the plate takes the chip, the SPI device, a clock and FRAME's line offs
 `DifferentialDrive` drives (`DifferentialDrive.on_board(plate, 0, 1, clock, params)`, as above):
 
 ```python
-from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals, open_chip
 from rl_hardware.linux_spi import LinuxSpiDevice
 from rl_hardware.motorplate import MotorPlate
 from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
@@ -212,7 +212,9 @@ from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
 frame = ORIN_NANO_HEADER.by_header(22).offset
 with (
     open_chip(CHIP_LABEL) as chip,
-    exit_on_signals(),  # SIGTERM and SIGHUP leave the block too, so the motors are stopped
+    exit_on_signals(
+        MOTOR_SIGNALS
+    ),  # kill, a lost terminal, Ctrl-\ and Ctrl-Z leave the block and stop the motors
     MotorPlate.on_chip(chip, LinuxSpiDevice(0, 1), MonotonicClock(), frame) as plate,
 ):
     print(plate.info())  # PlateInfo(ident=..., hardware=..., firmware=..., address=0)
@@ -226,11 +228,20 @@ reversal keeps the old direction until the next reversal (whether the plate take
 jetson-io's own display, is what shows that the header is wired through.
 
 **The MOTORplate has no failsafe.** It keeps its last speed until it is told otherwise, and the drive's watchdog dies
-with the process. Closing the plate (also on leaving its `with` block, on Ctrl-C, on `SIGTERM` and `SIGHUP` inside
-`exit_on_signals()`, and from an `atexit` hook for a plate never closed) sends STOP to all four motors. A process
-killed with `SIGKILL`, or one that hangs, leaves the motors running until a STOP or a RESET: run
-`.venv/bin/python -m rl_hardware.motorplate_cli stop` (the kernel frees the FRAME line when the process dies), or cut
-the motor supply. Lift the wheels off the ground for the first runs.
+with the process. Closing the plate sends STOP to all four motors: on leaving its `with` block, on Ctrl-C, from an
+`atexit` hook for a plate never closed (while the chip of its FRAME line is open), and, inside
+`exit_on_signals(MOTOR_SIGNALS)`, on `SIGTERM`, `SIGHUP`, `SIGQUIT` (Ctrl-\), `SIGTSTP` (Ctrl-Z), `SIGTTIN` and
+`SIGTTOU`. A second signal does not cut the close short: inside that block, those within 1 s of the first are dropped.
+So Ctrl-Z ends `motorplate_cli` rather than suspending it: a suspended process writes nothing, and its motors would
+run on. `exit_on_signals()` with no argument takes `SIGTERM` and `SIGHUP` only, which is not enough where motors run.
+
+A process ended by `SIGKILL`, by a crash in native code or by a signal not listed above, and one that is suspended
+with `SIGSTOP`, leaves the motors running until a STOP or a RESET. Cut the motor supply, or end the process (`kill -9
+<pid>`: while it lives it holds the FRAME line, and `stop` is refused), then run `.venv/bin/python -m
+rl_hardware.motorplate_cli stop`. A motor write that has not returned after 0.5 s makes the drive's `command()`,
+`halt()`, `resume()` and `close()` raise `MotorError` instead of waiting, so that the plate's own close is reached;
+that waits 1 s more, then sends the STOPs, so the motors can run on for about 1.5 s. If the SPI bus itself is stuck,
+only the motor supply's switch helps. Lift the wheels off the ground for the first runs.
 
 ##### Calibrating the drive, wheels lifted
 
@@ -248,7 +259,7 @@ terminal (TESTING.md `MOT-2`). `spin` drives one channel at one duty and says wh
 
 `spin` refuses to run without `--yes-wheels-lifted`. It ramps up from rest rather than starting at full duty, whose
 stall current is the largest, writes the duty every 20 ms so a lost frame is put right at once, and always ends with
-the motor stopped (also on Ctrl-C, `SIGTERM` and `SIGHUP`). It prints `Spinning channel 2 at duty 0.5: count from now
+the motor stopped (also on Ctrl-C, Ctrl-Z and `SIGTERM`). It prints `Spinning channel 2 at duty 0.5: count from now
 for 10 s.` when the count starts and `Now stop counting: the motor is stopped.` when it ends; a slow-motion phone video
 of a mark on the tyre makes the count easier. `--breakaway` prints each duty as it steps and, on Ctrl-C, `breakaway at
 duty <d>: the motor is stopped.`: the duty the wheel started on, give or take a step for your reaction.
@@ -928,16 +939,16 @@ several) and `--min-confidence` set `VoiceSettings`):
 
   (Synthetic speech from two speech synthesisers, three voices; a real voice is `VOICE-3`.)
 - `listen --drive-config ROBOT.toml` runs the listen loop live, from `--device` (ALSA, `default` by default) or from
-  WAV clips played in real time (`--wav CLIP.wav ...`, each followed by 1.5 s of silence; the run ends after them), for
-  `--seconds` or until Ctrl-C. It is a **dry run**: the drive is a real `DifferentialDrive` (ramp, watchdog, halt
+  WAV clips played in real time (`--wav CLIP.wav ...`, each followed by 1.5 s of silence; the run ends after them),
+  for `--seconds` or until Ctrl-C. It is a **dry run**: the drive is a real `DifferentialDrive` (ramp, watchdog, halt
   latch, its control thread) from the robot's drive settings (`[drive]` and `[motorplate]`; required, as the drive has
   no default limits), on a fake motor board, with a stand-in light. It prints each `VoiceEvent`, how long after the
   speech it came, and the board's duties; no motor is driven, and the dry run does not load the MOTORplate's or the
-  SPI device's modules. `--drive` is refused: driving the real motors comes with its own review. The model loads
-  before the microphone starts. After lost audio the loop has halted the drive, and arecord is closed and opened
-  again, since it under-reports an overrun and the frames after one look older than they are until the capture-time
-  estimate catches up (`--wav` keeps its microphone: a new one would play the clips again). The fake board keeps every
-  write, about 100 a second, so a dry run of hours holds a few hundred thousand of them in memory.
+  SPI device's modules. `--drive` drives the real motors instead (below). The model loads before the microphone
+  starts. After lost audio the loop has halted the drive, and arecord is closed and opened again, since it
+  under-reports an overrun and the frames after one look older than they are until the capture-time estimate catches
+  up (`--wav` keeps its microphone: a new one would play the clips again). The fake board keeps every write, about 100
+  a second, so a dry run of hours holds a few hundred thousand of them in memory.
 
   ```text
   DRY RUN: no motor is driven; the drive runs on a fake motor board and its duties are printed.
@@ -954,8 +965,40 @@ several) and `--min-confidence` set `VoiceSettings`):
   ```
 
   The halt came from the partial "stop", 0.10 s before the end of the word that the final reported; the final itself
-  came 0.86 s after it. Exit status 0, 1 when a device, the model or a clip fails, 2 on a usage error, 130 after
-  Ctrl-C (SIGTERM and SIGHUP close the microphone the same way).
+  came 0.86 s after it. Exit status 0, 1 when a device, the model, a clip or the motor board fails, 2 on a usage
+  error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z). A
+  closed terminal can give another status, as nothing can be printed to it any more.
+- `listen --drive-config ROBOT.toml --drive` runs the same loop on the **real motors**: the MOTORplate on this
+  Jetson's header, at the address and on the channels of the drive settings (it needs the `gpio` extra and SPI0, as
+  `motorplate_cli` does). **First run `VOICE-5` of `TESTING.md` with the wheels off the ground.** Nothing senses an
+  obstacle, so keep a hand on the motor supply's switch, and never leave it running unattended.
+
+  - It starts halted. Nothing moves until "robot resume" is heard, and each move is one command: "robot forward"
+    drives for 3 s at 0.2 m/s (about 0.6 m), a turn for 2 s.
+  - "stop" halts at any confidence, but not at once: up to about 1 s after the word (about 0.2 m). A "stop" the
+    motors' noise hides does nothing; then the robot stops when the 3 s are over.
+  - It refuses what would weaken a stop: `--wav`, a `--min-confidence` under 0.6, `--stop-word`s without `stop`, a
+    `watchdog_ms` outside 100 to 300 (250 is a good value) and a `period_ms` over 50.
+  - Every way out stops the motors first: Ctrl-C, Ctrl-Z, a closed terminal, `kill`, a failed microphone, recogniser
+    or motor write. Lost audio halts it, and it listens on with a new arecord until the next "robot resume" (one
+    heard together with the lost audio does not count).
+  - `kill -9`, the kernel running out of memory, or a crash in native code (Vosk's is in this process) leaves the
+    motors **running**: the plate has no failsafe. Cut the motor supply, or run the line it prints when it starts, both
+    commands: `stop` alone is refused while `listen` still runs or hangs.
+
+  ```text
+  LIVE: the motors are driven. Halted: say "robot resume" to start. Nothing senses obstacles: keep the motor ...
+  If this process hangs or is killed, cut the supply, or: kill -9 535886; .../.venv/bin/python -m ...
+  listening on plughw:2,0; Ctrl-C ends
+     2.57 s  ignore    halted: say "robot resume" first  ("robot forward" conf 1.00)  0.86 s after the speech ...
+     3.05 s  resume    resumed  ("robot resume" conf 0.90)  | left +0.00 right +0.00, light off
+     7.61 s  move      forward for 3 s  ("robot forward" conf 1.00)  0.89 s after the speech ended  | ...
+     7.88 s  duties    left +0.50 right +0.50, light off
+    10.62 s  lease_end lease over  | left +0.50 right +0.50, light off
+  ```
+
+  (A rehearsal on a simulated plate, with Vosk on synthetic speech and a scripted "resume"; the real plate is
+  `VOICE-5`.)
 
 ## Training
 

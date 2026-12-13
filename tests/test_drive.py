@@ -5,6 +5,7 @@ thread-safe). The control thread has a few tests on the monotonic clock with sho
 timeout and ``wait_until``, as tests/test_led.py does for the LED's pattern thread.
 """
 
+import contextlib
 import gc
 import math
 import threading
@@ -17,11 +18,12 @@ import pytest
 from rl_hardware import drive as drive_module
 from rl_hardware.drive import DifferentialDrive, DriveParams, speed_to_duty, wheel_speeds
 from rl_hardware.fake_gpio import VirtualClock
-from rl_hardware.fake_motors import FakeMotorBoard
+from rl_hardware.fake_motors import FakeMotorBoard, FakeMotorChannel
 from rl_hardware.linux_gpio import MonotonicClock
 from rl_hardware.motors import ChannelBusyError, MotorError
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
+from tests.interrupted_locks import interrupted_rlocks
 
 PERIOD_NS = 20_000_000  # 50 Hz
 DT = PERIOD_NS / 1e9
@@ -192,6 +194,34 @@ def test_an_inverted_side_writes_the_opposite_sign():
     drive.command(0.5, 0.0)
     step(clock, drive)
     assert duties(board) == pytest.approx((0.5, -0.5))
+
+
+def test_duties_are_the_ones_last_written_and_a_stopped_inverted_side_reads_plain_zero():
+    clock, board, drive = make_drive(max_wheel_speed=1.0, right_inverted=True)
+    assert drive.duties == (0.0, 0.0)
+    drive.command(0.5, 0.0)
+    step(clock, drive)
+    assert drive.duties == duties(board) == pytest.approx((0.5, -0.5))
+    drive.command(0.0, 0.0)
+    step(clock, drive)
+    assert [f"{duty:+.2f}" for duty in drive.duties] == ["+0.00", "+0.00"], "no -0.00"
+
+
+def test_a_write_that_fails_leaves_the_duties_before_it(monkeypatch):
+    clock, board, drive = make_drive(max_wheel_speed=1.0)
+    drive.command(0.5, 0.0)
+    step(clock, drive)
+    before = drive.duties
+
+    def fail(self, duty):
+        raise RuntimeError("the write failed")
+
+    monkeypatch.setattr(FakeMotorChannel, "set_duty", fail)
+    drive.command(0.2, 0.0)
+    with pytest.raises(RuntimeError, match="the write failed"):
+        step(clock, drive)
+    assert drive.duties == before
+    monkeypatch.undo()  # the drive's close writes zeros
 
 
 # --- Commands -----------------------------------------------------------------------------------
@@ -583,4 +613,220 @@ def test_a_second_start_is_refused():
         with pytest.raises(RuntimeError, match="already"):
             drive.start()
     finally:
+        drive.close()
+
+
+# --- Interrupts and hung writes -----------------------------------------------------------------
+
+
+class InterruptedChannel(RecordingChannel):
+    """Raises KeyboardInterrupt, as Ctrl-C would, in its first zero write and its first release."""
+
+    def __init__(self, index):
+        super().__init__(index)
+        self.presses = {"zero", "release"}
+
+    def _press(self, where):
+        if where in self.presses:
+            self.presses.remove(where)
+            raise KeyboardInterrupt
+
+    def set_duty(self, duty):
+        if duty == 0.0:
+            self._press("zero")
+        super().set_duty(duty)
+
+    def release(self):
+        self._press("release")
+        super().release()
+
+
+def interrupted_drive():
+    left, right, clock = InterruptedChannel(0), RecordingChannel(1), VirtualClock()
+    drive = DifferentialDrive(left, right, clock, params(max_wheel_speed=1.0))
+    drive.command(0.5, 0.0)
+    step(clock, drive)
+    assert left.duties[-1] == right.duties[-1] == 0.5
+    return left, right, drive
+
+
+def test_interrupts_during_a_close_still_zero_and_release_both_channels():
+    left, right, drive = interrupted_drive()
+    with pytest.raises(KeyboardInterrupt):
+        drive.close()
+    assert left.duties[-1] == right.duties[-1] == 0.0
+    assert left.released and right.released
+
+
+def test_an_interrupt_during_a_halt_still_zeroes_both_wheels():
+    left, right, drive = interrupted_drive()
+    with pytest.raises(KeyboardInterrupt):
+        drive.halt()
+    assert drive.halted
+    assert left.duties[-1] == right.duties[-1] == 0.0
+
+
+def test_an_interrupt_during_a_close_wins_over_an_error_already_leaving_the_block():
+    """A caller that handles the error and carries on must still see the Ctrl-C."""
+    left, right, drive = interrupted_drive()
+    with pytest.raises(KeyboardInterrupt) as raised, drive:
+        raise KeyError("planner crashed")
+    assert isinstance(raised.value.__context__, KeyError)
+    assert left.released and right.released
+
+
+def test_a_resume_with_no_halt_in_force_changes_nothing():
+    clock, board, drive = make_drive(max_wheel_speed=1.0, max_accel=1.0, watchdog_ns=LONG_NS)
+    drive.command(0.5, 0.0)
+    step(clock, drive, periods=30)
+    assert duties(board) == (0.5, 0.5)
+    drive.resume()
+    step(clock, drive)
+    assert duties(board) == (0.5, 0.5)
+
+
+@pytest.fixture
+def hung(monkeypatch):
+    """A drive whose control thread hangs in its first nonzero write, holding the drive's lock."""
+    monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 0.05)
+    left, right = GatedChannel(0), RecordingChannel(1)
+    # A watchdog that never fires, so that only the halt or the close can stop the wheels.
+    settings = params(max_wheel_speed=1.0, period_ns=2_000_000, watchdog_ns=LONG_NS)
+    drive = DifferentialDrive(left, right, MonotonicClock(), settings)
+    drive.start()
+    drive.command(0.5, 0.0)
+    assert left.entered.wait(5)
+    yield left, right, drive
+    left.proceed.set()
+    wait_until(lambda: left.duties)
+    with contextlib.suppress(MotorError):  # a close that gave up has been reported already
+        drive.close()
+    wait_until(lambda: not drive.running)
+
+
+CALLS = {
+    "halt": lambda drive: drive.halt(),
+    "command": lambda drive: drive.command(0.5, 0.0),
+    "resume": lambda drive: drive.resume(),
+    "close": lambda drive: drive.close(),
+}
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS)
+def test_a_hung_write_is_reported_instead_of_waited_for(hung, call):
+    _, _, drive = hung
+    started = time.monotonic()
+    with pytest.raises(MotorError, match="has not returned"):
+        call(drive)
+    assert time.monotonic() - started < 1.5  # not the control thread's STOP_JOIN_S on top
+
+
+def test_once_a_write_is_known_to_hang_the_next_calls_do_not_wait_again(hung, monkeypatch):
+    """Each wait is time the motors run on before the board's own close."""
+    _, _, drive = hung
+    with pytest.raises(MotorError):
+        drive.halt()
+    monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 60.0)
+    for call in (drive.halt, drive.close):
+        with pytest.raises(MotorError, match="has not returned"):
+            call()
+
+
+def test_once_the_hung_write_returned_a_tick_under_way_is_waited_for_again(hung, monkeypatch):
+    left, right, drive = hung
+    with pytest.raises(MotorError):
+        drive.halt()
+    monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 5.0)
+    right.delay_s = 0.1  # each tick holds the lock for most of its time
+    left.proceed.set()
+    wait_until(lambda: right.duties)
+    time.sleep(0.03)  # into the next tick
+    drive.resume()
+    drive.command(0.5, 0.0)
+    wait_until(lambda: left.duties[-1] == right.duties[-1] == 0.5)
+
+
+def test_a_close_does_not_wait_for_the_threads_next_tick():
+    _, _, drive = threaded(period_ns=1_500_000_000, watchdog_ns=LONG_NS)
+    drive.start()
+    started = time.monotonic()
+    drive.close()
+    assert time.monotonic() - started < 0.75
+    assert not drive.running
+
+
+def test_a_resume_after_a_halt_that_gave_up_does_not_drive_the_old_command_again(monkeypatch):
+    """The timed-out halt could not clear the target, and the resume may come before the tick that
+    would have: here no tick runs between them."""
+    monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 0.05)
+    left, right, clock = GatedChannel(0), RecordingChannel(1), VirtualClock()
+    drive = DifferentialDrive(left, right, clock, params(max_wheel_speed=1.0, watchdog_ns=LONG_NS))
+    drive.command(0.5, 0.0)
+    clock.sleep_ns(PERIOD_NS)
+    ticker = threading.Thread(target=drive.tick)
+    ticker.start()
+    assert left.entered.wait(5)
+    with pytest.raises(MotorError):
+        drive.halt()
+    left.proceed.set()
+    ticker.join(5)
+    drive.resume()
+    step(clock, drive, periods=3)
+    assert left.duties[-1] == right.duties[-1] == 0.0
+
+
+@pytest.mark.parametrize("call", [CALLS["halt"], CALLS["command"], CALLS["resume"]])
+def test_an_interrupt_as_a_call_takes_the_lock_does_not_freeze_the_watchdog(monkeypatch, call):
+    with monkeypatch.context() as patch:
+        presses = interrupted_rlocks(patch, drive_module, taken=True)
+        left, right, drive = threaded()
+    drive.start()
+    try:
+        drive.command(0.5, 0.0)
+        wait_until(lambda: left.duties and left.duties[-1] == 0.5)
+        presses.append(KeyboardInterrupt())
+        with pytest.raises(KeyboardInterrupt):
+            call(drive)
+        wait_until(lambda: left.duties[-1] == right.duties[-1] == 0.0)  # by the thread's watchdog
+    finally:
+        drive.close()
+
+
+def test_a_halt_that_gave_up_on_a_hung_write_holds_once_the_write_returns(hung):
+    left, right, drive = hung
+    with pytest.raises(MotorError):
+        drive.halt()
+    assert drive.halted
+    left.proceed.set()
+    wait_until(lambda: left.duties and left.duties[-1] == 0.0 and right.duties[-1] == 0.0)
+    drive.command(0.5, 0.0)  # ignored
+    marks = len(left.duties), len(right.duties)
+    wait_until(lambda: len(right.duties) >= marks[1] + 3)
+    assert set(left.duties[marks[0] :]) == set(right.duties[marks[1] :]) == {0.0}
+
+
+def test_a_close_that_gave_up_on_a_hung_write_is_finished_by_the_thread_when_it_returns(hung):
+    left, right, drive = hung
+    with pytest.raises(MotorError):
+        drive.close()
+    left.proceed.set()
+    wait_until(lambda: not drive.running)
+    with pytest.raises(MotorError, match="closed"):
+        drive.command(0.5, 0.0)
+    assert left.duties[-1] == right.duties[-1] == 0.0
+    assert left.released and right.released
+
+
+def test_a_release_that_fails_in_the_threads_own_shutdown_is_raised_by_the_next_close(hung):
+    left, right, drive = hung
+
+    def fail():
+        raise OSError("the release failed")
+
+    right.release = fail
+    with pytest.raises(MotorError):
+        drive.close()
+    left.proceed.set()
+    wait_until(lambda: not drive.running)
+    with pytest.raises(OSError, match="the release failed"):
         drive.close()

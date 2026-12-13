@@ -137,15 +137,16 @@ To optimize token usage and context window limits:
     `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `dispatcher.py`, `VoiceDispatcher`,
     `VoiceSettings` (stop words too) and `listen`, with a stop that does not depend on the model;
     `vosk_recognizer.py`, `VoskRecognizer` and `open_vosk`, Vosk behind the seam; `cli.py`, `python -m
-    rl_hardware.voice`: `devices`, `transcribe`, and `listen` as a dry run on a fake motor board),
-    `fake_motors.py` (`FakeMotorBoard`,
-    which records every duty written), `drive.py` (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
+    rl_hardware.voice`: `devices`, `transcribe`, and `listen`, a dry run on a fake motor board or, with
+    `--drive`, the MOTORplate), `fake_motors.py` (`FakeMotorBoard`, which records every duty written), `drive.py`
+    (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
     duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
     protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per
     transfer; `fcntl` is imported when a device is opened), `fake_spi.py` (`FakeSpiDevice` on a `VirtualClock`),
     `motorplate.py` (`MotorPlate`, the Pi-Plates MOTORplate as a `MotorBoard` over SPI and a FRAME line; the board has
     no failsafe), `motorplate_device.py` (`MotorPlateDevice`, the plate simulated at its pins), `motorplate_sim.py`
-    (`SimulatedPlate`: that plate with simulated wheels, `DEFAULT_WHEELS`, for rehearsing the calibration) and
+    (`SimulatedPlate`: that plate with simulated wheels, `DEFAULT_WHEELS`, for rehearsing the calibration),
+    `orin_nano_motorplate.py` (`open_motorplate`, the plate opened on the Jetson's header) and
     `motorplate_cli.py` (`python -m rl_hardware.motorplate_cli probe|stop|spin [--simulate [--fast]]`, run as a
     module, imported by nothing). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`

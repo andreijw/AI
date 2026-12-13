@@ -37,11 +37,11 @@ from typing import NamedTuple
 
 from rl_hardware.fake_gpio import Draws, FakeChip, VirtualClock
 from rl_hardware.fake_spi import FakeSpiDevice
+from rl_hardware.motorplate import FRAME_PIN
 from rl_hardware.motorplate_device import MotorPlateDevice
 from rl_hardware.orin_nano_pins import ORIN_NANO_HEADER
 from rl_hardware.wheel_model import MotorModel, WheelTruth
 
-FRAME_PIN = 22  # header pin of the plate's FRAME line
 DEFAULT_DIAMETER_M = 0.065
 COUNT_ERROR_SD = 0.15  # revolutions: a careful count of a mark on the tyre
 REACTION_S = 0.2  # from seeing the wheel move to pressing Ctrl-C

@@ -1,5 +1,5 @@
-"""``python -m rl_hardware.voice``: the microphones, recorded clips through the speech model, and a
-dry run of voice commands.
+"""``python -m rl_hardware.voice``: the microphones, recorded clips through the speech model, and voice
+commands, as a dry run or on the real motors.
 
 - ``devices``: the capture devices ``arecord -l`` lists, by the ``plughw:CARD,DEV`` names to record
   from.
@@ -18,12 +18,24 @@ VirtualMicrophone` (resampled to 16 kHz, then :data:`PAD_NS` of silence so the r
   prints every :class:`~rl_hardware.voice.dispatcher.VoiceEvent`, how long after the speech it came,
   and the board's duties and the light. The drive settings are required because
   :class:`~rl_hardware.drive.DriveParams` has no defaults and this tool keeps no drive numbers of its
-  own. ``--drive`` (the real motors) is refused: it comes with its own review. The model loads before
+  own. The model loads before
   the microphone starts, so no backlog builds while it loads. After lost audio (the loop has halted)
   arecord is closed and opened again: it under-reports an overrun, so the frames after one look
   older than they are until the capture-time estimate catches up, and a new microphone starts a
   fresh estimate (``--wav`` keeps its microphone, which would otherwise play the clips again). The
   fake board keeps every write, about 100 a second: a dry run of hours holds them all.
+
+- ``listen --drive-config ROBOT.toml --drive``: the same loop on the **real motors**, the MOTORplate of
+  the Jetson Orin Nano's header (:mod:`rl_hardware.orin_nano_motorplate`) at the address and channels
+  of the drive settings. It prints ``LIVE`` first, with the process's number and how to stop the
+  motors if it is killed. It starts halted: nothing moves until ``<wake word> resume`` is heard. It
+  refuses what would weaken a stop: ``--wav`` (a recording must not move the robot), a
+  ``--min-confidence`` under the default, stop words without "stop", a watchdog outside
+  :data:`WATCHDOG_MS` and a period over :data:`MAX_PERIOD_MS`. Every way out, a signal of
+  :data:`~rl_hardware.linux_gpio.MOTOR_SIGNALS` included, stops the motors and closes the
+  board before the microphone (that can take 2.5 s); a drive whose control thread has died (a motor write failed) ends the
+  run. After SIGKILL or a crash in native code the motors keep running: the plate has no failsafe.
+  Nothing senses an obstacle. The light is a stand-in here too.
 
 A spoken stop is not instant (up to about 1 s after the word with Vosk,
 :mod:`~rl_hardware.voice.vosk_recognizer`): the physical stop and the drive's watchdog are the safety
@@ -37,10 +49,12 @@ a usage error, 130 after Ctrl-C (SIGTERM and SIGHUP unwind the same way).
 
 import argparse
 import os
+import shlex
 import statistics
 import sys
 import time
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import NamedTuple, Protocol, TextIO
 
@@ -54,11 +68,12 @@ from rl_hardware.audio.virtual_microphone import NoiseSource, VirtualMicrophone
 from rl_hardware.audio.wav import WavPath, play_wav, read_wav
 from rl_hardware.cli_args import INTERRUPTED, POSITIVE, bounded
 from rl_hardware.drive import DifferentialDrive
-from rl_hardware.drive_config import load_drive_config
+from rl_hardware.drive_config import NS_PER_MS, DriveConfig, load_drive_config
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
 from rl_hardware.gpio import Clock
-from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
+from rl_hardware.motors import MotorBoard
 from rl_hardware.voice.dispatcher import VoiceDispatcher, VoiceEvent, VoiceSettings, listen
 from rl_hardware.voice.intents import STOP_WORDS, Intent, Lights, Move, Resume, Stop, parse_intent
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
@@ -70,6 +85,13 @@ PAD_NS = 1_500_000_000
 MODEL_ENV = "RL_VOSK_MODEL"
 #: The least time between two lines of the board's duties while they change.
 DUTY_LINE_NS = 250_000_000
+
+#: The drive's watchdog under ``--drive``, in ms: no shorter than the loop's longest gap between two
+#: sends of a command with a margin (57 ms measured on the Jetson under load, with synthetic clips), no
+#: longer than a little over the lag at which the loop itself halts (250 ms).
+WATCHDOG_MS = (100, 300)
+#: The longest control period under ``--drive``, in ms: the watchdog acts on a tick.
+MAX_PERIOD_MS = 50
 
 _NS_PER_S = 1_000_000_000
 
@@ -83,6 +105,8 @@ class ClipRecognizer(SpeechRecognizer, Protocol):
 
 #: Opens the recogniser from the model's directory and the settings (:func:`open_vosk`).
 OpenRecognizer = Callable[[Path, VoiceSettings], ClipRecognizer]
+#: Opens the board ``listen --drive`` drives, for a ``with`` block, from the drive settings and the clock.
+OpenBoard = Callable[[DriveConfig, Clock], AbstractContextManager[MotorBoard]]
 #: Opens the microphone ``listen`` reads, from the parsed arguments and the clock.
 OpenMicrophone = Callable[[argparse.Namespace, Clock], Microphone]
 
@@ -325,11 +349,57 @@ def _event_line(event: VoiceEvent, start_ns: int, duties: str) -> str:
     return f"{line}  | {duties}"
 
 
+def open_board(config: DriveConfig, clock: Clock) -> AbstractContextManager[MotorBoard]:
+    """The real board of ``listen --drive``: the MOTORplate on this Jetson's header. Imported here, so
+    that a dry run never loads what could reach a motor."""
+    from rl_hardware import orin_nano_motorplate
+
+    return orin_nano_motorplate.open_motorplate(
+        clock, address=config.address, consumer="rl-hardware-voice"
+    )
+
+
+def weakens_a_stop(args: argparse.Namespace, settings: VoiceSettings) -> str | None:
+    """Why ``listen --drive`` refuses these arguments and drive settings; None when it does not."""
+    params = args.drive_config.params
+    watchdog_ms, period_ms = params.watchdog_ns / NS_PER_MS, params.period_ns / NS_PER_MS
+    low, high = WATCHDOG_MS
+    if args.wav:
+        return (
+            "--drive listens to a microphone only, not --wav: a recording must not move the robot."
+        )
+    if settings.min_confidence < VoiceSettings.min_confidence:
+        return f"--drive needs --min-confidence {VoiceSettings.min_confidence:g} or more."
+    if "stop" not in settings.stop_words:
+        return "--drive needs stop among the stop words: add --stop-word stop."
+    if not low <= watchdog_ms <= high:
+        return f"--drive needs [drive] watchdog_ms from {low} to {high}, not {watchdog_ms:g}."
+    if period_ms > MAX_PERIOD_MS:
+        return f"--drive needs [drive] period_ms of {MAX_PERIOD_MS} at most, not {period_ms:g}."
+    return None
+
+
+def _banner(args: argparse.Namespace, settings: VoiceSettings) -> str:
+    if not args.drive:
+        return (
+            "DRY RUN: no motor is driven; the drive runs on a fake motor board and its duties are "
+            "printed."
+        )
+    python = shlex.quote(sys.executable)  # the shell's own python may have no rl_hardware
+    stop = f"{python} -m rl_hardware.motorplate_cli stop --address {args.drive_config.address}"
+    return (
+        f'LIVE: the motors are driven. Halted: say "{settings.wake_word} resume" to start. Nothing '
+        "senses obstacles: keep the motor supply's switch in reach.\n"
+        f"If this process hangs or is killed, cut the supply, or: kill -9 {os.getpid()}; {stop}"
+    )
+
+
 def _listen(
     args: argparse.Namespace,
     settings: VoiceSettings,
     open_recognizer: OpenRecognizer,
     open_mic: OpenMicrophone,
+    open_board: OpenBoard,
     clock: Clock | None,
     out: TextIO,
 ) -> int:
@@ -337,61 +407,69 @@ def _listen(
     seconds = args.seconds
     if seconds is None and args.wav:
         seconds = _playlist_ns(args.wav) / _NS_PER_S
-    print(
-        "DRY RUN: no motor is driven; the drive runs on a fake motor board and its duties are "
-        "printed.",
-        file=out,
-    )
+
+    def say(line: str) -> None:
+        print(line, file=out, flush=True)
+
+    say(_banner(args, settings))
     recognizer = open_recognizer(args.model, settings)  # before the microphone: no backlog
     clock = clock or MonotonicClock()
-    board = FakeMotorBoard(clock)
     light = StandInLight()
-    left, right = config.left_channel, config.right_channel
 
-    def duties() -> str:
-        state = "on" if light.lit else "off"
-        return f"left {board.duty(left):+.2f} right {board.duty(right):+.2f}, light {state}"
-
-    with (
-        exit_on_signals(),
-        DifferentialDrive.on_board(board, left, right, clock, config.params) as drive,
-    ):
-        drive.start()
-        dispatcher = VoiceDispatcher(drive, clock, settings, lights=light)
-        mic = open_mic(args, clock)
+    mic: Microphone | None = None
+    with exit_on_signals(MOTOR_SIGNALS):  # before the board opens, until everything is closed
         try:
-            source = ", ".join(path.name for path in args.wav) if args.wav else args.device
-            print(f"listening on {source}; Ctrl-C ends", file=out)
-            start = clock.now_ns()
-            deadline = None if seconds is None else start + round(seconds * _NS_PER_S)
-            shown, last_duties, last_duty_ns = 0, duties(), start
-            while deadline is None or clock.now_ns() < deadline:
-                try:
-                    frame = listen(mic, recognizer, dispatcher)
-                finally:
-                    for event in dispatcher.events[shown:]:
-                        last_duties = duties()  # shown on the event's line
-                        print(_event_line(event, start, last_duties), file=out)
-                    shown = len(dispatcher.events)
-                now, current = clock.now_ns(), duties()
-                if current != last_duties and (
-                    now - last_duty_ns >= DUTY_LINE_NS or board.duty(left) == board.duty(right) == 0
-                ):
-                    print(f"{(now - start) / _NS_PER_S:7.2f} s  duties    {current}", file=out)
-                    last_duties, last_duty_ns = current, now
-                # listen has halted. A new arecord gives fresh capture times; clips played again
-                # from the start would not, so --wav keeps its microphone.
-                if frame.dropped and not args.wav:
-                    mic.close()
-                    mic = open_mic(args, clock)
-                    recognizer.reset()
-                    print(
-                        f"{(clock.now_ns() - start) / _NS_PER_S:7.2f} s  microphone reopened"
-                        f"  | {duties()}",
-                        file=out,
-                    )
-        finally:
-            mic.close()
+            with (
+                open_board(config, clock) if args.drive else FakeMotorBoard(clock) as board,
+                DifferentialDrive.on_board(
+                    board, config.left_channel, config.right_channel, clock, config.params
+                ) as drive,
+            ):
+
+                def duties() -> str:
+                    left, right = drive.duties
+                    state = "on" if light.lit else "off"
+                    return f"left {left:+.2f} right {right:+.2f}, light {state}"
+
+                dispatcher = VoiceDispatcher(drive, clock, settings, lights=light)
+                if args.drive:
+                    dispatcher.halt("not started")  # voice's own halt: a resume releases it
+                drive.start()
+                mic = open_mic(args, clock)
+                source = ", ".join(path.name for path in args.wav) if args.wav else args.device
+                say(f"listening on {source}; Ctrl-C ends")
+                start = clock.now_ns()
+                deadline = None if seconds is None else start + round(seconds * _NS_PER_S)
+                shown, last_duties, last_duty_ns = len(dispatcher.events), duties(), start
+                # A drive whose control thread died (a motor write failed) takes commands and
+                # drives nothing, with no watchdog: leaving the block raises what ended it.
+                while drive.running and (deadline is None or clock.now_ns() < deadline):
+                    try:
+                        frame = listen(mic, recognizer, dispatcher)
+                    finally:
+                        for event in dispatcher.events[shown:]:
+                            last_duties = duties()  # shown on the event's line
+                            say(_event_line(event, start, last_duties))
+                        shown = len(dispatcher.events)
+                    now, current = clock.now_ns(), duties()
+                    if current != last_duties and (
+                        now - last_duty_ns >= DUTY_LINE_NS or drive.duties == (0.0, 0.0)
+                    ):
+                        say(f"{(now - start) / _NS_PER_S:7.2f} s  duties    {current}")
+                        last_duties, last_duty_ns = current, now
+                    # listen has halted. A new arecord gives fresh capture times; clips played
+                    # again from the start would not, so --wav keeps its microphone.
+                    if frame.dropped and not args.wav:
+                        mic.close()
+                        mic = open_mic(args, clock)
+                        recognizer.reset()
+                        say(
+                            f"{(clock.now_ns() - start) / _NS_PER_S:7.2f} s  microphone reopened"
+                            f"  | {duties()}"
+                        )
+        finally:  # after the motors have stopped: closing arecord can take 2.5 s
+            if mic is not None:
+                mic.close()
     return 0
 
 
@@ -403,8 +481,8 @@ def parser() -> argparse.ArgumentParser:
     """The command line."""
     top = argparse.ArgumentParser(
         prog="python -m rl_hardware.voice",
-        description="Microphones, recorded clips through the speech model, and a dry run of voice "
-        "commands.",
+        description="Microphones, recorded clips through the speech model, and voice commands, as a "
+        "dry run or on the real motors.",
     )
     commands = top.add_subparsers(dest="command", required=True)
     commands.add_parser("devices", help="the capture devices, by their plughw names")
@@ -413,7 +491,10 @@ def parser() -> argparse.ArgumentParser:
     transcribe.add_argument(
         "--noise", type=Path, metavar="NOISE.wav", help="a recording mixed into every clip"
     )
-    hear = commands.add_parser("listen", help="voice commands on a fake motor board (a dry run)")
+    hear = commands.add_parser(
+        "listen",
+        help="voice commands on a fake motor board (a dry run), or with --drive the real one",
+    )
     hear.add_argument(
         "--drive-config",
         required=True,
@@ -432,7 +513,9 @@ def parser() -> argparse.ArgumentParser:
         help="stop after this long (default: until Ctrl-C, or the clips)",
     )
     hear.add_argument(
-        "--drive", action="store_true", help="drive the real motors: not available yet"
+        "--drive",
+        action="store_true",
+        help="drive the real motors (the MOTORplate on this Jetson's header); starts halted",
     )
     for command in (transcribe, hear):
         command.add_argument(
@@ -461,13 +544,15 @@ def main(
     *,
     open_recognizer: OpenRecognizer = open_vosk,
     open_microphone: OpenMicrophone = open_microphone,
+    open_board: OpenBoard = open_board,
     list_devices: Callable[[], list[CaptureDevice]] = list_capture_devices,
     clock: Clock | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
     """Run the tool; returns the exit status. The keyword arguments let a test give it fakes: the
-    recogniser, the microphone, the device list and the clock (default: the monotonic clock)."""
+    recogniser, the microphone, the board of ``--drive``, the device list and the clock (default: the
+    monotonic clock)."""
     out = out or sys.stdout
     err = err or sys.stderr
     commands = parser()
@@ -481,10 +566,6 @@ def main(
                 print("no capture device found", file=out)
             return 0
         if args.command == "listen":
-            if args.drive:
-                commands.error(
-                    "--drive is not available yet: listen is a dry run only (no motor is driven)."
-                )
             try:
                 args.drive_config = load_drive_config(args.drive_config)
             except (ValueError, OSError) as error:
@@ -497,11 +578,15 @@ def main(
             )
         except ValueError as error:
             commands.error(str(error))
+        if args.command == "listen" and args.drive:
+            refusal = weakens_a_stop(args, settings)
+            if refusal is not None:
+                commands.error(refusal)
         if args.model is None:
             commands.error(f"name the speech model's directory with --model or ${MODEL_ENV}.")
         if args.command == "transcribe":
             return _transcribe(args, settings, open_recognizer, out)
-        return _listen(args, settings, open_recognizer, open_microphone, clock, out)
+        return _listen(args, settings, open_recognizer, open_microphone, open_board, clock, out)
     except KeyboardInterrupt:
         print("interrupted", file=err)
         return INTERRUPTED

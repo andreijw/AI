@@ -23,7 +23,11 @@ right :class:`~rl_hardware.motors.MotorChannel`. Each :meth:`~DifferentialDrive.
 later command is ignored until :meth:`~DifferentialDrive.resume`: a stop always wins. The watchdog
 writes 0 at once on the first tick ``watchdog_ns`` or more after the last command, and does not
 latch: a new command drives again. One lock covers each computation and its writes, so a halt from
-another thread cannot be overwritten by a tick already under way. :meth:`~DifferentialDrive.start`
+another thread cannot be overwritten by a tick already under way. A motor write that has not returned
+after :data:`LOCK_WAIT_S` has hung: ``halt``, ``command``, ``resume`` and ``close`` then raise
+:class:`~rl_hardware.motors.MotorError` rather than wait for it, and only the board's own close can stop
+the motors (if the write does return, the tick under way finishes, and the next one, or the thread's own
+shutdown after a close, writes 0). :meth:`~DifferentialDrive.start`
 ticks on a daemon thread, so the watchdog runs when the command source stalls (a dead network link,
 a hung planner); :meth:`~DifferentialDrive.close` (also on leaving a ``with`` block, and from an
 :mod:`atexit` hook for a drive never closed) writes 0 and releases both channels whatever fails.
@@ -45,6 +49,7 @@ from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Self
 
+from rl_hardware.closing import Outcome, acquire_within, run_all
 from rl_hardware.gpio import Clock
 from rl_hardware.motors import MotorBoard, MotorChannel, MotorError
 from rl_hardware.values import check_positive, check_positive_int, is_number
@@ -52,6 +57,11 @@ from rl_navigation.sim.odometry import WheelOdometry
 
 #: How long :meth:`DifferentialDrive.close` waits for the control thread, in seconds.
 STOP_JOIN_S = 2.0
+
+#: How long a command, a halt or a close waits for a motor write under way, in seconds. A write takes
+#: milliseconds; one that takes this long has hung, and waiting on would keep the board's own close, the
+#: last thing that can stop the motors, from running.
+LOCK_WAIT_S = 0.5
 
 THREAD_NAME = "rl-hardware-drive"
 
@@ -169,6 +179,13 @@ def _ramp(
     return (current[0] + fraction * deltas[0], current[1] + fraction * deltas[1])
 
 
+def _hung() -> MotorError:
+    return MotorError(
+        f"A motor write has not returned in {LOCK_WAIT_S} s: the motors may still be running. Close "
+        "the motor board, or cut the motor supply."
+    )
+
+
 def _close_if_alive(ref: Callable[[], "DifferentialDrive | None"]) -> None:
     drive = ref()
     if drive is not None:
@@ -198,12 +215,18 @@ class DifferentialDrive:
         self._lock = threading.RLock()
         self._target = (0.0, 0.0)
         self._speeds = (0.0, 0.0)
+        self._duties = (0.0, 0.0)
         self._last_command_ns: int | None = None
         self._last_tick_ns = clock.now_ns()
         self._halted = False
-        self._closed = False
+        self._closed = False  # commands are refused; set before the close has the lock
+        self._shut_down = False  # the zeros were written and the channels released
+        self._stuck = False  # the last wait for the lock gave up on a hung write
         self._thread: threading.Thread | None = None
-        self._stop_event: threading.Event | None = None
+        # Held while the drive is open: the thread waits for it a period at a time, so a close that
+        # releases it wakes the thread. Not an Event, whose set() an interrupt can leave locked inside.
+        self._open = threading.Lock()
+        self._open.acquire()
         self._error: Exception | None = None
         self._exit_hook = functools.partial(_close_if_alive, weakref.ref(self))
         atexit.register(self._exit_hook)
@@ -238,6 +261,12 @@ class DifferentialDrive:
         return self._speeds
 
     @property
+    def duties(self) -> tuple[float, float]:
+        """The ``(left, right)`` duties last written, in the board's sign: an inverted side's is
+        negative for a forward speed. A write that failed leaves the ones before it."""
+        return self._duties
+
+    @property
     def halted(self) -> bool:
         """Whether a :meth:`halt` holds until :meth:`resume`."""
         return self._halted
@@ -252,6 +281,13 @@ class DifferentialDrive:
         if self._closed:
             raise MotorError("The drive is closed.")
 
+    def _take_lock(self) -> bool:
+        """Wait for the lock, at most :data:`LOCK_WAIT_S`, and not again while the write that held it
+        has not returned; whether it was taken (:func:`~rl_hardware.closing.acquire_within`)."""
+        taken = acquire_within(self._lock, 0.0 if self._stuck else LOCK_WAIT_S)
+        self._stuck = not taken
+        return taken
+
     # --- Commands ------------------------------------------------------------------------------
 
     def command(self, v: float, omega: float) -> None:
@@ -260,15 +296,19 @@ class DifferentialDrive:
 
         Raises:
             ValueError: ``v`` or ``omega`` is not a finite number; the old command stands.
-            MotorError: The drive is closed.
+            MotorError: The drive is closed, or a motor write has hung (:data:`LOCK_WAIT_S`).
         """
         target = wheel_speeds(v, omega, self._params)
-        with self._lock:
+        if not self._take_lock():
+            raise _hung()
+        try:
             self._check_open()
             if self._halted:
                 return
             self._target = target
             self._last_command_ns = self._clock.now_ns()
+        finally:
+            self._lock.release()
 
     def halt(self) -> bool:
         """Write 0 to both motors now, with no ramp, and ignore commands until :meth:`resume`.
@@ -281,20 +321,38 @@ class DifferentialDrive:
             another caller's halt.
 
         Raises:
-            Exception: A motor write failed (both are attempted); the latch is set.
+            MotorError: A motor write has hung (:data:`LOCK_WAIT_S`): the latch is set, and the next
+                tick writes 0 if the write returns. Close the board to stop the motors.
+            Exception: A motor write failed (both are attempted); the latch is set. An interrupt
+                (``KeyboardInterrupt``) is raised after both are written.
         """
-        with self._lock:
+        if not self._take_lock():
+            self._halted = True  # without the lock: tick reads it again before each write
+            raise _hung()
+        try:
             set_latch = not self._halted
             self._halted = True
             if not self._closed:
                 self._target = self._speeds = (0.0, 0.0)
                 self._write_zeros()
             return set_latch
+        finally:
+            self._lock.release()
 
     def resume(self) -> None:
-        """End a :meth:`halt`. The robot stays still until the next :meth:`command`."""
-        with self._lock:
+        """End a :meth:`halt`; nothing without one. The robot stays still until the next :meth:`command`.
+
+        Raises:
+            MotorError: A motor write has hung (:data:`LOCK_WAIT_S`); the halt stands.
+        """
+        if not self._take_lock():
+            raise _hung()
+        try:
+            if self._halted:
+                self._target = self._speeds = (0.0, 0.0)  # a halt without the lock could not
             self._halted = False
+        finally:
+            self._lock.release()
 
     def tick(self) -> None:
         """Advance the ramp to now, apply the watchdog, and write both duties.
@@ -312,15 +370,16 @@ class DifferentialDrive:
             expired = (
                 self._last_command_ns is None or now - self._last_command_ns >= params.watchdog_ns
             )
-            if expired:  # a halt needs no check here: it zeroed the target, and refuses commands
+            if expired or self._halted:  # a halt that could not get the lock zeroed nothing itself
                 self._target = self._speeds = (0.0, 0.0)
             else:
                 self._speeds = _ramp(self._speeds, self._target, params.max_accel * dt_ns / 1e9)
             self._write()
+            self._stuck = False
 
     def _duty(self, speed: float, gain: float, dead_zone: float, inverted: bool) -> float:
         duty = speed_to_duty(gain * speed, self._params, dead_zone)
-        return -duty if inverted else duty
+        return (-duty if inverted else duty) + 0.0  # no -0.0
 
     def _write(self) -> None:
         params = self._params
@@ -329,17 +388,15 @@ class DifferentialDrive:
         right = self._duty(self._speeds[1], params.right_gain, right_zone, params.right_inverted)
         self._left.set_duty(left)
         self._right.set_duty(right)
+        self._duties = (left, right)
 
     def _write_zeros(self) -> None:
-        """Write 0 to both channels, the second even if the first fails; raise the first error."""
-        first: Exception | None = None
-        for channel in (self._left, self._right):
-            try:
-                channel.set_duty(0.0)
-            except Exception as error:
-                first = first or error
-        if first is not None:
-            raise first
+        """Write 0 to both channels, the second even if the first fails or is interrupted, then raise
+        what went wrong first."""
+        outcome = run_all([functools.partial(c.set_duty, 0.0) for c in (self._left, self._right)])
+        if not outcome.errors:
+            self._duties = (0.0, 0.0)
+        outcome.raise_first()
 
     # --- The control thread --------------------------------------------------------------------
 
@@ -357,79 +414,95 @@ class DifferentialDrive:
             if self.running:
                 raise RuntimeError("The drive's control thread is already running.")
             self._error = None
-            event = threading.Event()
-            thread = threading.Thread(
-                target=self._run, args=(event,), name=THREAD_NAME, daemon=True
-            )
-            self._stop_event, self._thread = event, thread
-            thread.start()
+            self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
+            self._thread.start()
 
-    def _run(self, stop: threading.Event) -> None:
+    def _run(self) -> None:
         period_s = self._params.period_ns / 1e9
         try:
-            while not stop.wait(period_s):
+            while not self._open.acquire(timeout=period_s):
                 self.tick()
         except Exception as error:
-            if self._closed:
-                return  # closed under the tick: that is the stop
-            self._error = error
-            with contextlib.suppress(Exception), self._lock:
-                self._speeds = (0.0, 0.0)
-                self._write_zeros()
+            if not self._closed:  # closed under the tick: that is the stop
+                self._error = error
+                with contextlib.suppress(Exception), self._lock:
+                    self._speeds = (0.0, 0.0)
+                    self._write_zeros()
+        if self._closed:  # a close that gave up on a hung write of this thread left this to it
+            try:
+                self._shut()
+            except Exception as error:
+                self._error = self._error or error  # the close that joins the thread raises it
 
-    def _join(self) -> Exception | None:
+    def _join(self) -> None:
+        """Wait for the control thread, then raise what ended it."""
         thread = self._thread
         if thread is None:
-            return None
+            return
         thread.join(STOP_JOIN_S)
         if thread.is_alive():
-            return self._error or MotorError(
+            raise self._error or MotorError(
                 f"The drive's control thread did not stop within {STOP_JOIN_S} s."
             )
         self._thread = None
         error, self._error = self._error, None
-        return error
+        if error is not None:
+            raise error
 
     # --- Closing -------------------------------------------------------------------------------
 
-    def _close(self) -> Exception | None:
+    def _shut(self) -> None:
+        """Write 0 to both motors and release both channels, once, whatever fails or interrupts it;
+        then raise what went wrong first."""
+        if not self._take_lock():
+            raise _hung()
+        try:
+            if self._shut_down:
+                return
+            self._target = self._speeds = (0.0, 0.0)
+            channels = (self._left, self._right)
+            outcome = run_all(
+                [functools.partial(channel.set_duty, 0.0) for channel in channels]
+                + [channel.release for channel in channels]
+            )
+            if not outcome.errors:
+                self._duties = (0.0, 0.0)
+            self._shut_down = True
+            atexit.unregister(self._exit_hook)
+            outcome.raise_first()
+        finally:
+            self._lock.release()
+
+    def _mark_closed(self) -> None:
+        self._closed = True
+
+    def _wake_thread(self) -> None:
+        with contextlib.suppress(RuntimeError):  # released already: another close woke it
+            self._open.release()
+
+    def _close(self) -> BaseException | None:
         """Stop the thread, write 0 to both motors, release both channels; what went wrong.
 
-        Both channels are released whatever fails. The thread's error comes first (it is the
-        cause), with a failure to stop or release noted on it.
+        Both channels are released whatever fails, except while a motor write hangs: then the error
+        says so at once, and the thread writes the zeros and releases when the write returns. An
+        interrupt comes first; then the thread's error (it is the cause), with a failure to stop or
+        release noted on it.
         """
-        if self._stop_event is not None:
-            self._stop_event.set()
-        close_error: Exception | None = None
-        try:
-            with self._lock:
-                if not self._closed:
-                    self._closed = True
-                    atexit.unregister(self._exit_hook)
-                    self._target = self._speeds = (0.0, 0.0)
-                    try:
-                        self._write_zeros()
-                    except Exception as error:
-                        close_error = error
-                    for channel in (self._left, self._right):
-                        try:
-                            channel.release()
-                        except Exception as error:
-                            close_error = close_error or error
-        finally:
-            thread_error = self._join()
-        if thread_error is None:
-            return close_error
-        if close_error is not None:
-            thread_error.add_note(f"The drive also failed to close: {close_error!r}")
-        return thread_error
+        shut = run_all([self._mark_closed, self._shut, self._wake_thread])
+        if not self._shut_down:  # hung: joining the thread would only wait longer
+            return shut.first()
+        joined = run_all([self._join])
+        return Outcome(joined.errors + shut.errors, shut.interrupt or joined.interrupt).first()
 
     def close(self) -> None:
         """Stop the control thread, write 0 to both motors, then release both channels.
 
-        Closing twice is a no-op.
+        Closing twice is a no-op. An interrupt (a second Ctrl-C) does not cut it short: it is raised
+        once both channels are released.
 
         Raises:
+            MotorError: A motor write has hung (:data:`LOCK_WAIT_S`); the board's close is what stops
+                the motors then.
             Exception: What ended the control thread, or a failed write or release, raised after
                 both channels are released.
         """
@@ -447,11 +520,12 @@ class DifferentialDrive:
         traceback: TracebackType | None,
     ) -> None:
         """Close. A close error is raised unless something else is already propagating, which
-        then carries it as its cause (or, if it has a cause, as a note)."""
+        then carries it as its cause (or, if it has a cause, as a note). An interrupt during the close
+        is raised either way: a caller that handles the other error must still see it."""
         error = self._close()
         if error is None:
             return
-        if exc is None:
+        if exc is None or not isinstance(error, Exception):
             raise error
         if exc.__cause__ is None:
             exc.__cause__ = error

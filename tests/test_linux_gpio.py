@@ -565,6 +565,41 @@ def test_the_previous_handlers_come_back(kernel):
     assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)) == before
 
 
+@pytest.mark.parametrize(
+    ("first", "kind"), [(signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit)]
+)
+def test_a_second_signal_while_the_first_unwinds_the_block_is_dropped(monkeypatch, first, kind):
+    """Two signals sent together: the second would be raised at the entry of a ``with`` block's
+    ``__exit__``, before anything is closed."""
+    now = [100.0]
+    monkeypatch.setattr(linux_gpio.time, "monotonic", lambda: now[0])
+    caught = []
+    with pytest.raises(SystemExit) as raised, exit_on_signals(linux_gpio.MOTOR_SIGNALS):
+        try:
+            os.kill(os.getpid(), first)
+        except kind as error:
+            caught.append(error)
+            now[0] += linux_gpio.UNWIND_S / 2
+            os.kill(os.getpid(), signal.SIGHUP)  # dropped
+            os.kill(os.getpid(), signal.SIGINT)
+            now[0] += linux_gpio.UNWIND_S  # the first one ended nothing: the next counts again
+            os.kill(os.getpid(), signal.SIGTERM)
+    assert len(caught) == 1
+    assert raised.value.code == 143
+
+
+def test_a_signal_the_process_ignores_stays_ignored():
+    """``nohup`` ignores SIGHUP, and a shell's background job SIGINT: neither may end the block."""
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with exit_on_signals():
+            os.kill(os.getpid(), signal.SIGHUP)
+            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, before)
+
+
 def test_the_signal_helper_is_for_the_main_thread_only():
     errors = []
 

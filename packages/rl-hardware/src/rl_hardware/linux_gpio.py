@@ -37,6 +37,7 @@ import atexit
 import contextlib
 import errno
 import functools
+import math
 import os
 import re
 import signal
@@ -441,10 +442,36 @@ def open_chip(label: str, dev_dir: str = "/dev") -> GpiodChip:
     raise GpioError(f"No GPIO chip is labelled {label!r} in {dev_dir} (found: {found or 'none'}).")
 
 
+#: What :func:`exit_on_signals` takes for a process that drives motors: Ctrl-C (SIGINT), so that it
+#: and another signal sent with it count as one, SIGTERM and SIGHUP, Ctrl-\ (SIGQUIT), which kills
+#: it, and Ctrl-Z (SIGTSTP) and a background job's use of the terminal (SIGTTIN, SIGTTOU), which
+#: suspend it, its watchdog thread included. Each would leave a motor board with no failsafe at its
+#: last duty, as SIGKILL and SIGSTOP, which cannot be caught, and a signal not listed here (SIGUSR1)
+#: still do.
+MOTOR_SIGNALS = (
+    signal.SIGINT,
+    signal.SIGTERM,
+    signal.SIGHUP,
+    signal.SIGQUIT,
+    signal.SIGTSTP,
+    signal.SIGTTIN,
+    signal.SIGTTOU,
+)
+
+
+#: How long after a signal :func:`exit_on_signals` drops further ones, in seconds: the block is unwinding,
+#: and one raised at the entry of a ``with`` block's ``__exit__`` would skip its close. A close of the
+#: motors takes milliseconds. A signal after this counts again, in case the first ended nothing.
+UNWIND_S = 1.0
+
+
 @contextmanager
 def exit_on_signals(signals: tuple[int, ...] = (signal.SIGTERM, signal.SIGHUP)) -> Iterator[None]:
-    """Turn SIGTERM and SIGHUP into :class:`SystemExit` for the block, so that a ``with GpiodChip``
-    inside it releases its lines when the process is told to stop, as it does for Ctrl-C.
+    """Turn ``signals`` into :class:`SystemExit` for the block, so that a ``with GpiodChip`` inside it
+    releases its lines when the process is told to stop, as it does for Ctrl-C. A block that drives
+    motors passes :data:`MOTOR_SIGNALS`. SIGINT, if given, stays a :class:`KeyboardInterrupt`. Further
+    signals within :data:`UNWIND_S` of one are dropped, and one the process ignores (``nohup``) stays
+    ignored.
 
     Opt-in: the library installs no signal handler of its own. The handlers are the previous ones again
     afterwards. SIGKILL cannot be caught.
@@ -457,12 +484,23 @@ def exit_on_signals(signals: tuple[int, ...] = (signal.SIGTERM, signal.SIGHUP)) 
             "exit_on_signals works in the main thread only: Python delivers signals there."
         )
 
+    last = -math.inf
+
     def handler(signum: int, frame: object) -> None:
+        nonlocal last
+        now = time.monotonic()
+        if now - last < UNWIND_S:
+            return
+        last = now
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
         raise SystemExit(128 + signum)
 
     previous = {}
     try:
         for number in signals:
+            if signal.getsignal(number) is signal.SIG_IGN:
+                continue
             previous[number] = signal.signal(number, handler)
         yield
     finally:

@@ -225,6 +225,7 @@ PORTABLE_HARDWARE_MODULES = (
     "motorplate.py",
     "motorplate_device.py",
     "cli_args.py",
+    "closing.py",
     "wheel_model.py",
     "motorplate_sim.py",
     "values.py",

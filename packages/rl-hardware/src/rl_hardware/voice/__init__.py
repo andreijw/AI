@@ -7,8 +7,9 @@
   does not depend on the model, and the listen loop.
 - :mod:`~rl_hardware.voice.vosk_recognizer`: Vosk (Kaldi) behind the seam, offline on the CPU, limited
   to the grammar's words; vosk (the ``voice`` extra) is imported when a model is opened.
-- :mod:`~rl_hardware.voice.cli`: ``python -m rl_hardware.voice`` (``devices``, ``transcribe`` and a
-  ``listen`` dry run on a fake motor board); NumPy, through the audio package.
+- :mod:`~rl_hardware.voice.cli`: ``python -m rl_hardware.voice`` (``devices``, ``transcribe`` and
+  ``listen``, a dry run on a fake motor board or, with ``--drive``, the MOTORplate); NumPy, through
+  the audio package.
 
 This package imports nothing at load time. ``speech``, ``fake_speech``, ``intents`` and ``dispatcher``
 are standard library only.
