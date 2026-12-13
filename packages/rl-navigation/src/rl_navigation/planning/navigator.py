@@ -21,6 +21,15 @@ end's). A plan is:
    :func:`~rl_navigation.planning.smoothing.shortcut`, then a new
    :class:`~rl_navigation.planning.follower.PurePursuit`.
 
+**Squeezing.** A goal given with ``retarget(goal, squeeze=True)`` adds a last level to the ladder,
+the robot's radius alone: without the half cell it passes gaps that the map draws a cell too narrow,
+and anywhere on such a plan, the open floor before the gap included, the centre may come closer to
+an obstacle than ``robot_radius + resolution / 2``. The wider levels are tried first. A plan at the
+robot's radius begins a squeeze (:attr:`Navigator.squeezing`), which lasts until the robot's cell is
+free at every level again; meanwhile a level at which it is not is left out. Between the walls its
+escape bubble, larger than the robot, would free the cells beside the jambs and the plan would cut
+their corners: 14 of 400 stress runs hit a wall that way (2026-12-13).
+
 Replanning happens every ``replan_every`` steps, earlier when the map's ``version`` changed and
 the rest of the path crosses a blocked cell, and on the next step after
 :meth:`Navigator.invalidate`. When no level holds a path the status is ``"no_path"`` and the
@@ -381,6 +390,8 @@ class Navigator:
         self.plans = 0  # plan attempts, failed ones included
         self.reduced_margin_plans = 0  # plans found below the full margin (the ladder stepped down)
         self._spin_direction = 0.0
+        self._squeeze = False  # the goal allows it
+        self._squeezing = False
 
     @property
     def status(self) -> str:
@@ -393,6 +404,12 @@ class Navigator:
         return self._inflation
 
     @property
+    def squeezing(self) -> bool:
+        """Whether the last command was given in a squeeze: on a plan at the robot's radius alone,
+        or still in the widest level's inflation band since one (see the module docstring)."""
+        return self._squeezing
+
+    @property
     def path(self) -> FloatArray | None:
         """The current plan's polyline, or None."""
         return None if self._follower is None else self._follower.path
@@ -403,11 +420,14 @@ class Navigator:
         changes: the plan after that is kept for a replan period as any other."""
         self._since = self.params.replan_every
 
-    def retarget(self, goal: ArrayLike | None) -> None:
+    def retarget(self, goal: ArrayLike | None, *, squeeze: bool = False) -> None:
         """Drive to ``goal`` (``(2,)``) from the next :meth:`command`, or stop with None: the plan,
         the status and the spin direction are dropped, so the next command plans to the new goal
-        at once and a "no_path" turn chooses its direction afresh. The counters are kept."""
+        at once and a "no_path" turn chooses its direction afresh. The counters are kept.
+        ``squeeze`` allows plans to this goal at the robot's radius alone where no wider level
+        holds one (see the module docstring)."""
         self.goal = _goal(goal)
+        self._squeeze = squeeze
         self._follower, self._inflation, self._status = None, None, NO_PATH
         self._planned_version = None
         self._since = 0
@@ -420,7 +440,8 @@ class Navigator:
         return tuple(world_map.grid(i) for i in self.params.inflations(world_map.resolution))
 
     def safety_grid(self, world_map: PlanningMap) -> PlanningGrid:
-        """The map at the ladder's smallest inflation, for a discrete action's safety check."""
+        """The map at ``NavigatorParams.inflations``' smallest, for a discrete action's safety
+        check; a squeeze does not lower it, so do not squeeze with discrete actions."""
         return world_map.grid(self.params.inflations(world_map.resolution)[-1])
 
     def command(self, pose: ArrayLike, world_map: PlanningMap) -> Command:
@@ -429,8 +450,12 @@ class Navigator:
         if goal is None:
             return Command(0.0, 0.0)
         state = np.asarray(pose, dtype=np.float64).reshape(3)
+        if self._squeezing:
+            widest = max(self.params.inflations(world_map.resolution))
+            self._squeezing = _in_band(world_map.grid(widest), state)
         if self._needs_plan(state, world_map):
             self._plan(state, goal, world_map)
+        self._squeezing |= self._inflation == self.params.robot_radius
         self._since += 1
         if self._follower is None:
             return self._rescan(state, goal)
@@ -473,7 +498,12 @@ class Navigator:
         self._since = 0
         self._planned_version = world_map.version
         self.plans += 1
-        ladder = self.params.inflations(world_map.resolution)
+        ladder: tuple[float, ...] = self.params.inflations(world_map.resolution)
+        widest = max(ladder)
+        if self._squeezing:  # no wider level through its escape bubble
+            ladder = tuple(i for i in ladder if not _in_band(world_map.grid(i), pose))
+        if self._squeeze or not ladder:
+            ladder += (self.params.robot_radius,)
         found: dict[float, FloatArray | None] = {}
         if retry:
             found[ladder[-1]] = self._search(pose, goal, world_map.grid(ladder[-1]), ladder[-1])
@@ -489,7 +519,7 @@ class Navigator:
                 self._inflation = inflation
                 self._status = FOLLOWING
                 self._spin_direction = 0.0
-                self.reduced_margin_plans += inflation != ladder[0]
+                self.reduced_margin_plans += inflation != widest
                 return
         self._follower, self._inflation, self._status = None, None, NO_PATH
 
@@ -521,6 +551,12 @@ class Navigator:
         if len(points) == 2 and np.array_equal(points[0], points[1]):
             return None
         return shortcut(grid, points)
+
+
+def _in_band(grid: PlanningGrid, pose: FloatArray) -> bool:
+    """Whether the robot's cell is blocked, so that a plan needs the escape bubble."""
+    cells, inside = grid.cells_of(pose[None, :2])
+    return bool(inside[0] and grid.blocked[int(cells[0, 0]), int(cells[0, 1])])
 
 
 def _goal(goal: ArrayLike | None) -> FloatArray | None:

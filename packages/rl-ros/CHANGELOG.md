@@ -20,6 +20,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_ros.sim_robot.SimRobot` (the navigation simulator as a robot behind the `Robot` protocol: velocity commands
   in, a scan and odometry out each period, commands clamped and stopped after `cmd_timeout`). Requires NumPy and
   `rl-navigation` 0.3.
+- `NavigatorCoreParams.last_resort` (a parameter of the `navigator` node, default false): whether the explore mode may
+  squeeze through gaps its map draws too narrow before it reports `complete`
+  (`rl_navigation.planning.ExplorerParams.last_resort_area`).
 - `rl_ros.nodes`: the ROS 2 Jazzy nodes, `navigator` (`NavigatorCore` on `/scan` and `/odom`, `/goal_pose` in;
   `/cmd_vel`, `/map`, `/slam/pose`, `/plan`, `/navigator/status` and TF `map -> odom` out) and `sim_bridge`
   (`SimRobot` on a seeded layout: `/cmd_vel` in, `/scan`, `/odom`, TF `odom -> base_link` and `/sim/true_pose` out),

@@ -24,17 +24,19 @@ def _interval(interval: tuple[float, float]) -> str:
 def _rows_table(rows: Sequence[Row]) -> list[str]:
     lines = [
         "| Row | Episodes | Complete | Wilson 95 % (%) | Collisions | Least clearance (m) "
+        "| Episodes that squeezed | Least clearance in a squeeze (m) "
         "| Coverage median / p5 / min | Occupied precision mean / min | Free precision mean "
         "| Surface recall mean / min | Distance median (m) | Time median (s) | Timeouts | Lost "
         "| Premature | Switches mean | Blacklisted | Position RMSE mean (m) "
         f"| Sliding {PERIOD}-step p99 (ms) | Worst step (ms) | Evaluation step median (ms) |",
-        "| :--- |" + " ---: |" * 20,
+        "| :--- |" + " ---: |" * 22,
     ]
     for row in rows:
         s = summarize(row.episodes)
         lines.append(
             f"| {row.name} | {s.episodes} | {s.complete} | {_interval(s.complete_interval)} "
             f"| {s.collisions} | {_n(s.least_clearance)} "
+            f"| {s.squeezed} | {_n(s.squeezed_clearance)} "
             f"| {_n(s.coverage_median)} / {_n(s.coverage_p5)} / {_n(s.coverage_min)} "
             f"| {_n(s.occupied_precision_mean)} / {_n(s.occupied_precision_min)} "
             f"| {_n(s.free_precision_mean)} "
@@ -103,7 +105,8 @@ def render_report(rows: Sequence[Row], *, title: str, header: Sequence[tuple[str
             if row.name in ROWS
         )
         + ". The references are not an optimal tour (finding one is NP-hard): they bound what the "
-        "explorer loses to SLAM (E-truepose) and to the map it builds (E-oracle).",
+        "explorer loses to SLAM (E-truepose) and to the map it builds (E-oracle). E-oracle runs "
+        "without the last resort, which squeezes through gaps the robot's own map draws too narrow.",
         "",
         "## Rows",
         "",

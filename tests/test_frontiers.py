@@ -19,6 +19,7 @@ from rl_navigation.planning.frontiers import (
     frontier_mask,
     is_frontier_cell,
     map_masks,
+    opens_onto,
     view_gap_pockets,
 )
 from rl_navigation.planning.grid import from_occupied
@@ -242,6 +243,54 @@ def test_a_frontier_behind_a_mapped_gap_of_seven_cells_or_more_is_reachable(gap_
     assert len(frontiers) == 1, f"a {gap_cells}-cell gap ({0.05 * gap_cells:.2f} m) is passable"
     (frontier,) = frontiers
     assert frontier.target[1] == 59 and frontier.distance > 2.0
+
+
+@pytest.mark.parametrize("gap_cells, reached", [(4, 0), (5, 1), (6, 1)])
+def test_at_the_robots_radius_a_mapped_gap_of_five_cells_is_reachable(gap_cells, reached):
+    """Without the half-cell allowance a centre must lie more than r = 0.1 m from both jambs: at
+    5 cm, 5 free cells. Four (0.20 m, the robot's own width) still do not pass."""
+    world_map = world(room_behind_a_gap(gap_cells))
+    frontiers = find_frontiers(world_map, centre(30, 10), PARAMS, inflation=PARAMS.robot_radius)
+    assert len(frontiers) == reached
+
+
+def test_the_escape_bubble_is_the_searchs_own_inflation():
+    """In a 2-cell gap the robot's cell is blocked at either inflation. The cells within 0.125 m
+    of it reach past the wall's band at 0.1 m, so that larger bubble would open a gap narrower than
+    the robot; those within 0.1 m do not."""
+    world_map, between = world(room_behind_a_gap(2)), centre(30, 40)
+    assert world_map.grid(0.1).blocked[30, 40], "the scene's premise"
+    assert not find_frontiers(world_map, between, PARAMS, inflation=0.1)
+
+
+# ---------------------------------------------------------------------------
+# The unknown region a frontier opens onto
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("min_cells, large", [(599, True), (600, True), (601, False)])
+def test_opens_onto_compares_the_size_of_the_region_beside_the_cluster(min_cells, large):
+    log_odds = scene(60, 80)
+    log_odds[:, 70:] = UNKNOWN  # 60 x 10 = 600 cells
+    _, unknown = map_masks(log_odds, log_odds != UNKNOWN)
+    cluster = np.array([[r, 69] for r in range(20, 30)])
+    assert opens_onto(unknown, cluster, min_cells) is large
+
+
+def test_opens_onto_takes_the_largest_region_not_their_sum():
+    """A cluster between two separate unknown regions of 100 and 150 cells: neither holds 200."""
+    log_odds = scene(60, 80)
+    log_odds[20:30, 10:20] = UNKNOWN
+    log_odds[20:30, 21:36] = UNKNOWN
+    _, unknown = map_masks(log_odds, log_odds != UNKNOWN)
+    cluster = np.array([[r, 20] for r in range(20, 30)])
+    assert opens_onto(unknown, cluster, 150) and not opens_onto(unknown, cluster, 151)
+
+
+def test_opens_onto_reads_no_cell_past_the_grids_edge():
+    unknown = np.zeros((4, 4), dtype=bool)
+    unknown[3, 3] = True
+    assert not opens_onto(unknown, np.array([[0, 0]]), 1), "row -1 is no neighbour"
 
 
 def test_observed_cells_at_log_odds_zero_are_never_crossed():

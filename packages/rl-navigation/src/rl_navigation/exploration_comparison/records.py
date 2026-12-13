@@ -36,7 +36,8 @@ class ExplorationRecord:
         steps: Steps the robot drove (a collision's included; the call that stops drives none).
         distance: The true path's length, in metres.
         collided: Whether a move collided (the episode ends there).
-        least_clearance: The least distance from the robot's centre to an obstacle, in metres.
+        least_clearance: The least distance from the robot's centre to an obstacle, in metres,
+            over the steps outside a squeeze.
         coverage: The share of the region known free at the end (``metrics``).
         coverage_times: Seconds to 90, 95 and 99 % coverage, NaN when never reached.
         occupied_precision, free_precision, surface_recall, cell_accuracy: The final map's
@@ -48,6 +49,10 @@ class ExplorationRecord:
         evaluation_step_ms: The times of the steps that ran an evaluation.
         position_rmse: The estimate's position RMSE over the steps, in metres.
         lost: Whether the SLAM loop halted as lost.
+        squeezed_steps: Steps driven in a squeeze: on a plan at the robot's radius alone, or in
+            the inflation band since one
+            (:attr:`~rl_navigation.planning.navigator.Navigator.squeezing`).
+        squeezed_clearance: ``least_clearance`` over those steps, NaN without one.
     """
 
     seed: int
@@ -70,6 +75,8 @@ class ExplorationRecord:
     evaluation_step_ms: tuple[float, ...]
     position_rmse: float
     lost: bool
+    squeezed_steps: int = 0
+    squeezed_clearance: float = math.nan
 
     @property
     def time(self) -> float:

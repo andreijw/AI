@@ -232,11 +232,16 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      most one `find_frontiers` evaluation, keeps the continuing cluster unless another scores more than 1.25 times as
      much, blacklists targets that never close, run out of budget or have no path for a whole rescan turn, and places
      whose target vanishes from the search while still open `vanish_limit` times (a ghost against a surface), and sets
-     the goal with `Navigator.retarget` (a `Navigator` may have no goal,
-     and then commands zero); it stops for good as `"complete"`, `"timeout"` or `"lost"`. The package imports NumPy,
-     `rl_navigation.sim` and the `mapping` core, never the estimators, SLAM, the Gymnasium layer or the planning
-     comparison (`rl_navigation.planning_comparison`, the desk harness that imports it) or the exploration
-     comparison (`rl_navigation.exploration_comparison`).
+     the goal with `Navigator.retarget` (a `Navigator` may have no goal, and then commands zero). It stops for good as
+     `"complete"`, `"timeout"` or `"lost"`. Before `"complete"` it tries a last resort once
+     (`ExplorerParams.last_resort_area`, None for off): bans for not closing after arrival are forgiven, and a second
+     search at the robot's radius alone finds gaps the map draws a cell too narrow, tried when enough unknown space lies
+     behind them; from then on its goals carry `squeeze=True`, which adds that radius as the ladder's last level; once
+     on it, no wider level plans through its escape bubble. The area rule is the explorer's, the extra level the
+     navigator's, so each stays usable without the other. The package imports NumPy, `rl_navigation.sim` and the
+     `mapping` core, never the estimators, SLAM, the Gymnasium layer or the planning comparison
+     (`rl_navigation.planning_comparison`, the desk harness that imports it) or the exploration comparison
+     (`rl_navigation.exploration_comparison`).
    - `rl_navigation.autonomy` is the loop above both: `SlamNavigator` takes one encoder reading and one lidar scan per
      step, runs the scan-matching front end, and plans and follows with a `Navigator` on an `OccupancyMap` of the front
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
@@ -268,7 +273,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          end
          Explorer->>Frontier: step(world_map, pose, navigator, ready)
          Frontier->>Frontier: cheap checks; find_frontiers when due
-         Frontier->>Nav: retarget(goal or None) when the target changes
+         opt the stop_confirm-th empty evaluation
+             Frontier->>Frontier: last resort: forgive settle bans, search tighter gaps
+         end
+         Frontier->>Nav: retarget(goal or None, squeeze) when the target changes
          Explorer->>Loop: command()
          Loop->>Nav: command(pose, world_map)
          Nav-->>Loop: Command
@@ -284,7 +292,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      estimate against the true pose.
      The exploration comparison (`rl_navigation.exploration_comparison`, the desk harness behind the root
      `compare_explorer.py`) plays `SlamExplorer` until it stops, as `E-slam`, and the same explorer on the true pose
-     (`E-truepose`, a `TruePoseSlam` double that maps at the world's pose) and on the true map (`E-oracle`), on 10 ×
+     (`E-truepose`, a `TruePoseSlam` double that maps at the world's pose) and on the true map (`E-oracle`, without
+     the last resort), on 10 ×
      10 m arenas (`E-big`) and on hand-built arenas (`E-edge`); it scores coverage of the region the robot can see
      and the map's precision and recall with `mapping.evaluation`; it imports NumPy, the robot cores and two desk
      tools (`mapping.evaluation`, which imports `estimation`, and `slam.scan_evaluation`, for `BIG_ARENA`), never
@@ -517,12 +526,13 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `OdomIntegrator`, inverses of each other on the simulator's odometry model; `compose`, `invert`,
      `interpolate_pose`; quaternions, the 6D covariance and `grid_cells`); `navigator_core.NavigatorCore` is the
      navigator node without a clock: one step per scan, odometry paired with the scan by its stamp, a mode chosen
-     once (`NavigateMode` on `SlamNavigator` with a `goal_radius`, or `ExploreMode` on `SlamExplorer`), and stop
-     wins (a watchdog from the last stepped scan's receipt, and lost after an odometry jump); `sim_robot.SimRobot` is
-     the simulator as a robot (`Robot` protocol), commands in and a scan and odometry out per tick, in
-     `run_episode`'s order. It imports NumPy and the robot side of `rl_navigation` only, never Gymnasium, a
-     comparison or a desk tool, and only `rl_ros.nodes` (the navigator and sim bridge nodes) may import rclpy,
-     `rcl_interfaces`, `*_msgs` or `tf2_ros` (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`).
+     once (`NavigateMode` on `SlamNavigator` with a `goal_radius`, or `ExploreMode` on `SlamExplorer`, without the
+     explorer's last resort unless `last_resort` is set), and stop wins (a watchdog from the last stepped scan's
+     receipt, and lost after an odometry jump); `sim_robot.SimRobot` is the simulator as a robot (`Robot` protocol),
+     commands in and a scan and odometry out per tick, in `run_episode`'s order. It imports NumPy and the robot side of
+     `rl_navigation` only, never Gymnasium, a comparison or a desk tool, and only `rl_ros.nodes` (the navigator and sim
+     bridge nodes) may import rclpy, `rcl_interfaces`, `*_msgs` or `tf2_ros` (`tests/test_source_conventions.py`,
+     `tests/test_import_footprint.py`).
    - `rl_navigation.gym_env` (`NavigationGymEnv`) is the Gymnasium environment over the simulator, and importing it
      registers `Navigation-v0` and `NavigationContinuous-v0`. It imports Gymnasium and `rl_navigation.sim` only, so
      `import rl_navigation.gym_env; gym.make("NavigationContinuous-v0")` works without the training framework.

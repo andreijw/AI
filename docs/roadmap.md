@@ -251,8 +251,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     map, so it moves every `SLAM-*`, `PLAN-*`, `FMAP-*` and `EXPL-*` number.
   - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): on tuning layouts 12025 and 12057
     coverage is 0.91 to 0.95 on both `E-slam` and `E-truepose`: the map draws walls about a cell thicker than the
-    arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The judged gates keep
-    the current region; report the cells behind such passages separately, or grow the region's flood by a cell.
+    arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The explorer's last
+    resort now squeezes through some of them (12025 to 0.983 and 12057 to 0.998 on `E-slam`; CHANGELOG.md, 2026-12-13),
+    not all. The judged gates keep the current region; report the cells behind such passages separately, or grow the
+    region's flood by a cell.
   - **Rooms and doors**: a seeded rooms-and-doors layout generator, so doors and corridors are judged on fresh layouts
     rather than the hand-built `E-edge` arenas (the maintainer's decision, 2026-12-08).
   - **Ratio gates from a widely spread tuning sample** (the judged run, 2026-12-09): `E-slam`'s distance and time ratios
@@ -265,11 +267,11 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     being built, or `E-oracle` ordering its targets with the whole arena known. The rerun after the ghost fix
     (2026-12-12, layouts 81000 to 81499) passed both at 1.429 and 1.471, but `E-truepose` was at 1.433 and 1.486, over
     the time bound: the gap and the question stand.
-  - **Premature stops in a region the true map explores**: `E-truepose` stopped after 44 steps on judged layout 80409
-    (coverage 0.219), where `E-slam` does not; in the rerun both rows stopped on 81087 (coverage 0.33 after about 25
-    steps) and 81151 (0.05 after about 33 steps, one blacklisting), the same on the commit before the ghost fix, while
-    `E-oracle` covers both. Not investigated; the start may sit behind a passage the inflated map closes (see "Walls a
-    cell thick close narrow passages").
+  - **The last resort's leftovers** (CHANGELOG.md, 2026-12-13): `E-big` still stops early on layout 12158 (coverage
+    0.897; the last resort runs and finds nothing to try; not investigated). The area rule counts unknown space inside
+    solid obstacles, so 4 of 500 runs drive to a gap that shows nothing new, which takes `E-slam`'s time ratio on
+    layouts 81000 to 81499 to 1.478, over the 1.472 bound: tell an obstacle's inside from a room, and choose the rule on
+    layouts not read yet. A judged run on fresh layouts (82000 to 82499) is the maintainer's decision.
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [ ] **Behaviour layer (proposed)**

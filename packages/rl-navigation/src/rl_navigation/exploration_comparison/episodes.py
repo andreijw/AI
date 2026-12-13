@@ -7,9 +7,9 @@ executes it, and the encoders read the executed command with ``WheelOdometry`` n
 noise (the lidar's and the wheels') comes from ``SeedSequence([seed, WORLD_STREAM])`` and the
 encoders' from ``SeedSequence([seed, ENCODER_STREAM])``. The episode ends when the explorer stops
 (``"complete"``, ``"timeout"`` after ``max_steps``, ``"lost"``) or a move collides. The desk
-tracks the true path's length, the least clearance, the estimate's position error and the
-coverage at every step (for the times to 90, 95 and 99 %), and scores the final map
-(:mod:`.metrics`).
+tracks the true path's length, the least clearance (in a squeeze and outside one), the estimate's
+position error and the coverage at every step (for the times to 90, 95 and 99 %), and scores the
+final map (:mod:`.metrics`).
 """
 
 import math
@@ -53,7 +53,8 @@ def run_episode(
     step_ms: list[float] = []
     evaluation_ms: list[float] = []
     errors: list[float] = []
-    distance, least, collided, driven = 0.0, math.inf, False, 0
+    distance, collided, driven = 0.0, False, 0
+    least, squeezed_least, squeezed_steps = math.inf, math.nan, 0
     travel = np.zeros(2)
     while True:
         readings, ranges = world.read_sensors(world_rng)
@@ -75,7 +76,12 @@ def run_episode(
             break
         after = world.pose
         distance += math.hypot(*(after[:2] - before[:2]))
-        least = min(least, float(clearance(case.arena, after[None, :2])[0]))
+        near = float(clearance(case.arena, after[None, :2])[0])
+        if runner.squeezing:
+            squeezed_steps += 1
+            squeezed_least = min(near, squeezed_least)  # in this order: a NaN gives way
+        else:
+            least = min(least, near)
         travel = odometry.read(motion.v, motion.omega, DT, encoder_rng)
         covered = coverage(*runner.window(), region)
         for k, level in enumerate(COVERAGE_LEVELS):
@@ -104,4 +110,6 @@ def run_episode(
         evaluation_step_ms=tuple(round(t, 3) for t in evaluation_ms),
         position_rmse=float(np.sqrt(np.mean(np.square(errors)))) if errors else math.nan,
         lost=runner.lost,
+        squeezed_steps=squeezed_steps,
+        squeezed_clearance=squeezed_least,
     )

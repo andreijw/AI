@@ -119,7 +119,8 @@ Reported only: surface recall, step time, `E-edge` and `E-big`.
 - **The premature stops**, on layouts 81087 (coverage 0.331 after 26 steps) and 81151 (0.048 after 34 steps), happen
   on `E-slam` and `E-truepose` alike, while `E-oracle` covers both (0.998 and 0.999). They are not the ghost fix's: on
   81087 nothing was blacklisted, and 81151 replayed on the commit before the fix (ea6fd79) stops at the same step with
-  the same coverage on both rows. Their cause is not investigated (roadmap).
+  the same coverage on both rows. Their cause, gaps the map draws too narrow, was found and fixed afterwards
+  (CHANGELOG.md, 2026-12-13); this report is of the explorer before that fix.
 - **`E-big`** (reported only) completed 500 of 500; its premature stops are 81337 (0.814) and 81456 (0.847).
 - No timeout on any row; the first judged run's three, with the shuttling signature, are the ghost fix's subject.
 
