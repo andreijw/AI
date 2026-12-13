@@ -5,9 +5,11 @@ waits. The motion tests check properties (forward goes forward, a left turn is c
 body follows the drive's own speeds within the actuator's lag), not tuned trajectories.
 """
 
+import importlib.util
 import io
 import itertools
 import math
+import os
 import queue
 
 import numpy as np
@@ -724,3 +726,15 @@ def test_without_a_display_the_viewer_says_what_to_do(monkeypatch, capsys):
     assert cli.main(["--seed", "1"]) == 2
     err = capsys.readouterr().err
     assert "no display" in err and "--headless" in err and "Xvfb" in err
+
+
+def test_the_virtual_robot_job_has_mujoco_and_rendering():
+    """CI's Virtual Robot job (RL_CI_VIRTUAL) installs MuJoCo and OSMesa: its tests must not all skip there."""
+    if os.environ.get("RL_CI_VIRTUAL") != "1":
+        pytest.skip("only asserted in CI's Virtual Robot job")
+    assert importlib.util.find_spec("mujoco") is not None, "the virtual extra is not installed"
+    import mujoco
+
+    context = mujoco.GLContext(16, 16)
+    context.make_current()
+    context.free()

@@ -23,7 +23,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from rl_hardware.cli_args import POSITIVE, bounded
+from rl_hardware.cli_args import INTERRUPTED, POSITIVE, bounded
 from rl_hardware.gpio import Clock, GpioError
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import GpiodChip, MonotonicClock, exit_on_signals, open_chip
@@ -32,7 +32,6 @@ from rl_hardware.pin_map import PinMap
 
 HEADER_PINS = 40
 CONSUMER = "rl-hardware-gpio-cli"
-INTERRUPTED = 130  # the shell's code for Ctrl-C
 
 
 def render(pins: PinMap, chip: GpiodChip) -> str:

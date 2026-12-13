@@ -68,7 +68,15 @@ gains, not a recording), so the virtual robot can be spoken to. `rl_hardware.aud
 is the real microphone: ALSA's `arecord` as a child process (Linux, standard library only), with lost audio reported
 and capture times that keep a slow reader's lag visible; `list_capture_devices` names the `plughw` devices.
 `rl_hardware.audio.wav` reads and writes 16-bit WAV clips and plays one into a virtual microphone, resampled without
-aliasing (`rl_hardware.audio.resample`). No speech model is included yet (the repository's `docs/usage.md`).
+aliasing (`rl_hardware.audio.resample`).
+
+Speech recognition is Vosk, offline on the CPU, behind the seam (`rl_hardware.voice.vosk_recognizer.open_vosk`,
+the `voice` extra, `rl-hardware[voice]`, Linux), limited to the grammar's words; its model is a separate download
+(the repository's `docs/usage.md`, Speech recognition with Vosk). A spoken stop is not instant: it acts when Vosk's
+partial or, at worst, its final result holds the word, up to about 1 s after it, so the drive's watchdog and a
+physical stop stay the safety path. `python -m rl_hardware.voice` lists the microphones (`devices`), runs recorded
+clips through the model and scores them (`transcribe`), and runs voice commands as a dry run on a fake motor board
+from a microphone or WAV clips (`listen --drive-config ROBOT.toml`).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

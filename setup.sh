@@ -3,14 +3,15 @@
 #
 # Both install requirements-dev.txt (the five distributions under packages/, editable, and the dev tools) plus:
 #   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d], rl-navigation[video],
-#                             rl-hardware[virtual] (MuJoCo, for the virtual robot)
+#                             rl-hardware[virtual] (MuJoCo, for the virtual robot), and on Linux
+#                             rl-hardware[voice] (Vosk, for speech; its model is a separate download)
 #                             No PyTorch: the default environment for every tool.
 #   gpu            .venv-gpu  the same and rl-core[torch]: PyTorch for the optional DDPG, TD3 and SAC backend
 #                             (backend: torch) and its tests, from PyTorch's CUDA 13.2 index, which drives the
 #                             Jetson's GPU (docs/pytorch_jetson_timing.md). About 5 GiB.
 # Both build Box2D for LunarLander and BipedalWalker first (box2d-py from source with swig, about 95 s; needs a
-# C++ compiler and the Python headers). CI installs neither PyTorch, Box2D nor MuJoCo, and skips their tests; it
-# installs the onnx extra.
+# C++ compiler and the Python headers). CI installs neither PyTorch, Box2D, MuJoCo nor Vosk, and skips their tests;
+# it installs the onnx extra.
 #
 # Usage: ./setup.sh [--profile cpu|gpu] [--skip-checks]
 # An existing environment is reused and re-synced to requirements-lock.txt (--upgrade moves packages only to the
@@ -38,6 +39,10 @@ case "$profile" in
 esac
 
 cd "$(dirname "$0")"
+# The voice extra (Vosk) on Linux only, where the microphone's backend (arecord) is; its marker would make it a
+# no-op on macOS anyway.
+hardware_extras="virtual"
+if [[ "$(uname -s)" == "Linux" ]]; then hardware_extras="virtual,voice"; fi
 # The Python version is defined once, in .python-version (CI reads the same file); every package version in
 # requirements-lock.txt, used below as constraints.
 py_version="$(tr -d '[:space:]' < .python-version)"
@@ -67,7 +72,7 @@ fi
 # PyTorch (the gpu profile's torch extra) is the one package outside the lock: it comes from PyTorch's CUDA index.
 "$venv/bin/python" -m pip install --upgrade -r requirements-dev.txt "${lock[@]}" -e "./packages/rl-core[$core_extras]" \
     -e "./packages/rl-navigation[gym,challenge,video]" -e "./packages/rl-challenges[box2d]" \
-    -e "./packages/rl-hardware[virtual]" "${index_args[@]}"
+    -e "./packages/rl-hardware[$hardware_extras]" "${index_args[@]}"
 if [[ -d src ]] && [[ -z "$(git ls-files src)" ]]; then
     echo "src/ holds no tracked file since the split into packages/: review \`git clean -ndX src/\`," \
         "then remove it with \`rm -rf src/\`." >&2

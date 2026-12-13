@@ -16,7 +16,10 @@ astroid==4.3.4
 bandit==1.9.4
 box2d-py==2.3.8
 build==1.6.1
+certifi==2026.11.20
+cffi==2.1.1
 cfgv==3.5.0
+charset-normalizer==3.5.3
 cloudpickle==3.1.2
 # Windows only (pytest and build require it there).
 colorama==0.4.6 ; sys_platform == "win32"
@@ -34,6 +37,7 @@ glfw==2.11.0
 gpiod==2.6.0 ; sys_platform == "linux"
 gymnasium==1.4.0
 identify==2.6.20
+idna==3.22
 imageio-ffmpeg==0.6.0
 iniconfig==2.3.1
 isort==9.0.2
@@ -66,6 +70,7 @@ platformdirs==4.14.5
 pluggy==1.7.0
 pre-commit==4.7.0
 protobuf==7.36.2
+pycparser==3.12
 pyopengl==3.1.10
 pygame-ce==2.5.8
 pygments==2.21.0
@@ -77,15 +82,26 @@ pytest-cov==7.1.0
 python-dateutil==4.0.0
 python-discovery==1.9.5
 pyyaml==6.0.3
+requests==2.34.2
 rich==15.0.0
 ruff==0.17.4
 setuptools==84.2.1
+srt==3.5.3
 stevedore==5.9.1
 swig==4.5.1
 tomlkit==0.15.2
+tqdm==4.70.1
 types-PyYAML==6.0.12.20261111
 typing-extensions==4.16.0
 tzdata==2026.6
+urllib3==2.8.0
 virtualenv==21.15.6
+# The voice extra of rl-hardware (Vosk, Linux only) and what vosk pulls in: certifi, cffi, charset-normalizer,
+# idna, pycparser, requests, srt (a source release only), tqdm, urllib3, websockets. setup.sh installs it on Linux;
+# requirements-dev.txt (CI) does not, so test_every_package_the_dev_install_pulls_in_is_locked cannot see a stale
+# or missing pin among these. vosk 0.3.45 is the last release on PyPI (2022-12). vosk.Model is only ever called
+# with a model's path, never with model_name or lang, which download a model from the network
+# (tests/test_source_conventions.py holds it).
+vosk==0.3.45 ; sys_platform == "linux"
 websockets==17.4
 wheel==0.48.0

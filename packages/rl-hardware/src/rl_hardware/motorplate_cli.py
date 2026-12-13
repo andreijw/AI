@@ -48,7 +48,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
 
-from rl_hardware.cli_args import bounded
+from rl_hardware.cli_args import INTERRUPTED, bounded
 from rl_hardware.fake_gpio import PacedClock, VirtualClock
 from rl_hardware.gpio import Clock, GpioChip, GpioError
 from rl_hardware.linux_gpio import MonotonicClock, exit_on_signals, open_chip
@@ -65,7 +65,6 @@ MAX_SPIN_S = 60.0
 SPIN_RAMP_S = 0.5
 SPIN_SETTLE_S = 1.0
 CONSUMER = "rl-hardware-motorplate-cli"
-INTERRUPTED = 130  # the shell's code for Ctrl-C
 
 
 def _duty(text: str) -> float:

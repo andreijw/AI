@@ -5,6 +5,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 from tests.helpers import FIRST_PARTY_DISCOVERY, package_of, resolved_imports
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -318,13 +320,22 @@ def test_the_pin_listing_tool_imports_no_third_party_package():
 
 
 def test_nothing_imports_the_hardware_tools():
-    """The tools are run as modules (python -m rl_hardware.gpio_cli), like calibration."""
+    """The tools are run as modules (python -m rl_hardware.gpio_cli), like calibration; the voice
+    tool's only importer is its package's __main__."""
+    tools = {
+        "gpio_cli": {"gpio_cli.py"},
+        "motorplate_cli": {"motorplate_cli.py"},
+        "calibration": {"calibration.py"},
+        "drive_calibration": {"drive_calibration.py"},
+        "voice.cli": {"voice/cli.py", "voice/__main__.py"},
+    }
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
-        for tool in ("gpio_cli", "motorplate_cli", "calibration", "drive_calibration")
+        for tool, own in tools.items()
         for path in sorted((REPO_ROOT / "packages").glob("*/src/**/*.py"))
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
-        if module.startswith(f"rl_hardware.{tool}") and path.name != f"{tool}.py"
+        if module.startswith(f"rl_hardware.{tool}")
+        and own.isdisjoint({path.name, "/".join(path.parts[-2:])})
     ]
     assert offenders == [], offenders
 
@@ -969,3 +980,68 @@ def test_the_main_guard_scan_sees_an_unguarded_call():
 
 def test_the_main_guard_scan_covers_a_main_module():
     assert _glob_src(MAIN_MODULE_GLOB), "the scan should see the package __main__ modules"
+
+
+# Vosk is rl-hardware's voice extra: only the recogniser's adapter imports it, inside its functions, so
+# importing rl_hardware.voice, or its CLI, needs no vosk.
+VOSK_ADAPTER = HARDWARE_SRC / "voice" / "vosk_recognizer.py"
+
+
+def test_only_the_vosk_adapter_imports_vosk_and_only_inside_functions():
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{line} imports {module}"
+        for path in SOURCE_FILES
+        for line, module, top_level in imports_of(path.read_text(encoding="utf-8"), ("vosk",))
+        if path != VOSK_ADAPTER or top_level
+    ]
+    assert not offenders, (
+        "Only voice/vosk_recognizer.py may import vosk, inside its functions:\n"
+        + ("\n".join(offenders))
+    )
+    assert imports_of(VOSK_ADAPTER.read_text(encoding="utf-8"), ("vosk",)), "the scan saw it"
+
+
+def model_calls_without_a_lone_path(source: str) -> tuple[int, list[int]]:
+    """How many ``vosk.Model(...)`` calls ``source`` makes, and the lines of those that pass anything
+    but one positional argument (a path): ``model_name`` and ``lang`` download a model."""
+    calls, offenders = 0, []
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "Model"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "vosk"
+        ):
+            calls += 1
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                offenders.append(node.lineno)
+    return calls, offenders
+
+
+def test_the_vosk_model_is_only_ever_loaded_from_a_path():
+    """Never ``vosk.Model(model_name=...)`` or ``lang=...``: those fetch a model from the network,
+    and rl-hardware does no network I/O (the lock's comment on vosk says so)."""
+    found = {
+        path: model_calls_without_a_lone_path(path.read_text(encoding="utf-8"))
+        for path in SOURCE_FILES
+    }
+    offenders = {str(path): lines for path, (_, lines) in found.items() if lines}
+    assert offenders == {}, offenders
+    assert found[VOSK_ADAPTER][0] >= 1, "the scan saw the adapter's call"
+
+
+@pytest.mark.parametrize(
+    "call, bad",
+    [
+        ("vosk.Model(str(path))", False),
+        ("vosk.Model(model_name='vosk-model-small-en-us-0.15')", True),
+        ("vosk.Model(lang='en-us')", True),
+        ("vosk.Model(path, None, 'en-us')", True),
+        ("vosk.Model(*paths)", True),
+        ("vosk.Model(model_path=path)", True),
+    ],
+)
+def test_the_model_call_scan_flags_what_it_claims(call, bad):
+    calls, offenders = model_calls_without_a_lone_path(call)
+    assert calls == 1 and bool(offenders) == bad

@@ -28,7 +28,10 @@ written and tested before anything is wired.
   (:mod:`~rl_hardware.audio.wav`) and resampling without aliasing (:mod:`~rl_hardware.audio.resample`), NumPy;
   :mod:`~rl_hardware.voice`: a recogniser's transcripts to intents (:mod:`~rl_hardware.voice.intents`) applied
   to the drive and a light with a stop that does not depend on the model
-  (:mod:`~rl_hardware.voice.dispatcher`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`.
+  (:mod:`~rl_hardware.voice.dispatcher`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`; Vosk
+  behind it (:mod:`~rl_hardware.voice.vosk_recognizer`, the ``voice`` extra), and
+  :mod:`~rl_hardware.voice.cli` (``python -m rl_hardware.voice``) lists microphones, transcribes clips and
+  runs voice commands dry, on a fake motor board.
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
 
@@ -45,8 +48,8 @@ The package imports nothing at load time. The interface and fake modules (``gpio
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
 ``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``
-and the ``voice`` subpackage) import
-the standard library and each other only; the simulated devices, drivers,
+and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents`` and ``dispatcher``) import
+the standard library and each other only (``voice.vosk_recognizer`` imports vosk too, when a model is opened); the simulated devices, drivers,
 the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.

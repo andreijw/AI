@@ -189,6 +189,57 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  # Not a required check. Unit Tests has no MuJoCo, so the virtual robot's tests skip there (`needs_mujoco`); this
+  # job installs rl-hardware's virtual extra (MuJoCo's prebuilt wheel) and Mesa's OSMesa (software rendering, no
+  # GPU or display) and runs them (the maintainer's decision, 2026-12-11). RL_CI_VIRTUAL makes
+  # test_virtual_robot.test_the_virtual_robot_job_has_mujoco_and_rendering fail if they would all skip.
+  virtual-robot:
+    name: Virtual Robot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Detect docs-only change
+        id: docs
+        uses: ./.github/actions/docs-only
+
+      - name: Set up Python
+        if: ${{ steps.docs.outputs.docs_only != 'true' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          cache: 'pip'
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-lock.txt
+            packages/*/pyproject.toml
+
+      - name: Install OSMesa for offscreen rendering
+        if: ${{ steps.docs.outputs.docs_only != 'true' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6
+
+      - name: Install the distributions with rl-hardware's virtual extra
+        if: ${{ steps.docs.outputs.docs_only != 'true' }}
+        run: |
+          python -m pip install --upgrade pip -c requirements-lock.txt
+          pip install -r requirements-dev.txt -c requirements-lock.txt
+          pip install -e "./packages/rl-hardware[virtual]" -c requirements-lock.txt
+
+      # No coverage here (Unit Tests reports it); -o addopts="" drops the --cov options from pyproject.toml.
+      - name: Run the virtual robot's tests
+        if: ${{ steps.docs.outputs.docs_only != 'true' }}
+        env:
+          MUJOCO_GL: osmesa
+          RL_CI_VIRTUAL: '1'
+        run: >-
+          pytest -q -o addopts="" tests/test_virtual_robot.py tests/test_virtual_robot_model.py
+          tests/test_virtual_recording.py tests/test_virtual_robot_voice.py
+
   # Not a required check. Builds every distribution under packages/, installs each wheel in a fresh environment
   # and imports it (scripts/release.py smoke-all: rl-navigation's plain install may load only NumPy), then runs
   # the robot-side tests from the rl-navigation and rl-ros wheels alone on their NumPy floor (1.26, ROS 2 Jazzy's).

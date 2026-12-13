@@ -7,6 +7,9 @@ import argparse
 import math
 from collections.abc import Callable
 
+#: The exit status after Ctrl-C, the shell's (128 + SIGINT).
+INTERRUPTED = 130
+
 
 def bounded(
     low: float, high: float, what: str, *, inclusive: bool = False

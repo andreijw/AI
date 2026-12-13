@@ -2,9 +2,11 @@
 
 :func:`parse_intent` turns a recognised transcript into an :data:`Intent`, or None for anything it
 does not know. The grammar is a closed table of short phrases after a wake word: a phrase with an
-extra word is not the nearest command, it is no command. A stop word (:data:`STOP_WORDS`) anywhere in
-an utterance makes it a :class:`Stop`, with or without the wake word and whatever else was said, and
-:func:`is_stop` is that check alone, kept apart from the parser so the stop path stays one line.
+extra word is not the nearest command, it is no command. A stop word (:data:`STOP_WORDS` by default)
+anywhere in an utterance makes it a :class:`Stop`, with or without the wake word and whatever else was
+said, and :func:`is_stop` is that check alone, kept apart from the parser so the stop path stays one
+line. :func:`grammar_words` lists the words a recogniser should listen for, from the same wake word
+and stop words, so the recogniser's grammar and the parser cannot disagree.
 
 Where a behaviour layer that takes commands from several sources (a planner, a remote) is built, these
 intent types may move there; the voice package is their only user for now.
@@ -18,8 +20,11 @@ from enum import Enum
 
 #: The default wake word: an utterance that moves the robot starts with it.
 DEFAULT_WAKE_WORD = "robot"
-#: Words that stop the robot wherever they are heard.
+#: The default words that stop the robot wherever they are heard.
 STOP_WORDS = frozenset({"stop", "halt", "freeze"})
+#: What a recogniser with a grammar puts for speech outside it (Vosk does); never a stop word, or
+#: noise would halt.
+UNKNOWN_WORD = "[unk]"
 
 _NOT_A_WORD = re.compile(r"[^a-z0-9']+")
 
@@ -88,11 +93,8 @@ _PHRASES: dict[str, Intent] = {
     "resume": Resume(),
 }
 
-#: Every word the grammar uses, the default wake word and the stop words: a recogniser that takes a
-#: word list can be limited to it.
-VOCABULARY = frozenset(
-    {word for phrase in _PHRASES for word in phrase.split()} | STOP_WORDS | {DEFAULT_WAKE_WORD}
-)
+#: Every word of the command phrases (not the wake word, not the stop words).
+COMMAND_WORDS = frozenset(word for phrase in _PHRASES for word in phrase.split())
 
 
 def normalise(text: str) -> str:
@@ -101,24 +103,42 @@ def normalise(text: str) -> str:
     return _NOT_A_WORD.sub(" ", text.lower()).strip()
 
 
-def is_stop(text: str) -> bool:
-    """Whether ``text`` holds a stop word as a whole word."""
-    return not STOP_WORDS.isdisjoint(normalise(text).split())
+def grammar_words(
+    wake_word: str = DEFAULT_WAKE_WORD, stop_words: frozenset[str] = STOP_WORDS
+) -> frozenset[str]:
+    """Every word an utterance that means something may hold: the command phrases' words, the stop
+    words and the wake word's words (normalised): what a recogniser that takes a word list should be
+    limited to, from the same wake word and stop words the parser is given."""
+    return COMMAND_WORDS | stop_words | frozenset(normalise(wake_word).split())
 
 
-def parse_intent(text: str, wake_word: str | None = DEFAULT_WAKE_WORD) -> Intent | None:
+#: The words of the grammar with the default wake word and stop words.
+VOCABULARY = grammar_words()
+
+
+def is_stop(text: str, stop_words: frozenset[str] = STOP_WORDS) -> bool:
+    """Whether ``text`` holds one of ``stop_words`` as a whole word."""
+    return not stop_words.isdisjoint(normalise(text).split())
+
+
+def parse_intent(
+    text: str,
+    wake_word: str | None = DEFAULT_WAKE_WORD,
+    stop_words: frozenset[str] = STOP_WORDS,
+) -> Intent | None:
     """The intent ``text`` expresses, or None.
 
     Args:
         text: A transcript.
         wake_word: The words a command other than a stop starts with, normalised like the text;
             None or empty for none.
+        stop_words: The words that make any utterance a stop: single normalised words.
 
     Returns:
         :class:`Stop` when a stop word is anywhere in ``text``; otherwise the intent of the phrase
         after the wake word, when the rest is exactly one phrase of the grammar; otherwise None.
     """
-    if is_stop(text):
+    if is_stop(text, stop_words):
         return Stop()
     words = normalise(text).split()
     wake = normalise(wake_word or "").split()

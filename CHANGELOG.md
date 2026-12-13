@@ -34,6 +34,28 @@ Acrobot-v1) and
 
 ### Added
 
+- **CI: a Virtual Robot job** (`ci/virtual-robot-job`). A separate job in `ci.yml` installs `rl-hardware[virtual]`
+  (MuJoCo) and OSMesa and runs the virtual robot's tests with software rendering (`MUJOCO_GL=osmesa`), which the Unit
+  Tests job skips. It is not a required check (maintainer's decision, 2026-12-11).
+  `test_the_virtual_robot_job_has_mujoco_and_rendering` fails in that job if MuJoCo or rendering is missing, so its
+  tests cannot silently all skip.
+
+- **Voice commands, PR 2b: speech recognition with Vosk, and the voice tool** (`feature/voice-vosk`).
+  `rl_hardware.voice.vosk_recognizer.VoskRecognizer` puts Vosk (offline, on the CPU, restricted to the grammar's words
+  plus `[unk]`) behind `SpeechRecognizer`; `open_vosk(model_dir, settings)` loads a model from a path only (never the
+  network), refuses any rate but 16 kHz and any grammar word the model lacks. Partials pass on when they change, a
+  final's confidence is its lowest word confidence, empty finals report nothing, and `Transcript.speech_end_ns` gives
+  when speech ended. A new `voice` extra (`vosk>=0.3.45`, Linux only; `setup.sh` adds it on Linux; CI does not install
+  it, and its tests run where `RL_VOSK_MODEL` points at a model). Stop words are configurable
+  (`VoiceSettings(stop_words=...)`), and one rule (`VoiceSettings.intent_of`) decides what the dispatcher acts on.
+  `python -m rl_hardware.voice devices | transcribe | listen`: `transcribe` scores recorded clips (recognised share,
+  false accepts, stray stops, delay, speed, memory); `listen` is a dry run on the real `DifferentialDrive` over a fake
+  motor board (`--drive-config` required, `--drive` refused until PR 2c), and reopens the microphone after lost audio.
+  On synthetic clips on the Jetson: 12 of 12 commands, no false accepts, one stray stop; a final 0.7-0.9 s after speech
+  ends, a partial "stop" usually within about 240 ms; 6% of real time on one core, 184 MB. A voice stop is not instant,
+  and the physical stop and the drive's watchdog stay the safety path. `TESTING.md` `VOICE-3` (recognition and stray
+  halts with the motors running) and `VOICE-4` (live latency), for the maintainer.
+
 - **Voice commands, PR 2a: a real microphone through `arecord`, WAV clips and resampling**
   (`feature/voice-arecord-wav`). `rl_hardware.audio.arecord_microphone.ArecordMicrophone` runs ALSA's `arecord` as a
   child process (an argument list, no shell, `LC_ALL=C`, a leading `-` and relative `PATH` entries refused) and reads
