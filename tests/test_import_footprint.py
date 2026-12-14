@@ -188,6 +188,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.motors",
         "rl_hardware.fake_motors",
         "rl_hardware.drive",
+        "rl_hardware.motor_guardian",
         "rl_hardware.linux_gpio",
         "rl_hardware.gpio_cli",
         "rl_hardware.spi",
@@ -298,6 +299,7 @@ def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
         "rl_hardware.linux_spi",
         "rl_hardware.motorplate_cli",
         "rl_hardware.orin_nano_motorplate",
+        "rl_hardware.motor_guardian",
     ],
 )
 def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(module):
@@ -393,7 +395,7 @@ code = cli.main(
     clock=VirtualClock(),
 )
 assert code == 0, code
-loaded = sorted(m for m in ("rl_hardware.motorplate", "rl_hardware.linux_spi", "vosk") if sys.modules.get(m))
+loaded = sorted(m for m in ("rl_hardware.motorplate", "rl_hardware.linux_spi", "rl_hardware.motor_guardian", "vosk") if sys.modules.get(m))
 print(loaded)
 """
 

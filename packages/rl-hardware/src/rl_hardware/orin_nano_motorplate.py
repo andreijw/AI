@@ -75,6 +75,7 @@ def open_motorplate(
     *,
     address: int = 0,
     consumer: str = CONSUMER,
+    check_address: bool = True,
     dev_dir: str = "/dev",
     compatible_path: Path = COMPATIBLE_PATH,
     open_spi: OpenSpi = LinuxSpiDevice,
@@ -82,7 +83,7 @@ def open_motorplate(
     """The plate at ``address``, reset on opening, its motors stopped on leaving the block.
 
     Raises:
-        MotorError: No MOTORplate answers at ``address``.
+        MotorError: No MOTORplate answers at ``address`` (not with ``check_address=False``).
         PinError, GpioError, SpiError: As :func:`open_header`.
     """
     with (
@@ -94,6 +95,7 @@ def open_motorplate(
             header.frame_offset,
             address=address,
             consumer=consumer,
+            check_address=check_address,
         ) as plate,
     ):
         yield plate

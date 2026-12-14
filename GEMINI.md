@@ -146,7 +146,9 @@ To optimize token usage and context window limits:
     `motorplate.py` (`MotorPlate`, the Pi-Plates MOTORplate as a `MotorBoard` over SPI and a FRAME line; the board has
     no failsafe), `motorplate_device.py` (`MotorPlateDevice`, the plate simulated at its pins), `motorplate_sim.py`
     (`SimulatedPlate`: that plate with simulated wheels, `DEFAULT_WHEELS`, for rehearsing the calibration),
-    `orin_nano_motorplate.py` (`open_motorplate`, the plate opened on the Jetson's header) and
+    `orin_nano_motorplate.py` (`open_motorplate`, the plate opened on the Jetson's header), `motor_guardian.py`
+    (`started`, `guarded`: a second process that stops the plate's motors when the one driving them dies or freezes;
+    tests give it a command and a plate of their own, `tests/guardian_robot.py`, never the real ones) and
     `motorplate_cli.py` (`python -m rl_hardware.motorplate_cli probe|stop|spin [--simulate [--fast]]`, run as a
     module, imported by nothing). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`

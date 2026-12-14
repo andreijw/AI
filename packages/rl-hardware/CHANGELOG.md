@@ -133,6 +133,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `cli.open_board`, `weakens_a_stop`, `WATCHDOG_MS`, `MAX_PERIOD_MS`. `rl_hardware.orin_nano_motorplate`
   (`open_motorplate`, `open_header`): the plate on the Orin Nano's header behind one `with`.
   `DifferentialDrive.duties`: the duties last written. `FRAME_PIN` moved from `motorplate_sim` to `motorplate`.
+- `rl_hardware.motor_guardian` (`started`, `guarded`, `Guardian`): a second process that resets the MOTORplate and stops
+  its motors when the program driving them dies or gives no sign for 0.5 s (it is then killed). `rl_hardware.voice
+  listen --drive` always runs with one (`cli.open_guardian`) and drives nothing without it. `MotorPlate`,
+  `MotorPlate.on_chip` and `open_motorplate` take `check_address=False`, for stopping a plate whose reply is garbled.
+  `motorplate_cli stop` tries for 2 s while something holds the plate.
 - `rl_hardware.linux_gpio.MOTOR_SIGNALS` for `exit_on_signals`: SIGINT, SIGTERM, SIGHUP, SIGQUIT (Ctrl-\), SIGTSTP
   (Ctrl-Z), SIGTTIN and SIGTTOU, on which `motorplate_cli` now stops its motors. `exit_on_signals` drops further
   signals for `UNWIND_S` (1 s) after one, and leaves a signal the process ignores ignored. `rl_hardware.closing`

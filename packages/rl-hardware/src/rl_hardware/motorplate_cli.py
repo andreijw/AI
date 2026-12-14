@@ -23,7 +23,8 @@ to stop, and writes 0. The duty is written every 20 ms throughout, so a lost fra
 printing each; press Ctrl-C the moment the wheel starts to turn, and it prints that duty, the wheel's
 breakaway, and stops. Either way the motor is stopped when it ends.
 
-A FRAME line something holds means another process has the plate: the tool says so and sends nothing.
+A FRAME line something holds means another process has the plate: the tool says so and sends nothing
+(``stop`` after trying for 2 s, as the motor guardian of a killed process may have it for a moment).
 SIGTERM, SIGHUP, Ctrl-backslash and Ctrl-Z end it as Ctrl-C does, the motors stopped and the line released
 (:data:`~rl_hardware.linux_gpio.MOTOR_SIGNALS`): a terminal cannot suspend it, as its motors
 would run on.
@@ -52,7 +53,7 @@ from typing import Protocol
 
 from rl_hardware.cli_args import INTERRUPTED, bounded
 from rl_hardware.fake_gpio import PacedClock, VirtualClock
-from rl_hardware.gpio import Clock, GpioChip, GpioError
+from rl_hardware.gpio import Clock, GpioChip, GpioError, LineBusyError
 from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
 from rl_hardware.linux_spi import LinuxSpiDevice
 from rl_hardware.motorplate import FRAME_PIN, MAX_ADDRESS, MotorPlate
@@ -65,6 +66,9 @@ from rl_hardware.spi import SpiDevice, SpiError
 PERIOD_NS = 20_000_000  # how often spin writes the duty
 NS_PER_S = 1_000_000_000
 MAX_SPIN_S = 60.0
+#: How long ``stop`` waits for a held FRAME line, and how often it asks: after a kill the motor guardian
+#: (rl_hardware.motor_guardian) has the plate for a moment, to stop the motors itself.
+STOP_WAIT_NS, STOP_RETRY_NS = 2_000_000_000, 50_000_000
 SPIN_RAMP_S = 0.5
 SPIN_SETTLE_S = 1.0
 CONSUMER = "rl-hardware-motorplate-cli"
@@ -168,6 +172,31 @@ def _run(
     ) as header:
         where = f"/dev/spidev{args.bus}.{args.cs}, FRAME on pin {FRAME_PIN} (line {header.frame_offset})"
         return _with_plate(args, header.chip, header.spi, clock, header.frame_offset, where)
+
+
+def _run_patiently(
+    args: argparse.Namespace,
+    dev_dir: str,
+    compatible_path: Path,
+    clock: Clock,
+    open_spi: OpenSpi,
+) -> int:
+    """:func:`_run`, where ``stop`` waits up to :data:`STOP_WAIT_NS` for a held FRAME line."""
+    deadline = clock.now_ns() + STOP_WAIT_NS
+    while True:
+        try:
+            return _run(args, dev_dir, compatible_path, clock, open_spi)
+        except LineBusyError:
+            if args.command != "stop" or clock.now_ns() >= deadline:
+                raise
+        try:
+            clock.sleep_ns(STOP_RETRY_NS)
+        except KeyboardInterrupt:
+            print(
+                "interrupted before the plate was free: the motors may still be running.",
+                file=sys.stderr,
+            )
+            return INTERRUPTED
 
 
 def _run_simulated(args: argparse.Namespace, clock: Clock | None) -> int:
@@ -356,7 +385,7 @@ def main(
     try:
         if args.simulate:
             return _run_simulated(args, clock)
-        return _run(args, dev_dir, compatible_path, clock or MonotonicClock(), open_spi)
+        return _run_patiently(args, dev_dir, compatible_path, clock or MonotonicClock(), open_spi)
     except (GpioError, SpiError, MotorError, ValueError) as error:  # ValueError includes PinError
         print(f"motorplate_cli: {error}", file=sys.stderr)
         return 2
