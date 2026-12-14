@@ -158,13 +158,13 @@ To optimize token usage and context window limits:
     `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a
     `RobotModelError`; `robot_geometry`), `robot.py` (`VirtualRobot`:
     the fake board, chip and drive on one `VirtualClock` that also steps the physics, with
-    `wheel_model.MotorModel`), `key_script.py`
+    two `wheel_model.WheelTruth`, by default `believed_wheels(params)`), `key_script.py`
     (`parse_key_script`, `play_keys`, `KEYS`: keys at set virtual times, standard library only) with `demo.keys` (the
     `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`) and `cli.py` with `__main__.py`
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display; `--robot-xml FILE` for another robot model,
-    `--check-model` to print what the drivers will find in it).
+    `--drive-config FILE` for a robot's drive settings, `--check-model` to print what the drivers will find in it).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and

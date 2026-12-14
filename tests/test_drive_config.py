@@ -1,8 +1,5 @@
 """rl_hardware.drive_config: the robot's drive settings, from a TOML file the maintainer keeps."""
 
-import re
-from pathlib import Path
-
 import pytest
 
 from rl_hardware.drive import DriveParams
@@ -14,8 +11,7 @@ from rl_hardware.drive_config import (
     parse_drive_config,
     wheel_settings,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from tests.helpers import documented_drive_settings
 
 FULL = """
 [drive]
@@ -123,6 +119,10 @@ def test_a_file_is_read_and_its_path_named_in_an_error(tmp_path):
         ("left_channel = 0", "left_channel = 0.0", r"left_channel must be a whole number"),
         ("watchdog_ms = 200", "watchdog_ms = 20", r"watchdog_ms .* longer than period_ms"),
         ("watchdog_ms = 200", "watchdog_ms = 0.0000001", r"whole number of nanoseconds"),
+        ("period_ms = 20", "period_ms = 0", r"\[drive\] period_ms must be positive"),
+        ("period_ms = 20", "period_ms = -20", r"\[drive\] period_ms must be positive"),
+        ("period_ms = 20", "period_ms = 1e-13", r"\[drive\] period_ms must be positive"),
+        ("watchdog_ms = 200", "watchdog_ms = 0", r"\[drive\] watchdog_ms must be positive"),
         ("max_accel = 1.0", "max_accel = -1.0", r"max_accel"),  # DriveParams' own check
         ("right_channel = 1", "right_channel = 0", r"left and right .* the same channel"),
         ("right_channel = 1", "right_channel = 4", r"right_channel must be 0-3"),
@@ -136,12 +136,7 @@ def test_a_wrong_file_is_refused_naming_what_is_wrong(old, new, message):
 
 
 def test_the_example_in_the_usage_docs_loads():
-    text = (REPO_ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
-    blocks = [
-        b for b in re.findall(r"```toml\n(.*?)```", text, flags=re.DOTALL) if "[motorplate]" in b
-    ]
-    assert len(blocks) == 1, "docs/usage.md shows one drive settings example"
-    parse_drive_config(blocks[0])
+    parse_drive_config(documented_drive_settings())
 
 
 def test_the_wheels_may_be_on_any_two_channels():

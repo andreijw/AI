@@ -442,14 +442,6 @@ them:
     is their full power on a coarser PWM, not a lower speed).
   - **Out of scope**: closed-loop path following on the real robot (the planner's follower, in "Hardware and ROS 2").
 
-- [ ] **Virtual robot: drive settings from a file (proposed)**
-  - **Description**: `--drive-config` on `python -m rl_hardware.virtual` loads a `DriveParams` TOML
-    (`rl_hardware.drive_config`), so a downstream project drives its model with the settings its robot uses.
-  - **Open**: the fake motor board does not model wiring, so `left_inverted`/`right_inverted` set for the real robot
-    would drive the virtual wheels backward; decide whether the virtual board inverts too or the flag ignores them.
-  - **Acceptance criteria**: a config's wheel base, limits and ramp reach the virtual drive; a bad file is refused
-    naming the key, without a traceback.
-
 - [~] **Voice commands** (picked 2026-12-10)
   - **Progress**: PR 1a, the microphone interface, the intent grammar and the dispatcher with its model-independent
     stop, PR 1b, a virtual microphone on the virtual robot with placeholder motor noise (`VOICE-1`), and PR 2a, the

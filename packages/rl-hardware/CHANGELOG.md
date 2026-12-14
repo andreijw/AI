@@ -91,7 +91,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
   functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
   that follows the model contract in `rl_hardware.virtual.world`'s docstring) inside a navigation `Arena`, in the
-  arena's frame; `VirtualRobot` emulates its motor board (`FakeMotorBoard` through a `MotorModel` plant), HC-SR04
+  arena's frame; `VirtualRobot` emulates its motor board (`FakeMotorBoard` through a `WheelTruth` per wheel), HC-SR04
   sonars (`HcSr04Device` with `EchoScene`) and LEDs on one `VirtualClock` that steps the physics and ticks the
   `DifferentialDrive`, so the drivers run on it unchanged.
   `python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, or `--headless --seconds N`.
@@ -104,6 +104,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   material shows that colour. `VirtualRobot(params=None)` takes the model's own wheel base. NumPy-only checks
   (`wheel_scale`, `axle_problems`, `radius_problem`, `distance_to_axis`, `led_colours`, `planar_pose`) run without
   MuJoCo.
+- `python -m rl_hardware.virtual --drive-config ROBOT.toml`: the virtual robot drives with the robot's settings file
+  (`rl_hardware.drive_config`); a bad file is refused naming the key. `VirtualRobot(wheels=(left, right))` takes the
+  wheels' truth, two `WheelTruth`, by default `believed_wheels(params)`: the wheels the settings describe, with each
+  side's dead zone, gain and inversion. It replaces the unreleased `motor=MotorModel(...)`, which ignored them.
 - `python -m rl_hardware.virtual --check-model [--robot-xml F]`: the model's geometry, sonar mounts and LED pins, or
   every problem, without running; a refused model exits 3 (`MODEL_REFUSED_EXIT`) on every path, without a traceback.
   `RobotGeometry.footprint_radius`; with `--robot-xml` the room keeps the footprint clear at the start (`cli.room`),

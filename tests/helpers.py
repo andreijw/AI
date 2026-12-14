@@ -7,6 +7,7 @@ import importlib
 import importlib.util
 import math
 import os
+import re
 import shutil
 import sys
 import uuid
@@ -33,6 +34,18 @@ def load_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def documented_drive_settings():
+    """The text of the drive settings example in docs/usage.md, the robot's file as documented."""
+    text = (Path(__file__).resolve().parents[1] / "docs/usage.md").read_text(encoding="utf-8")
+    blocks = [
+        block
+        for block in re.findall(r"```toml\n(.*?)```", text, flags=re.DOTALL)
+        if "[motorplate]" in block
+    ]
+    assert len(blocks) == 1, "docs/usage.md shows one drive settings example"
+    return blocks[0]
 
 
 def minimal_config(tmp_path, environment=None, training=None, agent=None):

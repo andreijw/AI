@@ -43,7 +43,7 @@ from rl_hardware.virtual.world import (
     robot_geometry,
     timestep_ns,
 )
-from rl_hardware.wheel_model import MotorModel
+from rl_hardware.wheel_model import MotorModel, WheelTruth
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.ultrasound import HC_SR04_MODEL, TransducerModel
@@ -60,6 +60,26 @@ DEFAULT_PARAMS = DriveParams(
     period_ns=20_000_000,
     odometry=WheelOdometry(wheel_base=0.2),
 )
+
+
+def believed_wheels(params: DriveParams) -> tuple[WheelTruth, WheelTruth]:
+    """The ``(left, right)`` wheels that ``params`` describe: each side's dead zone, the top speed its
+    gain trims down to the drive's, and its wiring.
+
+    They undo the duties :class:`~rl_hardware.drive.DifferentialDrive` writes: an inverted side's duty
+    is negative for a forward speed, as on the robot, and its wheel is wired the other way, so the
+    robot drives as commanded.
+    """
+
+    def wheel(dead_zone: float, gain: float, inverted: bool) -> WheelTruth:
+        motor = MotorModel(params.max_wheel_speed / gain, dead_zone)
+        return WheelTruth(motor, motor, inverted)
+
+    left_zone, right_zone = params.dead_zones
+    return (
+        wheel(left_zone, params.left_gain, params.left_inverted),
+        wheel(right_zone, params.right_gain, params.right_inverted),
+    )
 
 
 class VirtualRobot:
@@ -79,12 +99,18 @@ class VirtualRobot:
         params: The drive's settings; None for :data:`DEFAULT_PARAMS` with the model's own wheel
             base. A wheel base that differs from the model's is reported with a warning, not
             refused: it is how a calibration error is emulated.
-        motor: The motors' truth; default the one the drive's settings believe.
+        wheels: The ``(left, right)`` wheels' truth; None for :func:`believed_wheels`, the wheels the
+            drive's settings describe. Give others to emulate a calibration error or a motor wired
+            against its settings.
         robot_xml: A robot MJCF file that follows the contract of
             :mod:`rl_hardware.virtual.world`; None for the packaged base.
         seed: Seeds the sonars' amplitude jitter, one stream each, spawned from it, and then the
             streams :meth:`spawn_rng` hands out.
         echo_model: The sonars' transducer and air.
+
+    Raises:
+        RobotModelError: The robot model breaks the contract.
+        ValueError: A wheel has a ``breakaway_margin``, which is not simulated here.
     """
 
     def __init__(
@@ -93,11 +119,13 @@ class VirtualRobot:
         start: ArrayLike,
         *,
         params: DriveParams | None = None,
-        motor: MotorModel | None = None,
+        wheels: tuple[WheelTruth, WheelTruth] | None = None,
         robot_xml: str | Path | None = None,
         seed: int | np.random.SeedSequence = 0,
         echo_model: TransducerModel = HC_SR04_MODEL,
     ) -> None:
+        if wheels is not None and any(wheel.breakaway_margin for wheel in wheels):
+            raise ValueError("The virtual robot does not simulate a wheel's breakaway_margin.")
         import mujoco
 
         self.arena = arena
@@ -109,9 +137,7 @@ class VirtualRobot:
                 DEFAULT_PARAMS, odometry=WheelOdometry(wheel_base=self.geometry.wheel_base)
             )
         self.params = params
-        self.motor = (
-            motor if motor is not None else MotorModel(params.max_wheel_speed, params.dead_zone)
-        )
+        self.wheels = believed_wheels(params) if wheels is None else wheels
         self._warn_on_mismatch()
         self._timestep_ns = timestep_ns(self.model)
         self._steps = 0
@@ -268,10 +294,15 @@ class VirtualRobot:
         import mujoco
 
         radius = self.geometry.wheel_radius
-        for channel, actuator, scale in zip(
-            (LEFT_CHANNEL, RIGHT_CHANNEL), self._motors, self.geometry.wheel_scale, strict=True
+        for wheel, channel, actuator, scale in zip(
+            self.wheels,
+            (LEFT_CHANNEL, RIGHT_CHANNEL),
+            self._motors,
+            self.geometry.wheel_scale,
+            strict=True,
         ):
-            speed = self.motor.speed(self.board.duty(channel))
+            # Without a breakaway a wheel's speed does not depend on whether it was turning
+            speed, _ = wheel.speed(self.board.duty(channel), turning=False)
             self.data.ctrl[actuator] = scale * speed / radius  # RobotGeometry's rule
         mujoco.mj_step(self.model, self.data)
         self._steps += 1

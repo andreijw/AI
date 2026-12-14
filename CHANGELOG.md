@@ -38,6 +38,15 @@ Acrobot-v1) and
   is held. No new dependency. In real processes on the Jetson, on a plate that is a folder, with Vosk decoding
   synthetic clips: the longest gap between beats was 53 ms, 64 ms with 8 busy processes on the 6 cores, and the STOPs
   came 26 and 99 ms after a `kill -9` (one run each). Not run on the real plate (`VOICE-5`).
+- **The virtual robot drives with the robot's own settings file** (`feature/virtual-drive-config`). `python -m
+  rl_hardware.virtual --drive-config ROBOT.toml` loads the TOML of `rl_hardware.drive_config` in the viewer, headless
+  and for `--record`; a bad file exits 2 naming the key, before the display is looked for. The virtual wheels are wired
+  as the file says (`believed_wheels`: each side's inversion, dead zone and gain), so the drive's inversion code runs
+  in the simulation too. Before, the example file of docs/usage.md made `VirtualRobot` spin on the spot when told to
+  drive straight, and without its inversion drive at 0.24 m/s for 0.2 commanded. `VirtualRobot(motor=...)` became
+  `wheels=(left, right)`, two `WheelTruth`, which can also emulate a motor wired against its settings; the default
+  robot's path is bit for bit the same. The keys' speed stops at the file's `max_wheel_speed`. A time of 0 in the file
+  is now refused by its own key (`period_ms`, not `period_ns`). Not simulated: a wheel's breakaway, which is refused.
 
 ### Fixed
 

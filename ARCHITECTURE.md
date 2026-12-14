@@ -437,7 +437,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      checks' maths (`axle_problems`, `distance_to_axis`, `wheel_scale`, `radius_problem`, `led_colours`, `planar_pose`,
      `footprint_radius`) are NumPy functions on arrays, so CI tests them without MuJoCo. `world.robot_geometry` reads
      the wheel base, radius, each wheel's control scale and the footprint radius from the model's kinematics in the
-     base's frame, and `robot.VirtualRobot` wires the emulated hardware to it. `cli.room` sizes the room's start
+     base's frame, and `robot.VirtualRobot` wires the emulated hardware to it. Its wheels are two `WheelTruth`, by
+     default `robot.believed_wheels`: the ones its `DriveParams` describe, wiring included, so the robot's settings file
+     (`--drive-config`) drives it as commanded. `cli.room` sizes the room's start
      clearance to a given model's footprint (`LayoutParams.robot_radius`) and refuses one too big for it, and
      `cli.check_model` prints what the drivers will find in a model (`--check-model`). One `VirtualClock` is the
      master: it steps the physics every timestep, ticks the drive every period (the drive never `start()`s its
@@ -452,7 +454,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Clock["VirtualClock"] -- "every timestep" --> Step["_step_physics: mj_step"]
          Clock -- "every period" --> Tick["DifferentialDrive.tick"]
          Tick -- "duty" --> Board["FakeMotorBoard"]
-         Board -- "MotorModel: duty to wheel speed" --> Step
+         Board -- "WheelTruth: duty to wheel speed" --> Step
          Step -- "sonar site poses" --> Scene["EchoScene on the Arena"]
          Scene --> Device["HcSr04Device"]
          Device -- "echo edges" --> Chip["FakeChip"]

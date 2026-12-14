@@ -445,9 +445,12 @@ and echo offsets, `led_pins[name]` an LED's offset), `clock` and `drive` (a `Dif
 never call its `start()`). `advance(ns)` runs the world on, and a blocking driver call (`HcSr04.measure()`,
 `Led.play()`) does too; `every(period_ns, action)` adds a repeating action, which must not call a driver itself. An
 exception in a scheduled action comes out of the call that was waiting, and one from `advance()` closes the robot.
-`true_pose()`, `wheel_angles()` and `sonar_pose(name)` are the simulator's truth, for tests and encoders. A
-`MotorModel` is the motors' truth (duty to rim speed); by default it is the one the drive's `DriveParams` believes,
-and a `DriveParams` wheel base other than the model's gives a `UserWarning`, the way to emulate a calibration error.
+`true_pose()`, `wheel_angles()` and `sonar_pose(name)` are the simulator's truth, for tests and encoders.
+`wheels=(left, right)`, two `WheelTruth`, is the wheels' truth (duty to rim speed, and which way each is wired); by
+default it is `believed_wheels(params)`, the wheels the drive's `DriveParams` describe, each side's dead zone, gain and
+inversion included. Give other wheels to emulate a calibration error or a motor wired against its settings (a
+`breakaway_margin` is refused: it is not simulated here). A `DriveParams` wheel base other than the model's gives a
+`UserWarning`, and the robot turns at another rate than commanded.
 The sonars hear the 2D navigation arena, not MuJoCo's geometry.
 
 ```python
@@ -487,6 +490,22 @@ problems), running nothing:
 
 [Driving your robot's model](external-robot-model.md) walks a downstream project through it: a minimal model,
 exporting one from CAD, checking it and driving it.
+
+`--drive-config ROBOT.toml` drives with the robot's own settings file, the one above (Calibrating the drive), instead of
+the built-in settings; a missing file, or a wrong one by the key at fault, is refused with exit status 2:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --drive-config robot.toml --seed 1
+```
+
+The virtual wheels are wired as the file says: with `right_inverted = true` the drive writes the negative duties it
+would write on the robot, and the virtual right wheel turns forward for them. So the file drives straight here even if
+it is wrong about the real motors; `MOT-2` (TESTING.md) checks that on the robot. The Up and Down keys stop at the
+file's `max_wheel_speed`. The `[motorplate]` section is checked but has no effect: the virtual robot has its own motor
+board. The watchdog is the file's too, and the keyboard loop sends no command while the sonars are read (up to about
+0.13 s with three) or the LED blinks (0.4 s): with `watchdog_ms = 250`, pressing End while driving stops the motors for
+about 0.16 s, and at 100 ms the drive stutters. A robot running the same loop would do the same. `--check-model`, which
+runs nothing, refuses `--drive-config`.
 
 #### Recording the virtual robot
 
