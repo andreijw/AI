@@ -6,6 +6,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [0.3.0]
 
+### Added
+
+- `rl_core.export.json_weights` (`render_json_weights`, `verify_json_weights`): a discrete policy as one JSON file for a
+  reader in another language, with test cases inside. The format is `docs/json-weights.md` in the repository.
+
 ### Changed
 
 - **Breaking:** `rl_core.utils.video.TrainingVideoRecorder` no longer derives from Gymnasium's `RecordVideo`; it
@@ -15,6 +20,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   check and the overwrite warning are unchanged. A clip ends when its episode terminates or truncates.
   `require_imageio_ffmpeg()` names the extra to install.
 - The `video` extra no longer installs moviepy.
+
+### Fixed
+
+- The C header and the ONNX model of a policy that normalises an observation entry that hardly changed in training no
+  longer fail their check: each mean is two float32 values (`policy_obs_mean` and `policy_obs_mean_low` in C). Such a
+  header refuses `-ffast-math` and `-Ofast`.
 
 ### Security
 

@@ -16,6 +16,17 @@ Acrobot-v1) and
 
 ### Added
 
+- **JSON weights export** (`feature/csharp-weights-export`), for a game's C# helper. `python export.py --format json`
+  writes a discrete policy's layers and normalisation as one versioned JSON file, with up to 72 test cases inside;
+  `docs/json-weights.md` is the whole contract. No compiler, no new package. Continuous policies are refused.
+  - The normalisation is specified in float64: with an observation entry held at 0.7 over 2,000 training observations, a
+    float32 one is 8.8 times the tolerance off and float64 0.05 (an untrained PPO, 24 inputs, 7 actions). The C header
+    and the ONNX model had that fault; fixed the same day, below.
+  - CartPole PPO and DQN and LunarLander DQN checkpoints pass, the worst output error 0.083 of the tolerance, no action
+    mismatch (`TESTING.md` `EXP-3`). A C# reader written from the specification alone passes every case of those three
+    files and of two untrained policies, 328 in all, on .NET 8. No trained policy that normalises has been exported.
+  - The roadmap's `rl_<game>` challenge is no longer blocked: the game has released its arena, player bot and step
+    protocol.
 - **Voice commands, PR 2d: the motor guardian** (`feature/motor-guardian`). The MOTORplate has no failsafe, so a
   SIGKILL, the out-of-memory killer, a SIGSTOP or a crash in native code left the motors of `listen --drive` running.
   `rl_hardware.motor_guardian` is a second process that stops them: the drive tells it of every motor write over a
@@ -29,6 +40,16 @@ Acrobot-v1) and
   came 26 and 99 ms after a `kill -9` (one run each). Not run on the real plate (`VOICE-5`).
 
 ### Fixed
+
+- **C header and ONNX exports of a policy whose observation entry hardly changed in training**
+  (`fix/export-normalisation-precision`). Such an entry's scale falls towards 1e-4, which magnified the rounding of its
+  float32 mean past the tolerance, so `export.py` refused the policy (`--verify-episodes 0` wrote it unchecked). Both
+  formats now hold each mean as two float32 values, subtracted in turn, and stay in float32 throughout. A C header that
+  normalises no longer compiles with `-ffast-math` or `-Ofast`, which undo it (11 times the tolerance, measured).
+  - Worst output error as a share of the tolerance, before and after (an untrained PPO, seed 3, 24 inputs, 64 hidden
+    units, two entries held at a constant, 2,000 training observations, 500 checked): 8.75 to 0.077 in C and 8.77 to
+    0.053 in ONNX at 0.7. A constant of 123.456 failed even after 100,000 observations (ONNX 3.1 to 0.083).
+  - Re-export a normalising policy that was exported with `--verify-episodes 0`.
 
 - **The frontier explorer no longer stops at a gap its map draws too narrow** (`fix/explorer-early-stops`). It reported
   `"complete"` with most of the arena unseen on judged layouts 81087 and 81151 (and 80409 on the true pose): the only

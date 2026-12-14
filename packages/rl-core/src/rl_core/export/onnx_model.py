@@ -24,6 +24,7 @@ import numpy.typing as npt
 
 from rl_core.agents.inference import InferencePolicy
 from rl_core.agents.observation_normalizer import CLIP
+from rl_core.export.float32 import split_float32
 from rl_core.export.verify import VerificationReport, compare_with_policy
 
 __all__ = ["EXTRA", "missing_packages", "render_onnx_model", "verify_onnx_model"]
@@ -71,7 +72,10 @@ def render_onnx_model(policy: InferencePolicy, source: str | None = None) -> byt
 
     x = "observation"
     if policy.obs_mean is not None and policy.obs_scale is not None:
-        x = node("Sub", [x, constant("obs_mean", policy.obs_mean)], "obs_centred")
+        # The mean in two parts keeps the whole graph in float32 (see split_float32).
+        high, low = split_float32(policy.obs_mean)
+        x = node("Sub", [x, constant("obs_mean", high)], "obs_centred_high")
+        x = node("Sub", [x, constant("obs_mean_low", low)], "obs_centred")
         x = node("Div", [x, constant("obs_scale", policy.obs_scale)], "obs_standardized")
         bounds = [constant("obs_clip_low", -CLIP), constant("obs_clip_high", CLIP)]
         x = node("Clip", [x, *bounds], "obs_normalized")

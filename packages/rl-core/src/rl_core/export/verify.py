@@ -56,14 +56,15 @@ def find_c_compiler() -> list[str] | None:
     return None
 
 
-def near_ties(outputs: npt.ArrayLike) -> npt.NDArray[np.bool_]:
-    """For each row of ``outputs`` (B, O), whether its two largest values are within the tolerance:
-    where float32 and float64 may legitimately take different greedy actions."""
+def near_ties(outputs: npt.ArrayLike, margin: float = 1.0) -> npt.NDArray[np.bool_]:
+    """For each row of ``outputs`` (B, O), whether its two largest values are within ``margin``
+    tolerances: where float32 and float64 may legitimately take different greedy actions."""
     values = np.atleast_2d(np.asarray(outputs, dtype=np.float64))
     if values.shape[1] < 2:
         return np.zeros(len(values), dtype=bool)
     top_two = np.sort(values, axis=1)[:, -2:]
-    return np.asarray((top_two[:, 1] - top_two[:, 0]) <= ATOL + RTOL * np.abs(top_two[:, 1]))
+    tolerance = ATOL + RTOL * np.abs(top_two[:, 1])
+    return np.asarray((top_two[:, 1] - top_two[:, 0]) <= margin * tolerance)
 
 
 @dataclass(frozen=True)

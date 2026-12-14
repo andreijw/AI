@@ -1,11 +1,11 @@
-"""Export a trained agent's greedy policy as a self-contained C header or an ONNX model, and check
-it (compiled, or in onnxruntime) against NumPy before writing it."""
+"""Export a trained agent's greedy policy as a self-contained C header, an ONNX model or a JSON file of
+weights, and check it (compiled, in onnxruntime, or read back) against NumPy before writing it."""
 
 import argparse
 import os
 import sys
 
-from rl_core.export import c_header, onnx_model, verify
+from rl_core.export import c_header, json_weights, onnx_model, verify
 from rl_core.export.rollout import greedy_rollout, policy_disagreements
 from rl_core.seeding import eval_seed_for
 from rl_core.training.checkpoints import file_sha256
@@ -17,7 +17,7 @@ from train import (
     select_run_challenge,
 )
 
-WHAT = {"c": "C header", "onnx": "ONNX model"}
+WHAT = {"c": "C header", "json": "JSON weights", "onnx": "ONNX model"}
 
 # In this checkout; an installed rl-core installs the same extra from its release.
 ONNX_INSTALL_COMMAND = 'pip install -e "./packages/rl-core[onnx]"'
@@ -27,10 +27,14 @@ def _source(checkpoint):
     return f"{os.path.basename(checkpoint)} (sha256 {file_sha256(checkpoint)})"
 
 
-def _render(export_format, policy, source):
-    """The exported file's bytes (a header in UTF-8 with LF line endings on every platform)."""
+def _render(export_format, policy, source, observations=None):
+    """The exported file's bytes (text in UTF-8 with LF line endings on every platform). JSON
+    weights carry test cases chosen from ``observations``, if given."""
     if export_format == "onnx":
         return onnx_model.render_onnx_model(policy, source=source)
+    if export_format == "json":
+        text = json_weights.render_json_weights(policy, source=source, observations=observations)
+        return text.encode("utf-8")
     return c_header.render_c_header(policy, source=source).encode("utf-8")
 
 
@@ -66,27 +70,28 @@ def _check_onnx_packages(verify_episodes):
 def main():
     """Load a checkpoint as record.py does, export it, and verify it on greedy episodes."""
     parser = argparse.ArgumentParser(
-        description="Export a trained RL agent as a C header or an ONNX model"
+        description="Export a trained RL agent as a C header, an ONNX model or JSON weights"
     )
     add_checkpoint_arguments(parser, "export")
     parser.add_argument(
         "--format",
         choices=sorted(WHAT),
         default="c",
-        help="c: a C99 header (default); onnx: an ONNX model (needs the onnx extra)",
+        help="c: a C99 header (default); json: a discrete policy's weights for a small reader in "
+        "any language (docs/json-weights.md); onnx: an ONNX model (needs the onnx extra)",
     )
     parser.add_argument(
         "--output",
         type=str,
         required=True,
-        help="File to write (e.g. policy_weights.h, or policy.onnx with --format onnx)",
+        help="File to write (e.g. policy_weights.h, policy.json or policy.onnx)",
     )
     parser.add_argument(
         "--verify-episodes",
         type=int,
         default=3,
-        help="Greedy episodes whose observations check the export against NumPy, compiled or in "
-        "onnxruntime (default: 3; 0 skips the check)",
+        help="Greedy episodes whose observations check the export against NumPy, compiled, read "
+        "back or in onnxruntime (default: 3; 0 skips the check)",
     )
     add_challenge_arguments(parser)
     args = parser.parse_args()
@@ -126,6 +131,11 @@ def main():
         print(f"NumPy: {agreement.near_ties} near-tie(s) with the agent's actions")
     if args.format == "onnx":
         report = onnx_model.verify_onnx_model(exported, policy, rollout.observations)
+    elif args.format == "json":
+        exported = _render(args.format, policy, _source(args.checkpoint), rollout.observations)
+        report = json_weights.verify_json_weights(
+            exported.decode("utf-8"), policy, rollout.observations
+        )
     else:
         if verify.find_c_compiler() is None:
             _write(args.output, exported, policy)

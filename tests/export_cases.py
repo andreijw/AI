@@ -1,5 +1,6 @@
 """The agents and exporters the export tests share: ``tests/test_export.py`` (the NumPy reference, the C
-header and the checks common to every format) and ``tests/test_export_onnx.py`` (the ONNX model)."""
+header and the checks common to every format), ``tests/test_export_onnx.py`` (the ONNX model) and
+``tests/test_export_json.py`` (the JSON weights)."""
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from rl_core.agents import (
     TD3Agent,
 )
 from rl_core.agents.inference import DenseLayer
-from rl_core.export import c_header, onnx_model, verify
+from rl_core.export import c_header, json_weights, onnx_model, verify
 from tests.helpers import minimal_config, needs_cc, needs_onnx, run_main
 
 OBS_DIM = 5
@@ -44,7 +45,7 @@ CONTINUOUS = [
 EXPORTABLE = DISCRETE + CONTINUOUS
 # Cases whose action passes through tanh or whose input is normalised: huge inputs must saturate.
 SQUASHING = [
-    c for c in CONTINUOUS if c[1].get("bounded_mean") or c[1].get("normalize_observations")
+    c for c in EXPORTABLE if c[1].get("bounded_mean") or c[1].get("normalize_observations")
 ]
 SQUASHING += [c for c in CONTINUOUS if c[0] in (DDPGAgent, SACAgent)]
 NORMALISING = [c for c in EXPORTABLE if c[1].get("normalize_observations")]
@@ -74,6 +75,23 @@ def make_agent(cls, config):
     return agent
 
 
+def constant_entry_policy(value):
+    """A normalising policy whose second observation entry was always ``value`` in training, so its
+    scale collapsed (to a few 1e-4, or 0.03 for a large value), and observations of the same kind."""
+    agent = PPOAgent(
+        observation_dim=OBS_DIM,
+        action_dim=3,
+        config={"seed": 3, "hidden_dim": 64, "normalize_observations": True},
+    )
+    observations = random_observations(2500)
+    observations[:, 1] = value
+    for obs in observations[:2000]:
+        agent.normalize_observation(obs, training=True)
+    policy = agent.inference_policy()
+    assert policy.obs_scale.min() < 0.05, "the fixture should have a collapsed scale"
+    return policy, observations[2000:]
+
+
 def dense_layer(n_in, n_out, relu=True, value=0.1):
     return DenseLayer(weight=np.full((n_in, n_out), value), bias=np.zeros(n_out), relu=relu)
 
@@ -85,7 +103,7 @@ def make_checkpoint(tmp_path, cls=PPOAgent, config=None):
     return path
 
 
-OUTPUT_NAMES = {"c": "policy_weights.h", "onnx": "policy.onnx"}
+OUTPUT_NAMES = {"c": "policy_weights.h", "onnx": "policy.onnx", "json": "policy.json"}
 
 
 def run_export(
@@ -116,9 +134,26 @@ def check_onnx(policy, observations, workdir):
     return onnx_model.verify_onnx_model(onnx_model.render_onnx_model(policy), policy, observations)
 
 
+def check_json(policy, observations, workdir):
+    """Read the policy's JSON weights back, run them as specified and compare with NumPy."""
+    text = json_weights.render_json_weights(policy)
+    return json_weights.verify_json_weights(text, policy, observations)
+
+
 # Each exporter as (policy, observations, workdir) -> VerificationReport, for the checks every
-# format must pass.
-EXPORTERS = [
-    pytest.param(check_c, marks=needs_cc, id="c"),
-    pytest.param(check_onnx, marks=needs_onnx, id="onnx"),
-]
+# format must pass. JSON holds discrete policies only.
+_C = ("c", check_c, needs_cc)
+_ONNX = ("onnx", check_onnx, needs_onnx)
+_JSON = ("json", check_json, ())
+EXPORTERS = [pytest.param(check, marks=marks, id=name) for name, check, marks in (_C, _ONNX)]
+DISCRETE_EXPORTERS = [*EXPORTERS, pytest.param(check_json, id="json")]
+
+
+def exporter_cases(cases):
+    """(exporter, case) for every format that holds the case."""
+    return [
+        pytest.param(check, case, marks=marks, id=f"{name}-{case_id(case)}")
+        for name, check, marks in (_C, _ONNX, _JSON)
+        for case in cases
+        if name != "json" or case in DISCRETE
+    ]

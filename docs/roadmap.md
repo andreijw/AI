@@ -502,20 +502,20 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [ ] **C# weights export** in `rl_core.export`, beside the C header: a small MLP's weights and normalisation in a
-  format the game's C# helper reads, with a golden file the game's tests check against. Unblocked once the format is
-  agreed with the game's helper.
-  - **Acceptance**: a NumPy policy and its export give the same actions on a fixed set of observations.
 - [ ] **`rl_<game>` challenge**: a Gymnasium environment that runs one headless encounter as a child process
-  and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. Blocked on
-  the game's training arena, scripted player bot and step protocol. It trains on the Jetson: headless Godot 4.7.2
+  and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. No
+  longer blocked: the game's training arena, scripted player bot and step protocol (version 1) are released (read
+  2026-12-13). The game carries out two of the seven tactics so far (approach, start a windup), so a first policy
+  proves the pipeline, not a fighter. It trains on the Jetson: headless Godot 4.7.2
   with .NET runs here, about 2,000 ticks a second per process on a 2D stand-in arena (CHANGELOG.md, 2026-12-08).
   - **Edge cases**: the child process dies or hangs (a timeout, a clear error); several environments at once (one
-    process each); CI has no Godot, so the tests run against a fake process that speaks the protocol.
+    process each); CI has no Godot, so the tests run against a fake process that speaks the protocol; the game
+    refuses a tactic its action mask forbids, and no agent here takes a mask yet.
   - **Needs**: the maintainer's decision on where the Godot binary comes from (a path in the config, nothing installed
     by this repository).
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
-  room. The claim, the reward and the win-rate band are written down before the run. Blocked on the two items above.
+  room. The claim, the reward and the win-rate band are written down before the run. Blocked on the item above and on
+  the game's C# reader of the JSON weights (`docs/json-weights.md`; CHANGELOG.md, 2026-12-13).
 - [ ] **A learned boss**: the player's habits (parry rate, kiting, dodge timing) as observations,
   trained against bots with different play styles. Blocked on the flanking-enemy item and the game's boss arena.
 - [ ] **An RL playtest bot (proposed)**: a player agent trained against the scripted enemies to find what humans miss

@@ -11,10 +11,13 @@ flowchart LR
     Agent --> Policy["inference_policy(): InferencePolicy"]
     Policy --> C["render_c_header: policy_weights.h"]
     Policy --> Onnx["render_onnx_model: policy.onnx"]
+    Policy --> Json["render_json_weights: policy.json"]
     C --> VerifyC["compile and compare with NumPy"]
     Onnx --> VerifyO["onnxruntime and compare with NumPy"]
+    Json --> VerifyJ["read back and compare with NumPy"]
     VerifyC --> Robot["the Jetson's program"]
     VerifyO --> Robot
+    VerifyJ --> Reader["a program with its own reader"]
 ```
 
 ## What is exported
@@ -28,7 +31,7 @@ are refused (CHANGELOG.md, 2026-11-02; [How each agent
 works](../../agents.md#exporting-a-policy-rl_coreagentsinferencepy-rl_coreexport-exportpy)). What is exported is the
 *greedy* policy: the action the agent takes when it is not exploring, which is what a robot should do.
 
-## Two formats
+## Three formats
 
 **A C header** (`rl_core.export.c_header.render_c_header`) holds the weights as exact float32 hexadecimal literals and
 two functions, `policy_outputs` and `policy_act` (an `int` action for a discrete agent, an array for a continuous one),
@@ -39,21 +42,29 @@ and `action`, the normalisation and action head included, float32 weights, and t
 settings in its metadata (CHANGELOG.md, 2026-11-02). The commands, the flags and the install of the `onnx` extra are in
 [docs/usage.md](../../usage.md#export).
 
-Neither is trusted on faith. `export.py` plays a few greedy episodes with the NumPy agent, runs the exported policy on
-every observation of them (the C header compiled with `$CC`, `cc`, `gcc` or `clang`; the ONNX model in onnxruntime), and
-compares: to within 1e-5 absolute plus 1e-5 relative, with a discrete action allowed to differ only where NumPy's two
-best outputs are that close (a near-tie, reported) (CHANGELOG.md, 2026-11-02). A policy that fails writes no file;
-without a compiler or `onnxruntime` it writes unchecked or stops, and says so (`rl_core.export.verify.verify_c_header`,
-`rl_core.export.onnx_model.verify_onnx_model`). On this machine's checkpoints of CartPole, Pendulum, LunarLander,
-MountainCar and BipedalWalker runs (no navigation checkpoint among them) every export passed with no action mismatch
-(TESTING.md `EXP-1` and `EXP-2`).
+**JSON weights** (`rl_core.export.json_weights.render_json_weights`) are for a program that runs the policy with a small
+reader of its own, with neither a C compiler nor an ONNX runtime: a discrete policy's layers and normalisation, and test
+cases for that reader. The contract is [docs/json-weights.md](../../json-weights.md). It asks for the normalisation in
+float64: an input that hardly changed in training has a tiny scale, which magnifies the rounding of a float32 mean past
+the tolerance. The header and the model avoid the same fault in float32, with each mean in two parts subtracted one
+after the other (CHANGELOG.md, 2026-12-13).
+
+None is trusted on faith. `export.py` plays a few greedy episodes with the NumPy agent, runs the exported policy on
+every observation of them (the C header compiled with `$CC`, `cc`, `gcc` or `clang`; the ONNX model in onnxruntime; the
+JSON read back and run from its own numbers), and compares: to within 1e-5 absolute plus 1e-5 relative, with a discrete
+action allowed to differ only where NumPy's two best outputs are that close (a near-tie, reported) (CHANGELOG.md,
+2026-11-02). A policy that fails writes no file; without a compiler or `onnxruntime` it writes unchecked or stops, and
+says so (`rl_core.export.verify.verify_c_header`, `rl_core.export.onnx_model.verify_onnx_model`,
+`rl_core.export.json_weights.verify_json_weights`). On this machine's checkpoints of CartPole, Pendulum, LunarLander,
+MountainCar and BipedalWalker runs (no navigation checkpoint among them) every C and ONNX export passed with no action
+mismatch (TESTING.md `EXP-1` and `EXP-2`).
 
 ## What the robot must feed it
 
 An exported file is only the network. The program on the robot has to build the same observation the policy was trained
-on and to turn its output into motor commands, and that is where the earlier pages come in. The header and the model
-take the observation *after* the environment's `mask_velocity`, `frame_stack` and `frame_deltas`, which they name but do
-not apply (CHANGELOG.md, 2026-11-02).
+on and to turn its output into motor commands, and that is where the earlier pages come in. Every format takes the
+observation *after* the environment's `mask_velocity`, `frame_stack` and `frame_deltas`, which they name but do not
+apply (CHANGELOG.md, 2026-11-02).
 
 For the navigation policies the observation is the goal's distance, the cosine and sine of its bearing, the last
 executed forward speed and turn rate, then the range readings, from five HC-SR04 sonars or a lidar (see [the challenge
