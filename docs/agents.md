@@ -158,6 +158,7 @@ run reaches 200 at 174,000 to 294,000 steps, with greedy evaluation 182 ± 69 (2
 
 Every agent with a network describes its greedy policy as an `InferencePolicy`: dense ReLU layers, the observation
 statistics when it normalises, and a head (`argmax` for discrete agents, `clip` for a Gaussian mean, or `tanh_scale` for
-a bounded one and for DDPG, TD3 and SAC's mean). `export.py` writes it as a C99 header or an ONNX model, and writes
-nothing unless the exported policy matches the NumPy agent on every observation of a few greedy episodes (CHANGELOG.md,
-2026-11-02). It is the path to running a trained policy on a microcontroller or a robot's computer.
+a bounded one and for DDPG, TD3 and SAC's mean). `export.py` writes it as a C99 header, an ONNX model or, for a discrete
+agent, JSON weights ([the format](json-weights.md)), and writes nothing unless the exported policy matches the NumPy
+agent on every observation of a few greedy episodes (CHANGELOG.md, 2026-11-02). It is the path to running a trained
+policy on a microcontroller or a robot's computer.

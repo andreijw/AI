@@ -2,7 +2,7 @@
 
 A pure-NumPy reinforcement-learning framework: the agents (DQN, PPO, DDPG, TD3, SAC and more, with an optional
 PyTorch backend for DDPG, TD3 and SAC), the trainer, the `BenchmarkChallenge` interface and its registry, and the
-policy export to C and ONNX. Part of [andreijw/AI](https://github.com/andreijw/AI).
+policy export to C, ONNX and JSON weights. Part of [andreijw/AI](https://github.com/andreijw/AI).
 
 ```bash
 pip install https://github.com/andreijw/AI/releases/download/rl-core-v0.2.0/rl_core-0.2.0-py3-none-any.whl

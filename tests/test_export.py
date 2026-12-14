@@ -32,6 +32,7 @@ from tests.export_cases import (
     BOUNDS,
     CONTINUOUS,
     DISCRETE,
+    DISCRETE_EXPORTERS,
     EXPORTABLE,
     EXPORTERS,
     NORMALISING,
@@ -39,6 +40,7 @@ from tests.export_cases import (
     SQUASHING,
     case_id,
     dense_layer,
+    exporter_cases,
     make_agent,
     make_checkpoint,
     random_observations,
@@ -323,12 +325,11 @@ def test_header_is_reproducible():
 
 
 # ---------------------------------------------------------------------------------------------
-# Every exporter: the exported policy (compiled C, ONNX in onnxruntime) agrees with NumPy
+# Every exporter: the exported policy (compiled C, ONNX in onnxruntime, JSON read back) agrees with NumPy
 # ---------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("check", EXPORTERS)
-@pytest.mark.parametrize("case", EXPORTABLE, ids=[case_id(c) for c in EXPORTABLE])
+@pytest.mark.parametrize(("check", "case"), exporter_cases(EXPORTABLE))
 def test_exported_policy_agrees_with_numpy(check, case, tmp_path):
     policy = make_agent(*case).inference_policy()
     report = check(policy, random_observations(), tmp_path)
@@ -337,8 +338,7 @@ def test_exported_policy_agrees_with_numpy(check, case, tmp_path):
     assert report.max_abs_error < 1e-5, report.summary()
 
 
-@pytest.mark.parametrize("check", EXPORTERS)
-@pytest.mark.parametrize("case", SQUASHING, ids=[case_id(c) for c in SQUASHING])
+@pytest.mark.parametrize(("check", "case"), exporter_cases(SQUASHING))
 def test_exported_policy_stays_finite_and_clipped_on_huge_observations(check, case, tmp_path):
     """tanh of a huge input saturates rather than overflowing; normalisation clips to ±10."""
     policy = make_agent(*case).inference_policy()
@@ -348,7 +348,7 @@ def test_exported_policy_stays_finite_and_clipped_on_huge_observations(check, ca
     assert report.passed, report.summary()
 
 
-@pytest.mark.parametrize("check", EXPORTERS)
+@pytest.mark.parametrize("check", DISCRETE_EXPORTERS)
 def test_exported_policy_takes_the_first_of_tied_actions(check, tmp_path):
     policy = InferencePolicy(
         layers=(dense_layer(OBS_DIM, 4, relu=False, value=0.0),), head="argmax"

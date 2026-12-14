@@ -6,7 +6,7 @@ commands. The [README](../README.md) is the front page; this page holds the deta
 - [Installation](#installation): prerequisites, Windows, Linux and macOS, Box2D, manual setup
 - [Training](#training): first run, one command per committed config, quick overrides, outputs, resuming
 - [Recording](#recording): training videos, recording a trained agent
-- [Export](#export): a trained policy to C or ONNX
+- [Export](#export): a trained policy to C, ONNX or JSON weights
 - [Experiments](#experiments): benchmarking, configuration, curriculum, robustness
 - [Environments and checkpoints](#environments-and-checkpoints): the wrapper, observation settings, the pipeline
 - [Development](#development): tests, formatting, linting, types, security, Markdown, CI, pre-commit
@@ -1372,6 +1372,24 @@ SHA-256), the action head and the observation settings.
 The same agents export, and the check is the same, run in onnxruntime instead of a compiler. The model is written only
 when it passes: without `onnx`, or without `onnxruntime` when checking, `export.py` stops before loading anything,
 names the install command and exits with status 1 (`--verify-episodes 0` writes it unchecked, needing only `onnx`).
+
+### Export a Trained Agent to JSON
+
+For a program that runs the policy with a small reader of its own (a game in C#, for example), export a discrete
+policy's weights as one JSON file. It needs no compiler and no extra package:
+
+```bash
+python export.py --format json --config configs/cartpole_ppo.yaml --checkpoint checkpoints/cartpole/ppo/agent_episode_600.pt --output policy.json
+```
+
+The file holds the layers' weights, the observation normalisation, the checkpoint's name and SHA-256, and up to 72 test
+cases: observations from the greedy episodes with the outputs and action a reader must get, for the reader's own tests.
+[json-weights.md](json-weights.md) specifies the format, how to run it and what a reader should refuse. Like the other
+formats it names `mask_velocity`, `frame_stack` and `frame_deltas` without applying them.
+
+REINFORCE, Actor-Critic, PPO and DQN (plain and dueling) export; an agent with continuous actions is refused. The
+check is the same, with the file read back and run from its own numbers, and a file that fails is not written.
+`--verify-episodes 0` writes it unchecked and without test cases.
 
 ## Experiments
 

@@ -41,9 +41,11 @@ To optimize token usage and context window limits:
     Ornstein-Uhlenbeck noise), `observation_normalizer.py` (running observation statistics and `standardize`)
     and `inference.py` (`InferencePolicy`, the frozen greedy network that `BaseAgent.inference_policy()` returns
     for export).
-  * `rl_core/export/`: `export.py`'s back end: the C header writer (`c_header.py`), the ONNX model writer and
-    its onnxruntime check (`onnx_model.py`, the only module importing onnx), the comparison with NumPy and the C
-    compile-and-compare check (`verify.py`), and the greedy rollout they are checked on (`rollout.py`).
+  * `rl_core/export/`: `export.py`'s back end: the C header writer (`c_header.py`), the ONNX model writer and its
+    onnxruntime check (`onnx_model.py`, the only module importing onnx), the JSON weights and their check
+    (`json_weights.py`, format in docs/json-weights.md; `float32.py` refuses a weight float32 cannot hold), the
+    comparison with NumPy and the C compile-and-compare check (`verify.py`), and the greedy rollout they are checked on
+    (`rollout.py`).
   * `rl_core/environments/`: `BaseEnvWrapper`, the base of every challenge's environment wrapper (seeding,
     observation noise, episode statistics, `wrap_env`, and the checks of the shared noise settings `obs_noise_std`,
     `action_noise_std` and `action_noise_prob`), `checked_range` for one domain randomization range, and
@@ -275,8 +277,9 @@ To optimize token usage and context window limits:
   initiating RL agent training runs.
 * **`record.py`**: Records a trained agent from a checkpoint into one MP4
   (reuses `train.py`'s config loading and challenge selection).
-* **`export.py`**: Exports a trained agent's greedy policy from a checkpoint into one standalone C header, or an
-  ONNX model with `--format onnx`, and checks it by compiling it or running it in onnxruntime
+* **`export.py`**: Exports a trained agent's greedy policy from a checkpoint into one standalone C header, an
+  ONNX model with `--format onnx` or JSON weights with `--format json`, and checks it by compiling it, running it in
+  onnxruntime or reading it back
   (`packages/rl-core/src/rl_core/export/`; the same config loading and challenge selection).
 * **`robustness.py`**: Plays a checkpoint greedily on environments perturbed one setting at a time and reports
   each row inside or beyond its training range (`packages/rl-core/src/rl_core/robustness.py`).

@@ -1,5 +1,6 @@
 """The agents and exporters the export tests share: ``tests/test_export.py`` (the NumPy reference, the C
-header and the checks common to every format) and ``tests/test_export_onnx.py`` (the ONNX model)."""
+header and the checks common to every format), ``tests/test_export_onnx.py`` (the ONNX model) and
+``tests/test_export_json.py`` (the JSON weights)."""
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from rl_core.agents import (
     TD3Agent,
 )
 from rl_core.agents.inference import DenseLayer
-from rl_core.export import c_header, onnx_model, verify
+from rl_core.export import c_header, json_weights, onnx_model, verify
 from tests.helpers import minimal_config, needs_cc, needs_onnx, run_main
 
 OBS_DIM = 5
@@ -44,7 +45,7 @@ CONTINUOUS = [
 EXPORTABLE = DISCRETE + CONTINUOUS
 # Cases whose action passes through tanh or whose input is normalised: huge inputs must saturate.
 SQUASHING = [
-    c for c in CONTINUOUS if c[1].get("bounded_mean") or c[1].get("normalize_observations")
+    c for c in EXPORTABLE if c[1].get("bounded_mean") or c[1].get("normalize_observations")
 ]
 SQUASHING += [c for c in CONTINUOUS if c[0] in (DDPGAgent, SACAgent)]
 NORMALISING = [c for c in EXPORTABLE if c[1].get("normalize_observations")]
@@ -85,7 +86,7 @@ def make_checkpoint(tmp_path, cls=PPOAgent, config=None):
     return path
 
 
-OUTPUT_NAMES = {"c": "policy_weights.h", "onnx": "policy.onnx"}
+OUTPUT_NAMES = {"c": "policy_weights.h", "onnx": "policy.onnx", "json": "policy.json"}
 
 
 def run_export(
@@ -116,9 +117,26 @@ def check_onnx(policy, observations, workdir):
     return onnx_model.verify_onnx_model(onnx_model.render_onnx_model(policy), policy, observations)
 
 
+def check_json(policy, observations, workdir):
+    """Read the policy's JSON weights back, run them as specified and compare with NumPy."""
+    text = json_weights.render_json_weights(policy)
+    return json_weights.verify_json_weights(text, policy, observations)
+
+
 # Each exporter as (policy, observations, workdir) -> VerificationReport, for the checks every
-# format must pass.
-EXPORTERS = [
-    pytest.param(check_c, marks=needs_cc, id="c"),
-    pytest.param(check_onnx, marks=needs_onnx, id="onnx"),
-]
+# format must pass. JSON holds discrete policies only.
+_C = ("c", check_c, needs_cc)
+_ONNX = ("onnx", check_onnx, needs_onnx)
+_JSON = ("json", check_json, ())
+EXPORTERS = [pytest.param(check, marks=marks, id=name) for name, check, marks in (_C, _ONNX)]
+DISCRETE_EXPORTERS = [*EXPORTERS, pytest.param(check_json, id="json")]
+
+
+def exporter_cases(cases):
+    """(exporter, case) for every format that holds the case."""
+    return [
+        pytest.param(check, case, marks=marks, id=f"{name}-{case_id(case)}")
+        for name, check, marks in (_C, _ONNX, _JSON)
+        for case in cases
+        if name != "json" or case in DISCRETE
+    ]

@@ -16,6 +16,17 @@ Acrobot-v1) and
 
 ### Added
 
+- **JSON weights export** (`feature/csharp-weights-export`), for a game's C# helper. `python export.py --format json`
+  writes a discrete policy's layers and normalisation as one versioned JSON file, with up to 72 test cases inside;
+  `docs/json-weights.md` is the whole contract. No compiler, no new package. Continuous policies are refused.
+  - The normalisation is specified in float64: with an observation entry held at 0.7 over 2,000 training observations, a
+    float32 one is 8.8 times the tolerance off and float64 0.05 (an untrained PPO, 24 inputs, 7 actions). The C header
+    has that fault; its own check catches it.
+  - CartPole PPO and DQN and LunarLander DQN checkpoints pass, the worst output error 0.083 of the tolerance, no action
+    mismatch (`TESTING.md` `EXP-3`). A C# reader written from the specification alone passes every case of those three
+    files and of two untrained policies, 328 in all, on .NET 8. No trained policy that normalises has been exported.
+  - The roadmap's `rl_<game>` challenge is no longer blocked: the game has released its arena, player bot and step
+    protocol.
 - **Voice commands, PR 2d: the motor guardian** (`feature/motor-guardian`). The MOTORplate has no failsafe, so a
   SIGKILL, the out-of-memory killer, a SIGSTOP or a crash in native code left the motors of `listen --drive` running.
   `rl_hardware.motor_guardian` is a second process that stops them: the drive tells it of every motor write over a

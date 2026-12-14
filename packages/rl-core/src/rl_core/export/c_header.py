@@ -16,6 +16,7 @@ import numpy as np
 
 from rl_core.agents.inference import InferencePolicy
 from rl_core.agents.observation_normalizer import CLIP
+from rl_core.export.float32 import finite_float32
 
 __all__ = ["render_c_header"]
 
@@ -25,10 +26,7 @@ _PER_LINE = 4
 
 def c_float(value: float) -> str:
     """``value`` rounded to float32 as an exact C hexadecimal float literal (``0x1.8p+1f``)."""
-    number = float(np.float32(value))
-    if not np.isfinite(number):
-        raise ValueError(f"cannot write the non-finite value {number} as a C literal")
-    mantissa, exponent = number.hex().split("p")
+    mantissa, exponent = float(finite_float32(value)).hex().split("p")
     if "." in mantissa:
         mantissa = mantissa.rstrip("0").rstrip(".") or "0"
         if "." not in mantissa:

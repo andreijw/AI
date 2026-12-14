@@ -6,6 +6,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [0.3.0]
 
+### Added
+
+- `rl_core.export.json_weights` (`render_json_weights`, `verify_json_weights`): a discrete policy as one JSON file for a
+  reader in another language, with test cases inside. The format is `docs/json-weights.md` in the repository.
+
 ### Changed
 
 - **Breaking:** `rl_core.utils.video.TrainingVideoRecorder` no longer derives from Gymnasium's `RecordVideo`; it

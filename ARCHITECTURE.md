@@ -691,7 +691,7 @@ flowchart TD
             Smooth["smoothing.py"]
         end
 
-        ExportPkg["export: c_header, onnx_model, verify, rollout"]
+        ExportPkg["export: c_header, json_weights, onnx_model, verify, rollout"]
         RobustMod["robustness: perturbed greedy rows"]
     end
 
@@ -1223,7 +1223,7 @@ plots/
 2. Implement `update(trajectory: list[dict[str, Any]]) -> dict[str, float]` with closed-form or autodiff gradients.
 3. Expose the agent in `packages/rl-core/src/rl_core/agents/__init__.py`.
 4. Register the agent in the challenge's `AGENT_CLASSES` map.
-5. To make it exportable (`export.py`, to C or ONNX), implement `_inference_network()`: its greedy policy as an
-   `InferencePolicy` (`rl_core/agents/inference.py`) of dense layers, ReLU between them, and an `argmax`, `clip` or
-   `tanh_scale` head. `BaseAgent.inference_policy()` adds the observation normalisation and settings; without the
+5. To make it exportable (`export.py`, to C, ONNX or JSON weights), implement `_inference_network()`: its greedy policy
+   as an `InferencePolicy` (`rl_core/agents/inference.py`) of dense layers, ReLU between them, and an `argmax`, `clip`
+   or `tanh_scale` head. `BaseAgent.inference_policy()` adds the observation normalisation and settings; without the
    method the agent is refused with "has no network to export".
