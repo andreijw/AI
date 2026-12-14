@@ -132,8 +132,10 @@ python -m rl_hardware.virtual --robot-xml my_robot.xml --seed 1                 
 python -m rl_hardware.virtual --robot-xml my_robot.xml --record my_robot.mp4 --seconds 3
 ```
 
-The room is drawn by the seed as for the packaged base, with its start kept clear by the model's footprint. In
-code, give the model's path to `VirtualRobot`; without `params` its drive takes the model's wheel base:
+The room is drawn by the seed as for the packaged base, with its start kept clear by the model's footprint. Add
+`--drive-config my_robot.toml` to drive with the settings file your robot uses (its format and what it changes:
+[The virtual robot](usage.md#the-virtual-robot)); a wheel base in it that differs from the model's is reported with a
+warning. In code, give the model's path to `VirtualRobot`; without `params` its drive takes the model's wheel base:
 
 ```python
 import numpy as np

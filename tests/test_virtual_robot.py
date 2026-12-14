@@ -5,6 +5,7 @@ waits. The motion tests check properties (forward goes forward, a left turn is c
 body follows the drive's own speeds within the actuator's lag), not tuned trajectories.
 """
 
+import dataclasses
 import importlib.util
 import io
 import itertools
@@ -15,12 +16,17 @@ import queue
 import numpy as np
 import pytest
 
-from rl_hardware.drive import speed_to_duty
+from rl_hardware.drive import DifferentialDrive, speed_to_duty
+from rl_hardware.drive_config import parse_drive_config
+from rl_hardware.fake_gpio import VirtualClock
+from rl_hardware.fake_motors import FakeMotorBoard
 from rl_hardware.led import Led, Pattern
 from rl_hardware.range_finder import Status
 from rl_hardware.virtual import (
     LED_DIM,
     MotorModel,
+    WheelTruth,
+    believed_wheels,
     build_world,
     cli,
     robot_geometry,
@@ -28,7 +34,7 @@ from rl_hardware.virtual import (
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
-from tests.helpers import needs_mujoco
+from tests.helpers import documented_drive_settings, needs_mujoco, needs_video
 from tests.virtual_helpers import (
     MODELS,
     MS,
@@ -54,6 +60,44 @@ def test_the_motor_plant_inverts_the_drives_duty_mapping():
     motor = MotorModel(max_wheel_speed=0.5, dead_zone=0.1)
     for speed in (-0.5, -0.31, -0.01, 0.0, 0.02, 0.25, 0.5):
         assert motor.speed(speed_to_duty(speed, drive_params)) == pytest.approx(speed, abs=1e-12)
+
+
+@pytest.mark.parametrize("v", [0.31, -0.31, 0.04, -0.04])
+@pytest.mark.parametrize("inverted", list(itertools.product((False, True), repeat=2)))
+def test_the_believed_wheels_undo_the_drives_duties(v, inverted):
+    settings = params(
+        max_accel=1000.0,  # one tick reaches the command
+        left_inverted=inverted[0],
+        right_inverted=inverted[1],
+        dead_zone=0.3,
+        right_dead_zone=0.12,
+        left_gain=0.8,
+        right_gain=1.1,
+    )
+    assert believed_speeds(settings, v) == pytest.approx((v, v))
+
+
+def test_a_gain_above_1_saturates_at_full_duty():
+    # The right wheel needs a gain of 1.25 to keep up: at full duty it makes 0.5 / 1.25 = 0.4 m/s.
+    assert believed_speeds(params(max_accel=1000.0, right_gain=1.25), 0.5) == pytest.approx(
+        (0.5, 0.4)
+    )
+
+
+def believed_speeds(settings, v):
+    """The wheel speeds the settings' own wheels give for the duties the drive writes for ``v``."""
+    clock = VirtualClock()
+    with FakeMotorBoard(clock) as board:
+        drive = DifferentialDrive.on_board(board, 0, 1, clock, settings)
+        drive.command(v, 0.0)
+        clock.sleep_ns(settings.period_ns)
+        drive.tick()
+        duties = board.duty(0), board.duty(1)
+        drive.close()
+    return tuple(
+        wheel.speed(duty, turning=False)[0]
+        for wheel, duty in zip(believed_wheels(settings), duties, strict=True)
+    )
 
 
 def test_the_motor_plant_is_still_inside_its_dead_zone_and_saturates_at_full_duty():
@@ -368,13 +412,58 @@ def test_the_watchdog_stops_a_robot_that_is_no_longer_commanded():
 
 @needs_mujoco
 def test_a_slower_motor_than_the_drive_believes_drives_slower():
-    with robot(motor=MotorModel(max_wheel_speed=0.25)) as bot:
+    slow_motor = MotorModel(max_wheel_speed=0.25)
+    with robot(wheels=(WheelTruth(slow_motor, slow_motor),) * 2) as bot:
         drive_for(bot, 0.3, 0.0, 1000 * MS)
         slow = bot.true_pose()[0] - START[0]
     with robot() as bot:
         drive_for(bot, 0.3, 0.0, 1000 * MS)
         normal = bot.true_pose()[0] - START[0]
     assert slow == pytest.approx(normal / 2, rel=0.05)
+
+
+@needs_mujoco
+@pytest.mark.parametrize("inverted", list(itertools.product((False, True), repeat=2)))
+def test_a_robot_wired_as_its_settings_say_drives_the_way_it_is_told(inverted):
+    left, right = inverted
+    settings = params(
+        left_inverted=left,
+        right_inverted=right,
+        left_dead_zone=0.1,
+        right_dead_zone=0.25,
+        right_gain=0.9,
+    )
+    with robot(params=settings) as bot:
+        drive_for(bot, 0.2, 0.0, 1000 * MS)
+        np.testing.assert_allclose(
+            bot.wheel_rim_speeds(), [0.2, 0.2], rtol=0.01, err_msg="both wheels at the command"
+        )
+        assert abs(wrapped(bot.true_pose()[2])) < 0.01, "it drives straight"
+        signs = [math.copysign(1, duty) for duty in (bot.board.duty(0), bot.board.duty(1))]
+        assert signs == [-1 if side else 1 for side in inverted], (
+            "the board gets the robot's duties"
+        )
+        drive_for(bot, 0.0, 1.0, 1000 * MS)
+        rims = bot.wheel_rim_speeds()
+        assert rims[0] < 0 < rims[1], "a left turn is counter-clockwise"
+
+
+@needs_mujoco
+def test_a_wheel_wired_against_the_settings_turns_backward():
+    settings = params()
+    left, right = believed_wheels(settings)
+    with robot(params=settings, wheels=(left, dataclasses.replace(right, inverted=True))) as bot:
+        drive_for(bot, 0.2, 0.0, 800 * MS)
+        rims = bot.wheel_rim_speeds()
+    assert rims[0] > 0.1 and rims[1] < -0.1, "only the miswired right wheel runs backward"
+
+
+def test_a_wheel_with_a_breakaway_is_refused():
+    motor = MotorModel(max_wheel_speed=0.5)
+    sticky = WheelTruth(motor, motor, breakaway_margin=0.05)
+    for wheels in ((sticky, WheelTruth(motor, motor)), (WheelTruth(motor, motor), sticky)):
+        with pytest.raises(ValueError, match="breakaway_margin"):
+            robot(wheels=wheels)
 
 
 # --- Sonars -------------------------------------------------------------------------------------------
@@ -477,6 +566,74 @@ def test_the_headless_command_line_runs_and_prints_the_sonars(capsys):
     assert "front" in out
 
 
+@pytest.fixture
+def drive_config(tmp_path):
+    path = tmp_path / "robot.toml"
+    path.write_text(documented_drive_settings(), encoding="utf-8")
+    return path
+
+
+def without_a_display(monkeypatch):
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+
+@pytest.fixture
+def ran(monkeypatch):
+    """The robots the command line ran, as ``run`` got them; nothing is driven."""
+    robots = []
+    monkeypatch.setattr(cli, "run", lambda bot, *args, **kwargs: robots.append(bot))
+    return robots
+
+
+@needs_mujoco
+def test_the_drive_config_reaches_the_virtual_drive(drive_config, ran):
+    assert cli.main(["--headless", "--seconds", "1", "--drive-config", str(drive_config)]) == 0
+    assert ran[0].params == parse_drive_config(documented_drive_settings()).params
+
+
+@needs_video
+@needs_mujoco
+def test_the_drive_config_reaches_a_recorded_drive(mujoco_gl, drive_config, ran, tmp_path):
+    argv = ["--record", str(tmp_path / "out.mp4"), "--seconds", "1", "--size", "160x120"]
+    assert cli.main([*argv, "--drive-config", str(drive_config)]) == 0
+    assert ran[0].params == parse_drive_config(documented_drive_settings()).params
+
+
+@needs_mujoco
+def test_a_drive_config_with_another_wheel_base_is_reported_and_driven(drive_config, ran):
+    text = drive_config.read_text(encoding="utf-8")
+    drive_config.write_text(text.replace("wheel_base = 0.2 ", "wheel_base = 0.25 "), "utf-8")
+    with pytest.warns(UserWarning, match=r"0\.25 m, differs from the model's, 0\.2 m"):
+        assert cli.main(["--headless", "--seconds", "1", "--drive-config", str(drive_config)]) == 0
+    assert ran[0].params.odometry.wheel_base == 0.25
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("[drive]\n", "max_wheel_speed is missing"),
+        ("[drive\n", "not TOML"),
+        (None, "No such file"),
+    ],
+)
+@pytest.mark.parametrize("mode", [["--headless", "--seconds", "1"], ["--seconds", "1"]])
+def test_a_bad_drive_config_is_refused_before_anything_runs(
+    monkeypatch, capsys, tmp_path, content, message, mode
+):
+    monkeypatch.setattr(cli, "VirtualRobot", None)  # nothing may run
+    without_a_display(monkeypatch)  # the file is named, not the display
+    path = tmp_path / "bad.toml"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([*mode, "--drive-config", str(path)])
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "--drive-config: " in err and "bad.toml" in err and message in err
+
+
 def keys(*names):
     pressed = queue.SimpleQueue()
     for name in names:
@@ -489,6 +646,14 @@ def test_keys_on_the_queue_drive_the_robot():
     with robot() as bot:
         cli.run(bot, 1.0, keys("forward", "forward", "forward", "forward"))
         assert bot.true_pose()[0] > START[0] + 0.1
+
+
+@needs_mujoco
+def test_the_keys_stop_at_the_drives_own_top_speed():
+    # 10 presses up reach the 0.2 m/s limit and 2 down leave 0.1; past the limit they would leave 0.4
+    with robot(params=params(max_wheel_speed=0.2)) as bot:
+        cli.run(bot, 0.5, keys(*["forward"] * 10, *["back"] * 2))
+        assert bot.drive.speeds == pytest.approx((0.1, 0.1))
 
 
 @needs_mujoco
@@ -720,9 +885,7 @@ def test_ctrl_c_ends_the_command_line_quietly_with_the_motors_stopped(monkeypatc
 
 @needs_mujoco
 def test_without_a_display_the_viewer_says_what_to_do(monkeypatch, capsys):
-    monkeypatch.setattr(cli.sys, "platform", "linux")
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    without_a_display(monkeypatch)
     assert cli.main(["--seed", "1"]) == 2
     err = capsys.readouterr().err
     assert "no display" in err and "--headless" in err and "Xvfb" in err

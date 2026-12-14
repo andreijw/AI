@@ -11,6 +11,7 @@ from rl_hardware.virtual.robot import (
     LEFT_CHANNEL,
     RIGHT_CHANNEL,
     VirtualRobot,
+    believed_wheels,
 )
 from rl_hardware.virtual.world import (
     LED_DIM,
@@ -19,7 +20,7 @@ from rl_hardware.virtual.world import (
     build_world,
     robot_geometry,
 )
-from rl_hardware.wheel_model import MotorModel
+from rl_hardware.wheel_model import MotorModel, WheelTruth
 
 __all__ = [
     "DEFAULT_PARAMS",
@@ -30,6 +31,8 @@ __all__ = [
     "RobotGeometry",
     "RobotModelError",
     "VirtualRobot",
+    "WheelTruth",
+    "believed_wheels",
     "build_world",
     "robot_geometry",
 ]

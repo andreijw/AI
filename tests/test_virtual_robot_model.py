@@ -530,6 +530,7 @@ def test_a_footprint_too_big_for_the_room_is_refused_naming_it(capsys, tmp_path,
         ["--demo"],
         ["--record", "out.mp4"],
         ["--seed", "2"],
+        ["--drive-config", "robot.toml"],
     ],
 )
 def test_check_model_runs_nothing_so_run_flags_are_refused(capsys, monkeypatch, extra):

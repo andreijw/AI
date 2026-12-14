@@ -82,6 +82,8 @@ def _nanoseconds(key: str, value: object) -> int:
     # 16.6 ms is 16_599_999.999999998 ns in binary: allow float noise, not a fraction of a ns
     if not math.isfinite(nanoseconds) or abs(nanoseconds - round(nanoseconds)) > 1e-6:
         raise ValueError(f"[drive] {key} must be a whole number of nanoseconds, got {value!r} ms.")
+    if round(nanoseconds) <= 0:
+        raise ValueError(f"[drive] {key} must be positive, got {value!r} ms.")
     return round(nanoseconds)
 
 

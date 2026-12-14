@@ -22,6 +22,12 @@ keeps the model's footprint clear. ``--check-model`` loads the model, prints wha
 find in it (its geometry, each sonar's pins and mount, each LED's pin) and runs nothing. A model that
 breaks the contract (:mod:`rl_hardware.virtual.world`) is refused with every problem named and exit
 status :data:`MODEL_REFUSED_EXIT`.
+
+``--drive-config ROBOT.toml`` drives with your robot's settings file (:mod:`rl_hardware.drive_config`),
+on wheels wired as it says (:func:`~rl_hardware.virtual.robot.believed_wheels`). Its ``[motorplate]``
+section is checked but has no effect: the virtual robot has its own motor board. The watchdog is the
+file's too. This loop sends no command while the sonars are read (up to about 130 ms with three) or the
+LED blinks (400 ms), so a shorter one stops the motors meanwhile, as it would on the robot.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import numpy as np
 
 from rl_hardware.cli_args import INTERRUPTED
+from rl_hardware.drive_config import load_drive_config
 from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import exit_on_signals
@@ -168,10 +175,11 @@ def run(
 ) -> None:
     """Drive ``robot`` from ``keys`` for ``seconds`` of virtual time (None: while ``running()``).
 
-    Each frame drains the key queue, feeds the drive and advances the robot a frame. With ``out``,
+    Each frame drains the key queue, feeds the drive and advances the robot a frame. The keys' speed
+    stops at the drive's ``max_wheel_speed``. With ``out``,
     every :data:`SONAR_PERIOD_NS` the sonars are read and their ranges written to it.
     """
-    teleop = Teleop(robot.drive)
+    teleop = Teleop(robot.drive, max_v=robot.params.max_wheel_speed)
     clock = robot.clock
     end = None if seconds is None else clock.now_ns() + round(seconds * 1e9)
     next_reading = clock.now_ns()
@@ -205,6 +213,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--robot-xml", help="your robot's MJCF model (the contract: rl_hardware.virtual.world)"
+    )
+    parser.add_argument(
+        "--drive-config",
+        type=Path,
+        metavar="ROBOT.toml",
+        help="your robot's drive settings (rl_hardware.drive_config), [motorplate] ignored "
+        "(default: built-in settings with the model's wheel base)",
     )
     parser.add_argument(
         "--check-model",
@@ -448,6 +463,18 @@ def check_model(robot_xml: str | Path | None, out: Lines) -> None:
         print("the model follows the contract.", file=out)
 
 
+def _robot(args: argparse.Namespace) -> VirtualRobot:
+    """The robot the arguments ask for, in the room its seed draws."""
+    layout, robot_seed = room(args.seed, args.robot_xml)
+    return VirtualRobot(
+        layout.arena,
+        layout.start,
+        params=None if args.drive_config is None else args.drive_config.params,
+        robot_xml=args.robot_xml,
+        seed=robot_seed,
+    )
+
+
 def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     """Run ``--seconds`` with the scripted keys, rendering every frame to ``--record``."""
     from rl_hardware.virtual import recording  # it imports this module's follow
@@ -455,17 +482,14 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     backend = recording.gl_backend(os.environ, sys.platform)
     if backend is not None:
         os.environ["MUJOCO_GL"] = backend  # before MuJoCo is imported
-    layout, robot_seed = room(args.seed, args.robot_xml)
     with (
         exit_on_signals(),
-        VirtualRobot(
-            layout.arena, layout.start, robot_xml=args.robot_xml, seed=robot_seed
-        ) as robot,
+        _robot(args) as robot,
         VideoWriter(args.record, fps=args.fps, extra=VIRTUAL_EXTRA) as writer,
     ):
         try:
             recorder = recording.Recorder(
-                robot, layout.arena, writer.append, size=args.size, fps=args.fps
+                robot, robot.arena, writer.append, size=args.size, fps=args.fps
             )
         except recording.RenderError as error:
             print(NO_RENDERER.format(error=error), file=sys.stderr)
@@ -493,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("--demo", args.demo),
                 ("--record", args.record is not None),
                 ("--seed", args.seed is not None),
+                ("--drive-config", args.drive_config is not None),
             )
             if value
         ]
@@ -511,6 +536,11 @@ def main(argv: list[str] | None = None) -> int:
         if taken(args.record):
             parser.error(f"--record {args.record} already exists; choose a new file.")
     events = _events(parser, args)
+    if args.drive_config is not None:
+        try:
+            args.drive_config = load_drive_config(args.drive_config)
+        except (ValueError, OSError) as error:
+            parser.error(f"--drive-config: {error}")
     if args.record is not None:
         try:
             require_imageio_ffmpeg(VIRTUAL_EXTRA)
@@ -537,13 +567,7 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     try:
         if args.record is not None:
             return _record(args, events)
-        layout, robot_seed = room(args.seed, args.robot_xml)
-        with (
-            exit_on_signals(),
-            VirtualRobot(
-                layout.arena, layout.start, robot_xml=args.robot_xml, seed=robot_seed
-            ) as robot,
-        ):
+        with exit_on_signals(), _robot(args) as robot:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys)
             if args.headless:
