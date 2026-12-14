@@ -44,12 +44,12 @@ anyone could publish one. Upgrade by installing the new release's URL instead.
 
 ## Making a release
 
-1. **In a pull request**, bump the version where it is defined, once per distribution: `__version__` in
-   `rl_core/__init__.py`, `rl_navigation/__init__.py` or (for all six challenge packages) `rl_cartpole/__init__.py`;
-   each pyproject reads it with `version = {attr = ...}`. Turn the package CHANGELOG's `## [Unreleased]` notes into a
-   `## [<version>] - <date>` section. A version may be bumped earlier with an undated `## [<version>]` section (a
-   breaking change does, below); `scripts/release.py check` refuses a section without its date, so no tag passes
-   before the release PR dates it. `tests/test_packages.py` checks that the section exists, and that every
+1. **In a pull request**, bump the version where it is defined, once per distribution: `__version__` in the
+   `__init__.py` of `rl_core`, `rl_navigation`, `rl_hardware` or `rl_ros`, or (for all six challenge packages) of
+   `rl_cartpole`; each pyproject reads it with `version = {attr = ...}`. Turn the package CHANGELOG's `## [Unreleased]`
+   notes into a `## [<version>] - <date>` section. A version may be bumped earlier with an undated `## [<version>]`
+   section (a breaking change does, below); `scripts/release.py check` refuses a section without its date, so no tag
+   passes before the release PR dates it. `tests/test_packages.py` checks that the section exists, and that every
    `rl-core~=0.x.0` requirement of the other distributions still admits rl-core's `__version__`: a breaking bump that
    forgets them fails CI (below).
 2. **After it merges**, the maintainer pushes a signed tag on the merge commit, or says yes to it when the

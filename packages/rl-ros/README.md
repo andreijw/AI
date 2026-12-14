@@ -20,3 +20,4 @@ pip install $R/rl-navigation-v0.3.0/rl_navigation-0.3.0-py3-none-any.whl \
 
 On a robot with ROS 2 Jazzy, install them into a virtual environment created with `--system-site-packages`, which
 keeps `rclpy` and the apt NumPy (1.26) visible (the repository's `docs/navigation.md`, Installing on the robot).
+Changes: [CHANGELOG.md](CHANGELOG.md).

@@ -22,7 +22,7 @@ classifiers = [
 ]
 # What its modules import directly: NumPy and rl-navigation's robot side (the simulator, the planner and the
 # SLAM navigation loop). rclpy and the ROS message packages come from apt (ROS 2 Jazzy), never from pip: only
-# the node modules import them, and no module here does yet.
+# the node modules (rl_ros.nodes) import them.
 dependencies = [
     "rl-navigation~=0.3.0",
     "numpy>=1.26",
