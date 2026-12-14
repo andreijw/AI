@@ -46,7 +46,7 @@ work):
 ```bash
 python3 -m venv --system-site-packages ~/robot-venv
 ~/robot-venv/bin/pip install \
-    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.2.0#subdirectory=packages/rl-navigation"
+    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.0#subdirectory=packages/rl-navigation"
 ```
 
 ROS 2 Jazzy runs Python 3.12, which the distribution requires, and its apt NumPy is 1.26, the oldest it allows:
@@ -56,13 +56,13 @@ NumPy 1.26.
 The ROS 2 side is the `rl-ros` distribution (`packages/rl-ros/`), which requires `rl-navigation` and goes into the
 same virtual environment: `rclpy` and the message packages come from ROS 2's apt packages, never from pip, which is
 why the environment keeps the system site packages. Its cores are plain Python, and the same CI job runs their
-tests from its wheel on NumPy 1.26; its nodes (`rl_ros.nodes`) import ROS and are tested under ROS 2 (below). It has
-no release yet; until it does, install it from `develop`:
+tests from its wheel on NumPy 1.26; its nodes (`rl_ros.nodes`) import ROS and are tested under ROS 2 (below).
+Install both from their release tags (`@develop` for unreleased work):
 
 ```bash
 ~/robot-venv/bin/pip install \
-    "rl-navigation @ git+https://github.com/andreijw/AI@develop#subdirectory=packages/rl-navigation" \
-    "rl-ros @ git+https://github.com/andreijw/AI@develop#subdirectory=packages/rl-ros"
+    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.0#subdirectory=packages/rl-navigation" \
+    "rl-ros @ git+https://github.com/andreijw/AI@rl-ros-v0.1.0#subdirectory=packages/rl-ros"
 ```
 
 ## Running the ROS 2 nodes

@@ -4,7 +4,9 @@ What changed in `rl-hardware`, newest first, in the style of [Keep a Changelog](
 with [semantic versions](https://semver.org/) (0.x: a minor version may break the API). A release's notes are its
 section here. The repository's day-by-day log is the root CHANGELOG.md.
 
-## [0.1.0]
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
 
 ### Added
 
@@ -31,27 +33,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   duty)`, refuses a held channel and a duty outside [-1, 1] or NaN, and stops a motor on release. Standard library
   only.
 - `rl_hardware.drive`: `DifferentialDrive` drives two channels from `command(v, omega)` with `DriveParams`
-  (`max_wheel_speed`, `max_accel`, `watchdog_ns`, `period_ns`, `odometry`, `dead_zone`, per-side `inverted` and
-  `gain`, and per-side `left_dead_zone` and `right_dead_zone` that override `dead_zone`, with a `dead_zones`
-  property; each wheel is driven with its own, through `speed_to_duty`'s optional `dead_zone`). The wheel speeds
-  come from `rl_navigation.sim.odometry.WheelOdometry` (`wheel_speeds`), scaled down together past `max_wheel_speed` so
-  the curvature is kept; `tick()` ramps both wheels by one shared fraction, stops
-  a reversing wheel at 0 for a tick and caps its time step at two periods; `halt()` writes 0 at once and ignores
-  commands until `resume()`; the watchdog writes 0 on the first tick `watchdog_ns` after the last command, without
-  latching. `start()` ticks on a daemon thread; `close()`, leaving a `with` block and an `atexit` hook write 0 and
-  release both channels. The watchdog is in-process: after `SIGKILL` or a crash only the board's failsafe stops the
-  motors.
-- `rl_hardware.motorplate`: `MotorPlate`, a `MotorBoard` for the Pi-Plates MOTORplate's four DC motors (channels 0-3
-  are its motors 1-4) over SPI with a FRAME line, following the pi-plates library 11.0. Opening checks the address
-  and resets the board; the board's acceleration is always 0; SPEED (or STOP for 0) is resent on every write while a
-  motor runs; one lock covers each operation; `close()`, a `with` block and an `atexit` hook stop all four motors.
-  The board has no failsafe: after `SIGKILL` its motors run until a STOP or RESET. `rl_hardware.spi` (`SpiDevice`,
-  `SpiError`), `rl_hardware.linux_spi` (`LinuxSpiDevice(bus, cs)`: spidev in mode 0 with 8-bit words, one
-  `SPI_IOC_MESSAGE(1)` ioctl per transfer, `fcntl` imported when a device is opened), `rl_hardware.fake_spi`
-  (`FakeSpiDevice` on a `VirtualClock`) and `rl_hardware.motorplate_device` (`MotorPlateDevice`, the plate simulated
-  at its pins). `python -m rl_hardware.motorplate_cli probe|stop [--address 0-7] [--bus 0] [--cs 1]`: finds the plate
-  (FRAME on header pin 22, `/dev/spidev0.1`) and prints its ID and revisions, or stops all four motors. Standard
-  library only; no new dependency or extra (FRAME uses `gpio`).
+  (`max_wheel_speed`, `max_accel`, `watchdog_ns`, `period_ns`, `odometry`, `dead_zone`, per-side `inverted` and `gain`,
+  and per-side `left_dead_zone` and `right_dead_zone` that override `dead_zone`, with a `dead_zones` property; each
+  wheel is driven with its own, through `speed_to_duty`'s optional `dead_zone`). The wheel speeds come from
+  `rl_navigation.sim.odometry.WheelOdometry` (`wheel_speeds`), scaled down together past `max_wheel_speed` so the
+  curvature is kept; `tick()` ramps both wheels by one shared fraction, stops a reversing wheel at 0 for a tick and caps
+  its time step at two periods; `halt()` writes 0 at once and ignores commands until `resume()`; the watchdog writes 0
+  on the first tick `watchdog_ns` after the last command, without latching. `start()` ticks on a daemon thread;
+  `close()`, leaving a `with` block and an `atexit` hook write 0 and release both channels. The watchdog is in-process:
+  after `SIGKILL` or a crash only the board's failsafe, or `rl_hardware.motor_guardian` where it runs, stops the motors.
+- `rl_hardware.motorplate`: `MotorPlate`, a `MotorBoard` for the Pi-Plates MOTORplate's four DC motors (channels 0-3 are
+  its motors 1-4) over SPI with a FRAME line, following the pi-plates library 11.0. Opening checks the address and
+  resets the board; the board's acceleration is always 0; SPEED (or STOP for 0) is resent on every write while a motor
+  runs; one lock covers each operation; `close()`, a `with` block and an `atexit` hook stop all four motors. The board
+  has no failsafe: after `SIGKILL` its motors run until a STOP or RESET, unless `rl_hardware.motor_guardian` runs.
+  `rl_hardware.spi` (`SpiDevice`, `SpiError`), `rl_hardware.linux_spi` (`LinuxSpiDevice(bus, cs)`: spidev in mode 0 with
+  8-bit words, one `SPI_IOC_MESSAGE(1)` ioctl per transfer, `fcntl` imported when a device is opened),
+  `rl_hardware.fake_spi` (`FakeSpiDevice` on a `VirtualClock`) and `rl_hardware.motorplate_device` (`MotorPlateDevice`,
+  the plate simulated at its pins). `python -m rl_hardware.motorplate_cli probe|stop [--address 0-7] [--bus 0] [--cs
+  1]`: finds the plate (FRAME on header pin 22, `/dev/spidev0.1`) and prints its ID and revisions, or stops all four
+  motors. Standard library only; no new dependency or extra (FRAME uses `gpio`).
 - `python -m rl_hardware.motorplate_cli spin --channel 0-3 --duty D --seconds S --yes-wheels-lifted [--ramp 0.5]
   [--settle 1.0]`: drives one channel for counting its revolutions, ramping up from rest, settling, then printing
   when to start and stop counting (at most 60 s); `spin --breakaway --duty D [--step 0.01] [--hold 0.5]` steps the
@@ -80,21 +81,19 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `python -m rl_hardware.drive_calibration ... --compare-simulated`: after the report, each fitted dead zone and top
   speed beside the simulated truth (within its interval or not), the inversions, and the `[drive]` lines a perfect
   fit would give; only with `--wheel-diameter 0.065`, the simulated wheels'.
-- `rl_hardware.wheel_model`: `MotorModel` (moved from `rl_hardware.virtual.robot`; still importable as
-  `rl_hardware.virtual.MotorModel`) and `WheelTruth(positive, negative, inverted, breakaway_margin)`, a whole wheel
-  with a breakaway above its dead zone and hysteresis once turning (`speed(duty, *, turning)`). Standard library
-  only.
-- `rl_hardware.line_fit` (`fit_line`, `LineFit` with `at` and `root`, the delta method's interval for the zero
-  crossing, `Interval`, `sd_interval`, `varies`): the least-squares line with t intervals, taken out of
-  `rl_hardware.calibration`, which now uses it. `rl_hardware.cli_args` (`bounded`, `POSITIVE`): the tools' argparse
-  types, moved out of `gpio_cli`.
-- `rl_hardware.virtual`: a virtual robot in MuJoCo (new extra `virtual`, `mujoco>=4.1`, imported only inside
-  functions). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a user's MJCF
-  that follows the model contract in `rl_hardware.virtual.world`'s docstring) inside a navigation `Arena`, in the
-  arena's frame; `VirtualRobot` emulates its motor board (`FakeMotorBoard` through a `WheelTruth` per wheel), HC-SR04
-  sonars (`HcSr04Device` with `EchoScene`) and LEDs on one `VirtualClock` that steps the physics and ticks the
-  `DifferentialDrive`, so the drivers run on it unchanged.
-  `python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, or `--headless --seconds N`.
+- `rl_hardware.wheel_model`: `MotorModel` (also exported by `rl_hardware.virtual`) and `WheelTruth(positive, negative,
+  inverted, breakaway_margin)`, a whole wheel with a breakaway above its dead zone and hysteresis once turning
+  (`speed(duty, *, turning)`). Standard library only.
+- `rl_hardware.line_fit` (`fit_line`, `LineFit` with `at` and `root`, the delta method's interval for the zero crossing,
+  `Interval`, `sd_interval`, `varies`): the least-squares line with t intervals, which the calibrations use.
+  `rl_hardware.cli_args` (`bounded`, `POSITIVE`): the tools' argparse types.
+- `rl_hardware.virtual`: a virtual robot in MuJoCo (extra `virtual`: `mujoco>=4.1`, imported only inside functions, and
+  `imageio-ffmpeg>=0.4.0`). `build_world(arena, robot_xml=None)` compiles a packaged two-wheeled base (`robot.xml`, or a
+  user's MJCF that follows the model contract in `rl_hardware.virtual.world`'s docstring) inside a navigation `Arena`,
+  in the arena's frame; `VirtualRobot` emulates its motor board (`FakeMotorBoard` through a `WheelTruth` per wheel),
+  HC-SR04 sonars (`HcSr04Device` with `EchoScene`) and LEDs on one `VirtualClock` that steps the physics and ticks the
+  `DifferentialDrive`, so the drivers run on it unchanged. `python -m rl_hardware.virtual` drives it from the keyboard
+  in MuJoCo's viewer, or `--headless --seconds N`.
 - `rl_hardware.virtual` loads a user's robot model, meshes and CAD exports included: the contract (base, wheels,
   motors, `sonar_*` sites, `led_*` geoms, reserved arena names) is written once, in `rl_hardware.virtual.world`'s
   docstring. `RobotModelError` (a `ValueError`) lists every problem a model has, per stage (names, then the compiled
@@ -107,7 +106,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `python -m rl_hardware.virtual --drive-config ROBOT.toml`: the virtual robot drives with the robot's settings file
   (`rl_hardware.drive_config`); a bad file is refused naming the key. `VirtualRobot(wheels=(left, right))` takes the
   wheels' truth, two `WheelTruth`, by default `believed_wheels(params)`: the wheels the settings describe, with each
-  side's dead zone, gain and inversion. It replaces the unreleased `motor=MotorModel(...)`, which ignored them.
+  side's dead zone, gain and inversion.
 - `python -m rl_hardware.virtual --check-model [--robot-xml F]`: the model's geometry, sonar mounts and LED pins, or
   every problem, without running; a refused model exits 3 (`MODEL_REFUSED_EXIT`) on every path, without a traceback.
   `RobotGeometry.footprint_radius`; with `--robot-xml` the room keeps the footprint clear at the start (`cli.room`),
@@ -118,8 +117,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   overlay (time, wheel speeds, drive running or halted, LED, latest sonar line, the current key caption) and a map of
   the room with the robot's path and pose. Where no offscreen GL context opens it names `MUJOCO_GL=osmesa` and exits
   with 2. `rl_hardware.virtual.recording` (`Recorder`, `gl_backend`, `LastLine`, `RenderError`) does the rendering,
-  with MuJoCo imported inside its functions. The `virtual` extra now also requires `imageio-ffmpeg>=0.4.0`, and
-  `rl_hardware` may import `rl_navigation.video` for the MP4 writer.
+  with MuJoCo imported inside its functions, and `rl_navigation.video` writes the MP4.
 - `--keys FILE`: a key script, `<seconds> <key>[*<count>] ... [# caption]` a line, presses the viewer's keys at set
   virtual times through the same queue as pressed keys, with the viewer, `--headless` or `--record`; a bad line is
   refused, naming it. `--demo` plays the packaged `demo.keys` (every key at least once) with seed 3 for 19.5 s unless
@@ -136,14 +134,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `python -m rl_hardware.voice listen --drive`: voice commands on the MOTORplate's real motors, starting halted;
   `cli.open_board`, `weakens_a_stop`, `WATCHDOG_MS`, `MAX_PERIOD_MS`. `rl_hardware.orin_nano_motorplate`
   (`open_motorplate`, `open_header`): the plate on the Orin Nano's header behind one `with`.
-  `DifferentialDrive.duties`: the duties last written. `FRAME_PIN` moved from `motorplate_sim` to `motorplate`.
+  `DifferentialDrive.duties`: the duties last written. `rl_hardware.motorplate.FRAME_PIN`.
 - `rl_hardware.motor_guardian` (`started`, `guarded`, `Guardian`): a second process that resets the MOTORplate and stops
   its motors when the program driving them dies or gives no sign for 0.5 s (it is then killed). `rl_hardware.voice
   listen --drive` always runs with one (`cli.open_guardian`) and drives nothing without it. `MotorPlate`,
   `MotorPlate.on_chip` and `open_motorplate` take `check_address=False`, for stopping a plate whose reply is garbled.
   `motorplate_cli stop` tries for 2 s while something holds the plate.
 - `rl_hardware.linux_gpio.MOTOR_SIGNALS` for `exit_on_signals`: SIGINT, SIGTERM, SIGHUP, SIGQUIT (Ctrl-\), SIGTSTP
-  (Ctrl-Z), SIGTTIN and SIGTTOU, on which `motorplate_cli` now stops its motors. `exit_on_signals` drops further
+  (Ctrl-Z), SIGTTIN and SIGTTOU, on which `motorplate_cli` stops its motors. `exit_on_signals` drops further
   signals for `UNWIND_S` (1 s) after one, and leaves a signal the process ignores ignored. `rl_hardware.closing`
   (`run_all`, `Outcome`, `MAX_INTERRUPTS`, `acquire_within`): an interrupted close of `MotorPlate` or
   `DifferentialDrive` still sends every STOP and releases everything, then raises the interrupt.
@@ -158,21 +156,18 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   period fresher than they are, overruns counted as `dropped`, and a wrong-rate device refused. `rl_hardware.audio.wav`
   (`read_wav`, `write_wav`, `play_wav`, `Playable`) and `rl_hardware.audio.resample` (`resample`), and
   `rl_hardware.audio.pcm.one_channel`.
-- `rl_hardware.voice.vosk_recognizer` (`VoskRecognizer`, `open_vosk`, `grammar_json`), behind a new `voice` extra
+- `rl_hardware.voice.vosk_recognizer` (`VoskRecognizer`, `open_vosk`, `grammar_json`), behind the `voice` extra
   (`vosk>=0.3.45`, Linux only): Vosk speech recognition restricted to the grammar, loaded from a path only. `python -m
-  rl_hardware.voice devices | transcribe | listen` (`listen` a dry run on a fake motor board).
+  rl_hardware.voice devices | transcribe | listen` (`listen` without `--drive` is a dry run on a fake motor board).
   `VoiceSettings(stop_words=...)` and `VoiceSettings.intent_of`; `Transcript.speech_end_ns`; `intents.grammar_words`,
   `COMMAND_WORDS`, `UNKNOWN_WORD`. `cli_args.INTERRUPTED`.
 - `rl_hardware.values` (`is_number`, `is_whole`, `check_positive`, `check_positive_int`): the number checks the
-  drive, LED, motor plate and drive config shared (no behaviour change).
+  drive, LED, motor plate and drive config share.
 - `python -m rl_hardware.gpio_cli blink --pin N --hz H [--duty D] [--seconds S] [--active-low]`: blinks an LED on
   one header pin; there is no default pin, it checks the board and refuses a non-GPIO pin or a line something holds,
   and Ctrl-C, SIGTERM and SIGHUP leave the LED dark and the line released.
-- A new distribution, `rl-hardware`, with `rl_hardware` moved out of `rl-navigation`'s unreleased
-  `rl_navigation.hardware` as it was (a move, no behaviour change; ARCHITECTURE.md's move trigger). It requires
-  `rl-navigation` (for `rl_navigation.sim`, `rl_navigation.stats` and `rl_navigation.video`), and `rl-navigation` does
-  not import it. Not
-  released yet.
+- First release. It requires `rl-navigation` (for `rl_navigation.sim`, `rl_navigation.stats` and `rl_navigation.video`),
+  and `rl-navigation` does not import it.
 - `rl_hardware`: a GPIO interface (`gpio`: `Clock`, `OutputLine`, `InputLine`, `GpioChip`,
   `Edge`, `EdgeEvent`, `GpioError`, `LineBusyError`), a fake backend on a virtual clock (`fake_gpio`:
   `VirtualClock`, `FakeChip`, `TimestampModel`) and an HC-SR04 simulated at its pins (`hcsr04_device`:

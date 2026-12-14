@@ -12,6 +12,17 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-14
+
+### Changed
+
+- **The 0.3.0 and first 0.1.0 releases are ready to tag** (`chore/release-0.3.0`): `rl-core`, `rl-navigation` and
+  `rl-challenges` 0.3.0, `rl-hardware` and `rl-ros` 0.1.0. The five package CHANGELOG sections are dated 2026-12-14
+  and become the releases' notes; the install commands in `docs/releasing.md`, `docs/external-challenges.md`,
+  `docs/navigation.md` and the package READMEs name these versions, and their URLs work once the releases are
+  published. Order: `rl-core`, then `rl-navigation` and `rl-challenges`, then `rl-hardware` and `rl-ros`, each step
+  after the one before is published.
+
 ## 2026-12-13
 
 ### Added

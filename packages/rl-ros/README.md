@@ -14,8 +14,8 @@ it on an index (the repository's `docs/releasing.md`).
 
 ```bash
 R=https://github.com/andreijw/AI/releases/download
-pip install $R/rl-navigation-vX.Y.Z/rl_navigation-X.Y.Z-py3-none-any.whl \
-            $R/rl-ros-vX.Y.Z/rl_ros-X.Y.Z-py3-none-any.whl
+pip install $R/rl-navigation-v0.3.0/rl_navigation-0.3.0-py3-none-any.whl \
+            $R/rl-ros-v0.1.0/rl_ros-0.1.0-py3-none-any.whl
 ```
 
 On a robot with ROS 2 Jazzy, install them into a virtual environment created with `--system-site-packages`, which
