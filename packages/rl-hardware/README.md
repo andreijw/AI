@@ -13,35 +13,36 @@ release wheels in one command, so pip never looks for it on an index (the reposi
 
 ```bash
 R=https://github.com/andreijw/AI/releases/download
-pip install $R/rl-navigation-vX.Y.Z/rl_navigation-X.Y.Z-py3-none-any.whl \
-            $R/rl-hardware-vX.Y.Z/rl_hardware-X.Y.Z-py3-none-any.whl
+pip install $R/rl-navigation-v0.3.0/rl_navigation-0.3.0-py3-none-any.whl \
+            $R/rl-hardware-v0.1.0/rl_hardware-0.1.0-py3-none-any.whl
 ```
 
-On a Jetson (or any Linux board with a GPIO character device) add the extra, `rl-hardware[gpio]`, which installs
-`gpiod` 2.x, and join the `gpio` group to open the chip; `python -m rl_hardware.gpio_cli list` prints the header's
-pins and what holds them without requesting any, and `python -m rl_hardware.gpio_cli blink --pin N --hz H` blinks an LED
-wired to one (the repository's `docs/usage.md`). In code, `rl_hardware.led.Led` drives a line as an LED (`on`, `off`,
-`toggle`, `active_low`; closing drives it dark, then releases it) and plays a `Pattern` (`Pattern.blink(hz, duty)`)
-against the clock it is given, on the calling thread (`play`) or a daemon thread (`start` and `stop`).
+On a Jetson (or any Linux board with a GPIO character device) add the extra, in the same command and by the wheel's URL:
+`"rl-hardware[gpio] @ $R/rl-hardware-v0.1.0/rl_hardware-0.1.0-py3-none-any.whl"`. It installs `gpiod` 2.x, and join the
+`gpio` group to open the chip; `python -m rl_hardware.gpio_cli list` prints the header's pins and what holds them
+without requesting any, and `python -m rl_hardware.gpio_cli blink --pin N --hz H` blinks an LED wired to one (the
+repository's `docs/usage.md`). In code, `rl_hardware.led.Led` drives a line as an LED (`on`, `off`, `toggle`,
+`active_low`; closing drives it dark, then releases it) and plays a `Pattern` (`Pattern.blink(hz, duty)`) against the
+clock it is given, on the calling thread (`play`) or a daemon thread (`start` and `stop`).
 
-For the wheels, `rl_hardware.motors` is the interface a motor board implements (channels that take a signed duty in
-[-1, 1]), `rl_hardware.fake_motors.FakeMotorBoard` a board in memory that records every write, and
+For the wheels, `rl_hardware.motors` is the interface a motor board implements (channels that take a signed duty in [-1,
+1]), `rl_hardware.fake_motors.FakeMotorBoard` a board in memory that records every write, and
 `rl_hardware.drive.DifferentialDrive` turns `(v, omega)` commands into the two duties, with a ramp, a latched `halt()`
 and a watchdog that stops the motors when commands stop coming (the repository's `docs/usage.md`).
 `rl_hardware.motorplate.MotorPlate` is a real board's backend: the Pi-Plates MOTORplate's four DC motors over SPI
 (`rl_hardware.linux_spi.LinuxSpiDevice`, Linux's spidev through the standard library, behind the `rl_hardware.spi`
 interface with a fake in `rl_hardware.fake_spi`) and a FRAME line on the GPIO chip, so it needs the `gpio` extra and
 nothing more. `python -m rl_hardware.motorplate_cli probe` finds the plate and prints its ID and revisions without
-driving a motor, and `stop` stops all four. The board has no failsafe: a process killed with `SIGKILL` leaves its
-motors running until `motorplate_cli stop` or a cut of the motor supply, unless it drives them under
-`rl_hardware.motor_guardian`, a second process that then stops them (the repository's `docs/usage.md`). With the
-wheels lifted, `motorplate_cli spin` drives one wheel at a set duty for counting its revolutions (or `--breakaway`,
-to find the duty that starts it), and `python -m rl_hardware.drive_calibration` fits a log of those spins for each
-wheel's dead zone, top speed and direction and prints the `[drive]` settings; `rl_hardware.drive_config` reads the
-robot's drive settings from a TOML file (`[drive]`, `[odometry]`, `[motorplate]`) into `DriveParams`. Adding
-`--simulate` to `motorplate_cli` rehearses all of it on any machine: the real driver runs on a simulated plate with
-two simulated wheels (`rl_hardware.motorplate_sim`, on the wheel model of `rl_hardware.wheel_model`), touching no pin
-or SPI device, and `drive_calibration --compare-simulated` puts the fit beside the simulated wheels' truth.
+driving a motor, and `stop` stops all four. The board has no failsafe: a process killed with `SIGKILL` leaves its motors
+running until `motorplate_cli stop` or a cut of the motor supply, unless it drives them under
+`rl_hardware.motor_guardian`, a second process that then stops them (the repository's `docs/usage.md`). With the wheels
+lifted, `motorplate_cli spin` drives one wheel at a set duty for counting its revolutions (or `--breakaway`, to find the
+duty that starts it), and `python -m rl_hardware.drive_calibration` fits a log of those spins for each wheel's dead
+zone, top speed and direction and prints the `[drive]` settings; `rl_hardware.drive_config` reads the robot's drive
+settings from a TOML file (`[drive]`, `[odometry]`, `[motorplate]`) into `DriveParams`. Adding `--simulate` to
+`motorplate_cli` rehearses all of it on any Linux or macOS machine: the real driver runs on a simulated plate with two
+simulated wheels (`rl_hardware.motorplate_sim`, on the wheel model of `rl_hardware.wheel_model`), touching no pin or SPI
+device, and `drive_calibration --compare-simulated` puts the fit beside the simulated wheels' truth.
 
 `rl_hardware.virtual` (the `virtual` extra, `rl-hardware[virtual]`, which installs MuJoCo and imageio-ffmpeg) runs
 those drivers on a virtual robot: a generic two-wheeled base in MuJoCo, in a navigation room, whose motor board, LEDs
@@ -82,5 +83,5 @@ from a microphone or WAV clips (`listen --drive-config ROBOT.toml`), or with `--
 it starts halted, and the motor guardian stops the motors if it is killed, crashes or freezes (the repository's
 `docs/usage.md` and `TESTING.md` `VOICE-5` first).
 
-(`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
-`pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).
+To work on it, install from a checkout: `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.
+Changes: [CHANGELOG.md](CHANGELOG.md).

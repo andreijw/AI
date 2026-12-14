@@ -4,12 +4,15 @@ What changed in `rl-core`, newest first, in the style of [Keep a Changelog](http
 with [semantic versions](https://semver.org/) (0.x: a minor version may break the API). A release's notes are its
 section here. The repository's day-by-day log is the root CHANGELOG.md.
 
-## [0.3.0]
+## [Unreleased]
+
+## [0.3.0] - 2026-12-14
 
 ### Added
 
 - `rl_core.export.json_weights` (`render_json_weights`, `verify_json_weights`): a discrete policy as one JSON file for a
   reader in another language, with test cases inside. The format is `docs/json-weights.md` in the repository.
+- `rl_core.export.verify.near_ties(outputs, margin=1.0)`: `margin` scales how close two outputs count as a tie.
 
 ### Changed
 
@@ -33,7 +36,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Removed
 
-- `rl_core.training.robustness`, deprecated since 0.2.0: import the nine names from `rl_core.robustness`.
+- **Breaking:** `rl_core.training.robustness`, deprecated since 0.2.0: import the nine names from `rl_core.robustness`.
 - `rl_core.utils.config_values.async_envs_setting` (private), unused since the challenges' vector factories went.
 
 ## [0.2.0] - 2026-11-20

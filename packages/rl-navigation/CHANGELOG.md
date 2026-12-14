@@ -4,7 +4,9 @@ What changed in `rl-navigation`, newest first, in the style of [Keep a Changelog
 with [semantic versions](https://semver.org/) (0.x: a minor version may break the API). A release's notes are its
 section here. The repository's day-by-day log is the root CHANGELOG.md.
 
-## [0.3.0]
+## [Unreleased]
+
+## [0.3.0] - 2026-12-14
 
 ### Added
 
@@ -13,15 +15,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   ImportError names the caller's extra). NumPy and the standard library at import; imageio-ffmpeg is imported at the
   first frame. `rl_navigation.localization_video` now writes through it, unchanged in behaviour, and rl-hardware's
   virtual robot records with it.
-- `rl_navigation.autonomy`: `SlamNavigator`, the navigation loop on the scan-matching front end's own pose and map
-  (one encoder reading and one lidar scan in, one `Command` out; zero until a scan is mapped; replans when the
-  estimate moves more than the follower's projection window, `lookahead + v_max dt` (0.20 m), from the last estimate
-  in one step), `LostDetector` (halts after `lost_after` updates in a row without an
-  accepted match, latched), `SlamNavigatorParams`, the `Slam` protocol it takes a front end through and
-  `SlamNavigator.build`. `rl_navigation.planning.OccupancyMap`, a view of a log-odds grid another object writes,
-  optionally cropped to a box (`OnlineMap` is now one, playing as before), and `Navigator.invalidate()`.
-  `rl_navigation.slam.frames` (`BOUNDS_MARGIN`, `arena_bounds`, `arena_frame`), moved from the SLAM evaluation
-  modules, which still export them.
+- `rl_navigation.autonomy`: `SlamNavigator`, the navigation loop on the scan-matching front end's own pose and map (one
+  encoder reading and one lidar scan in, one `Command` out; zero until a scan is mapped; replans when the estimate moves
+  more than the follower's projection window, `lookahead + v_max dt` (0.20 m), from the last estimate in one step),
+  `LostDetector` (halts after `lost_after` updates in a row without an accepted match, latched), `SlamNavigatorParams`,
+  the `Slam` protocol it takes a front end through and `SlamNavigator.build`. `rl_navigation.planning.OccupancyMap`, a
+  view of a log-odds grid another object writes, optionally cropped to a box (`OnlineMap` is now one; its changes in
+  behaviour are under Fixed), and `Navigator.invalidate()`. `rl_navigation.slam.frames` (`BOUNDS_MARGIN`,
+  `arena_bounds`, `arena_frame`), moved from the SLAM evaluation modules, which still export them.
 - `rl_navigation.planning_comparison`: the SLAM rows `S-slam-c`, `S-slam-d` and `S-slam-c-noisy` (family `S`, the
   robot's lidar), played by `SlamController` on `SlamNavigator` from the observation's scan and executed command alone
   (`S-slam-c-noisy`: SLAM-4's start error, the goal and arena box in the frame that start defines, scored after removing
@@ -30,18 +31,17 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `position_error` and `heading_error` (older records load with their defaults); `play` ends an episode when the
   controller halts; `RowSummary`'s lost, divergence (`DIVERGENCE_M`) and pose-error fields; `Gate.reference` and
   `max_time_ratio`, `GateSet.speed_bounds`, and `speed_verdict(summary, bounds)`. The `S` gates as the maintainer
-  registered them after the tuning run (S1c to S6d, S4 at a sliding p99 of 22 ms), with the bounds they need on
-  `Gate` (`max_pose_rmse_mean`, `max_pose_rmse_p95`, `max_divergences`; every bound optional, `Gate.passes`);
-  `GateSet.references` derived from the gates' `reference` and `reported_references` (one reference per row).
-  HC-SR04-only and lidar-only reports are unchanged, byte for byte. Judged once on fresh layouts 70000 to 70499
-  (TESTING.md `PLAN-7`; `docs/benchmarks/planning_results.md`): `S-slam-c` and `S-slam-d` 499 of 500 each, no
-  collision, none lost, no divergence; S3c (time ratio 1.031 against 1.016) and S5d (pose RMSE 95th percentile
-  33.84 mm against 33.0) fail and are recorded as failed, the other gates and S4 pass.
+  registered them after the tuning run (S1c to S6d, S4 at a sliding p99 of 22 ms), with the bounds they need on `Gate`
+  (`max_pose_rmse_mean`, `max_pose_rmse_p95`, `max_divergences`; every bound optional, `Gate.passes`);
+  `GateSet.references` derived from the gates' `reference` and `reported_references` (one reference per row). Judged
+  once on fresh layouts 70000 to 70499 (TESTING.md `PLAN-7`; `docs/benchmarks/planning_results.md`): `S-slam-c` and
+  `S-slam-d` 499 of 500 each, no collision, none lost, no divergence; S3c (time ratio 1.031 against 1.016) and S5d (pose
+  RMSE 95th percentile 33.84 mm against 33.0) fail and are recorded as failed, the other gates and S4 pass.
 - `rl_navigation.planning_comparison`: lidar planner rows (`L-true-c`, `L-true-d`, `L-online-c`, `L-online-d`) beside
   the HC-SR04 rows, `SENSOR_PRESETS` and `SensorPreset` (each sensor's environment and log-odds model), `PlannerRow`
   and `planner_family`, per-family gates in `GATE_SETS` (`GateSet`, `Gate.same_as`), and
   `RowSummary.time_to_goal_median`; `PlannerController(map_source, sensor=...)`. `rl_navigation.sim.ROBOT_LIDAR_BEAMS`.
-  An HC-SR04-only report is unchanged, byte for byte.
+  The online HC-SR04 rows play differently from 0.2.0 (see Fixed).
 - `rl_navigation.slam.frozen_map_evaluation`, a desk tool that scores MCL on a frozen map the SLAM front end built: a
   map pass, then a second pass on the same layout with other streams, MCL on the SLAM grid against the same filter on
   the truth rasterised on that grid (`frozen_map_trial`, `summarize_frozen_map`, `frozen_map_row`, `frozen_map_timing`,
@@ -78,6 +78,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rotation`; `rl_navigation.estimation.evaluation.pose_nees` (the comparison's `nees_per_step` is now this function);
   `rl_navigation.mapping.evaluation.map_from_poses`; `rl_navigation.slam.evaluation.arena_bounds`; and the desk tool
   `rl_navigation.slam.scan_evaluation`. The `slam` core now imports the `mapping` core.
+- `ScanMatchSettings.map_rejected` (default True): `ScanMatchingSlam` maps a scan whose match was rejected at the
+  predicted pose, so the 64-beam front end does not lock out on the judged seeds (TESTING.md `SLAM-4`). `False` gives
+  the front end judged on 2026-11-22, bit for bit on the recording machine.
 - `rl_navigation.planning.frontiers`: `find_frontiers`, the frontiers of an `OccupancyMap`'s window (where known free
   space meets the unknown) that the robot can reach through space already seen free, on the navigator's grid at its
   smallest inflation, each with a target cell, its distance, the unknown area near it and the score
@@ -100,6 +103,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   and map. `Navigator.retarget(goal)` and a `Navigator` (or `SlamNavigator`) without a goal, which commands zero;
   `SlamNavigator.perceive` and `SlamNavigator.command`, the two halves of `step`, whose behaviour is unchanged.
   `planning.frontiers.is_frontier_cell`, the frontier rule for one cell.
+- `FrontierExplorer` blacklists a *ghost*, a target against a surface that drops out of the frontier search on approach
+  while its cell is still a frontier cell and reopens from afar, at its `vanish_limit`-th vanishing at one place
+  (`ExplorerParams.vanish_limit`, default 2); the ban covers the target's disk and its last cluster, so the robot does
+  not shuttle between such a target and a real frontier.
+- Before `"complete"`, `FrontierExplorer` tries a last resort, once, for a gap the robot fits through but its map draws
+  a cell too narrow (`ExplorerParams.last_resort_area`, default 1.5 m²; None for off; `FrontierExplorer.last_resort`).
+  Bans for not closing after arrival are forgiven, and where the search finds nothing a second one at the robot's radius
+  alone (`find_frontiers(inflation=...)`) finds gaps that at least that much unknown space lies behind
+  (`planning.frontiers.opens_onto`). `Navigator.retarget(goal, squeeze=True)` adds that radius as the margin ladder's
+  last level and `Navigator.squeezing` says when it is in use; a navigator of your own behind the explorer's `Steerable`
+  protocol needs the keyword too. On the whole drive to such a gap the robot's edge may pass about a centimetre from an
+  obstacle: pass None for a robot whose tracking error is not known. The exploration comparison's records and report
+  give the least clearance in a squeeze apart (`squeezed_steps`, `squeezed_clearance`; older records load), and
+  `E-oracle` runs without the last resort.
 - `rl_navigation.exploration_comparison`, a desk tool behind the root `compare_explorer.py`: `SlamExplorer` played
   until it stops on seeded layouts (`E-slam`), on the true pose (`E-truepose`, `TruePoseSlam`) and on the true map's
   frontiers (`E-oracle`, `OracleMap`), on 10 × 10 m arenas (`E-big`) and on hand-built arenas (`E-edge`: a door, a
@@ -117,28 +134,29 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   inflation and escape rule, public in `planning.grid` (the navigator's behaviour is unchanged).
   `rl_navigation.sim.flood_distances`, every cell's 4-connected ring distance from a start, and
   `sim.layouts.grow`, the ring step it shares with `connected` and the frontier masks.
-
 - `rl_navigation.autonomy.SlamNavigatorParams.goal_radius` (default None: no change): an opt-in arrival rule on
   the estimate; `SlamNavigator.reached` latches a zero command until a new goal is given. `SlamExplorer` refuses a
   loop with one. `rl_navigation.planning.tuned_params`, the tuned `NavigatorParams` and
   `FollowerParams` built in one place.
-
 - `rl_navigation.sim.streams`: `LAYOUT_STREAM`, `WORLD_STREAM` and `ENCODER_STREAM`, the seeded runs' named random
   streams, defined once (the exploration and planning comparisons still export them, unchanged in value).
 
 ### Changed
 
+- **Breaking:** in `planning_comparison`, `PlannerController` takes `sensor` before `resolution` (pass `resolution` and
+  `map_range` by keyword); the values of `PLANNER_ROWS` are `PlannerRow`s of five fields, not
+  `(map_source, actions)` pairs; `sliding_means` requires `period` (the old default was `REPLAN_PERIOD`).
+- **Breaking:** `pad_to_even` and `VIDEO_EXTRA` moved from `rl_navigation.localization_video` to `rl_navigation.video`.
 - `rl_navigation.exploration_comparison` and `rl_navigation.planning_comparison` build their navigator and
   follower settings with `tuned_params`; their values are unchanged.
-
 - `rl_navigation.sim.connected` reads a 0/1 grid as a mask and refuses a start or goal outside the grid
   (`ValueError`); before, a negative index wrapped round. Valid inputs give the same answers.
 - **Breaking:** `planning_comparison`'s `Controller.reset` takes the episode's reset seed, `reset(env, *, seed)`
   (`play` passes it; `PolicyController` and `PlannerController` ignore it), and a controller has `estimated_pose`
   and `halted` (None and False for those two). An episode record's `timeout` excludes a halt.
 - The robot's hardware code (a GPIO interface, a fake chip, the HC-SR04 model, driver and calibration) is the new
-  distribution [`rl-hardware`](../rl-hardware/CHANGELOG.md), not a package of this one; it was never in a release of
-  `rl-navigation`. `rl-hardware` requires `rl-navigation`, never the reverse.
+  distribution `rl-hardware`, not a package of this one; it was never in a release of `rl-navigation`. `rl-hardware`
+  requires `rl-navigation`, never the reverse.
 - **Breaking:** `MclLocalizer` reads a scan through the map's `beam_residuals` (per particle and beam, in metres)
   and moves particles through `passable`; the start and injection still draw where `free` holds. `ParticleMap` is
   now the `ParticleSpace` (`bounds`, strict `free`, lenient `passable`) and `BeamMeasurement` (limits, noise,
@@ -150,9 +168,6 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   a new `t_quantile`. They are no longer defined in `rl_navigation.estimation.ekf` and
   `rl_navigation.planning_comparison.metrics`, nor re-exported by `rl_navigation.planning_comparison`; import them
   from `rl_navigation.stats`. Every value is unchanged.
-- `ScanMatchingSlam` maps a scan whose match was rejected at the predicted pose: `ScanMatchSettings.map_rejected`,
-  default True (`False` keeps the front end judged on 2026-11-22; bit for bit on the recording machine). On judged seeds
-  the 64-beam front end no longer locks out (TESTING.md `SLAM-4`).
 - **Breaking:** requires `rl-core~=0.3.0`.
 - **Breaking:** a `run_trial` filter factory (`LocalizerFactory`, and the ones `ekf()` and `mcl()` return) now takes
   one `rl_navigation.estimation.evaluation.FactoryContext` (`range_map`, `odometry`, `start`, `covariance`, `rng`,
@@ -161,20 +176,6 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
-- `FrontierExplorer` blacklists a *ghost*, a target against a surface that drops out of the frontier search on
-  approach while its cell is still a frontier cell and reopens from afar, at its `vanish_limit`-th vanishing at one
-  place (`ExplorerParams.vanish_limit`, new, default 2); the ban covers the target's disk and its last cluster. The
-  robot no longer shuttles between such a target and a real frontier until the timeout.
-- `FrontierExplorer` no longer completes at a gap the robot fits through but its map draws a cell too narrow: before
-  `"complete"` it tries a last resort, once (`ExplorerParams.last_resort_area`, new, default 1.5 m²; None for off;
-  `FrontierExplorer.last_resort`). Bans for not closing after arrival are forgiven, and where the search finds nothing a
-  second one at the robot's radius alone (`find_frontiers(inflation=...)`, new) finds gaps that at least that much
-  unknown space lies behind (`planning.frontiers.opens_onto`, new). `Navigator.retarget(goal, squeeze=True)` (new) adds
-  that radius as the margin ladder's last level and `Navigator.squeezing` says when it is in use; a navigator of your
-  own behind the explorer's `Steerable` protocol needs the keyword too. On the whole drive to such a gap the robot's
-  edge may pass about a centimetre from an obstacle: pass None for a robot whose tracking error is not known. The
-  exploration comparison's records and report give the least clearance in a squeeze apart (`squeezed_steps`,
-  `squeezed_clearance`; older records load), and `E-oracle` runs without the last resort.
 - `Navigator` no longer raises an `IndexError` when a new map version puts the last point of its path, the only one
   left once the robot has passed the path's end, inside the inflation band: it replans. Found by the noisy-start SLAM
   row on tuning layouts; any run that did not raise plays as before.
