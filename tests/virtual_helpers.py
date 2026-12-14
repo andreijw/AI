@@ -71,8 +71,8 @@ def wrapped(angle):
 
 def model_robot(model, **kwargs):
     """A robot of ``model`` whose drive believes the model's wheel base."""
-    wheel_base = WheelOdometry(wheel_base=model.wheel_base)
-    return robot(robot_xml=model.path, params=params(odometry=wheel_base), **kwargs)
+    kwargs.setdefault("params", params(odometry=WheelOdometry(wheel_base=model.wheel_base)))
+    return robot(robot_xml=model.path, **kwargs)
 
 
 def sonar(bot, name, **settings):

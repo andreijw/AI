@@ -37,12 +37,12 @@
               mass="0.05" rgba="0.3 0.3 0.3 1"/>
         <site name="sonar_front" pos="0.15 0 0.03" size="0.01"/>
         <body name="left_wheel" pos="0 0.15 0" euler="-1.5707963267948966 0 0">
-          <joint name="left_wheel" type="hinge" axis="0 0 -1" damping="0.0001"/>
+          <joint name="left_wheel" type="hinge" axis="0 0 -1" damping="0.0001" armature="0.0005"/>
           <geom name="left_wheel" type="cylinder" size="0.05 0.012" mass="0.08"
                 rgba="0.1 0.1 0.1 1"/>
         </body>
         <body name="right_wheel" pos="0 -0.15 0" euler="-1.5707963267948966 0 0">
-          <joint name="right_wheel" type="hinge" axis="0 0 -1" damping="0.0001"/>
+          <joint name="right_wheel" type="hinge" axis="0 0 -1" damping="0.0001" armature="0.0005"/>
           <geom name="right_wheel" type="cylinder" size="0.05 0.012" mass="0.08"
                 rgba="0.1 0.1 0.1 1"/>
         </body>

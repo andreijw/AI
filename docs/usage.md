@@ -482,7 +482,7 @@ its start keeps the model's footprint clear, and refuses a model too big for the
 the packaged robot gets the default room, so each seed draws the room it always did (passing the packaged file's path
 sizes the room to its footprint, 0.136 m). `--check-model` loads the model and prints its wheel radius, wheel base,
 wheel scales and footprint radius, each sonar's pins and mount and each LED's pin, then exits (0, or 3 with the
-problems), running nothing:
+problems), running nothing. It adds a note when a wheel joint has no `armature`, since such wheels may slip:
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --check-model --robot-xml tests/data/virtual_robot/robot.xml
@@ -771,7 +771,7 @@ with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), seed=3) as robot:
 0.50 s  lights - on
 1.00 s  move - forward for 3 s
 2.50 s  halt - stop heard
-pose at 4 s: x 1.277 m, y 1.500 m; halted: True
+pose at 4 s: x 1.284 m, y 1.500 m; halted: True
 ```
 
 It needs the `virtual` extra (MuJoCo). There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`

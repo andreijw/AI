@@ -61,6 +61,18 @@ Acrobot-v1) and
   published. Order: `rl-core`, then `rl-navigation` and `rl-challenges`, then `rl-hardware` and `rl-ros`, each step
   after the one before is published.
 
+### Fixed
+
+- **The virtual robot's wheels hold the ground** (`fix/virtual-wheel-slip`). The inertia of a wheel of the MuJoCo
+  model was tiny beside `timestep * kv`, so in each step the floor's push moved the robot while the wheel hardly
+  responded. The robot ran ahead of its wheels whenever the drive ramped or reversed, and their angles were useless as
+  odometry. The wheel joints of the packaged model and of the test model now
+  have an `armature` (the motor's and gears' inertia) of 0.0005 kg m^2, a plausible value, not a measured one.
+  - Worst slip in 0.1 s over ramps and reversals: 8.4 and 10.0 mm (packaged model, accelerations 0.25 and 1.0 m/s^2)
+    and 1.3 and 4.8 mm (test model) before, under 1 mm in all four now; a test holds them there.
+  - `--check-model` prints a note when a model's wheel joint has no armature; `docs/external-robot-model.md` and the
+    robot model contract say why to add one.
+
 ## 2026-12-13
 
 ### Added

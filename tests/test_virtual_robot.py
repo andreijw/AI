@@ -52,6 +52,9 @@ from tests.virtual_helpers import (
     wrapped,
 )
 
+# How far a wheel may slip on the floor in 0.1 s, in metres: 2.5 percent of what it rolls at 0.4 m/s.
+SLIP_LIMIT = 0.001
+
 # --- The motor plant (no MuJoCo) -------------------------------------------------------------------
 
 
@@ -341,16 +344,26 @@ def integrate_drive(bot, v, omega, duration_ns):
 
 
 def actuator_lag_s(bot):
-    """tau of a wheel's velocity loop: the inertia it moves (half the robot at the rim, and the wheel)
-    over the actuator's gain."""
+    """How long a wheel trails the drive's ramp, on average, when each drive tick's step in speed asks
+    for more than the motor's torque and the wheel makes it up before the next tick (``max_accel``
+    from 0.4 to 2.8 m/s^2 on the packaged model).
+
+    It gains speed at the full torque until the error is ``torque / gain``, then closes the rest with
+    the velocity loop's ``tau = inertia / gain``; the inertia is half the robot at the rim, the wheel
+    and its armature. The area between the two speeds, over the step, is the lag."""
     mj = mujoco()
     model = bot.model
     base = mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, "base")
     wheel = mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, "left_wheel")
     motor = mj.mj_name2id(model, mj.mjtObj.mjOBJ_ACTUATOR, "left_motor")
     radius = bot.geometry.wheel_radius
-    inertia = model.body_subtreemass[base] / 2 * radius**2 + model.body_inertia[wheel][2]
-    return inertia / model.actuator_gainprm[motor][0]
+    armature = model.dof_armature[model.joint("left_wheel").dofadr[0]]
+    inertia = model.body_subtreemass[base] / 2 * radius**2 + model.body_inertia[wheel][2] + armature
+    step = bot.params.max_accel * bot.params.period_ns / 1e9 / radius
+    torque = model.actuator_forcerange[motor][1]
+    gain = model.actuator_gainprm[motor][0]
+    assert step * gain > torque, "the lag below is a saturated motor's"
+    return inertia * step / (2 * torque) + inertia * torque / (2 * gain**2 * step)
 
 
 @needs_mujoco
@@ -359,7 +372,7 @@ def test_a_straight_run_follows_the_drives_own_ramped_speeds_within_the_actuator
         expected = integrate_drive(bot, 0.4, 0.0, 1000 * MS)
         actual = bot.true_pose()
         lag = actuator_lag_s(bot)
-    # Starting from rest the body trails the commanded speed by about v * tau, the velocity loop's lag.
+    # Starting from rest the body trails the commanded speed by about v times that lag.
     assert np.hypot(*(actual[:2] - expected[:2])) <= 0.4 * lag + 1e-3
 
 
@@ -368,7 +381,7 @@ def test_a_turn_follows_the_drives_heading_within_the_scrub_of_its_wheels():
     with robot() as bot:
         expected = integrate_drive(bot, 0.2, 0.8, 1000 * MS)
         actual = bot.true_pose()
-    # A turning wheel scrubs: the measured model loses about 2 percent of the heading.
+    # A turning wheel scrubs: the measured model loses about 3 percent of the heading.
     turned = expected[2] - START[2]
     assert abs(wrapped(actual[2] - expected[2])) <= 0.05 * abs(turned)
 
@@ -377,14 +390,53 @@ def test_a_turn_follows_the_drives_heading_within_the_scrub_of_its_wheels():
 @pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
 def test_wheels_roll_forward_positive_without_slipping_at_a_steady_speed(model):
     with model_robot(model) as bot:
-        drive_for(
-            bot, 0.3, 0.0, 300 * MS
-        )  # past the ramp, where a wheel may slip as it accelerates
+        drive_for(bot, 0.3, 0.0, 300 * MS)  # past the ramp
         start_angles, start_x = bot.wheel_angles(), bot.true_pose()[0]
         drive_for(bot, 0.3, 0.0, 700 * MS)
         rolled = (bot.wheel_angles() - start_angles) * bot.geometry.wheel_radius
         travelled = bot.true_pose()[0] - start_x
     np.testing.assert_allclose(rolled, [travelled, travelled], rtol=0.005)
+
+
+def wheel_slip(bot, v, omega, duration_ns, every_ns=100 * MS):
+    """Drive and return how far each ``(left, right)`` wheel rolled beyond the ground that passed
+    under it, in metres, one row every ``every_ns``."""
+    wheel_base, radius = bot.geometry.wheel_base, bot.geometry.wheel_radius
+    slips = []
+    for _ in range(duration_ns // every_ns):
+        angles, pose = bot.wheel_angles(), bot.true_pose()
+        drive_for(bot, v, omega, every_ns)
+        x, y, theta = bot.true_pose() - pose
+        turn = wrapped(theta)
+        heading = pose[2] + turn / 2
+        forward = x * math.cos(heading) + y * math.sin(heading)
+        ground = np.array([forward - turn * wheel_base / 2, forward + turn * wheel_base / 2])
+        slips.append((bot.wheel_angles() - angles) * radius - ground)
+    return np.array(slips)
+
+
+@needs_mujoco
+@pytest.mark.parametrize("max_accel", [0.25, 1.0])
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_wheels_hold_the_ground_while_the_drive_ramps_and_reverses(model, max_accel):
+    """Rubber on a hard floor holds at these accelerations: its grip is about 1 g."""
+    odometry = WheelOdometry(wheel_base=model.wheel_base)
+    with model_robot(model, params=params(max_accel=max_accel, odometry=odometry)) as bot:
+        bot.advance(200 * MS)  # it settles on its wheels
+        slips = np.concatenate(
+            [
+                wheel_slip(bot, v, omega, duration_ms * MS)
+                for v, omega, duration_ms in (
+                    (0.4, 0.0, 1000),  # a ramp up
+                    (0.0, 2.0, 1000),  # straight into a turn on the spot
+                    (0.0, -2.0, 1500),  # the turn reversed
+                    (-0.3, 0.0, 1000),  # into reverse
+                )
+            ]
+        )
+    assert np.abs(slips).max() <= SLIP_LIMIT, (
+        f"a wheel slipped {1e3 * np.abs(slips).max():.1f} mm in 0.1 s"
+    )
 
 
 @needs_mujoco
