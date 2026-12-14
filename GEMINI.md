@@ -43,9 +43,9 @@ To optimize token usage and context window limits:
     for export).
   * `rl_core/export/`: `export.py`'s back end: the C header writer (`c_header.py`), the ONNX model writer and its
     onnxruntime check (`onnx_model.py`, the only module importing onnx), the JSON weights and their check
-    (`json_weights.py`, format in docs/json-weights.md; `float32.py` refuses a weight float32 cannot hold), the
-    comparison with NumPy and the C compile-and-compare check (`verify.py`), and the greedy rollout they are checked on
-    (`rollout.py`).
+    (`json_weights.py`, format in docs/json-weights.md; `float32.py` refuses a weight float32 cannot hold and splits a
+    mean into two), the comparison with NumPy and the C compile-and-compare check (`verify.py`), and the greedy rollout
+    they are checked on (`rollout.py`).
   * `rl_core/environments/`: `BaseEnvWrapper`, the base of every challenge's environment wrapper (seeding,
     observation noise, episode statistics, `wrap_env`, and the checks of the shared noise settings `obs_noise_std`,
     `action_noise_std` and `action_noise_prob`), `checked_range` for one domain randomization range, and

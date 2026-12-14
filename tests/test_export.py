@@ -39,6 +39,7 @@ from tests.export_cases import (
     OBS_DIM,
     SQUASHING,
     case_id,
+    constant_entry_policy,
     dense_layer,
     exporter_cases,
     make_agent,
@@ -318,6 +319,22 @@ def test_header_names_the_agent_settings_and_source():
     assert "agent.pt sha256 abc123" in text
 
 
+@needs_cc
+def test_a_normalising_header_refuses_fast_math(tmp_path):
+    """-ffast-math may join the two parts of a mean and bring its rounding error back unseen, so it
+    does not compile; a header that does not normalise has nothing to lose."""
+    fast = [*verify.find_c_compiler(), "-ffast-math"]
+    observations = random_observations(3)
+    normalising = make_agent(*NORMALISING[0]).inference_policy()
+    with pytest.raises(RuntimeError, match="fast-math"):
+        verify.verify_c_header(
+            c_header.render_c_header(normalising), normalising, observations, tmp_path, fast
+        )
+    plain = make_agent(PPOAgent, {"seed": 3, "hidden_dim": 4}).inference_policy()
+    header = c_header.render_c_header(plain)
+    assert verify.verify_c_header(header, plain, observations, tmp_path, fast).passed
+
+
 def test_header_is_reproducible():
     policy = make_agent(DQNAgent, {"seed": 3, "hidden_dim": 4, "dueling": True}).inference_policy()
     assert c_header.render_c_header(policy) == c_header.render_c_header(policy)
@@ -355,6 +372,16 @@ def test_exported_policy_takes_the_first_of_tied_actions(check, tmp_path):
     )
     report = check(policy, random_observations(5), tmp_path)
     np.testing.assert_array_equal(report.actions, np.zeros(5))
+
+
+@pytest.mark.parametrize("value", [0.7, -1.1, 123.456])
+@pytest.mark.parametrize("check", DISCRETE_EXPORTERS)
+def test_an_observation_entry_that_never_changed_in_training_still_exports(check, value, tmp_path):
+    """Dividing by its tiny scale magnifies the rounding of a float32 mean past the tolerance."""
+    policy, observations = constant_entry_policy(value)
+    report = check(policy, observations, tmp_path)
+    assert report.passed, report.summary()
+    assert report.worst_tolerance_share < 0.5, report.summary()
 
 
 @pytest.mark.parametrize("check", EXPORTERS)

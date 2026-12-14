@@ -46,7 +46,8 @@ settings in its metadata (CHANGELOG.md, 2026-11-02). The commands, the flags and
 reader of its own, with neither a C compiler nor an ONNX runtime: a discrete policy's layers and normalisation, and test
 cases for that reader. The contract is [docs/json-weights.md](../../json-weights.md). It asks for the normalisation in
 float64: an input that hardly changed in training has a tiny scale, which magnifies the rounding of a float32 mean past
-the tolerance (CHANGELOG.md, 2026-12-13).
+the tolerance. The header and the model avoid the same fault in float32, with each mean in two parts subtracted one
+after the other (CHANGELOG.md, 2026-12-13).
 
 None is trusted on faith. `export.py` plays a few greedy episodes with the NumPy agent, runs the exported policy on
 every observation of them (the C header compiled with `$CC`, `cc`, `gcc` or `clang`; the ONNX model in onnxruntime; the

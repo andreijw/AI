@@ -112,26 +112,6 @@ def test_a_weight_beyond_float32_is_refused():
 # ---------------------------------------------------------------------------------------------
 
 
-def test_an_observation_that_never_changed_in_training_still_exports():
-    """Its scale falls to about 1e-4, which magnifies the mean's float32 rounding past the tolerance:
-    the normalisation has to run in float64."""
-    agent = PPOAgent(
-        observation_dim=OBS_DIM,
-        action_dim=3,
-        config={"seed": 3, "hidden_dim": 64, "normalize_observations": True},
-    )
-    observations = random_observations(2500)
-    observations[:, 1] = 0.7
-    for obs in observations[:2000]:
-        agent.normalize_observation(obs, training=True)
-    policy = agent.inference_policy()
-    assert policy.obs_scale.min() < 1e-3, "the fixture should have a collapsed scale"
-    text = json_weights.render_json_weights(policy, observations=observations[2000:])
-    report = json_weights.verify_json_weights(text, policy, observations[2000:])
-    assert report.passed, report.summary()
-    assert report.worst_tolerance_share < 0.5, report.summary()
-
-
 def _edited(text, edit):
     data = json.loads(text)
     edit(data)

@@ -75,6 +75,23 @@ def make_agent(cls, config):
     return agent
 
 
+def constant_entry_policy(value):
+    """A normalising policy whose second observation entry was always ``value`` in training, so its
+    scale collapsed (to a few 1e-4, or 0.03 for a large value), and observations of the same kind."""
+    agent = PPOAgent(
+        observation_dim=OBS_DIM,
+        action_dim=3,
+        config={"seed": 3, "hidden_dim": 64, "normalize_observations": True},
+    )
+    observations = random_observations(2500)
+    observations[:, 1] = value
+    for obs in observations[:2000]:
+        agent.normalize_observation(obs, training=True)
+    policy = agent.inference_policy()
+    assert policy.obs_scale.min() < 0.05, "the fixture should have a collapsed scale"
+    return policy, observations[2000:]
+
+
 def dense_layer(n_in, n_out, relu=True, value=0.1):
     return DenseLayer(weight=np.full((n_in, n_out), value), bias=np.zeros(n_out), relu=relu)
 

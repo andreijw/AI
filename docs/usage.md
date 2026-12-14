@@ -1339,10 +1339,11 @@ python export.py --config configs/cartpole_ppo.yaml --checkpoint checkpoints/car
 
 The header holds the weights as `float` arrays (hexadecimal literals, exact in float32) and two functions,
 `policy_outputs(obs, out)` and `policy_act`: `int policy_act(const float *obs)` for a discrete agent, `void
-policy_act(const float *obs, float *action)` for a continuous one. It acts as `select_action(obs, training=False)`
-does, including the agent's observation normalisation, and needs only `<math.h>` (link with `-lm`). Its input is
-the observation after the environment's `mask_velocity`, `frame_stack` and `frame_deltas`, which the header's
-comment names but does not apply.
+policy_act(const float *obs, float *action)` for a continuous one. It acts as `select_action(obs, training=False)` does,
+including the agent's observation normalisation, and needs only `<math.h>` (link with `-lm`). A header that normalises
+refuses to compile with `-ffast-math` or `-Ofast`, which may undo the two-step subtraction that keeps the normalisation
+exact enough; leave out another compiler's equivalent too (MSVC's `/fp:fast`). Its input is the observation after the
+environment's `mask_velocity`, `frame_stack` and `frame_deltas`, which the header's comment names but does not apply.
 
 Every agent with a network exports: REINFORCE, Actor-Critic and PPO (discrete and continuous), DQN (plain and dueling),
 DDPG, TD3 and SAC (its mean). A checkpoint trained on the PyTorch backend exports without PyTorch, through the NumPy
@@ -1370,8 +1371,10 @@ and IR version 8, which onnxruntime has loaded since 1.14; its metadata names th
 SHA-256), the action head and the observation settings.
 
 The same agents export, and the check is the same, run in onnxruntime instead of a compiler. The model is written only
-when it passes: without `onnx`, or without `onnxruntime` when checking, `export.py` stops before loading anything,
-names the install command and exits with status 1 (`--verify-episodes 0` writes it unchecked, needing only `onnx`).
+when it passes. A normalising model subtracts the mean in two steps, which onnxruntime on the CPU keeps; a runtime whose
+optimiser merges them may lose that precision unseen, so compare the outputs on the device. Without `onnx`, or without
+`onnxruntime` when checking, `export.py` stops before loading anything, names the install command and exits with status
+1 (`--verify-episodes 0` writes it unchecked, needing only `onnx`).
 
 ### Export a Trained Agent to JSON
 

@@ -21,6 +21,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `require_imageio_ffmpeg()` names the extra to install.
 - The `video` extra no longer installs moviepy.
 
+### Fixed
+
+- The C header and the ONNX model of a policy that normalises an observation entry that hardly changed in training no
+  longer fail their check: each mean is two float32 values (`policy_obs_mean` and `policy_obs_mean_low` in C). Such a
+  header refuses `-ffast-math` and `-Ofast`.
+
 ### Security
 
 - No dependency caps Pillow below 12 any more (moviepy was the one), so the repository's lock pins Pillow 13.0.0.

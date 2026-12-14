@@ -16,7 +16,7 @@ import numpy as np
 
 from rl_core.agents.inference import InferencePolicy
 from rl_core.agents.observation_normalizer import CLIP
-from rl_core.export.float32 import finite_float32
+from rl_core.export.float32 import finite_float32, split_float32
 
 __all__ = ["render_c_header"]
 
@@ -55,7 +55,10 @@ def _comment(policy: InferencePolicy, source: str | None) -> list[str]:
         f"({described}), as float.",
     ]
     if policy.normalizes:
-        lines.append(f"The input is normalised in here: (x - mean) / scale, clipped to +-{CLIP:g}.")
+        lines += [
+            f"The input is normalised in here: (x - mean) / scale, clipped to +-{CLIP:g}. Each mean is",
+            "two floats, subtracted in turn; -ffast-math and -Ofast may join them, so they are refused.",
+        ]
     lines += [
         "Weights are stored [outputs][inputs] per layer. Generated: do not edit.",
         "Its names (POLICY_*, policy_*) are fixed: one policy per program, and include this header",
@@ -107,7 +110,8 @@ def _outputs(policy: InferencePolicy) -> list[str]:
         limit = c_float(CLIP)
         lines += [
             "    for (int i = 0; i < POLICY_INPUT_DIM; ++i) {",
-            "        float z = (obs[i] - policy_obs_mean[i]) / policy_obs_scale[i];",
+            "        float z = ((obs[i] - policy_obs_mean[i]) - policy_obs_mean_low[i])",
+            "                  / policy_obs_scale[i];",
             f"        a[i] = z > {limit} ? {limit} : (z < -{limit} ? -{limit} : z);",
             "    }",
         ]
@@ -147,6 +151,14 @@ _DENSE = [
 ]
 
 
+_REFUSE_FAST_MATH = [
+    "#ifdef __FAST_MATH__",
+    '#error "compile without -ffast-math or -Ofast: they undo the exact normalisation of the input"',
+    "#endif",
+    "",
+]
+
+
 def render_c_header(policy: InferencePolicy, source: str | None = None) -> str:
     """
     The C99 header for ``policy``.
@@ -164,6 +176,7 @@ def render_c_header(policy: InferencePolicy, source: str | None = None) -> str:
         "",
         "#include <math.h>",
         "",
+        *(_REFUSE_FAST_MATH if policy.normalizes else []),
         f"#define POLICY_INPUT_DIM {policy.input_dim}",
         f"#define POLICY_OUTPUT_DIM {policy.output_dim}",
     ]
@@ -171,7 +184,9 @@ def render_c_header(policy: InferencePolicy, source: str | None = None) -> str:
         lines.append(f"#define POLICY_ACTION_DIM {policy.output_dim}")
     lines += [f"#define POLICY_MAX_WIDTH {max(widths)}", ""]
     if policy.obs_mean is not None and policy.obs_scale is not None:
-        lines += _array("policy_obs_mean", policy.obs_mean)
+        high, low = split_float32(policy.obs_mean)
+        lines += _array("policy_obs_mean", high)
+        lines += _array("policy_obs_mean_low", low)
         lines += _array("policy_obs_scale", policy.obs_scale)
     for i, layer in enumerate(policy.layers):
         lines += _array(f"policy_w{i}", layer.weight.T.ravel())
