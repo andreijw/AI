@@ -66,7 +66,7 @@ class ScriptedEnv:
         return None
 
 
-class _Recorder(RandomAgent):
+class Recorder(RandomAgent):
     """A random agent that acts 0 and keeps every observation it acted on and every batch."""
 
     def __init__(self) -> None:
@@ -98,12 +98,12 @@ class MessageLogger:
         self.messages.append(message)
 
 
-def _scripted(lengths_per_env, agent=None, truncate=False, **training):
+def scripted(lengths_per_env, agent=None, truncate=False, **training):
     envs = [ScriptedEnv(i, lengths, truncate) for i, lengths in enumerate(lengths_per_env)]
     config = {"eval_frequency": 1000, "save_frequency": 1000, "num_envs": len(envs), **training}
     trainer = Trainer(
         env=envs[0],
-        agent=agent or _Recorder(),
+        agent=agent or Recorder(),
         config=config,
         logger=MessageLogger(),
         eval_env=ScriptedEnv(99, [2]),
@@ -121,15 +121,15 @@ def _scripted(lengths_per_env, agent=None, truncate=False, **training):
 @pytest.mark.parametrize("value", [True, 0, -1, "2", 2.5])
 def test_num_envs_is_read_strictly(value):
     with pytest.raises(ValueError, match="num_envs"):
-        Trainer(env=ScriptedEnv(0, [3]), agent=_Recorder(), config={"num_envs": value})
+        Trainer(env=ScriptedEnv(0, [3]), agent=Recorder(), config={"num_envs": value})
 
 
 def test_the_number_of_environments_must_match_num_envs():
     with pytest.raises(ValueError, match="num_envs"):
-        Trainer(env=ScriptedEnv(0, [3]), agent=_Recorder(), config={"num_envs": 2})
+        Trainer(env=ScriptedEnv(0, [3]), agent=Recorder(), config={"num_envs": 2})
     with pytest.raises(ValueError, match="num_envs"):
         Trainer(
-            env=ScriptedEnv(0, [3]), agent=_Recorder(), config={}, extra_envs=[ScriptedEnv(1, [3])]
+            env=ScriptedEnv(0, [3]), agent=Recorder(), config={}, extra_envs=[ScriptedEnv(1, [3])]
         )
 
 
@@ -137,7 +137,7 @@ def test_several_environments_need_an_evaluation_environment():
     with pytest.raises(ValueError, match="eval_env"):
         Trainer(
             env=ScriptedEnv(0, [3]),
-            agent=_Recorder(),
+            agent=Recorder(),
             config={"num_envs": 2},
             extra_envs=[ScriptedEnv(1, [3])],
         )
@@ -146,7 +146,7 @@ def test_several_environments_need_an_evaluation_environment():
 def test_update_every_with_several_environments_is_the_agents_to_accept():
     # Since one clock across environments (PR 2) the trainer takes it; the agent decides
     # (tests/test_parallel_updates.py). The random agents accept, as with one environment.
-    trainer, _ = _scripted([[3], [3]], update_every=2, num_episodes=2)
+    trainer, _ = scripted([[3], [3]], update_every=2, num_episodes=2)
     trainer.train()
     assert trainer.episode_lengths == [3, 3]
 
@@ -156,7 +156,7 @@ def test_a_rendering_environment_is_refused_with_several_environments():
     with pytest.raises(ValueError, match="render"):
         Trainer(
             env=envs[0],
-            agent=_Recorder(),
+            agent=Recorder(),
             config={"num_envs": 2},
             eval_env=ScriptedEnv(9, [2]),
             eval_seed=EVAL_SEED,
@@ -228,7 +228,7 @@ def _finish_order(lengths_per_env, num_episodes):
 
 def test_each_update_is_one_environments_whole_episode_in_finish_order():
     lengths = [[3, 5], [2], [4, 1]]
-    trainer, _ = _scripted(lengths, num_episodes=7)
+    trainer, _ = scripted(lengths, num_episodes=7)
     trainer.train()
     agent = trainer.agent
     expected = _finish_order(lengths, 7)[:7]
@@ -251,7 +251,7 @@ def test_each_update_is_one_environments_whole_episode_in_finish_order():
 
 
 def test_a_time_limit_and_a_trainer_cut_are_not_terminations():
-    trainer, _ = _scripted([[3], [9]], truncate=True, num_episodes=4, max_steps_per_episode=5)
+    trainer, _ = scripted([[3], [9]], truncate=True, num_episodes=4, max_steps_per_episode=5)
     trainer.train()
     for batch in trainer.agent.batches:
         assert not batch["terminated"][-1], "a time limit or a trainer cut should bootstrap"
@@ -260,14 +260,14 @@ def test_a_time_limit_and_a_trainer_cut_are_not_terminations():
 
 
 def test_actions_are_chosen_in_environment_order_every_vector_step():
-    trainer, _ = _scripted([[4], [4], [4]], num_episodes=3)
+    trainer, _ = scripted([[4], [4], [4]], num_episodes=3)
     trainer.train()
     env_ids = [int(o[0]) for o in trainer.agent.acted]
     assert env_ids == [0, 1, 2] * 4
 
 
 def test_each_episode_records_its_own_success():
-    trainer, _ = _scripted([[2], [3]], num_episodes=4)
+    trainer, _ = scripted([[2], [3]], num_episodes=4)
     trainer.train()
     # env 0 ends episodes 0, 1 at steps 2, 4; env 1 ends episode 0 at step 3: order e0k0, e1k0, e0k1
     assert trainer.episode_successes == [True, True, False, False]
@@ -279,7 +279,7 @@ def test_each_episode_records_its_own_success():
 
 
 def test_num_episodes_is_exact_and_idle_environments_are_not_stepped():
-    trainer, envs = _scripted([[2], [7], [3]], num_episodes=5)
+    trainer, envs = scripted([[2], [7], [3]], num_episodes=5)
     trainer.train()
     assert len(trainer.episode_rewards) == 5
     assert sum(env.steps for env in envs) == sum(trainer.episode_lengths), (
@@ -289,7 +289,7 @@ def test_num_episodes_is_exact_and_idle_environments_are_not_stepped():
 
 
 def test_a_step_budget_starts_no_episode_once_met_and_finishes_those_in_flight():
-    trainer, envs = _scripted([[2], [9]], total_steps=8)
+    trainer, envs = scripted([[2], [9]], total_steps=8)
     trainer.train()
     # Env 0 ends at vector steps 2 and 4. At step 3 it restarts (2 done + 2 in flight < 8); at
     # step 5 it does not (4 done + 4 in flight of env 1's episode = 8). Env 1 plays its 9 steps.
@@ -302,7 +302,7 @@ def test_a_step_budget_starts_no_episode_once_met_and_finishes_those_in_flight()
 def test_lockstep_at_one_environment_keeps_the_budget_rule(budget):
     runs = []
     for lockstep in (False, True):
-        trainer, envs = _scripted([[3, 5]], **budget)
+        trainer, envs = scripted([[3, 5]], **budget)
         if lockstep:
             force_lockstep(trainer)
         trainer.train()
@@ -320,7 +320,7 @@ def test_evaluation_and_saving_run_once_at_the_end_of_the_crossing_vector_step(t
     logger = MessageLogger()
     trainer = Trainer(
         env=envs[0],
-        agent=_Recorder(),
+        agent=Recorder(),
         config={
             "num_envs": 2,
             "num_episodes": 6,
@@ -349,8 +349,8 @@ def test_evaluation_and_saving_run_once_at_the_end_of_the_crossing_vector_step(t
     ], "checkpoints should be named by the episodes recorded when they were saved"
 
 
-def _cartpole_run(tmp_path, num_envs, seed=1, resume=None, **training):
-    envs = [CartPoleEnv(seed=seed if i == 0 else seed * 100 + i) for i in range(num_envs)]
+def cartpole_run(tmp_path, num_envs, seed=1, resume=None, env_class=CartPoleEnv, **training):
+    envs = [env_class(seed=seed if i == 0 else seed * 100 + i) for i in range(num_envs)]
     eval_env = CartPoleEnv(seed=77)
     agent = ActorCriticAgent(
         4, 2, {"seed": 5, "hidden_dim": 8, "learning_rate": 0.02, "normalize_observations": True}
@@ -382,24 +382,24 @@ def _cartpole_run(tmp_path, num_envs, seed=1, resume=None, **training):
     return trainer
 
 
-def _checkpoint_arrays(path):
+def checkpoint_arrays(path):
     with np.load(path) as data:
         return {k: data[k] for k in data.files}
 
 
 def test_two_runs_with_one_seed_are_identical(tmp_path):
-    first = _cartpole_run(tmp_path / "a", 3)
-    second = _cartpole_run(tmp_path / "b", 3)
+    first = cartpole_run(tmp_path / "a", 3)
+    second = cartpole_run(tmp_path / "b", 3)
     assert first.episode_rewards == second.episode_rewards
-    a = _checkpoint_arrays(next((tmp_path / "a").glob("agent_episode_8*")))
-    b = _checkpoint_arrays(next((tmp_path / "b").glob("agent_episode_8*")))
+    a = checkpoint_arrays(next((tmp_path / "a").glob("agent_episode_8*")))
+    b = checkpoint_arrays(next((tmp_path / "b").glob("agent_episode_8*")))
     assert a.keys() == b.keys()
     for key in a:
         np.testing.assert_array_equal(a[key], b[key], err_msg=key)
 
 
 def test_the_normaliser_sees_every_training_observation_from_every_environment(tmp_path):
-    trainer = _cartpole_run(tmp_path, 3)
+    trainer = cartpole_run(tmp_path, 3)
     normalizer = trainer.agent.observation_normalizer
     assert normalizer is not None
     episodes = len(trainer.episode_lengths)
@@ -411,27 +411,27 @@ def test_the_normaliser_sees_every_training_observation_from_every_environment(t
 
 
 def test_resume_restores_every_environment_and_two_resumes_agree(tmp_path):
-    _cartpole_run(tmp_path / "run", 2)
+    cartpole_run(tmp_path / "run", 2)
     checkpoint = next((tmp_path / "run").glob("agent_episode_4*"))
     trainer_file = tmp_path / "run" / "trainer_episode_4.npz"
     keys = set(np.load(trainer_file).files)
     assert "num_envs" in keys and {"env1_env_start_rng", "env1_env_wrapper_rng"} <= keys
-    first = _cartpole_run(tmp_path / "r1", 2, resume=checkpoint)
-    second = _cartpole_run(tmp_path / "r2", 2, resume=checkpoint)
-    assert first.episode_rewards[:4] == _cartpole_run(tmp_path / "again", 2).episode_rewards[:4]
+    first = cartpole_run(tmp_path / "r1", 2, resume=checkpoint)
+    second = cartpole_run(tmp_path / "r2", 2, resume=checkpoint)
+    assert first.episode_rewards[:4] == cartpole_run(tmp_path / "again", 2).episode_rewards[:4]
     assert len(first.episode_rewards) == 8
     assert first.episode_rewards == second.episode_rewards, "a resume should be reproducible"
 
 
 def test_resume_refuses_another_number_of_environments(tmp_path):
-    _cartpole_run(tmp_path / "run", 2)
+    cartpole_run(tmp_path / "run", 2)
     checkpoint = next((tmp_path / "run").glob("agent_episode_4*"))
     with pytest.raises(ValueError, match="num_envs"):
-        _cartpole_run(tmp_path / "three", 3, resume=checkpoint)
+        cartpole_run(tmp_path / "three", 3, resume=checkpoint)
 
 
 def test_a_one_environment_trainer_file_gains_no_key(tmp_path):
-    _cartpole_run(tmp_path, 1)
+    cartpole_run(tmp_path, 1)
     keys = set(np.load(tmp_path / "trainer_episode_4.npz").files)
     assert "num_envs" not in keys and not any(k.startswith("env1_") for k in keys)
 
@@ -550,7 +550,7 @@ def test_train_py_refuses_to_render_several_environments(tmp_path, monkeypatch):
 # ----------------------------------------------------------------------------------------------
 
 
-def _benchmark_report(tmp_path, num_envs):
+def benchmark_report(tmp_path, num_envs, **training):
     import shutil
     from pathlib import Path
 
@@ -563,7 +563,7 @@ def _benchmark_report(tmp_path, num_envs):
     shutil.copytree(Path(__file__).resolve().parents[1] / "configs", configs)
     path = configs / "cartpole_reinforce.yaml"
     config = yaml.safe_load(path.read_text())
-    config["training"]["num_envs"] = num_envs
+    config["training"].update(num_envs=num_envs, **training)
     config["agent"]["config"]["hidden_dim"] = 8
     path.write_text(yaml.safe_dump(config))
     report = tmp_path / f"report-{num_envs}.md"
@@ -582,8 +582,8 @@ def _benchmark_report(tmp_path, num_envs):
 
 
 def test_the_benchmark_report_states_the_overshoot_of_several_environments(tmp_path):
-    one = _benchmark_report(tmp_path, 1)
-    three = _benchmark_report(tmp_path, 3)
+    one = benchmark_report(tmp_path, 1)
+    three = benchmark_report(tmp_path, 3)
     single = "overshoot its budget by up to one episode."
     assert single in one and "N - 1 more episodes" not in one, "one environment: as before"
     assert single in three
@@ -593,7 +593,7 @@ def test_the_benchmark_report_states_the_overshoot_of_several_environments(tmp_p
 def test_the_benchmark_report_with_several_environments_keeps_markdownlint_line_length(tmp_path):
     """The reports under docs/benchmarks/ pass markdownlint, whose MD013 allows 120 characters
     outside tables (.markdownlint.json): the several-environment note is wrapped like the rest."""
-    report = _benchmark_report(tmp_path, 3)
+    report = benchmark_report(tmp_path, 3)
     long_lines = [
         line for line in report.splitlines() if not line.startswith("|") and len(line) > 120
     ]
@@ -637,7 +637,7 @@ def test_the_robustness_rows_evaluate_a_config_that_trains_several_environments(
     assert len(rows) == 1, "one environment evaluates the nominal row; num_envs is not asked for"
 
 
-class _NaNOnEnv1(_Recorder):
+class _NaNOnEnv1(Recorder):
     """Returns a non-finite metric for every episode of environment 1."""
 
     def update(self, batch):
@@ -646,7 +646,7 @@ class _NaNOnEnv1(_Recorder):
 
 
 def test_a_non_finite_metric_names_the_episode_that_produced_it():
-    trainer, _ = _scripted([[2], [2]], agent=_NaNOnEnv1(), num_episodes=2)
+    trainer, _ = scripted([[2], [2]], agent=_NaNOnEnv1(), num_episodes=2)
     trainer.train()
     # Both end at vector step 2: env 0's episode is recorded as 1, env 1's as 2.
     assert trainer.first_non_finite_episode == 2
@@ -657,7 +657,7 @@ def test_episodes_in_flight_at_a_checkpoint_are_dropped_on_resume(tmp_path):
         envs = [ScriptedEnv(i, n) for i, n in enumerate(lengths)]
         trainer = Trainer(
             env=envs[0],
-            agent=_Recorder(),
+            agent=Recorder(),
             config={
                 "num_envs": 2,
                 "num_episodes": 3,

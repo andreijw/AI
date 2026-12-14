@@ -54,8 +54,8 @@ To optimize token usage and context window limits:
     answers JSON lines (docs/external-challenges.md, "A simulator in its own process").
   * `rl_core/training/`: Training pipeline orchestration (`trainer.py`), the checkpoint's trainer file
     (`checkpoints.py`), curriculum scheduling of the training environment's noise and randomization
-    (`curriculum.py`), the pool of training environments `training.num_envs` steps in lockstep
-    (`parallel.py`).
+    (`curriculum.py`), the pools that step the `training.num_envs` environments in lockstep, inline or in threads
+    (`training.env_pool`, `parallel.py`).
   * `rl_core/robustness.py`: The robustness benchmark's perturbations and greedy rows, beside `rl_core/seeding.py`:
     it imports both the training package and the challenges, which import training.
   * `rl_core/utils/`: Configuration parsing (`config.py`) and the strict readers for integer and boolean
@@ -312,7 +312,8 @@ Always consult [CONTRIBUTING.md](CONTRIBUTING.md) when writing, refactoring, or 
     environment step calls.
   * Always ensure environments are correctly closed with `.close()` when done to prevent resource leaks.
 * **Vectorized Training**: Use `training.num_envs` for several training environments stepped together (there are no
-  vector factories since rl-challenges 0.3.0).
+  vector factories since rl-challenges 0.3.0). `training.env_pool: threaded` steps them at the same time; it helps only
+  where `step` waits or releases the GIL.
 * **Pure NumPy Framework**: The neural network architectures (Actor-Critic/PPO) are custom built on top of NumPy without
   external heavy DL dependencies. Maintain optimization cleanliness and verify numerical stability (e.g., stable
   softmax).

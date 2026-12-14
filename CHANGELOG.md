@@ -26,6 +26,23 @@ Acrobot-v1) and
   - Checked by hand on the Jetson against a headless 3D game built in Godot: the same seeds and actions gave the same
     answers in two processes, and killing the game gave the error and a clean restart. Written for Windows too, not run
     there.
+- **Training environments stepped in threads** (`feature/threaded-env-pool`). `training.env_pool: threaded` resets and
+  steps the `training.num_envs` environments at the same time, one thread each, for an environment whose step waits on
+  another process (a simulator run as a child process). The default, `inline`, is unchanged.
+  - On the Jetson, PPO on that same game, 6,144 steps from 3 copies of it: 245 and 246 steps/s threaded, 89 and 87
+    inline, and 132 with one copy. With 3 copies, every run gave the same episode rewards and the same final
+    weights, with either pool. This measures speed only: every run is far too short to show learning.
+  - Either pool gives the same numbers bit for bit, checkpoints included, and a run may resume with the other. The one
+    exception is a caller's `np.errstate`, which does not reach the steps.
+  - It helps only where `step` waits or releases the GIL. `configs/pendulum_actor_critic.yaml` (8 environments, 3 runs
+    each, no evaluation or checkpoints) trains at about 5,300 steps/s inline and 2,200 threaded; with a 5 ms sleep
+    added to every step, 184 and 893.
+  - An environment's error ends the run once the others have finished their step, and is logged at once while they are
+    waited for. Ctrl-C waits for the steps in progress too, and a second one stops waiting. The threads end with
+    training, except one whose step never returns: the process may then need another Ctrl-C to exit, so such a step
+    needs a timeout of its own.
+  - Environments are built and closed in the main thread but reset and stepped in a pool thread that ends before
+    `env.close()`, so state bound to a thread may break (`docs/usage.md`, Several training environments).
 
 ### Changed
 

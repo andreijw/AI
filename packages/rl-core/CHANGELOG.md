@@ -11,6 +11,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_core.environments.JsonLineProcess`: a simulator run as a child process that answers one line of JSON with one
   line, with a deadline on every wait. It is ended on close, on an error and at a normal interpreter exit. Its errors
   are `LineProcessError` and its subclasses `ProcessExitedError`, `ProcessTimeoutError` and `LineFormatError`.
+- `training.env_pool: threaded` steps the environments of `training.num_envs` at the same time, one thread each, with
+  the same results as the default `inline`. It helps environments whose `step` waits or releases the GIL (a simulator
+  run as a child process) and slows those computed in Python. Each environment is reset and stepped in a thread that
+  ends before its `close()`, and a step that can hang needs a timeout of its own.
 
 ## [0.3.0] - 2026-12-14
 

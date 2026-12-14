@@ -47,7 +47,8 @@ A run's length is a budget in the config: `training.total_steps` (environment st
 `training.num_episodes` when no step budget is set. `max_steps_per_episode` is the trainer's own cut-off, and
 `eval_frequency` and `save_frequency` set how often the loop evaluates and checkpoints. With `training.num_envs` above
 one, `rl_core.training.trainer.Trainer._train_lockstep` steps several environments together and hands each finished
-episode to the agent; the single-environment loop above is what it reproduces with one. Evaluation plays the same
+episode to the agent; the single-environment loop above is what it reproduces with one. How they are stepped, one after
+another or in threads (`training.env_pool`), changes the speed and never the numbers. Evaluation plays the same
 `_run_episode` with `training=False`, so the agent acts greedily, and with its own environment (see [the
 fixes](#fixes-that-apply-to-every-agent)).
 

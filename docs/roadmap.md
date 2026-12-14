@@ -498,9 +498,9 @@ as each one unblocks, alongside the other phases.
   and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. It lives in
   the game's own project, with its protocol, its fake game and its tests, and this repository holds only what any such
   environment needs (the maintainer's decision, 2026-12-14).
-  - **Progress**: the child-process transport, `JsonLineProcess`, is done (CHANGELOG.md, 2026-12-14). Next here: a
-    threaded pool that steps several environments at once (`training.num_envs` steps them one after another). Then the
-    challenge, in the game's project.
+  - **Progress**: both general parts are done (CHANGELOG.md, 2026-12-14): the child-process transport,
+    `JsonLineProcess`, and the threaded pool that steps several environments at once (`training.env_pool`). Next is the
+    challenge itself, in the game's project.
   - **Measured on the Jetson** (2026-12-14; the game's own arena, a debug build): about 130 decisions a second in one
     process and 313 in total in three, without any learner, so a million decisions take over two hours in one process.
   - The game carries out two of the seven tactics so far (approach, start a windup), so a first policy proves the

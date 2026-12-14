@@ -341,6 +341,13 @@ python3.12 -m venv .venv
 The `plot` extra (matplotlib) is for the benchmark's learning-curve plot and `train.py --plot`; without it, pass
 `--no-plot` to the benchmark.
 
+An environment whose `step` waits on another process (a simulator run as a child process) can train faster from
+several at once with `training.num_envs` and `env_pool: threaded`: [docs/usage.md, Several training
+environments](usage.md#several-training-environments) has what it asks of the environment. Above all, give the `step`
+a timeout of its own (`JsonLineProcess` has one), and note that the environment is built and closed in the main thread
+but reset and stepped in another, which ends before `env.close()`: a connection or context bound to its thread breaks,
+and a child process started in `reset` with `PR_SET_PDEATHSIG` is killed before `close()` runs.
+
 `train.py` picks the challenge from the config's `environment.name`. The benchmark reads each agent's config, named in
 `CONFIG_MAP`, from its `--config-dir` (default `configs` under the current directory). Without `--agents` it runs
 every agent in `AGENT_CLASSES`, and one with no `CONFIG_MAP` entry stops it with a `KeyError`: here, pass
