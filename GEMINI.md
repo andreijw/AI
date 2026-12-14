@@ -50,7 +50,8 @@ To optimize token usage and context window limits:
     observation noise, episode statistics, `wrap_env`, and the checks of the shared noise settings `obs_noise_std`,
     `action_noise_std` and `action_noise_prob`), `checked_range` for one domain randomization range, and
     `checked_randomization` with `ParameterBounds` and `POSITIVE`, which checks a whole randomization mapping against
-    a table of each parameter's bounds.
+    a table of each parameter's bounds. `line_process.py`: `JsonLineProcess`, a simulator run as a child process that
+    answers JSON lines (docs/external-challenges.md, "A simulator in its own process").
   * `rl_core/training/`: Training pipeline orchestration (`trainer.py`), the checkpoint's trainer file
     (`checkpoints.py`), curriculum scheduling of the training environment's noise and randomization
     (`curriculum.py`), the pool of training environments `training.num_envs` steps in lockstep

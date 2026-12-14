@@ -52,6 +52,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 │  - BaseEnvWrapper (seeding, observation noise, episode statistics)          │
 │  - observation.py (velocity masking and frame stacking, after the noise)    │
 │  - checked_randomization, ParameterBounds (randomization ranges)            │
+│  - JsonLineProcess (a simulator run as a child process)                     │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 

@@ -14,6 +14,19 @@ Acrobot-v1) and
 
 ## 2026-12-14
 
+### Added
+
+- **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
+  a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
+  language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for
+  the next request's; errors carry the exit code and the program's last output. The program is ended by a close, an
+  error, Ctrl-C, a dropped object or a normal interpreter exit (on POSIX with the programs it started). If Python
+  itself is killed, only a program that quits at the end of its input ends. No new dependency.
+  `docs/external-challenges.md` has a section with a worked example.
+  - Checked by hand on the Jetson against a headless 3D game built in Godot: the same seeds and actions gave the same
+    answers in two processes, and killing the game gave the error and a clean restart. Written for Windows too, not run
+    there.
+
 ### Changed
 
 - **The 0.3.0 and first 0.1.0 releases are ready to tag** (`chore/release-0.3.0`): `rl-core`, `rl-navigation` and

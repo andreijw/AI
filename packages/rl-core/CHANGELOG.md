@@ -6,6 +6,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `rl_core.environments.JsonLineProcess`: a simulator run as a child process that answers one line of JSON with one
+  line, with a deadline on every wait. It is ended on close, on an error and at a normal interpreter exit. Its errors
+  are `LineProcessError` and its subclasses `ProcessExitedError`, `ProcessTimeoutError` and `LineFormatError`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

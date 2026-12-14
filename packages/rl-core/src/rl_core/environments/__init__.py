@@ -1,4 +1,5 @@
-"""Shared base for the challenge environment wrappers."""
+"""Shared base for the challenge environment wrappers, and the transport for a simulator that runs in its
+own process."""
 
 from .base_env import (
     POSITIVE,
@@ -12,14 +13,26 @@ from .base_env import (
     uses_box2d,
 )
 from .factory import env_from_config
+from .line_process import (
+    JsonLineProcess,
+    LineFormatError,
+    LineProcessError,
+    ProcessExitedError,
+    ProcessTimeoutError,
+)
 from .observation import OBSERVATION_DEFAULTS, ObservationOptions
 
 __all__ = [
     "OBSERVATION_DEFAULTS",
     "POSITIVE",
     "BaseEnvWrapper",
+    "JsonLineProcess",
+    "LineFormatError",
+    "LineProcessError",
     "ObservationOptions",
     "ParameterBounds",
+    "ProcessExitedError",
+    "ProcessTimeoutError",
     "ResumableEnv",
     "SchedulableEnv",
     "checked_randomization",
