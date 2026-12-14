@@ -2,6 +2,7 @@
 
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,6 +54,36 @@ def onnxruntime_only_in_onnx_tests(request):
             "onnxruntime is imported, but this test is not marked needs_onnx (tests/helpers.py), so it "
             "runs before tests that fork: mark it, or hide onnxruntime as well as onnx"
         )
+
+
+@pytest.fixture(autouse=True, scope="session")
+def no_real_motor_guardian():
+    """Fail a test that would start the real motor guardian, or run its recovery on the real plate: the
+    Jetson these tests run on is the robot, and a guardian SIGKILLs the process that started it, here
+    pytest. A test gives it a command of its own (tests/guardian_robot.py) and a plate."""
+    from rl_hardware import motor_guardian
+
+    spawn = motor_guardian.spawn
+
+    def guarded_spawn(command):
+        if motor_guardian.MODULE in command:
+            pytest.fail("a test would start the real motor guardian: inject open_guardian")
+        return spawn(command)
+
+    def refuse(*args, **kwargs):
+        pytest.fail(
+            "a test would open the real MOTORplate: give the guardian open_plate and prepare"
+        )
+
+    real = SimpleNamespace(
+        open_header_plate=motor_guardian.open_header_plate,
+        prepare_header=motor_guardian.prepare_header,
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(motor_guardian, "spawn", guarded_spawn)
+        patch.setattr(motor_guardian, "open_header_plate", refuse)
+        patch.setattr(motor_guardian, "prepare_header", refuse)
+        yield real  # for the tests that run them on a fake header
 
 
 @pytest.fixture

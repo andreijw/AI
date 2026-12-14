@@ -459,8 +459,9 @@ them:
     Linux only, not installed in CI; clips kept local; the model a documented manual download; stop words
     configurable). PR 2c-1, the motors stopping on Ctrl-Z, a second Ctrl-C and behind a hung write, found by the
     safety review of 2c, and PR 2c-2, `listen --drive`, the real motors, starting halted (`VOICE-5`), are done too
-    (CHANGELOG.md, 2026-12-12). Next, a guardian process that stops the motors after a SIGKILL or a crash (the
-    maintainer's decisions, 2026-12-12). On synthetic clips a partial "stop" usually comes within about 240 ms and a
+    (CHANGELOG.md, 2026-12-12), and so is PR 2d, the motor guardian, a second process that stops the motors after a
+    SIGKILL, a freeze or a crash (CHANGELOG.md, 2026-12-13). Left: the rows on the robot, `VOICE-2` to `VOICE-5`. On
+    synthetic clips a partial "stop" usually comes within about 240 ms and a
     final 0.7-0.9 s after speech ends, and steady noise can decode as "halt": `VOICE-3` and `VOICE-4` measure both
     with a real voice and the motors running.
   - **Description**: a module that listens on a microphone and turns a spoken command ("forward", "turn left",

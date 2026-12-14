@@ -35,7 +35,7 @@ a hung planner); :meth:`~DifferentialDrive.close` (also on leaving a ``with`` bl
 **Limit.** The watchdog runs in this process. It cannot stop the motors after ``SIGKILL``, a crash of
 the interpreter or a process that hangs holding the lock: that is the board's own failsafe, if it
 has one. The MOTORplate has none (:mod:`rl_hardware.motorplate`): after a kill its motors run until
-``python -m rl_hardware.motorplate_cli stop``.
+``python -m rl_hardware.motorplate_cli stop``, or until its :mod:`~rl_hardware.motor_guardian` stops them.
 """
 
 import atexit

@@ -31,7 +31,8 @@ frame itself, and that operation sends nothing more and raises
 :class:`~rl_hardware.motors.MotorError`. A plate nobody closed is kept alive by its exit hook, so
 its motors are stopped at exit even if the script let go of it, as long as the chip of its FRAME
 line is still open: inside ``with open_chip(...)`` only the plate's own block stops them. ``python
--m rl_hardware.motorplate_cli stop`` recovers a board after a killed process.
+-m rl_hardware.motorplate_cli stop`` recovers a board after a killed process;
+:mod:`rl_hardware.motor_guardian`, a second process, does it by itself.
 
 Standard library and the GPIO, SPI and motor interfaces only.
 """
@@ -178,6 +179,9 @@ class MotorPlate:
         frame: The FRAME line, requested low.
         clock: What the protocol's waits sleep on.
         address: The plate's jumpered address, 0-7.
+        check_address: Refuse a plate that does not answer at ``address``. False resets it whatever it
+            answers, for the one caller that knows it is there and must stop it
+            (:mod:`rl_hardware.motor_guardian`).
 
     Raises:
         ValueError: ``address`` is outside 0-7.
@@ -185,7 +189,15 @@ class MotorPlate:
         SpiError: A transfer failed.
     """
 
-    def __init__(self, spi: SpiDevice, frame: OutputLine, clock: Clock, address: int = 0) -> None:
+    def __init__(
+        self,
+        spi: SpiDevice,
+        frame: OutputLine,
+        clock: Clock,
+        address: int = 0,
+        *,
+        check_address: bool = True,
+    ) -> None:
         self._spi = spi
         self._frame = frame
         self._clock = clock
@@ -198,7 +210,7 @@ class MotorPlate:
             with self._lock:
                 (reply,) = self._send(command(address, ADDR), replies=1)
                 expected = BASE_ADDRESS + address
-                if reply != expected:
+                if check_address and reply != expected:
                     raise MotorError(
                         f"No MOTORplate answers at address {address}: ADDR read 0x{reply:02X}, "
                         f"expected 0x{expected:02X}. Check the address jumpers, that the plate is "
@@ -222,6 +234,7 @@ class MotorPlate:
         *,
         address: int = 0,
         consumer: str = CONSUMER,
+        check_address: bool = True,
     ) -> Self:
         """A plate on ``spi`` whose FRAME is line ``frame_offset`` of ``chip``, requested low.
 
@@ -234,7 +247,7 @@ class MotorPlate:
         except BaseException:
             spi.close()
             raise
-        return cls(spi, frame, clock, address)
+        return cls(spi, frame, clock, address, check_address=check_address)
 
     @property
     def address(self) -> int:

@@ -358,25 +358,33 @@ def test_the_spidev_backend_imports_only_the_standard_library_and_fcntl_only_whe
     assert "fcntl" in {m for _, m in imported}, "the scan found no fcntl import to guard"
 
 
-def test_only_the_arecord_backend_runs_processes_in_rl_hardware():
-    """The microphone's backend is the one place rl_hardware starts a process (arecord, from an
-    argument list); select, fcntl and termios, Linux's, are imported only when it opens, so the module
-    imports on Windows."""
-    backend = HARDWARE_SRC / "audio" / "arecord_microphone.py"
+# The modules of rl_hardware that start a process, with Linux's modules they need for it: the microphone
+# (arecord) and the motor guardian (this interpreter), each from an argument list.
+PROCESS_MODULES = {
+    "audio/arecord_microphone.py": {"select", "fcntl", "termios"},
+    "motor_guardian.py": {"select", "fcntl", "termios"},
+}
+
+
+def test_only_the_microphone_and_the_motor_guardian_run_processes_in_rl_hardware():
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
         for path in sorted(HARDWARE_SRC.rglob("*.py"))
-        if path != backend
+        if path.relative_to(HARDWARE_SRC).as_posix() not in PROCESS_MODULES
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
         if module.split(".")[0] == "subprocess"
     ]
-    assert offenders == [], f"only audio/arecord_microphone.py may import subprocess: {offenders}"
-    imported = {
-        m for _, m in resolved_imports(backend.read_text(encoding="utf-8"), package_of(backend))
-    }
-    assert {"subprocess", "select", "fcntl", "termios"} <= imported, "the scan found the imports"
-    top = {m for _, m in _module_level_imports(backend)}
-    assert top.isdisjoint({"select", "fcntl", "termios"}), "Linux modules only when opening"
+    assert offenders == [], f"only {sorted(PROCESS_MODULES)} may import subprocess: {offenders}"
+
+
+@pytest.mark.parametrize(("name", "linux_only"), PROCESS_MODULES.items(), ids=PROCESS_MODULES)
+def test_a_module_that_runs_processes_imports_linux_modules_only_when_opening(name, linux_only):
+    """So that it imports on Windows."""
+    path = HARDWARE_SRC / name
+    imported = {m for _, m in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))}
+    assert {"subprocess", *linux_only} <= imported, "the scan found the imports"
+    top = {m for _, m in _module_level_imports(path)}
+    assert top.isdisjoint(linux_only), "Linux modules only when opening"
 
 
 # A Bandit waiver names the checks it waives (``# nosec B603``), never all of them (``# nosec``).

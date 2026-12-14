@@ -14,6 +14,20 @@ Acrobot-v1) and
 
 ## 2026-12-13
 
+### Added
+
+- **Voice commands, PR 2d: the motor guardian** (`feature/motor-guardian`). The MOTORplate has no failsafe, so a
+  SIGKILL, the out-of-memory killer, a SIGSTOP or a crash in native code left the motors of `listen --drive` running.
+  `rl_hardware.motor_guardian` is a second process that stops them: the drive tells it of every motor write over a
+  pipe, and it resets the plate and sends the STOPs when the pipe ends without a clean close, or kills the program
+  first when it gives no sign for 0.5 s between the first motor write and the release of every channel; if it cannot
+  stop the motors, it says to cut the motor supply after 1 s and tries on for 30 s.
+  Always on with `--drive`, with no switch to turn it off, and not used by `motorplate_cli spin` (the maintainer's
+  decisions, 2026-12-13); without a guardian nothing is driven. `motorplate_cli stop` now tries for 2 s while the plate
+  is held. No new dependency. In real processes on the Jetson, on a plate that is a folder, with Vosk decoding
+  synthetic clips: the longest gap between beats was 53 ms, 64 ms with 8 busy processes on the 6 cores, and the STOPs
+  came 26 and 99 ms after a `kill -9` (one run each). Not run on the real plate (`VOICE-5`).
+
 ### Fixed
 
 - **The frontier explorer no longer stops at a gap its map draws too narrow** (`fix/explorer-early-stops`). It reported

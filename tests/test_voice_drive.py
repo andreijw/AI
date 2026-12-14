@@ -16,12 +16,14 @@ import threading
 
 import pytest
 
+from rl_hardware import motor_guardian
 from rl_hardware.audio.microphone import MicrophoneError
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.gpio import LineBusyError
 from rl_hardware.linux_gpio import MonotonicClock
 from rl_hardware.motorplate import MotorPlate
 from rl_hardware.motorplate_sim import SimulatedPlate
+from rl_hardware.motors import MotorError
 from rl_hardware.spi import SpiError
 from rl_hardware.voice import cli
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
@@ -60,6 +62,8 @@ class Robot:
         self.fail_reopen = fail_reopen
         self.order, self.duties, self.at_close = [], [], []
         self.mics, self.said = [], []
+        self.no_guardian, self.lose_guardian = None, False
+        self.told, self.beats, self.guardian_ended = [], 0, []
         self.out, self.err = self.Out(self), io.StringIO()
 
     class Out(io.StringIO):
@@ -69,7 +73,7 @@ class Robot:
 
         def write(self, text):
             robot = self.robot
-            if robot.on_print is not None and robot.driving():
+            if robot.on_print is not None and robot.both_turning():
                 act, robot.on_print = robot.on_print, None
                 act(robot)
             return super().write(text)
@@ -77,7 +81,7 @@ class Robot:
     def wheels(self):
         return self.sim.device.duty(3), self.sim.device.duty(4)
 
-    def driving(self):
+    def both_turning(self):
         return all(self.wheels())
 
     def open_board(self, config, clock):
@@ -86,6 +90,37 @@ class Robot:
         return MotorPlate.on_chip(
             self.sim.chip, self.sim.spi, self.sim.clock, self.sim.frame_offset
         )
+
+    @contextlib.contextmanager
+    def open_guardian(self, config):
+        assert config.address == 0
+        self.order.append("guardian")
+        if self.no_guardian is not None:
+            raise self.no_guardian
+        yield self
+        self.guardian_ended.append((self.sim.spi.closed, self.wheels()))
+
+    # What motor_guardian.guarded needs of a guardian.
+    def armed(self):
+        self.told.append("armed")
+
+    def driving(self):
+        if "driving" not in self.told:  # asked before every write
+            self.told.append("driving")
+
+    def resting(self):
+        self.told.append("resting")
+
+    def beat(self):
+        if self.lose_guardian:
+            raise MotorError("The motor guardian is gone")
+        self.beats += 1
+
+    def failed(self, error):
+        self.told.append(str(error))
+
+    def closed(self):
+        self.told.append("closed")
 
     def open_recognizer(self, model, settings):
         self.order.append("model")
@@ -118,7 +153,7 @@ class Robot:
         class Mic(ClockMicrophone):
             def read(self, samples):
                 robot.duties.append(robot.wheels())
-                if robot.when_driving is not None and robot.driving():
+                if robot.when_driving is not None and robot.both_turning():
                     act, robot.when_driving = robot.when_driving, None
                     act(robot)
                 return super().read(samples)
@@ -138,6 +173,7 @@ class Robot:
             open_recognizer=self.open_recognizer,
             open_microphone=self.open_microphone,
             open_board=self.open_board,
+            open_guardian=self.open_guardian,
             clock=self.clock,
             out=self.out,
             err=self.err,
@@ -161,7 +197,9 @@ DRIVE = [(60, "robot resume", 0.9), (140, "robot forward", 0.9)]
 def test_resume_then_a_command_drives_both_wheels_and_stop_halts_them(tmp_path):
     robot = Robot(tmp_path, [*DRIVE, (600, "stop", None)])
     assert robot.run() == 0, robot.err.getvalue()
-    assert robot.order == ["model", "board", "microphone"], "no backlog, and no plate held for it"
+    assert robot.order == ["model", "guardian", "board", "microphone"], (
+        "no backlog, no plate held for it, and none opened without a guardian"
+    )
     left, right = max(robot.duties, key=lambda pair: abs(pair[0]))
     assert left == pytest.approx(0.5, abs=0.01) and right == pytest.approx(-0.5, abs=0.01)
     (halt,) = robot.lines("halt")
@@ -187,7 +225,10 @@ def test_the_banner_says_the_motors_are_live_how_to_start_and_how_to_recover(tmp
     assert 'say "rover resume"' in out
     python = shlex.quote(sys.executable)  # the system's python has no rl_hardware
     stop = f"{python} -m rl_hardware.motorplate_cli stop --address 0"
-    assert f"kill -9 {os.getpid()}; {stop}\n" in out, "one line, to paste as it is"
+    assert f"cut the supply, or: kill -9 {os.getpid()}\n" in out, (
+        "to paste; the guardian does the rest"
+    )
+    assert f"If a wheel still turns: {stop}\n" in out
 
 
 def test_the_banner_is_flushed_so_a_pipe_shows_it_before_the_wheels_turn(tmp_path):
@@ -374,6 +415,7 @@ def test_what_would_weaken_a_stop_is_refused_before_anything_opens(
             open_recognizer=pytest.fail,
             open_microphone=pytest.fail,
             open_board=pytest.fail,
+            open_guardian=pytest.fail,
         )
     assert raised.value.code == 2
     assert message in capsys.readouterr().err
@@ -398,11 +440,57 @@ def test_without_drive_no_board_is_opened(tmp_path):
         open_recognizer=robot.open_recognizer,
         open_microphone=robot.open_microphone,
         open_board=pytest.fail,
+        open_guardian=pytest.fail,
         clock=robot.clock,
         out=robot.out,
         err=robot.err,
     )
     assert code == 0 and robot.out.getvalue().startswith("DRY RUN")
+
+
+def test_the_guardian_sees_every_write_and_a_clean_close(tmp_path):
+    robot = Robot(tmp_path, DRIVE)
+    assert robot.run(seconds="0.6") == 0
+    assert robot.told == ["armed", "driving", "resting", "closed"]
+    assert robot.beats >= 2 * 0.5 / 0.020 * 0.8, "two wheels, every 20 ms, moving or not"
+    assert robot.guardian_ended == [(True, (0.0, 0.0))], "it outlives the plate"
+
+
+def test_without_a_guardian_nothing_is_driven(tmp_path):
+    robot = Robot(tmp_path, DRIVE)
+    robot.no_guardian = MotorError("The motor guardian was not ready")
+    assert robot.run() == 1
+    assert "guardian was not ready" in robot.err.getvalue()
+    assert robot.order == ["model", "guardian"] and robot.mics == []
+
+
+def test_a_lost_guardian_ends_the_run_with_the_wheels_stopped(tmp_path):
+    def lose(robot):
+        robot.lose_guardian = True
+
+    robot = Robot(tmp_path, DRIVE, when_driving=lose)
+    started = robot.clock.now_ns()
+    assert robot.run(seconds="5") == 1
+    assert robot.clock.now_ns() - started < 2_000 * MS
+    assert "guardian is gone" in robot.err.getvalue() and robot.drove()
+    robot.assert_stopped()
+
+
+def test_a_plate_something_holds_is_never_armed(tmp_path):
+    robot = Robot(tmp_path, [])
+    robot.sim.chip.request_output(robot.sim.frame_offset, False, "someone")
+    assert robot.run() == 1
+    assert robot.told == [], "the guardian must not stop motors this run never held"
+
+
+def test_the_real_guardian_is_the_motor_guardian_of_the_configured_address(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motor_guardian, "started", seen.append)
+    text = tmp_path / "robot.toml"
+    write_config(text)
+    text.write_text(text.read_text().replace("address = 0", "address = 3"))
+    cli.open_guardian(cli.load_drive_config(text))
+    assert seen == [3]
 
 
 def test_the_real_board_is_the_orin_nanos_plate_at_the_configured_address(tmp_path, monkeypatch):

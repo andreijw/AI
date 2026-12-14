@@ -246,6 +246,14 @@ def test_no_board_on_the_bus_is_refused_with_what_was_read():
     assert "SPI1" in str(refused.value)  # muxed in, it takes pin 22 and FRAME never rises
 
 
+def test_without_the_address_check_a_plate_that_answers_wrongly_is_reset_and_stopped(rig):
+    rig.device.run(motor=3, clockwise=True, speed=512, increment=0)
+    answer = rig.spi.peer
+    rig.spi.connect(lambda tx: (answer(tx), b"\x5a" * len(tx))[1])
+    with MotorPlate.on_chip(rig.chip, rig.spi, rig.clock, FRAME, check_address=False):
+        assert rig.device.duty(3) == 0.0
+
+
 def test_a_refused_open_gives_back_the_frame_line_and_closes_the_spi_device():
     clock = VirtualClock()
     chip = FakeChip(clock)

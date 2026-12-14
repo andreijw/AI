@@ -28,13 +28,14 @@ VirtualMicrophone` (resampled to 16 kHz, then :data:`PAD_NS` of silence so the r
 - ``listen --drive-config ROBOT.toml --drive``: the same loop on the **real motors**, the MOTORplate of
   the Jetson Orin Nano's header (:mod:`rl_hardware.orin_nano_motorplate`) at the address and channels
   of the drive settings. It prints ``LIVE`` first, with the process's number and how to stop the
-  motors if it is killed. It starts halted: nothing moves until ``<wake word> resume`` is heard. It
+  motors if it hangs. It starts halted: nothing moves until ``<wake word> resume`` is heard. It
   refuses what would weaken a stop: ``--wav`` (a recording must not move the robot), a
   ``--min-confidence`` under the default, stop words without "stop", a watchdog outside
   :data:`WATCHDOG_MS` and a period over :data:`MAX_PERIOD_MS`. Every way out, a signal of
   :data:`~rl_hardware.linux_gpio.MOTOR_SIGNALS` included, stops the motors and closes the
   board before the microphone (that can take 2.5 s); a drive whose control thread has died (a motor write failed) ends the
-  run. After SIGKILL or a crash in native code the motors keep running: the plate has no failsafe.
+  run. The plate has no failsafe, so a second process (:mod:`rl_hardware.motor_guardian`) stops
+  the motors after SIGKILL, a freeze or a crash in native code; without it nothing is driven.
   Nothing senses an obstacle. The light is a stand-in here too.
 
 A spoken stop is not instant (up to about 1 s after the word with Vosk,
@@ -48,15 +49,16 @@ a usage error, 130 after Ctrl-C (SIGTERM and SIGHUP unwind the same way).
 """
 
 import argparse
+import functools
 import os
 import shlex
 import statistics
 import sys
 import time
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import NamedTuple, Protocol, TextIO
+from typing import TYPE_CHECKING, NamedTuple, Protocol, TextIO
 
 from rl_hardware.audio.arecord_microphone import (
     ArecordMicrophone,
@@ -78,6 +80,9 @@ from rl_hardware.voice.dispatcher import VoiceDispatcher, VoiceEvent, VoiceSetti
 from rl_hardware.voice.intents import STOP_WORDS, Intent, Lights, Move, Resume, Stop, parse_intent
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 from rl_hardware.voice.vosk_recognizer import open_vosk
+
+if TYPE_CHECKING:  # a dry run never loads it
+    from rl_hardware.motor_guardian import Guardian
 
 #: Silence after each clip, so the recogniser's endpoint (0.7 to 1.0 s after speech) can fire.
 PAD_NS = 1_500_000_000
@@ -107,6 +112,8 @@ class ClipRecognizer(SpeechRecognizer, Protocol):
 OpenRecognizer = Callable[[Path, VoiceSettings], ClipRecognizer]
 #: Opens the board ``listen --drive`` drives, for a ``with`` block, from the drive settings and the clock.
 OpenBoard = Callable[[DriveConfig, Clock], AbstractContextManager[MotorBoard]]
+#: Starts the process that stops that board's motors if this one dies, for a ``with`` block.
+OpenGuardian = Callable[[DriveConfig], AbstractContextManager["Guardian"]]
 #: Opens the microphone ``listen`` reads, from the parsed arguments and the clock.
 OpenMicrophone = Callable[[argparse.Namespace, Clock], Microphone]
 
@@ -359,6 +366,28 @@ def open_board(config: DriveConfig, clock: Clock) -> AbstractContextManager[Moto
     )
 
 
+def open_guardian(config: DriveConfig) -> AbstractContextManager["Guardian"]:
+    """The guardian of ``listen --drive``: a child process that stops the plate's motors if this one dies
+    or freezes. Imported here, as :func:`open_board`'s module is."""
+    from rl_hardware import motor_guardian
+
+    return motor_guardian.started(config.address)
+
+
+@contextmanager
+def _guarded_board(
+    config: DriveConfig, clock: Clock, open_board: OpenBoard, open_guardian: OpenGuardian
+) -> Iterator[MotorBoard]:
+    """The board of ``--drive``, opened only once its guardian is ready and closed before it ends."""
+    from rl_hardware.motor_guardian import guarded
+
+    with (
+        open_guardian(config) as guardian,
+        guarded(functools.partial(open_board, config, clock), guardian) as board,
+    ):
+        yield board
+
+
 def weakens_a_stop(args: argparse.Namespace, settings: VoiceSettings) -> str | None:
     """Why ``listen --drive`` refuses these arguments and drive settings; None when it does not."""
     params = args.drive_config.params
@@ -390,7 +419,9 @@ def _banner(args: argparse.Namespace, settings: VoiceSettings) -> str:
     return (
         f'LIVE: the motors are driven. Halted: say "{settings.wake_word} resume" to start. Nothing '
         "senses obstacles: keep the motor supply's switch in reach.\n"
-        f"If this process hangs or is killed, cut the supply, or: kill -9 {os.getpid()}; {stop}"
+        "A second process stops the motors if this one dies or freezes. If this one will not end, cut the "
+        f"supply, or: kill -9 {os.getpid()}\n"
+        f"If a wheel still turns: {stop}"
     )
 
 
@@ -400,6 +431,7 @@ def _listen(
     open_recognizer: OpenRecognizer,
     open_mic: OpenMicrophone,
     open_board: OpenBoard,
+    open_guardian: OpenGuardian,
     clock: Clock | None,
     out: TextIO,
 ) -> int:
@@ -420,7 +452,9 @@ def _listen(
     with exit_on_signals(MOTOR_SIGNALS):  # before the board opens, until everything is closed
         try:
             with (
-                open_board(config, clock) if args.drive else FakeMotorBoard(clock) as board,
+                _guarded_board(config, clock, open_board, open_guardian)
+                if args.drive
+                else FakeMotorBoard(clock) as board,
                 DifferentialDrive.on_board(
                     board, config.left_channel, config.right_channel, clock, config.params
                 ) as drive,
@@ -545,13 +579,14 @@ def main(
     open_recognizer: OpenRecognizer = open_vosk,
     open_microphone: OpenMicrophone = open_microphone,
     open_board: OpenBoard = open_board,
+    open_guardian: OpenGuardian = open_guardian,
     list_devices: Callable[[], list[CaptureDevice]] = list_capture_devices,
     clock: Clock | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
     """Run the tool; returns the exit status. The keyword arguments let a test give it fakes: the
-    recogniser, the microphone, the board of ``--drive``, the device list and the clock (default: the
+    recogniser, the microphone, the board of ``--drive`` and its guardian, the device list and the clock (default: the
     monotonic clock)."""
     out = out or sys.stdout
     err = err or sys.stderr
@@ -586,7 +621,9 @@ def main(
             commands.error(f"name the speech model's directory with --model or ${MODEL_ENV}.")
         if args.command == "transcribe":
             return _transcribe(args, settings, open_recognizer, out)
-        return _listen(args, settings, open_recognizer, open_microphone, open_board, clock, out)
+        return _listen(
+            args, settings, open_recognizer, open_microphone, open_board, open_guardian, clock, out
+        )
     except KeyboardInterrupt:
         print("interrupted", file=err)
         return INTERRUPTED

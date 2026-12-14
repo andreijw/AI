@@ -336,7 +336,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      one shared fraction, then lifted past each wheel's dead zone (`DriveParams` holds the limits and each side's dead
      zone, inversion and gain); `halt()` latches a stop that always wins, a watchdog writes 0 when commands stop, and
      `start()` ticks on a daemon thread under one lock with `halt()`. The watchdog is in the process, so a `SIGKILL` or
-     a crash is left to the board, and the MOTORplate has no failsafe (below). `hcsr04_device` imports NumPy and
+     a crash is left to the board, and the MOTORplate has no failsafe; `motor_guardian` covers it (below).
+     `hcsr04_device` imports NumPy and
      `rl_navigation.sim`; `hcsr04` and `drive` import `sim` (for `hc_sr04()`'s limits and `speed_of_sound`, and for
      `WheelOdometry`); `calibration` imports `hcsr04`, `sim` and `line_fit`. `line_fit` is the least-squares line both
      calibrations fit (`fit_line`; `LineFit.at` and `LineFit.root`, the delta method's interval for where the line
@@ -370,7 +371,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      nothing; one lock covers each operation's frames; `close()`, a `with` block and an `atexit` hook stop all four.
      `closing` (`run_all`) runs every step of the plate's and the drive's close, whatever fails or interrupts it.
      The board has no watchdog of its own, so a `SIGKILL` leaves its motors running until a STOP or RESET
-     (`motorplate_cli stop`). `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
+     (`motorplate_cli stop`), or until `motor_guardian` sends them.
+     `motorplate_device` is the plate simulated at its pins, as `hcsr04_device` is the sonar
      (`MotorPlateDevice`: answers a `FakeSpiDevice`, watches FRAME on a `FakeChip`, records frames, gap violations
      and torn frames). `orin_nano_motorplate` (`open_motorplate`) opens the plate on this board's header, refusing
      another board or a FRAME line something holds; `motorplate_cli` and the voice tool use it. `motorplate_cli`
@@ -403,6 +405,27 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Cli -. "--simulate" .-> Sim["SimulatedPlate (motorplate_sim)"]
          Sim -.-> FakeChip
          Sim -.-> FakeSpi
+     ```
+
+     `motor_guardian` is the failsafe the plate lacks, as a second process, so it survives what the driving process
+     does not (SIGKILL, a crash in native code, SIGSTOP). Both halves are in one module: `started` runs the child (this
+     interpreter, from an argument list, in its own session) and waits until it is ready; `guarded` wraps any
+     `MotorBoard` so that each successful write is a beat on a pipe, says `driving` before the first write and `resting`
+     once every channel is released (silence counts only in between), and `closed` only if no close of the board
+     raised; the child's `watch` turns the pipe into a verdict and `recover` opens and closes the plate. The
+     motors stay in the driving process: a child that owned them would leave them running when it was the one killed.
+     `voice.cli` is its only user, and a dry run never loads it. The tests' child is a script with a folder as its
+     plate (`tests/guardian_robot.py`), and `tests/conftest.py` fails a test that would start the real one:
+
+     ```mermaid
+     flowchart LR
+         Drive["DifferentialDrive"] -- "set_duty every tick" --> Guarded["guarded board (parent)"]
+         Guarded -- "set_duty" --> Plate["MotorPlate"]
+         Guarded -- "pipe: armed, driving, beats, resting, closed" --> Watch["watch (child process)"]
+         Watch -- "closed, or never armed" --> End["end, touch nothing"]
+         Watch -- "pipe ended after armed" --> Recover["recover: RESET, four STOPs"]
+         Watch -- "0.5 s without a beat while driving" --> Kill["SIGKILL the parent"]
+         Kill --> Recover
      ```
 
      `virtual` is the virtual robot: those fakes and the drive on a generic two-wheeled base in MuJoCo (the `virtual`
@@ -473,8 +496,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      than `buffer_ns` behind loses the oldest audio. `MotorNoise` is a hum and a hiss that follow
      `VirtualRobot.wheel_rim_speeds`, with placeholder gains, on a stream from `VirtualRobot.spawn_rng` (spawned after
      the sonars', which stay as they were). `audio.arecord_microphone.ArecordMicrophone` is the real `Microphone`:
-     ALSA's `arecord` as a child process (an argument list with an absolute path, `LC_ALL=C`, the only module of
-     `rl_hardware` that starts a process), with arecord's overrun lines as `dropped`, and capture times from a
+     ALSA's `arecord` as a child process (an argument list with an absolute path, `LC_ALL=C`; only this module
+     and `motor_guardian` start a process in
+     `rl_hardware`), with arecord's overrun lines as `dropped`, and capture times from a
      start-of-stream estimate that may rise only on a caught-up read and only at 200 ppm, so a slow reader's
      backlog shows as lag in `listen`, for as long as it lasts, instead of being absorbed (an overrun moves the
      timeline only after the audio already in the pipe); `clock` is required, so it stays portable
@@ -644,7 +668,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

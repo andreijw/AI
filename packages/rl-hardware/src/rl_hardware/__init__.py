@@ -20,7 +20,8 @@ written and tested before anything is wired.
 - :mod:`~rl_hardware.motorplate` and :mod:`~rl_hardware.motorplate_device`: the Pi-Plates MOTORplate as a motor
   board over SPI, and the plate simulated at its pins; :mod:`~rl_hardware.motorplate_cli` finds it, stops its
   motors and spins one wheel, lifted, for the drive's calibration (or, with ``--simulate``, rehearses it on
-  :mod:`~rl_hardware.motorplate_sim`, the plate with simulated wheels).
+  :mod:`~rl_hardware.motorplate_sim`, the plate with simulated wheels); :mod:`~rl_hardware.motor_guardian`, a
+  second process, stops its motors when the program driving them dies or freezes.
 - :mod:`~rl_hardware.audio.microphone`: the microphone interface (16-bit PCM frames, timed on a clock), and
   :mod:`~rl_hardware.audio.virtual_microphone`, one on a virtual clock that hears clips and the motors' noise
   (NumPy, with the PCM helpers of :mod:`~rl_hardware.audio.pcm`); :mod:`~rl_hardware.audio.arecord_microphone`,

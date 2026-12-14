@@ -167,7 +167,8 @@ print(board.held)  # frozenset(): closing the drive released both channels
 ```
 
 `board.writes` holds every `DutyWrite(time_ns, channel, duty)`, for tests. The watchdog runs in the process: after
-`SIGKILL` or a crash nothing of ours can stop the motors, and the MOTORplate has no failsafe of its own (below).
+`SIGKILL` or a crash it is gone, and the MOTORplate has no failsafe of its own. A second process, the motor guardian,
+covers that (below).
 
 #### The Pi-Plates MOTORplate
 
@@ -238,10 +239,46 @@ run on. `exit_on_signals()` with no argument takes `SIGTERM` and `SIGHUP` only, 
 A process ended by `SIGKILL`, by a crash in native code or by a signal not listed above, and one that is suspended
 with `SIGSTOP`, leaves the motors running until a STOP or a RESET. Cut the motor supply, or end the process (`kill -9
 <pid>`: while it lives it holds the FRAME line, and `stop` is refused), then run `.venv/bin/python -m
-rl_hardware.motorplate_cli stop`. A motor write that has not returned after 0.5 s makes the drive's `command()`,
+rl_hardware.motorplate_cli stop`. `stop` tries for 2 s while something holds the plate.
+
+**The motor guardian** (`rl_hardware.motor_guardian`) does that by itself. `rl_hardware.voice listen --drive` always
+runs with one; `motorplate_cli spin` has none, so the paragraph above is about `spin` and about a program of your own
+without one. It is a second process, started before the plate is opened, that the drive tells of every motor write:
+
+- When the program dies without closing the plate, it resets the plate, which stops every motor, and sends the STOPs.
+- When the program gives no sign for 0.5 s (frozen, suspended with `kill -STOP`, stuck in a motor write, or dumping core
+  in a crash), it kills it with `SIGKILL` first, then does the same. A debugger's breakpoint counts as frozen.
+- It says what it did only after the motors have stopped, and tries for 30 s if the plate is held or does not answer.
+  After 1 s without success it tells you to cut the motor supply, and goes on trying. If its own SPI transfer hangs it
+  can say nothing, so cut the supply when a wheel turns on for more than 2 s.
+- If the guardian itself is lost, a motor write fails, the next one if it died and within about 1 s if it is suspended,
+  and the program stops its motors and ends.
+
+In your own program, start it outside the plate and drive the board it hands you:
+
+```python
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
+from rl_hardware.motor_guardian import guarded, started
+from rl_hardware.orin_nano_motorplate import open_motorplate
+
+with (
+    exit_on_signals(MOTOR_SIGNALS),
+    started(0) as guardian,  # the plate's address
+    guarded(lambda: open_motorplate(MonotonicClock()), guardian) as board,
+):
+    ...  # DifferentialDrive.on_board(board, ...), then start(): its thread writes at every tick
+```
+
+The 0.5 s count from the first motor write until every channel is released, which `DifferentialDrive.close()` does; a
+program that writes duties without a drive must repeat them within that time or release its channels.
+
+It does not cover both processes killed at once (`killall -9 python`, a service manager that kills the group), a
+kernel hang, the system's suspend, or a fault of the board: the motor supply's switch stays in reach.
+
+A motor write that has not returned after 0.5 s makes the drive's `command()`,
 `halt()`, `resume()` and `close()` raise `MotorError` instead of waiting, so that the plate's own close is reached;
-that waits 1 s more, then sends the STOPs, so the motors can run on for about 1.5 s. If the SPI bus itself is stuck,
-only the motor supply's switch helps. Lift the wheels off the ground for the first runs.
+that waits 1 s more, then sends the STOPs, so without a guardian the motors can run on for about 1.5 s. If the SPI bus
+itself is stuck, only the motor supply's switch helps. Lift the wheels off the ground for the first runs.
 
 ##### Calibrating the drive, wheels lifted
 
@@ -982,13 +1019,15 @@ several) and `--min-confidence` set `VoiceSettings`):
   - Every way out stops the motors first: Ctrl-C, Ctrl-Z, a closed terminal, `kill`, a failed microphone, recogniser
     or motor write. Lost audio halts it, and it listens on with a new arecord until the next "robot resume" (one
     heard together with the lost audio does not count).
-  - `kill -9`, the kernel running out of memory, or a crash in native code (Vosk's is in this process) leaves the
-    motors **running**: the plate has no failsafe. Cut the motor supply, or run the line it prints when it starts, both
-    commands: `stop` alone is refused while `listen` still runs or hangs.
+  - After `kill -9`, the kernel running out of memory, a crash in native code (Vosk's is in this process) or a freeze
+    of 0.5 s, the motor guardian (above) stops the motors, and says so. Without a guardian it refuses to drive. If
+    `listen` will not end, cut the motor supply, or run the `kill -9` it prints when it starts. If a wheel still turns
+    after that, run the `stop` it prints.
 
   ```text
   LIVE: the motors are driven. Halted: say "robot resume" to start. Nothing senses obstacles: keep the motor ...
-  If this process hangs or is killed, cut the supply, or: kill -9 535886; .../.venv/bin/python -m ...
+  A second process stops the motors if this one dies or freezes. If this one will not end, cut the supply, or: ...
+  If a wheel still turns: .../.venv/bin/python -m rl_hardware.motorplate_cli stop --address 0
   listening on plughw:2,0; Ctrl-C ends
      2.57 s  ignore    halted: say "robot resume" first  ("robot forward" conf 1.00)  0.86 s after the speech ...
      3.05 s  resume    resumed  ("robot resume" conf 0.90)  | left +0.00 right +0.00, light off

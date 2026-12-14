@@ -33,7 +33,8 @@ and a watchdog that stops the motors when commands stop coming (the repository's
 interface with a fake in `rl_hardware.fake_spi`) and a FRAME line on the GPIO chip, so it needs the `gpio` extra and
 nothing more. `python -m rl_hardware.motorplate_cli probe` finds the plate and prints its ID and revisions without
 driving a motor, and `stop` stops all four. The board has no failsafe: a process killed with `SIGKILL` leaves its
-motors running until `motorplate_cli stop` or a cut of the motor supply (the repository's `docs/usage.md`). With the
+motors running until `motorplate_cli stop` or a cut of the motor supply, unless it drives them under
+`rl_hardware.motor_guardian`, a second process that then stops them (the repository's `docs/usage.md`). With the
 wheels lifted, `motorplate_cli spin` drives one wheel at a set duty for counting its revolutions (or `--breakaway`,
 to find the duty that starts it), and `python -m rl_hardware.drive_calibration` fits a log of those spins for each
 wheel's dead zone, top speed and direction and prints the `[drive]` settings; `rl_hardware.drive_config` reads the
@@ -77,8 +78,8 @@ partial or, at worst, its final result holds the word, up to about 1 s after it,
 physical stop stay the safety path. `python -m rl_hardware.voice` lists the microphones (`devices`), runs recorded
 clips through the model and scores them (`transcribe`), and runs voice commands as a dry run on a fake motor board
 from a microphone or WAV clips (`listen --drive-config ROBOT.toml`), or with `--drive` on the MOTORplate's real motors:
-it starts halted, and a killed process leaves them running (the repository's `docs/usage.md` and `TESTING.md`
-`VOICE-5` first).
+it starts halted, and the motor guardian stops the motors if it is killed, crashes or freezes (the repository's
+`docs/usage.md` and `TESTING.md` `VOICE-5` first).
 
 (`rl-hardware` has no release yet; use the newest tags once there is one, or install from a checkout with
 `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.) Changes: [CHANGELOG.md](CHANGELOG.md).

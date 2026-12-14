@@ -78,6 +78,39 @@ def test_a_frame_line_another_process_holds_says_to_stop_that_process_first(robo
     assert robot.spi.transfers == []
 
 
+def test_stop_waits_for_the_motor_guardian_to_give_the_plate_back(robot, capsys):
+    """After kill -9 the guardian has the plate for a moment: stop must not refuse for that."""
+    robot.device.run(motor=3, clockwise=True, speed=512, increment=0)
+    robot.kernel.hold_in_kernel(robot.path, FRAME)
+    line = robot.kernel.lines[robot.path][FRAME]
+    clock = robot.args["clock"]
+    clock.schedule(1_500 * MS, lambda: setattr(line, "kernel_held", False))
+    code, out, _ = run(robot, capsys, "stop")
+    assert code == 0 and "stopped" in out
+    assert robot.device.duty(3) == 0.0
+
+
+def test_stop_waits_2_s_and_probe_and_spin_not_at_all(robot, capsys):
+    robot.kernel.hold_in_kernel(robot.path, FRAME)
+    clock = robot.args["clock"]
+    assert run(robot, capsys, "probe")[0] == 2
+    assert spin(robot, capsys, "--duty", "0.5", "--seconds", "1")[0] == 2
+    assert clock.now_ns() == 0
+    assert run(robot, capsys, "stop")[0] == 2
+    assert 2_000 * MS <= clock.now_ns() <= 2_100 * MS
+
+
+def test_a_ctrl_c_while_stop_waits_says_the_motors_may_run(robot, capsys):
+    robot.kernel.hold_in_kernel(robot.path, FRAME)
+
+    def press():
+        raise KeyboardInterrupt
+
+    robot.args["clock"].schedule(500 * MS, press)
+    code, _, err = run(robot, capsys, "stop")
+    assert code == 130 and "may still be running" in err
+
+
 def test_on_another_board_it_refuses_before_opening_anything(robot, capsys, tmp_path):
     other = tmp_path / "other"
     other.write_bytes(b"raspberrypi,5-model-b\0brcm,bcm2712\0")
