@@ -398,12 +398,16 @@ def _interrupted(call, ready):
 
 @needs_pthread_kill
 def test_ctrl_c_ends_training_once_every_environment_finished_its_step(ctrl_c):
+    entered = threading.Event()
+
     def interrupt(step):
-        if step == 2:  # the threads exist since the first
+        if step == 2:  # once environment 0 is in its step: one not begun yet is cancelled
+            entered.wait(THREAD_WAIT)
             _interrupt_main_thread()
 
     def slow(step):
         if step == 2:
+            entered.set()
             time.sleep(0.3)
 
     envs = [_FailingEnv(0, slow), _FailingEnv(1, interrupt)]
