@@ -52,6 +52,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 │  - BaseEnvWrapper (seeding, observation noise, episode statistics)          │
 │  - observation.py (velocity masking and frame stacking, after the noise)    │
 │  - checked_randomization, ParameterBounds (randomization ranges)            │
+│  - JsonLineProcess (a simulator run as a child process)                     │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1037,9 +1038,13 @@ With `training.num_envs` above 1, `train.py` and the benchmark also build the ex
 (`rl_core.training.parallel`): one batched `reset` of the environments that may start an episode (the curriculum's
 settings first) and one batched `step` of every playing one per vector step. The pool never resets an environment on
 its own, so a step's observation is always the true last one of a finished episode, and an environment that has
-finished draws nothing more. `InlinePool` steps them in this process; the interface is batched so that worker
-processes or a simulator stepping many robots as one array could implement it. Without `update_every` each finished
-episode goes to the agent's `update` as one batch; with it, every `update_every` vector steps the trainer hands
+finished draws nothing more. `training.env_pool` chooses the pool: `InlinePool` (`inline`, the default) steps them one
+after another, `ThreadedPool` (`threaded`) at the same time, each in its own thread, for environments whose step waits
+on another process; both give the same numbers (`tests/test_env_pool.py`). `Trainer.train` closes the pool however
+training ends, which ends its threads before the caller closes the environments (except one in a step that hangs, when
+a second Ctrl-C stops the wait). The interface is batched so that
+worker processes or a simulator stepping many robots as one array could implement it. Without `update_every` each
+finished episode goes to the agent's `update` as one batch; with it, every `update_every` vector steps the trainer hands
 every environment's steps of that window to `BaseAgent.update_segments` in one call (one segment per environment
 and episode, cut where the episode or the window ended). The continuous Actor-Critic makes one A2C step over the
 window; PPO (`rl_core.agents.rollout.RolloutWindows`) buffers the window and trains only at the end of a call, its

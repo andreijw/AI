@@ -87,6 +87,14 @@ RELEASED_0_1_0 = {
 PUBLIC_API = {
     **RELEASED_0_1_0,
     "rl_core": {"__version__"},
+    "rl_core.environments": {
+        *RELEASED_0_1_0["rl_core.environments"],
+        "JsonLineProcess",
+        "LineFormatError",
+        "LineProcessError",
+        "ProcessExitedError",
+        "ProcessTimeoutError",
+    },
     "rl_core.export": {"c_header", "json_weights", "onnx_model", "rollout", "verify"},
     "rl_core.export.c_header": {"render_c_header"},
     "rl_core.export.json_weights": {"render_json_weights", "verify_json_weights"},

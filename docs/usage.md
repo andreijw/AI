@@ -1499,6 +1499,8 @@ training:
   #                      #   the continuous Actor-Critic with n_steps equal to it, as A2C)
   # num_envs: 1          # optional: training environments stepped in lockstep (REINFORCE, both Actor-Critics, PPO with
   #                      #   update_every, and the random agents; see "Several training environments")
+  # env_pool: inline     # optional, with num_envs: "inline" steps them one after another, "threaded" at the same time,
+  #                      #   for environments whose step waits (on another process); the results are the same
   max_steps_per_episode: 500
   eval_frequency: 100
   save_frequency: 100
@@ -1526,6 +1528,30 @@ holds it to a recording). With N above 1:
 - The observation normaliser sees every environment's observations; the curriculum gives each environment its
   settings before each of its resets. An episode that began under an earlier curriculum stage is recorded with the
   difficulty at its end.
+- `training.env_pool` says how a vector step runs: `inline` (the default) steps the environments one after another,
+  `threaded` at the same time, each in a thread of its own. The numbers are the same bit for bit, checkpoints
+  included (one exception: `np.errstate`, below), and a run may be resumed with the other one. With one environment
+  the key changes nothing.
+  - Use `threaded` only where `step` waits or releases the GIL, such as a simulator run as a child process. An
+    environment computed in Python, as Pendulum is, trains slower with it. Measured 2026-12-14 on the Jetson with the
+    8 environments of `configs/pendulum_actor_critic.yaml` (`OPENBLAS_NUM_THREADS=1`, training time without evaluation
+    or checkpoints, 3 runs each): about 5,300 steps/s inline against 2,200 threaded; with a 5 ms sleep
+    added to every step to stand in for a wait, 184 against 893.
+  - The environments must not share state they change, and one that starts a process in `reset` should use
+    `subprocess` or multiprocessing's `spawn`: a plain `fork` while other threads run may deadlock the child.
+  - An environment is built and closed in the main thread, but reset and stepped in a thread of its own, always the
+    same one, which ends before `env.close()`. What is bound to a thread and made in `reset` therefore works in `step`
+    but not in `close()`, and what is bound to the thread of the constructor works in neither `reset` nor `step`: an
+    SQLite connection or an OpenGL context, for example. A child process started in `reset` with Linux's
+    `PR_SET_PDEATHSIG` is killed when training ends, before `env.close()`.
+  - NumPy's `errstate` is per thread as well: a `with np.errstate(...)` around training does not reach the steps, so
+    set it inside the environment.
+  - When an environment raises, the others finish their step first, then the error ends the run (the lowest
+    environment's, if several failed). The error is logged at once when others are still being waited for, and so is
+    one that is not raised. Give a step that can hang a timeout of its own: nothing here ends it.
+  - Ctrl-C waits for the steps in progress too, and the threads then end with training. A second Ctrl-C stops waiting
+    for a step that hangs. If closing its environment does not make that step return, its thread stays, and the
+    process may need another Ctrl-C to exit.
 - `--resume` restores every environment's generators and refuses a different `num_envs`. The episodes in flight at
   the checkpoint are lost, so a resumed run is reproducible but is not the uninterrupted run.
 - Without `update_every`, REINFORCE, both Actor-Critics and the random agents accept it. Each update is one

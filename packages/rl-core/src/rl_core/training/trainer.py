@@ -23,7 +23,7 @@ from .checkpoints import (
     write_atomically,
 )
 from .curriculum import CurriculumScheduler, require_schedulable
-from .parallel import InlinePool, num_envs_of, rng_states, split_rng_states
+from .parallel import EnvPool, env_pool_of, num_envs_of, rng_states, split_rng_states
 
 _logger = logging.getLogger(__name__)
 
@@ -175,9 +175,10 @@ class Trainer:
             ValueError: If ``eval_env`` is given without a non-negative integer ``eval_seed``, or
                 ``curriculum`` without ``eval_env`` or with an ``env`` that cannot change its
                 settings between episodes; if ``training.num_envs`` is not a positive integer or
-                is not the number of training environments given; or, with several, if there is
-                no ``eval_env``, an environment renders, ``update_every`` is set, or the agent
-                refuses them (``enable_parallel_envs``).
+                is not the number of training environments given; if ``training.env_pool`` is
+                neither ``inline`` nor ``threaded``; or, with several environments, if there is no
+                ``eval_env``, one renders, or the agent refuses them
+                (``enable_parallel_envs``).
         """
         if eval_env is not None and (
             eval_seed is None
@@ -277,8 +278,10 @@ class Trainer:
     def _check_parallel_envs(
         self, env: Any, extra_envs: Sequence[Any], agent: BaseAgent, eval_env: Any
     ) -> None:
-        """Read ``num_envs``, keep the training environments, and refuse what several cannot do."""
+        """Read ``num_envs`` and ``env_pool``, keep the training environments, and refuse what
+        several cannot do."""
         self.num_envs = num_envs_of(self.config)
+        self._make_pool = env_pool_of(self.config)  # used by the lockstep collector only
         self.envs: tuple[Any, ...] = (env, *extra_envs)
         if len(self.envs) != self.num_envs:
             raise ValueError(
@@ -474,7 +477,12 @@ class Trainer:
                 "nothing to train."
             )
         if self._lockstep:
-            self._train_lockstep()
+            pool = self._make_pool(self.envs)
+            try:
+                self._train_lockstep(pool)
+            finally:
+                # Before the caller closes the environments, and leaving no thread behind.
+                pool.close()
         while not self._lockstep and self._budget_left(len(self.episode_rewards)):
             episode = len(self.episode_rewards)  # done so far, restored by resume()
             self.current_episode = episode + 1
@@ -545,9 +553,9 @@ class Trainer:
             return self.total_steps_trained + in_flight_steps < self.total_steps
         return len(self.episode_rewards) + in_flight_episodes < self.num_episodes
 
-    def _train_lockstep(self) -> None:
+    def _train_lockstep(self, pool: EnvPool) -> None:
         """
-        Train from every training environment in lockstep, one vector step at a time.
+        Train from every training environment of ``pool`` in lockstep, one vector step at a time.
 
         Each vector step starts an episode in every idle environment the budget allows (each
         given the curriculum's settings first), chooses every playing environment's action in
@@ -574,7 +582,6 @@ class Trainer:
         the single-environment loop, and with ``update_every`` too while every episode's length is
         a multiple of it (the single loop restarts its chunks with each episode).
         """
-        pool = InlinePool(self.envs)
         playing: dict[int, _Playing] = {}
         # With update_every: the segments of episodes that ended in this window, by environment,
         # the vector steps the window has run, and how many episodes ended in it.

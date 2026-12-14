@@ -139,7 +139,8 @@ env = CartPoleEnv(domain_randomization=domain_rand)
 There are no vector factories (`make_vec_env` and `make_vec_env_from_config` were removed in rl-challenges 0.3.0, and
 so was the keyword factory `make_env`: build `CartPoleEnv(...)` directly). To train from several environments, set
 `training.num_envs` (docs/usage.md, "Several training environments"); its environments are seeded with
-`rl_core.seeding.env_seed`. For a Gymnasium vector environment of your own, build one over the wrapper as below.
+`rl_core.seeding.env_seed`, and `training.env_pool: threaded` steps environments that wait on another process at the
+same time. For a Gymnasium vector environment of your own, build one over the wrapper as below.
 
 **Example**:
 

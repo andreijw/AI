@@ -1,11 +1,11 @@
 # Training an Agent on Another Project's Environment
 
-Another project, such as a video game, can train this framework's agents on its own environment without any edit
-here. The project depends on `rl-core`, wraps its game as a Gymnasium environment, and registers a challenge through
-the `rl_core.challenges` entry-point group. `train.py` and `benchmark.py` then find it by the config's environment id,
-as they find CartPole. This page builds a toy game, `my-game`, a corridor to walk to its exit. The commands and the
-code below were run as written on 2026-11-11: 20 PPO episodes trained, `benchmark.py --help` offered `--challenge
-{corridor}`, and the benchmark command wrote its report.
+Another project, such as a video game, can train this framework's agents on its own environment without any edit here.
+The project depends on `rl-core`, wraps its game as a Gymnasium environment, and registers a challenge through the
+`rl_core.challenges` entry-point group. `train.py` and `benchmark.py` then find it by the config's environment id, as
+they find CartPole. This page builds a toy game, `my-game`, a corridor to walk to its exit. The commands and the code
+below were run as written on 2026-11-11 (section 5's on 2026-12-14): 20 PPO episodes trained, `benchmark.py --help`
+offered `--challenge {corridor}`, and the benchmark command wrote its report.
 
 ## 1. The project
 
@@ -223,7 +223,103 @@ logging:
   level: "INFO"
 ```
 
-## 5. Training
+## 5. A simulator in its own process
+
+A game written in another language runs as a program of its own, and the environment talks to it.
+`rl_core.environments.JsonLineProcess` (in an `rl-core` newer than 0.3.0) is that conversation: it starts the
+program, sends one JSON object per line, waits for one line back with a deadline, and ends the program afterwards. What
+the lines say is the game's own protocol. Here the corridor of section 2 is a separate program:
+
+```python
+"""src/my_game/corridor_game.py: the game, in any language. It speaks first, then answers every line with one line."""
+
+import json
+import sys
+
+
+def say(message):
+    print("@game " + json.dumps(message), flush=True)  # flush: the other side is waiting for it
+
+
+position = 0
+print("Corridor engine 1.0")  # no prefix, so the environment never sees it
+say({"length": 10})
+for line in sys.stdin:  # ends, and the game with it, when the environment closes its input
+    request = json.loads(line)
+    if request["type"] == "reset":
+        position = 0
+    else:
+        position = min(max(position + (1 if request["action"] == 1 else -1), 0), 9)
+    say({"position": position, "done": position == 9})
+```
+
+```python
+"""src/my_game/env.py, in place of section 2's: it starts the game at its first reset."""
+
+import sys
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+
+from rl_core.environments import JsonLineProcess
+
+GAME = [sys.executable, str(Path(__file__).with_name("corridor_game.py"))]
+
+
+class CorridorEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(self, render_mode=None, command=GAME):
+        self.observation_space = gym.spaces.Box(0.0, 1.0, shape=(1,), dtype=np.float32)
+        self.action_space = gym.spaces.Discrete(2)
+        self.game = JsonLineProcess(command, prefix="@game ", reply_timeout=10.0)
+        self.length = 0
+
+    def _obs(self, reply):
+        return np.array([reply["position"] / (self.length - 1)], dtype=np.float32)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        if not self.game.running:
+            self.length = self.game.start()["length"]
+        return self._obs(self.game.request({"type": "reset"})), {}
+
+    def step(self, action):
+        reply = self.game.request({"type": "step", "action": int(action)})
+        return self._obs(reply), (1.0 if reply["done"] else -0.01), reply["done"], False, {}
+
+    def close(self):
+        self.game.close()
+
+
+gym.register(id="Corridor-v0", entry_point="my_game.env:CorridorEnv")
+```
+
+The challenge of section 3 works with it unchanged. To choose the program in a config, give the wrapper and
+`ENV_DEFAULTS` a setting for it and pass it on with `self._make_env(command=...)`.
+
+- **Start at the first reset, not in `__init__`.** A run also builds an evaluation environment, and vector
+  environments fork: a process started before a fork belongs to the parent only.
+- **Send Python numbers.** JSON has no form for `np.int64`, NaN or infinity; they are refused, and nothing is sent.
+- **Check the first line.** Have the game send its protocol version, observation names and action names there, and
+  refuse to run on a mismatch: a policy trained on reordered observations fails silently.
+- **Draw the game's seed from `self.np_random`** when the game is random, and send it with the reset. Seeded runs then
+  repeat, and a resumed run goes on with the same episodes.
+- **A failure raises** a `LineProcessError`: the game exited (`ProcessExitedError`, with its exit code and the last
+  lines it printed), did not answer in time (`ProcessTimeoutError`), or wrote something else (`LineFormatError`). The
+  process has been ended by then, and `start()` starts a new one. The trainer does not catch it, so the run stops
+  unless the environment handles it, for example by ending the episode as `truncated` and starting again at the next
+  reset. A run that was cut by a timeout does not repeat exactly.
+- **Let the game quit at the end of its input.** A run that is killed (`kill`, a closed session), or a forked
+  `multiprocessing` worker that never calls `close()`, cannot end it, and only that tells the game to stop.
+- The command runs without a shell. A config that names a program runs that program, so treat a config from someone
+  else as you would their code.
+- Programs the game starts are killed with it, except one that begins a session of its own. On Windows only the game
+  itself is. The class is written for Windows too but
+  has been run on Linux only.
+
+## 6. Training
 
 The game trains in **its own virtual environment**, never in this repository's `.venv`: the tests here see only this
 repository's challenges, and a game installed beside them would be imported by every run. Install `rl-core` (from
@@ -244,6 +340,13 @@ python3.12 -m venv .venv
 
 The `plot` extra (matplotlib) is for the benchmark's learning-curve plot and `train.py --plot`; without it, pass
 `--no-plot` to the benchmark.
+
+An environment whose `step` waits on another process (a simulator run as a child process) can train faster from
+several at once with `training.num_envs` and `env_pool: threaded`: [docs/usage.md, Several training
+environments](usage.md#several-training-environments) has what it asks of the environment. Above all, give the `step`
+a timeout of its own (`JsonLineProcess` has one), and note that the environment is built and closed in the main thread
+but reset and stepped in another, which ends before `env.close()`: a connection or context bound to its thread breaks,
+and a child process started in `reset` with `PR_SET_PDEATHSIG` is killed before `close()` runs.
 
 `train.py` picks the challenge from the config's `environment.name`. The benchmark reads each agent's config, named in
 `CONFIG_MAP`, from its `--config-dir` (default `configs` under the current directory). Without `--agents` it runs

@@ -494,17 +494,19 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [ ] **`rl_<game>` challenge**: a Gymnasium environment that runs one headless encounter as a child process
-  and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. No
-  longer blocked: the game's training arena, scripted player bot and step protocol (version 1) are released (read
-  2026-12-13). The game carries out two of the seven tactics so far (approach, start a windup), so a first policy
-  proves the pipeline, not a fighter. It trains on the Jetson: headless Godot 4.7.2
-  with .NET runs here, about 2,000 ticks a second per process on a 2D stand-in arena (CHANGELOG.md, 2026-12-08).
-  - **Edge cases**: the child process dies or hangs (a timeout, a clear error); several environments at once (one
-    process each); CI has no Godot, so the tests run against a fake process that speaks the protocol; the game
-    refuses a tactic its action mask forbids, and no agent here takes a mask yet.
-  - **Needs**: the maintainer's decision on where the Godot binary comes from (a path in the config, nothing installed
-    by this repository).
+- [~] **`rl_<game>` challenge**: a Gymnasium environment that runs one headless encounter as a child process
+  and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. It lives in
+  the game's own project, with its protocol, its fake game and its tests, and this repository holds only what any such
+  environment needs (the maintainer's decision, 2026-12-14).
+  - **Progress**: both general parts are done (CHANGELOG.md, 2026-12-14): the child-process transport,
+    `JsonLineProcess`, and the threaded pool that steps several environments at once (`training.env_pool`). Next is the
+    challenge itself, in the game's project.
+  - **Measured on the Jetson** (2026-12-14; the game's own arena, a debug build): about 130 decisions a second in one
+    process and 313 in total in three, without any learner, so a million decisions take over two hours in one process.
+  - The game carries out two of the seven tactics so far (approach, start a windup), so a first policy proves the
+    pipeline, not a fighter: attacking at random already beats most settings of the player bot, and no simple rule tried
+    beats the rest. With two tactics, the policy chooses between those two only.
+  - **Open**: action masks in the agents, needed once a policy chooses among three or more tactics.
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
   room. The claim, the reward and the win-rate band are written down before the run. Blocked on the item above and on
   the game's C# reader of the JSON weights (`docs/json-weights.md`; CHANGELOG.md, 2026-12-13).
