@@ -494,24 +494,16 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [~] **`rl_<game>` challenge**: a Gymnasium environment that runs one headless encounter as a child process
-  and talks to it over the game's stdin and stdout step protocol, following `docs/external-challenges.md`. It lives in
-  the game's own project, with its protocol, its fake game and its tests, and this repository holds only what any such
-  environment needs (the maintainer's decision, 2026-12-14).
-  - **Progress**: both general parts are done (CHANGELOG.md, 2026-12-14): the child-process transport,
-    `JsonLineProcess`, and the threaded pool that steps several environments at once (`training.env_pool`). Next is the
-    challenge itself, in the game's project.
-  - **Measured on the Jetson** (2026-12-14; the game's own arena, a debug build): about 130 decisions a second in one
-    process and 313 in total in three, without any learner, so a million decisions take over two hours in one process.
-  - The game carries out two of the seven tactics so far (approach, start a windup), so a first policy proves the
-    pipeline, not a fighter: attacking at random already beats most settings of the player bot, and no simple rule tried
-    beats the rest. With two tactics, the policy chooses between those two only.
-  - **Open**: action masks in the agents, needed once a policy chooses among three or more tactics.
+- [ ] **Action masks in the discrete agents**: an environment reports which actions are legal, and the policy chooses
+  among those only, in training, in evaluation and in an exported policy. Needed once a policy for the game chooses
+  among three or more tactics: until then its environment turns an illegal choice into a legal one, which is only right
+  with two.
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
-  room. The claim, the reward and the win-rate band are written down before the run. Blocked on the item above and on
+  room. The claim, the reward and the win-rate band are written down before the run. The environment
+  is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics, on the item above, and on
   the game's C# reader of the JSON weights (`docs/json-weights.md`; CHANGELOG.md, 2026-12-13).
 - [ ] **A learned boss**: the player's habits (parry rate, kiting, dodge timing) as observations,
   trained against bots with different play styles. Blocked on the flanking-enemy item and the game's boss arena.
 - [ ] **An RL playtest bot (proposed)**: a player agent trained against the scripted enemies to find what humans miss
   (unblockable combos, cheese spots, enemies that get stuck); it never ships in the game (the game's planned
-  playtest bot). Blocked on the `rl_<game>` challenge.
+  playtest bot). It needs a step protocol that plays the player's side; today's plays the enemy's.

@@ -43,6 +43,14 @@ Acrobot-v1) and
     needs a timeout of its own.
   - Environments are built and closed in the main thread but reset and stepped in a pool thread that ends before
     `env.close()`, so state bound to a thread may break (`docs/usage.md`, Several training environments).
+- **The `rl_<game>` challenge** (Phase 9; `docs/game-challenge-complete` closes the item). One headless encounter of a
+  3D game as a Gymnasium environment and a challenge that `train.py` and `benchmark.py` find by its entry point. It
+  lives in the game's own project with its protocol, its fake game and its tests (the maintainer's decision), and is
+  built on the two entries above.
+  - On the Jetson, two PPO runs of 9,216 steps from the same config and seed, each training on three games at once, gave
+    the same metrics and the same final weights, and a run whose games were killed on the way finished.
+  - It shows that training works, not that an enemy has learned to fight: the game carries out two of the seven tactics
+    so far, and the committed config's full 100,000 steps have not been run.
 
 ### Changed
 
