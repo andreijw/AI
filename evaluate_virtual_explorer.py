@@ -350,10 +350,11 @@ def _play(args):
 
 def merge_jobs(paths: list[str]) -> tuple[list[Row], list[tuple[str, str]]]:
     """The one row of these jobs' records, its layouts in seed order, and their header lines, each
-    once.
+    once, with one Seeds line for all the layouts.
 
     Raises:
-        ValueError: A file holding another row, a layout twice, or a gap between the layouts.
+        ValueError: A file holding another row or no layout, a layout twice, or a gap between the
+            layouts.
     """
     episodes: list[ExplorationRecord] = []
     header: list[tuple[str, str]] = []
@@ -364,12 +365,17 @@ def merge_jobs(paths: list[str]) -> tuple[list[Row], list[tuple[str, str]]]:
         episodes += rows[0].episodes
         header += [line for line in lines if line not in header]
     seeds = sorted(e.seed for e in episodes)
+    if not seeds:
+        raise ValueError("the records hold no layouts")
     twice = sorted({seed for seed in seeds if seeds.count(seed) > 1})
     if twice:
         raise ValueError(f"a layout is in the records twice: {twice[0]}")
-    if seeds and seeds != list(range(seeds[0], seeds[-1] + 1)):
+    if seeds != list(range(seeds[0], seeds[-1] + 1)):
         missing = sorted(set(range(seeds[0], seeds[-1] + 1)) - set(seeds))
         raise ValueError(f"the records skip layouts: {missing[0]} first")
+    jobs = f", {len(paths)} jobs" if len(paths) > 1 else ""
+    seeds_line = ("Seeds", f"{seeds[0]} to {seeds[-1]} ({len(seeds)} layouts{jobs})")
+    header = [seeds_line] + [line for line in header if line[0] != "Seeds"]
     return [Row(ROW, tuple(sorted(episodes, key=lambda e: e.seed)))], header
 
 

@@ -93,7 +93,10 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   than on the true pose (continuous) and a heavier pose-error tail (discrete) (TESTING.md `PLAN-7`). With no goal, the
   frontier explorer maps an unknown arena on its own SLAM: 500 of 500 fresh layouts explored with no collision and a
   coverage median of 99.4 %, passing all ten registered gates, its time against exploring on the true map by a hair
-  ([exploration report](docs/benchmarks/exploration_results.md)). Next, proposed: a behaviour layer for
+  ([exploration report](docs/benchmarks/exploration_results.md)). The same explorer and SLAM drive a virtual robot in
+  MuJoCo on its own lidar and wheel encoders: 100 of 100 fresh rooms explored with no contact, but coverage reaches 99 %
+  in 89 against the 95 registered, as SLAM's drift draws the walls a cell thicker
+  ([virtual robot report](docs/benchmarks/virtual_exploration_results.md)). Next, proposed: a behaviour layer for
   tasks, and camera perception.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.

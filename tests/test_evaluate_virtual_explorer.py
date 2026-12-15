@@ -269,8 +269,13 @@ def test_jobs_on_consecutive_layouts_are_reported_as_one_run(tmp_path, monkeypat
     )
     text = report.read_text(encoding="utf-8")
     assert "| E-virtual | 100 |" in text and "This is the registered run" in text, text
-    rows, _ = evaluate().merge_jobs([first, second])
+    rows, header = evaluate().merge_jobs([first, second])
     assert rows[0].seeds == list(range(90000, 90100)), "the layouts in seed order"
+    seeds = [value for name, value in header if name == "Seeds"]
+    assert seeds == ["90000 to 90099 (100 layouts, 2 jobs)"], "one Seeds line for the whole run"
+    assert header[0][0] == "Seeds", "the Seeds line stays first"
+    assert "- Seeds: 90000 to 90099 (100 layouts, 2 jobs)" in text, text
+    assert "Rows: ." not in text and "E-oracle" not in text, "no word on rows the run has not got"
 
 
 @pytest.mark.parametrize(
@@ -287,6 +292,14 @@ def test_jobs_with_a_layout_twice_or_a_gap_are_refused(
     with pytest.raises(SystemExit):
         run_main(["--from-records", *map(str, paths)], monkeypatch, "evaluate_virtual_explorer")
     assert complaint in capsys.readouterr().err
+
+
+def test_records_without_a_layout_are_refused(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "a.json"
+    save_records(path, [Row("E-virtual", ())], [("Commit", "abc"), ("Working tree", "clean")])
+    with pytest.raises(SystemExit):
+        run_main(["--from-records", str(path)], monkeypatch, "evaluate_virtual_explorer")
+    assert "the records hold no layouts" in capsys.readouterr().err
 
 
 def test_jobs_of_different_code_are_refused(tmp_path, monkeypatch, capsys):

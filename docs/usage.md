@@ -545,8 +545,9 @@ robot's noise seeded by the room's seed. A run ends when the exploration does, o
 (`VirtualRobot.room_contacts()`, checked every 10 ms) as `collision`, and is scored as `compare_explorer.py` scores
 its rows: coverage of SLAM's map and the position RMSE of SLAM's estimate against the true pose. The report adds the
 gates registered for the judged run on rooms 90000 to 90099 (TESTING.md `VR-6`): no contact, at least 97 of 100
-complete, coverage of at least 0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. Rooms 10000 to
-10047 are the tuning rooms; never play the judged ones but for that run.
+complete, coverage of at least 0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. That run
+passed all but coverage, 89 of 100 (docs/benchmarks/virtual_exploration_results.md): SLAM's drift draws walls about a
+cell thicker. Rooms 10000 to 10047 are the tuning rooms; never play the judged ones again.
 
 #### Recording the virtual robot
 

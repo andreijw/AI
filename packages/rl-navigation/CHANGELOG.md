@@ -11,6 +11,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `WheelOdometry.noisy(wheel_travel, rng)`: a given travel as the encoders read it. `read` is `noisy` on the exact
   travel, with the same draws as before.
 
+### Changed
+
+- `exploration_comparison.render_report` leaves out its paragraph on the reference rows when none of the report's rows
+  is one of `ROWS`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

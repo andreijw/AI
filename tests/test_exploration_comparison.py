@@ -359,6 +359,13 @@ def test_the_report_has_every_row_and_pairs_slam_with_both_references():
     assert "E-oracle runs without the last resort" in text
 
 
+def test_a_report_of_rows_the_harness_does_not_define_has_no_word_on_its_references():
+    rows = [Row("E-virtual", tuple(_record(s) for s in range(2)))]
+    text = render_report(rows, title="Exploration", header=[("Seeds", "0 to 1")])
+    assert "| E-virtual |" in text
+    assert "Rows:" not in text and "not an optimal tour" not in text, text
+
+
 def test_the_robot_is_the_navigation_environments_robot():
     """The rows drive the environment's robot: one place for its limits and control period."""
     defaults = inspect.signature(NavigationGymEnv).parameters

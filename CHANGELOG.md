@@ -17,13 +17,22 @@ Acrobot-v1) and
 ### Added
 
 - **The virtual robot's exploration can be judged, and its recordings show SLAM's map**
-  (`feature/virtual-explore-evaluation`, lidar PR 3 of 3, first commit). `evaluate_virtual_explorer.py` explores
-  seeded rooms (`exploration_comparison.layout_case`) with the virtual robot as `--explore --headless` does, ends a
-  room at its first touch (`VirtualRobot.room_contacts()`, every 10 ms) and scores it as `compare_explorer.py` scores
-  its rows, with the gates the maintainer registered on 2026-12-14 in its report: no contact, at least 97 of 100
-  complete, coverage of at least 0.99 in at least 95, pose RMSE 95th percentile at most 60 mm (TESTING.md `VR-6`, on
-  rooms 90000 to 90099; not run yet). With `--explore`, `--record`'s map inset draws SLAM's map under the true path
-  and pose; docs/usage.md shows it in a clip of room 1 (`docs/images/virtual_explore.gif`).
+  (`feature/virtual-explore-evaluation`, lidar PR 3 of 3, which completes the simulated lidar of "Motor driving").
+  `evaluate_virtual_explorer.py` explores seeded rooms (`exploration_comparison.layout_case`) with the virtual robot as
+  `--explore --headless` does, ends a room at its first touch (`VirtualRobot.room_contacts()`, every 10 ms) and scores
+  it as `compare_explorer.py` scores its rows, with the gates the maintainer registered on 2026-12-14 in its report: no
+  contact, at least 97 of 100 complete, coverage of at least 0.99 in at least 95, pose RMSE 95th percentile at most 60
+  mm (TESTING.md `VR-6`, on rooms 90000 to 90099). With `--explore`, `--record`'s map inset draws SLAM's map under the
+  true path and pose; docs/usage.md shows it in a clip of room 1 (`docs/images/virtual_explore.gif`). **The judged run
+  fails one gate** (`docs/benchmarks/virtual_exploration_results.md`): played once from a frozen copy of 8afea77 on
+  rooms 90000 to 90099, read for the first time, it explored all 100 to the end with no contact and a pose RMSE p95 of
+  47.2 mm, but reached coverage of 0.99 in 89 of 100 against the 95 registered (median 0.995, worst 0.978). A diagnosis
+  on the tuning rooms 10000 to 10047 puts it on SLAM's pose drift, which draws walls about a cell thicker: 11 of 48
+  below 0.99 on SLAM against 1 of 48 with the map built at the true pose, and 3113 cells left uncovered against 1394, of
+  which 2861 against 1208 were seen and drawn occupied, nearly all within one cell of a true wall. The maintainer kept
+  the gate (2026-12-15); it moves to the new roadmap item "SLAM accuracy on the virtual robot", to be judged on fresh
+  rooms. `merge_jobs` gives a merged run one Seeds line, and `render_report` leaves out its paragraph on the reference
+  rows when the report has none of them.
 
 ## 2026-12-14
 
