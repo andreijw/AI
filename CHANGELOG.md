@@ -16,6 +16,20 @@ Acrobot-v1) and
 
 ### Added
 
+- **The virtual robot explores on its own lidar** (`feature/virtual-lidar`, lidar PR 2 of 3).
+  `python -m rl_hardware.virtual --explore` hands the drive to SLAM and the frontier explorer (`SlamExplorer`), which
+  get the wheel encoders' travel and a lidar scan every 100 ms of virtual time and drive to the room's frontiers until
+  none is left; in the viewer, `--headless` or `--record`. `rl_hardware.virtual.sensors` adds `VirtualLidar` (the
+  360-beam robot lidar read in the 2D room from the base's true pose) and `VirtualEncoders` (the physics' wheel travel
+  since the last read, with the drive odometry's noise through the new `WheelOdometry.noisy`, which `read` now uses,
+  bit for bit as before). `rl_hardware.virtual.explore.Explorer` holds the drive, the clock and the two readers, never
+  the robot: it plans for the model's footprint, with no last resort frontier, caps the speed so the drive can stop
+  within 0.15 m (`sqrt(2 max_accel 0.15)`), waits while halted and stops the wheels when the exploration ends.
+  `--explore` refuses the key scripts and a watchdog under 200 ms. It is the one module of `rl_hardware` allowed
+  `rl_navigation.autonomy` and `planning` (the maintainer's decision), imported only for `--explore`.
+  - Tested on one tuning layout of the plan (10007, robot seed 10007): explored to completion with no contact at a
+    `max_accel` of 1.0 and of 0.25 m/s^2. Not yet judged: the evaluation over 100 fresh layouts is lidar PR 3.
+
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

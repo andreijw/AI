@@ -418,6 +418,18 @@ def test_the_waiver_scan_sees_a_bare_nosec():
 # What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never
 # the estimators, planners or their command-line tools (ARCHITECTURE.md).
 NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
+# The one exception: the virtual robot's explorer drives it with SLAM and the frontier explorer
+# (the maintainer's decision, 2026-12-14). The CLI imports it only for --explore.
+EXPLORER_MODULE = HARDWARE_SRC / "virtual" / "explore.py"
+NAVIGATION_FOR_EXPLORER = (
+    *NAVIGATION_FOR_HARDWARE,
+    "rl_navigation.autonomy",
+    "rl_navigation.planning",
+)
+
+
+def _navigation_allowed(path):
+    return NAVIGATION_FOR_EXPLORER if path == EXPLORER_MODULE else NAVIGATION_FOR_HARDWARE
 
 
 def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_navigation():
@@ -427,11 +439,13 @@ def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_n
         for line, module in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
         if module.split(".")[0] == "rl_navigation"
         and not any(
-            module == name or module.startswith(f"{name}.") for name in NAVIGATION_FOR_HARDWARE
+            module == name or module.startswith(f"{name}.") for name in _navigation_allowed(path)
         )
     ]
+    assert EXPLORER_MODULE.is_file(), "the exception names a module that is gone"
     assert offenders == [], (
-        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only: {offenders}"
+        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only, and "
+        f"{EXPLORER_MODULE.name} also autonomy and planning: {offenders}"
     )
 
 

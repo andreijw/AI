@@ -507,6 +507,30 @@ board. The watchdog is the file's too, and the keyboard loop sends no command wh
 about 0.16 s, and at 100 ms the drive stutters. A robot running the same loop would do the same. `--check-model`, which
 runs nothing, refuses `--drive-config`.
 
+#### Exploring on the virtual robot's lidar
+
+`--explore` hands the drive to SLAM and the frontier explorer (`SlamExplorer`; how it explores:
+[learn/navigation/exploration.md](learn/navigation/exploration.md)): every 100 ms of virtual time they get the wheel
+encoders' travel and a lidar scan, map the room and drive to its frontiers, until none is left.
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --seed 1                  # in the viewer
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1       # until it ends, as fast as it can
+.venv/bin/python -m rl_hardware.virtual --explore --seconds 60 --record explore.mp4
+```
+
+The lidar is the navigation simulator's robot lidar (`lidar(num_beams=360)`, 1 cm of noise) at the base's centre,
+scanning the 2D room as the sonars hear it; the encoders read the physics' wheel angles with the drive's
+`WheelOdometry` noise. In code they are `VirtualLidar(robot).read()` and `VirtualEncoders(robot).read()`
+(`rl_hardware.virtual.sensors`), each on a stream of its own from the robot's seed. The navigation plans for the
+model's footprint and drives at most at `sqrt(2 max_accel 0.15)` m/s, so that it can stop within 0.15 m, and at
+2 rad/s. The keys only halt (Enter), resume (Home) and blink (End); while halted the exploration waits, its budgets
+included. `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
+`--seconds`) and print how it ended (seed 1: `exploration complete at 38.1 s (379 steps)`); the viewer stays open on the
+stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms.
+SLAM starts from the robot's start pose, in the room's frame; after that the explorer sees only the lidar, the
+encoders and the drive. How well it explores is not measured yet: the evaluation over 100 rooms is the next PR.
+
 #### Recording the virtual robot
 
 `--record OUT.mp4` renders the run offscreen to an H.264 MP4 instead of opening the viewer, so it needs no display.

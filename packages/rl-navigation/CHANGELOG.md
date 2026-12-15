@@ -6,6 +6,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `WheelOdometry.noisy(wheel_travel, rng)`: a given travel as the encoders read it. `read` is `noisy` on the exact
+  travel, with the same draws as before.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

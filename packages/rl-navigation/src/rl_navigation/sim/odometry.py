@@ -53,9 +53,16 @@ class WheelOdometry:
 
     def read(self, v: float, omega: float, dt: float, rng: np.random.Generator) -> FloatArray:
         """One noisy encoder reading of the step; two normals are drawn whatever the motion."""
-        travel = self.wheel_travel(v, omega, dt)
+        return self.noisy(self.wheel_travel(v, omega, dt), rng)
+
+    def noisy(self, wheel_travel: ArrayLike, rng: np.random.Generator) -> FloatArray:
+        """A ``(left, right)`` travel as the encoders read it: each wheel's with Gaussian noise of
+        variance ``k |travel|``; two normals are drawn whatever the travel. :meth:`read` is this on
+        the exact travel, and an encoder of a simulated robot (the virtual robot's) on its own."""
+        travel = np.asarray(wheel_travel, dtype=np.float64)
         noise = rng.standard_normal(2)
-        return travel + noise * np.sqrt(self.noise_per_metre * np.abs(travel))
+        reading: FloatArray = travel + noise * np.sqrt(self.noise_per_metre * np.abs(travel))
+        return reading
 
     def increments(self, wheel_travel: ArrayLike) -> tuple[float, float]:
         """The distance and turn ``(Delta s, Delta theta)`` that a ``(left, right)`` travel means:

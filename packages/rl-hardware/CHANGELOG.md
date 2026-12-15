@@ -8,6 +8,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `python -m rl_hardware.virtual --explore`: SLAM and the frontier explorer drive the virtual robot from its lidar
+  and wheel encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`;
+  `rl_hardware.virtual.explore`: `Explorer`, `explorer_for`, `speed_limits`, `check_watchdog`). `rl_hardware` now
+  requires `rl_navigation.autonomy` and `rl_navigation.planning` for `--explore` (already in `rl-navigation`).
+- `rl_hardware.virtual.cli.run` takes `source`, the command source (`CommandSource`: the keys' `Teleop` by default),
+  and `until_done`.
 - `rl_hardware.voice.cli.main` takes `start_drive`, how `listen` starts the drive ticking: its own control thread by
   default (`start_thread`), as before; a test may tick it on a virtual clock instead.
 - `python -m rl_hardware.virtual --check-model` prints a note when a wheel joint of the model has no `armature` (the

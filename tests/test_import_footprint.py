@@ -210,6 +210,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.virtual.cli",
         "rl_hardware.virtual.key_script",
         "rl_hardware.virtual.recording",
+        "rl_hardware.virtual.sensors",
+        "rl_hardware.virtual.explore",
         "rl_hardware.values",
         "rl_hardware.audio",
         "rl_hardware.audio.microphone",
@@ -328,6 +330,8 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         "rl_hardware.virtual.cli",
         "rl_hardware.virtual.key_script",
         "rl_hardware.virtual.recording",
+        "rl_hardware.virtual.sensors",
+        "rl_hardware.virtual.explore",
     ],
 )
 def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
@@ -834,3 +838,20 @@ def test_importing_rl_ros_loads_none_of_its_modules():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
+    """Only ``--explore`` needs them, so its module is imported only then: driving by the keys
+    loads neither (a fresh process, as this session has imported both)."""
+    code = (
+        "import sys; import rl_hardware.virtual, rl_hardware.virtual.cli; "
+        "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
+        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual.explore')))[:5])"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", (
+        f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore may."
+    )
