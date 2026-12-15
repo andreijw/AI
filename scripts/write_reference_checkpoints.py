@@ -73,6 +73,12 @@ CASES: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
         _DISCRETE,
         {**_POLICY, "batch_size": 4, "min_buffer_size": 8, "buffer_capacity": 64},
     ),
+    # Its replay buffer holds each transition's next-state mask.
+    "dqn_masked": (
+        "rl_core.agents:DQNAgent",
+        _MASKED,
+        {**_POLICY, "batch_size": 4, "min_buffer_size": 8, "buffer_capacity": 64, "double_q": True},
+    ),
     "dqn_dueling": (
         "rl_core.agents:DQNAgent",
         _DISCRETE,

@@ -85,7 +85,8 @@ without replacement, on its own named stream of the seed. The stored `done` mean
 takes the trainer's `terminated` flags, so a time-limit cut stays non-terminal. Actions are int64 (discrete) or float64
 vectors (`action_dim`). With an agent's observation statistics it stores raw observations and normalises each sampled
 batch (CHANGELOG.md, 2026-11-04). The checkpoint holds the filled part, the write index and the generator state, at
-about 40 bytes a transition compressed (CHANGELOG.md, 2026-10-21).
+about 40 bytes a transition compressed (CHANGELOG.md, 2026-10-21). Built with `mask_width` (DQN passes its action
+count), it also stores each transition's next legal actions; see [Action masks](#action-masks).
 
 ## Updating during the episode (`MidEpisodeUpdates`, `rl_core/agents/mid_episode.py`)
 
@@ -112,11 +113,16 @@ agree.
 - **Acting.** The trainer calls `select_masked_action(obs, mask, training)` instead of `select_action`. `RandomAgent`
   draws uniformly among the legal actions; REINFORCE, Actor-Critic and PPO take the softmax over the legal actions
   only (an illegal logit becomes `-inf`, so its probability is exactly 0), for sampling and for the greedy action.
-  Every other agent refuses masks with a ValueError naming it, rather than choose actions the environment forbids.
+  DQN takes the first largest legal Q-value, and when it explores draws uniformly among the legal actions. Every
+  other agent refuses masks with a ValueError naming it, rather than choose actions the environment forbids.
 - **Learning.** The batch carries `action_masks` and `next_action_masks`, one row of booleans per step. The policy
   agents compute log-probabilities and entropy over each step's legal actions, so an illegal action's logit gets no
   gradient; PPO stores the masks with its rollout and saves them in a checkpoint (`ppo_rollout_action_masks`), so the
-  old and new log-probabilities of its ratio are of the same masked policy.
+  old and new log-probabilities of its ratio are of the same masked policy. DQN's replay buffer stores each
+  transition's `next_action_masks` (checkpoint key `replay_next_action_masks`), and its target's max, or with
+  `double_q` the online network's argmax, runs over the next state's legal actions only. Dueling DQN computes
+  `mean_a A` over every action, so an illegal advantage still trains, but its Q-value is never used.
+  An update whose action is illegal under its own mask is refused, as is a buffer of masked and unmasked transitions.
 - **Refused.** A mask with no legal action where one must be chosen, a mask of the wrong length or with values other
   than 0 and 1, a step that disagrees with its episode's reset about reporting one, and a mask with no legal action
   after a truncated step or a `max_steps_per_episode` cut (both are bootstrapped from). After a terminated step it is

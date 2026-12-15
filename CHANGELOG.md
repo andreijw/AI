@@ -42,6 +42,16 @@ Acrobot-v1) and
   - Checked by finite-difference gradient checks for masked PPO, REINFORCE and Actor-Critic, and at test scale on a
     bandit whose best arm is illegal (3 seeds, 3 agents). Not verified: learning on a real masked environment; no
     challenge here reports masks yet.
+- **Action masks, part 2 of 2: the DQN family** (`feature/action-masks-dqn`). DQN, double DQN, dueling DQN and
+  dueling-double DQN take the best legal Q-value when acting greedily and draw uniformly among the legal actions when
+  exploring. The target's max, and double DQN's online argmax, look only at the next state's legal actions, which the
+  replay buffer stores with each transition (`ReplayBuffer(mask_width=...)`) and the checkpoint keeps. DDPG, TD3 and
+  SAC still refuse a mask. This completes the roadmap item: every discrete agent now acts and learns with masks.
+  Without a mask every number is the same bit for bit: no golden file changed, and an all-legal mask trains exactly as
+  no mask.
+  - Checked by hand-worked targets for plain and double DQN, a test that inflates illegal Q-values to 1e9 in all four
+    variants and finds the targets and actions unchanged, and a 5,000-step CartPole smoke run (1 seed; not evidence
+    of learning). Not verified: learning on a real masked environment, now the roadmap's Taxi-v4 item.
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

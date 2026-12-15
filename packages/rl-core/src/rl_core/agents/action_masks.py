@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+_NO_LEGAL_ACTION = "action_mask allows no legal action, so there is no action to choose"
+
 
 def legal_logits(values: npt.ArrayLike, mask: npt.ArrayLike) -> npt.NDArray[np.float64]:
     """
@@ -28,8 +30,22 @@ def masked_argmax(values: npt.ArrayLike, mask: npt.ArrayLike) -> npt.NDArray[np.
         ValueError: If a row allows no action: no answer would be legal.
     """
     if not np.asarray(mask, dtype=bool).any(axis=-1).all():
-        raise ValueError("action_mask allows no legal action, so there is no action to choose")
+        raise ValueError(_NO_LEGAL_ACTION)
     return np.argmax(legal_logits(values, mask), axis=-1).astype(np.int64)
+
+
+def uniform_legal_action(rng: np.random.Generator, mask: npt.ArrayLike) -> int:
+    """
+    A legal action drawn uniformly (Gymnasium's ``Discrete.sample(mask=...)``) with one
+    ``integers`` draw, so with every action legal it is the draw ``rng.integers(0, A)`` gives.
+
+    Raises:
+        ValueError: If the mask allows no action.
+    """
+    legal = np.flatnonzero(mask)
+    if legal.size == 0:
+        raise ValueError(_NO_LEGAL_ACTION)
+    return int(legal[rng.integers(0, len(legal))])
 
 
 def batch_action_masks(

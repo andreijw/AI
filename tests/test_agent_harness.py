@@ -305,6 +305,11 @@ def test_an_agent_that_acts_with_masks_learns_nothing_about_an_illegal_action(
     names = policy_head_names(agent)
     before = {name: weights(agent)[name].copy() for name in names}
     agent.update(batch)
+    if config.get("dueling"):
+        # Q = V + A − mean_a A couples every advantage column through the mean, so the illegal
+        # column legitimately moves. What matters is that its Q-value is never used:
+        # tests/test_masked_dqn.py::test_an_illegal_q_value_never_reaches_a_target_or_an_action.
+        return
     after = weights(agent)
     weight, bias = names
     np.testing.assert_array_equal(

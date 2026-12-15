@@ -863,6 +863,7 @@ classDiagram
         +str td_loss
         +float|None huber_delta
         +select_action(obs, training) int
+        +select_masked_action(obs, mask, training) int
         +update(batch) dict
     }
 

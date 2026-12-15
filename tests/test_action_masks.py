@@ -7,8 +7,20 @@ import gymnasium as gym
 import numpy as np
 import pytest
 
-from rl_core.agents import ActorCriticAgent, DQNAgent, PPOAgent, RandomAgent, ReinforceAgent
-from rl_core.agents.action_masks import batch_action_masks, legal_logits, masked_argmax
+from rl_core.agents import (
+    ActorCriticAgent,
+    BaseAgent,
+    DQNAgent,
+    PPOAgent,
+    RandomAgent,
+    ReinforceAgent,
+)
+from rl_core.agents.action_masks import (
+    batch_action_masks,
+    legal_logits,
+    masked_argmax,
+    uniform_legal_action,
+)
 from rl_core.agents.inference import DenseLayer, InferencePolicy
 from rl_core.environments import ACTION_MASK_KEY
 from rl_core.environments.action_masks import (
@@ -109,6 +121,12 @@ def test_masked_argmax_refuses_a_row_with_no_legal_action():
         masked_argmax(np.ones((2, 2)), np.array([[True, False], [False, False]]))
 
 
+def test_a_uniform_draw_refuses_a_mask_with_no_legal_action():
+    """Exploring with nothing legal says why, rather than NumPy's ``high <= 0``."""
+    with pytest.raises(ValueError, match="no legal action"):
+        uniform_legal_action(np.random.default_rng(0), np.array([False, False]))
+
+
 def test_a_batch_whose_action_is_illegal_under_its_own_mask_is_refused():
     masks = np.array([[True, False, True], [False, True, False]])
     batch = {"actions": np.array([2, 1]), "action_masks": masks}
@@ -161,9 +179,15 @@ def test_choosing_with_no_legal_action_is_refused():
         choose_action(agent, np.zeros(OBS_DIM), np.zeros(ACTIONS, dtype=bool), True)
 
 
+class Unmasked(RandomAgent):
+    """An agent that cannot take masks: every discrete agent of the framework can."""
+
+    select_masked_action = BaseAgent.select_masked_action
+
+
 def test_an_agent_that_cannot_mask_says_so():
-    agent = DQNAgent(OBS_DIM, ACTIONS, {"seed": 3})
-    with pytest.raises(ValueError, match="DQNAgent.*action_mask"):
+    agent = Unmasked(OBS_DIM, ACTIONS, {"seed": 3})
+    with pytest.raises(ValueError, match="Unmasked.*action_mask"):
         choose_action(agent, np.zeros(OBS_DIM), np.ones(ACTIONS, dtype=bool), True)
 
 
@@ -193,10 +217,14 @@ def _agent(agent_cls, **config):
     settings = {"seed": 1, "hidden_dim": 8}
     if agent_cls is PPOAgent:
         settings["rollout_steps"] = 8
+    if agent_cls is DQNAgent:
+        settings.update(batch_size=8, min_buffer_size=8)
     return agent_cls(OBS_DIM, ACTIONS, {**settings, **config})
 
 
-@pytest.mark.parametrize("agent_cls", [RandomAgent, ReinforceAgent, ActorCriticAgent, PPOAgent])
+@pytest.mark.parametrize(
+    "agent_cls", [RandomAgent, ReinforceAgent, ActorCriticAgent, PPOAgent, DQNAgent]
+)
 def test_no_illegal_action_is_taken_in_training_or_evaluation(agent_cls, tmp_path):
     env, eval_env = MaskedChoiceEnv(), MaskedChoiceEnv()
     trainer = Trainer(
@@ -260,9 +288,9 @@ def test_evaluation_alone_masks_on_its_own_environment(tmp_path):
 
 
 def test_an_agent_that_cannot_mask_is_refused_at_the_first_masked_step(tmp_path):
-    trainer = Trainer(env=MaskedChoiceEnv(), agent=DQNAgent(OBS_DIM, ACTIONS, {"seed": 0}),
+    trainer = Trainer(env=MaskedChoiceEnv(), agent=Unmasked(OBS_DIM, ACTIONS, {"seed": 0}),
                       config=_training(tmp_path))  # fmt: skip
-    with pytest.raises(ValueError, match="DQNAgent"):
+    with pytest.raises(ValueError, match="Unmasked"):
         trainer.train()
 
 
@@ -303,7 +331,13 @@ def _cartpole(masked: bool) -> gym.Env:
     return AllLegalMask(env) if masked else env
 
 
-@pytest.mark.parametrize("agent_cls", [RandomAgent, ReinforceAgent, ActorCriticAgent, PPOAgent])
+ALL_LEGAL_SETTINGS = {PPOAgent: {"rollout_steps": 64}, DQNAgent: {"batch_size": 16,
+                      "min_buffer_size": 32, "exploration_steps": 200}}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "agent_cls", [RandomAgent, ReinforceAgent, ActorCriticAgent, PPOAgent, DQNAgent]
+)
 def test_an_all_legal_mask_trains_exactly_as_no_mask(agent_cls, tmp_path):
     """The masked path is the identity when every action is legal: same actions, same weights,
     same metrics, to the bit (two code paths in one process)."""
@@ -311,8 +345,9 @@ def test_an_all_legal_mask_trains_exactly_as_no_mask(agent_cls, tmp_path):
     for masked in (False, True):
         env = _cartpole(masked)
         env.reset(seed=11)
-        agent = agent_cls(4, 2, {"seed": 4, "hidden_dim": 8, "rollout_steps": 64}
-                          if agent_cls is PPOAgent else {"seed": 4, "hidden_dim": 8})  # fmt: skip
+        agent = agent_cls(
+            4, 2, {"seed": 4, "hidden_dim": 8, **ALL_LEGAL_SETTINGS.get(agent_cls, {})}
+        )
         trainer = Trainer(
             env=env, agent=agent, config=_training(tmp_path / str(masked), num_episodes=6)
         )
@@ -320,7 +355,7 @@ def test_an_all_legal_mask_trains_exactly_as_no_mask(agent_cls, tmp_path):
         path = tmp_path / f"{masked}.pt"
         agent.save(str(path))
         with np.load(path, allow_pickle=False) as data:
-            arrays = {k: data[k] for k in data.files if k != "ppo_rollout_action_masks"}
+            arrays = {k: data[k] for k in data.files if not k.endswith("action_masks")}
         runs.append((trainer.episode_rewards, stats, arrays))
         env.close()
     (rewards, stats, arrays), (masked_rewards, masked_stats, masked_arrays) = runs

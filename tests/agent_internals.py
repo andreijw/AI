@@ -426,13 +426,25 @@ def q_values(agent: DQNAgent, observations: np.ndarray, target: bool = False) ->
 
 
 def bellman_targets(
-    agent: DQNAgent | DDPGAgent, rewards: np.ndarray, next_obs: np.ndarray, ends: np.ndarray
+    agent: DQNAgent | DDPGAgent,
+    rewards: np.ndarray,
+    next_obs: np.ndarray,
+    ends: np.ndarray,
+    next_action_masks: np.ndarray | None = None,
 ) -> np.ndarray:
     """TD targets from the target network(s); ``ends`` stops the bootstrap (DQN's ``dones``,
-    DDPG's ``terminated``)."""
+    DDPG's ``terminated``). ``next_action_masks`` (DQN only) are the next states' legal actions."""
     if isinstance(agent, DQNAgent):
-        return agent._compute_bellman_targets(rewards, next_obs, ends)
+        return agent._compute_bellman_targets(rewards, next_obs, ends, next_action_masks)
+    if next_action_masks is not None:
+        raise TypeError(f"{type(agent).__name__} takes no action masks")
     return agent._bellman_targets(rewards, next_obs, ends)
+
+
+def spy_on_q_values(monkeypatch: Any, agent: DQNAgent, spy: Callable) -> None:
+    """Replace DQN's forward pass with ``spy(original, observations, target=...)`` for one test:
+    every Q-value the agent reads, in acting and in its targets, goes through it."""
+    _spy_on(monkeypatch, agent, "_forward_q", spy)
 
 
 def apply_gradients(agent: DQNAgent, grads: dict[str, np.ndarray]) -> None:

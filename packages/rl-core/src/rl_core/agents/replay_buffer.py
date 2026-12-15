@@ -36,6 +36,11 @@ class ReplayBuffer:
     raw observations a trainer batch carries (``raw_observations``, ``raw_next_observations``) and
     normalises each sampled batch with the statistics as they are then, as Stable-Baselines3 does,
     so no stored input goes stale as the statistics move. The buffer only reads them.
+
+    With a ``mask_width`` (a discrete agent's number of actions) it also takes each transition's
+    next-state action mask (``next_action_masks``, the legal actions of ``next_observation``) in a
+    column made on the first masked batch, so an unmasked buffer holds none. A buffer holds masked
+    transitions or unmasked ones, never both: an environment reports masks on every step or none.
     """
 
     def __init__(
@@ -46,6 +51,7 @@ class ReplayBuffer:
         *,
         action_dim: int | None = None,
         normalizer: RunningMeanStd | None = None,
+        mask_width: int | None = None,
     ) -> None:
         """
         Initialise the ReplayBuffer.
@@ -57,6 +63,8 @@ class ReplayBuffer:
             action_dim: Length of a continuous action vector, or None for discrete actions.
             normalizer: Running statistics that sampled observations are normalised with, or
                 None to store and sample the observations as given.
+            mask_width: The number of discrete actions a next-state mask has, or None for a
+                buffer that takes no masks.
 
         Raises:
             ValueError: If capacity, observation_dim or action_dim is non-positive.
@@ -89,6 +97,9 @@ class ReplayBuffer:
             (self.capacity, self.observation_dim), dtype=np.float64
         )
         self.dones: npt.NDArray[np.bool_] = np.zeros(self.capacity, dtype=bool)
+        self.mask_width: int | None = None if mask_width is None else int(mask_width)
+        # Made by the first masked batch; None while the buffer holds no masked transition.
+        self.next_action_masks: npt.NDArray[np.bool_] | None = None
 
         self._idx: int = 0
         self._size: int = 0
@@ -114,6 +125,7 @@ class ReplayBuffer:
             done: Whether the transition is terminal, so its Bellman target must not bootstrap
                 from ``next_obs``. Store a time-limit cut as not terminal.
         """
+        self._prepare_mask_column(masked=False)
         self.observations[self._idx] = np.asarray(obs, dtype=np.float64)
         self.actions[self._idx] = self._actions_array(action, single=True)
         self.rewards[self._idx] = float(reward)
@@ -130,6 +142,8 @@ class ReplayBuffer:
         rewards: npt.ArrayLike,
         next_obs: npt.ArrayLike,
         dones: npt.ArrayLike,
+        *,
+        next_action_masks: npt.ArrayLike | None = None,
     ) -> None:
         """
         Insert a batch of transitions into the ring buffer.
@@ -141,55 +155,47 @@ class ReplayBuffer:
             next_obs: Array of next observations of shape (N, observation_dim).
             dones: Terminal flags of shape (N,): True means no bootstrap from the next
                 observation (a true termination, not a time-limit cut).
+            next_action_masks: The legal actions of each next observation, shape
+                (N, mask_width), or None for an environment that reports no masks.
 
         Raises:
-            ValueError: If input array lengths do not match, or continuous actions are not
-                shaped (N, action_dim).
+            ValueError: If input array lengths do not match, continuous actions are not
+                shaped (N, action_dim), or the masks cannot be stored: see
+                :meth:`_checked_next_masks` and :meth:`_prepare_mask_column`.
         """
-        obs_arr = np.asarray(obs, dtype=np.float64)
-        actions_arr = self._actions_array(actions, single=False)
-        rewards_arr = np.asarray(rewards, dtype=np.float64)
-        next_obs_arr = np.asarray(next_obs, dtype=np.float64)
-        dones_arr = np.asarray(dones, dtype=bool)
-
-        n = len(obs_arr)
-        if not (len(actions_arr) == len(rewards_arr) == len(next_obs_arr) == len(dones_arr) == n):
+        columns: dict[str, npt.NDArray[Any]] = {
+            "observations": np.asarray(obs, dtype=np.float64),
+            "actions": self._actions_array(actions, single=False),
+            "rewards": np.asarray(rewards, dtype=np.float64),
+            "next_observations": np.asarray(next_obs, dtype=np.float64),
+            "dones": np.asarray(dones, dtype=bool),
+        }
+        n = len(columns["observations"])
+        lengths = {name: len(column) for name, column in columns.items()}
+        if set(lengths.values()) != {n}:
             raise ValueError(
-                f"Inconsistent batch lengths: obs={len(obs_arr)}, actions={len(actions_arr)}, "
-                f"rewards={len(rewards_arr)}, next_obs={len(next_obs_arr)}, dones={len(dones_arr)}"
+                f"Inconsistent batch lengths: obs={n}, actions={lengths['actions']}, "
+                f"rewards={lengths['rewards']}, next_obs={lengths['next_observations']}, "
+                f"dones={lengths['dones']}"
             )
-
+        masks = self._checked_next_masks(next_action_masks, columns["dones"])
         if n == 0:
             return
+        self._prepare_mask_column(masked=masks is not None)
+        if masks is not None:
+            columns["next_action_masks"] = masks
 
         # If incoming batch exceeds buffer capacity, keep the most recent elements
         if n > self.capacity:
-            obs_arr = obs_arr[-self.capacity :]
-            actions_arr = actions_arr[-self.capacity :]
-            rewards_arr = rewards_arr[-self.capacity :]
-            next_obs_arr = next_obs_arr[-self.capacity :]
-            dones_arr = dones_arr[-self.capacity :]
+            columns = {name: column[-self.capacity :] for name, column in columns.items()}
             n = self.capacity
 
-        first_slice_len = min(n, self.capacity - self._idx)
-        second_slice_len = n - first_slice_len
-
-        # First slice: from current _idx towards the end of pre-allocated array
-        self.observations[self._idx : self._idx + first_slice_len] = obs_arr[:first_slice_len]
-        self.actions[self._idx : self._idx + first_slice_len] = actions_arr[:first_slice_len]
-        self.rewards[self._idx : self._idx + first_slice_len] = rewards_arr[:first_slice_len]
-        self.next_observations[self._idx : self._idx + first_slice_len] = next_obs_arr[
-            :first_slice_len
-        ]
-        self.dones[self._idx : self._idx + first_slice_len] = dones_arr[:first_slice_len]
-
-        # Second slice (if wraparound occurs): from index 0
-        if second_slice_len > 0:
-            self.observations[:second_slice_len] = obs_arr[first_slice_len:]
-            self.actions[:second_slice_len] = actions_arr[first_slice_len:]
-            self.rewards[:second_slice_len] = rewards_arr[first_slice_len:]
-            self.next_observations[:second_slice_len] = next_obs_arr[first_slice_len:]
-            self.dones[:second_slice_len] = dones_arr[first_slice_len:]
+        # From the write index towards the end, then (if it wraps) from index 0.
+        first = min(n, self.capacity - self._idx)
+        for name, column in columns.items():
+            stored = getattr(self, name)
+            stored[self._idx : self._idx + first] = column[:first]
+            stored[: n - first] = column[first:]
 
         self._idx = (self._idx + n) % self.capacity
         self._size = min(self._size + n, self.capacity)
@@ -234,8 +240,59 @@ class ReplayBuffer:
             batch["rewards"],
             batch[f"{prefix}next_observations"],
             terminal,
+            next_action_masks=batch.get("next_action_masks"),
         )
         return len(batch["actions"])
+
+    def _checked_next_masks(
+        self, masks: npt.ArrayLike | None, dones: npt.NDArray[np.bool_]
+    ) -> npt.NDArray[np.bool_] | None:
+        """
+        A batch's next-state masks as booleans, or None for a batch without them.
+
+        Raises:
+            ValueError: If this buffer takes no masks, the masks are not one row of
+                ``mask_width`` per transition, or a transition that is not terminal leads to a
+                state with no legal action (its target would bootstrap from no action).
+        """
+        if masks is None:
+            return None
+        if self.mask_width is None:
+            raise ValueError(
+                "next_action_masks given, but this replay buffer takes no action masks"
+            )
+        array = np.asarray(masks)
+        expected = (len(dones), self.mask_width)
+        if array.shape != expected:
+            raise ValueError(f"next_action_masks must have shape {expected}, got {array.shape}")
+        legal = array.astype(bool)
+        stuck = np.flatnonzero(~legal.any(axis=1) & ~dones)
+        if stuck.size:
+            raise ValueError(
+                f"next_action_masks allows no legal action in row {int(stuck[0])}, which is not "
+                "terminal: its target would bootstrap from a state with no action"
+            )
+        return legal
+
+    def _prepare_mask_column(self, masked: bool) -> None:
+        """
+        Make the mask column for an empty buffer's first masked batch, or drop it for an unmasked
+        one.
+
+        Raises:
+            ValueError: If the buffer holds transitions of the other kind.
+        """
+        if self._size == 0:
+            if not masked:
+                self.next_action_masks = None
+            elif self.next_action_masks is None:
+                self.next_action_masks = np.zeros((self.capacity, self.mask_width or 0), dtype=bool)
+            return
+        if masked != (self.next_action_masks is not None):
+            raise ValueError(
+                "A replay buffer cannot mix transitions with and without next_action_masks: an "
+                "environment reports info['action_mask'] on every step or on none"
+            )
 
     def _actions_array(self, actions: Any, single: bool) -> npt.NDArray[Any]:
         """
@@ -267,8 +324,8 @@ class ReplayBuffer:
 
         Returns:
             Dictionary with keys 'observations', 'actions', 'rewards',
-            'next_observations', and 'dones'; with a normalizer, both observation arrays are
-            normalised by its current statistics.
+            'next_observations', and 'dones', and 'next_action_masks' for masked transitions;
+            with a normalizer, both observation arrays are normalised by its current statistics.
 
         Raises:
             ValueError: If batch_size <= 0 or batch_size > len(self).
@@ -282,13 +339,16 @@ class ReplayBuffer:
 
         indices = self._rng.choice(self._size, size=batch_size, replace=False)
 
-        return {
+        sample = {
             "observations": self._sampled(self.observations[indices]),
             "actions": self.actions[indices],
             "rewards": self.rewards[indices],
             "next_observations": self._sampled(self.next_observations[indices]),
             "dones": self.dones[indices],
         }
+        if self.next_action_masks is not None:
+            sample["next_action_masks"] = self.next_action_masks[indices]
+        return sample
 
     def _sampled(self, observations: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         """Stored observations as a sample gives them: normalised now, with a normalizer."""
@@ -306,10 +366,12 @@ class ReplayBuffer:
         """
         The buffer as checkpoint arrays under ``replay_`` keys: the filled part of each column
         (sampling draws indices below the size, so the rest is never read), the capacity, the
-        next write index, the size and the sampling generator. The columns are views of the
-        buffer, valid until the next write.
+        next write index, the size and the sampling generator; and ``replay_next_action_masks``
+        for masked transitions. The columns are views of the buffer, valid until the next write.
         """
         state = {f"{self.KEY_PREFIX}{name}": getattr(self, name)[: self._size] for name in _COLUMNS}
+        if self.next_action_masks is not None:
+            state[f"{self.KEY_PREFIX}next_action_masks"] = self.next_action_masks[: self._size]
         state[f"{self.KEY_PREFIX}capacity"] = np.array(self.capacity)
         state[f"{self.KEY_PREFIX}idx"] = np.array(self._idx)
         state[f"{self.KEY_PREFIX}size"] = np.array(self._size)
@@ -319,12 +381,13 @@ class ReplayBuffer:
     def restore(self, data: Mapping[str, Any]) -> None:
         """
         Replace the contents with a checkpoint's; a checkpoint without ``replay_`` keys empties
-        the buffer.
+        the buffer. Without ``replay_next_action_masks`` (an unmasked or older checkpoint) the
+        restored transitions are unmasked.
 
         Raises:
             ValueError: Naming the key, if the saved capacity differs from this buffer's, the
-                write index or size is inconsistent, or a column's shape or dtype does not fit.
-                The buffer is then unchanged.
+                write index or size is inconsistent, a column's shape or dtype does not fit, or
+                masks are saved for a buffer that takes none. The buffer is then unchanged.
         """
         key = self.KEY_PREFIX
         if f"{key}size" not in data:
@@ -345,11 +408,34 @@ class ReplayBuffer:
                     f"{key}{name} has shape {column.shape} and dtype {column.dtype}, expected "
                     f"{(size, *current.shape[1:])} and {current.dtype}"
                 )
+        masks = self._checked_saved_masks(data, size)
         check_generator_state(self._rng, data[f"{key}rng"], f"{key}rng")
         restore_generator(self._rng, data[f"{key}rng"])
         for name, column in columns.items():
             getattr(self, name)[:size] = column
+        self.next_action_masks = None
+        if masks is not None:
+            self.next_action_masks = np.zeros((self.capacity, masks.shape[1]), dtype=bool)
+            self.next_action_masks[:size] = masks
         self._idx, self._size = idx, size
+
+    def _checked_saved_masks(
+        self, data: Mapping[str, Any], size: int
+    ) -> npt.NDArray[np.bool_] | None:
+        """The checkpoint's mask column once it fits this buffer, or None if it saved none."""
+        key = f"{self.KEY_PREFIX}next_action_masks"
+        if key not in data:
+            return None
+        masks = np.asarray(data[key])
+        if self.mask_width is None:
+            raise ValueError(f"{key} is saved, but this replay buffer takes no action masks")
+        expected = (size, self.mask_width)
+        if masks.shape != expected or masks.dtype != bool:
+            raise ValueError(
+                f"{key} has shape {masks.shape} and dtype {masks.dtype}, expected {expected} "
+                "and bool"
+            )
+        return masks
 
     def _checked_position(self, data: Mapping[str, Any]) -> tuple[int, int]:
         """The saved write index and size, once they fit this buffer's capacity."""
@@ -370,7 +456,7 @@ class ReplayBuffer:
         return idx, size
 
     def clear(self) -> None:
-        """Reset the buffer to empty state."""
+        """Reset the buffer to empty state; its next batch may be masked or not."""
         self._idx = 0
         self._size = 0
 

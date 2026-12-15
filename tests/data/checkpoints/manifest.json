@@ -1842,6 +1842,279 @@
   },
   "observation_dim": 4
  },
+ "dqn_masked": {
+  "action_dim": 3,
+  "agent": "rl_core.agents:DQNAgent",
+  "config": {
+   "batch_size": 4,
+   "buffer_capacity": 64,
+   "double_q": true,
+   "hidden_dim": 8,
+   "learning_rate": 0.01,
+   "min_buffer_size": 8,
+   "optimizer": "adam",
+   "seed": 3
+  },
+  "entries": {
+   "W1": {
+    "dtype": "<f8",
+    "sha256": "a8f224a144c88710a6e495f45884f1aec887ad513a3d89c9edd83d0061a04796",
+    "shape": [
+     4,
+     8
+    ]
+   },
+   "W2": {
+    "dtype": "<f8",
+    "sha256": "0d7e20a998a95f80e0ee1d8db894fab71157ab37abff7f7342102f7080c1fbdd",
+    "shape": [
+     8,
+     3
+    ]
+   },
+   "adam_m_W1": {
+    "dtype": "<f8",
+    "sha256": "17d2c3c9f95f287b88cd775a0ee2e684964d0f0993556e5b77f6a71bbf47b9ff",
+    "shape": [
+     4,
+     8
+    ]
+   },
+   "adam_m_W2": {
+    "dtype": "<f8",
+    "sha256": "f8b63ea95baf87d983e57cb033206724b67b8832e1cd5a7fe606fa8795c41114",
+    "shape": [
+     8,
+     3
+    ]
+   },
+   "adam_m_b1": {
+    "dtype": "<f8",
+    "sha256": "4ed76c350b90f3d3f07099b863e03d9fb351718593626d62acbc982958a72272",
+    "shape": [
+     8
+    ]
+   },
+   "adam_m_b2": {
+    "dtype": "<f8",
+    "sha256": "d714171c2714e5c2fd93a995f4686b479b1a1886b66b3cced1a196b74bc71b2b",
+    "shape": [
+     3
+    ]
+   },
+   "adam_t": {
+    "dtype": "<i8",
+    "sha256": "35be322d094f9d154a8aba4733b8497f180353bd7ae7b0a15f90b586b549f28b",
+    "shape": [
+     1
+    ]
+   },
+   "adam_v_W1": {
+    "dtype": "<f8",
+    "sha256": "d2be14712c7b2d788126d1eb4c5e09254a1a223135fb02e6f823ae42bb34fad0",
+    "shape": [
+     4,
+     8
+    ]
+   },
+   "adam_v_W2": {
+    "dtype": "<f8",
+    "sha256": "4915362b1b7f0af9bc86b6ec770824866809f57003292a9cf302f71c6ff88811",
+    "shape": [
+     8,
+     3
+    ]
+   },
+   "adam_v_b1": {
+    "dtype": "<f8",
+    "sha256": "34be2eee4f21ce61d1cb3ecd3aec920b023ee3a7c235be62f3acf60eb462159d",
+    "shape": [
+     8
+    ]
+   },
+   "adam_v_b2": {
+    "dtype": "<f8",
+    "sha256": "38031ccc44f6b15b1f2483706907c1752f41d015ff25873676c389f3f23c8ec7",
+    "shape": [
+     3
+    ]
+   },
+   "b1": {
+    "dtype": "<f8",
+    "sha256": "9e37f304a2fa87a51238f72aff3a260c72e7e53fd20455806b4b94d02bb4021c",
+    "shape": [
+     8
+    ]
+   },
+   "b2": {
+    "dtype": "<f8",
+    "sha256": "e6d564a277e7f0c4a2e36e69fdea7121db53912fb410fe7a4cdda130da8e5099",
+    "shape": [
+     3
+    ]
+   },
+   "epsilon": {
+    "dtype": "<f8",
+    "sha256": "e13d2ee492f88fcaa9a01478bfea66f50cdf721c7523bc713b8e752d2ce24273",
+    "shape": [
+     1
+    ]
+   },
+   "exploration_step": {
+    "dtype": "<i8",
+    "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+    "shape": [
+     1
+    ]
+   },
+   "observation_setting_frame_deltas": {
+    "dtype": "|b1",
+    "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+    "shape": [
+     1
+    ]
+   },
+   "observation_setting_frame_stack": {
+    "dtype": "<i8",
+    "sha256": "7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8",
+    "shape": [
+     1
+    ]
+   },
+   "observation_setting_mask_velocity": {
+    "dtype": "|b1",
+    "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+    "shape": [
+     1
+    ]
+   },
+   "replay_actions": {
+    "dtype": "<i8",
+    "sha256": "9eafde40a6639d5f281182223191bb8d161ba93a2a70e2b0a7605f3ad87090f1",
+    "shape": [
+     36
+    ]
+   },
+   "replay_capacity": {
+    "dtype": "<i8",
+    "sha256": "a06f129fc52abf6085679d7cd71dc41ec7580c7f5f73efef6d02dde22bb00994",
+    "shape": [
+     1
+    ]
+   },
+   "replay_dones": {
+    "dtype": "|b1",
+    "sha256": "4361b32b998d2826f80bc4362bea081befbf5aab47ae956f680c44d9538229e6",
+    "shape": [
+     36
+    ]
+   },
+   "replay_idx": {
+    "dtype": "<i8",
+    "sha256": "dd3168a635e962767dc4501dcef1d88bdfd9825d9c5a55d01dff715e7da9b5ec",
+    "shape": [
+     1
+    ]
+   },
+   "replay_next_action_masks": {
+    "dtype": "|b1",
+    "sha256": "c571e20d0afc1aec8d109f2b6ca4e13437d797377168a2ee7833ada778d9fb9e",
+    "shape": [
+     36,
+     3
+    ]
+   },
+   "replay_next_observations": {
+    "dtype": "<f8",
+    "sha256": "d138daa62fc2afdbc620613a9201b6f3c92672cfdf82633ed18cce8d7ff88468",
+    "shape": [
+     36,
+     4
+    ]
+   },
+   "replay_observations": {
+    "dtype": "<f8",
+    "sha256": "c24caebd8a7a7c62e8ccd26362f769cacd9419ba69675117cdd0be66ae94646a",
+    "shape": [
+     36,
+     4
+    ]
+   },
+   "replay_rewards": {
+    "dtype": "<f8",
+    "sha256": "d6832335c382e2ea2b1ad7d25867fcf12841b1e5975b28a868a61c22c324a94f",
+    "shape": [
+     36
+    ]
+   },
+   "replay_rng": {
+    "dtype": "<U176",
+    "sha256": "68ffb58a7b0218fca4eda8cebd8c5f612355a5781d0f0e3bf6e267aa6f84900f",
+    "shape": [
+     1
+    ]
+   },
+   "replay_size": {
+    "dtype": "<i8",
+    "sha256": "dd3168a635e962767dc4501dcef1d88bdfd9825d9c5a55d01dff715e7da9b5ec",
+    "shape": [
+     1
+    ]
+   },
+   "rng_explore_rng": {
+    "dtype": "<U176",
+    "sha256": "c67606ea58eff419474949d1b62dfaa5c37ba40c1015685e26324a72f1a22f31",
+    "shape": [
+     1
+    ]
+   },
+   "steps_trained": {
+    "dtype": "<i8",
+    "sha256": "dd3168a635e962767dc4501dcef1d88bdfd9825d9c5a55d01dff715e7da9b5ec",
+    "shape": [
+     1
+    ]
+   },
+   "target_W1": {
+    "dtype": "<f8",
+    "sha256": "e199a77670cb00133d3528f43a24b583be5ec5e87397f31c066b9b26fadda98b",
+    "shape": [
+     4,
+     8
+    ]
+   },
+   "target_W2": {
+    "dtype": "<f8",
+    "sha256": "4add9c820ac902383c7e1f88f0912a3618bee4c63a9ce1604593dfdbd1eb3c4f",
+    "shape": [
+     8,
+     3
+    ]
+   },
+   "target_b1": {
+    "dtype": "<f8",
+    "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+    "shape": [
+     8
+    ]
+   },
+   "target_b2": {
+    "dtype": "<f8",
+    "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "shape": [
+     3
+    ]
+   },
+   "update_counter": {
+    "dtype": "<i8",
+    "sha256": "35be322d094f9d154a8aba4733b8497f180353bd7ae7b0a15f90b586b549f28b",
+    "shape": [
+     1
+    ]
+   }
+  },
+  "observation_dim": 4
+ },
  "ppo": {
   "action_dim": 3,
   "agent": "rl_core.agents:PPOAgent",

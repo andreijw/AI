@@ -7,6 +7,7 @@ import numpy as np
 
 from rl_core.seeding import AGENT_EVAL_STREAM, AGENT_EXPLORATION_STREAM, derive_rng
 
+from .action_masks import uniform_legal_action
 from .base_agent import BaseAgent
 
 
@@ -68,9 +69,7 @@ class RandomAgent(BaseAgent):
         ``Discrete.sample(mask=...)``), from the same generators as :meth:`select_action`. With
         every action legal it draws what :meth:`select_action` draws.
         """
-        rng = self._rng if training else self._eval_rng
-        legal = np.flatnonzero(action_mask)
-        return int(legal[rng.integers(0, len(legal))])
+        return uniform_legal_action(self._rng if training else self._eval_rng, action_mask)
 
     def enable_mid_episode_updates(self, update_every: int) -> None:
         """Accepted: it learns nothing, so a benchmark floor can share a config with update_every."""

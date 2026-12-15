@@ -500,16 +500,13 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [~] **Action masks in the discrete agents** (picked 2026-12-14): an environment reports which actions are legal, and
-  the policy chooses among those only, in training, in evaluation and in an exported policy. Needed once a policy for
-  the game chooses among three or more tactics: until then its environment turns an illegal choice into a legal one,
-  which is only right with two.
-  - Progress: part 1 (`feature/action-masks`; CHANGELOG.md, 2026-12-14) covers the protocol, the trainer, the random
-    agent, REINFORCE, Actor-Critic, PPO and the exports. Part 2, the DQN family (masked acting, and the target's max
-    over the next state's legal actions), stacks on it.
+- [ ] **A masked challenge (Taxi-v4)**: a challenge whose environment reports `info["action_mask"]`
+  (Gymnasium's Taxi-v4 does, from `reset()` and `step()`), so masked learning is shown on a real environment and not
+  only at test scale: PPO and DQN with and without masks, seeds 1 to 5, and a `TESTING.md` row that trains with a mask
+  through `train.py`. Action masks themselves are done (CHANGELOG.md, 2026-12-14).
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
   room. The claim, the reward and the win-rate band are written down before the run. The environment
-  is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics, on the item above, and on
+  is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics and on
   the game's C# reader of the JSON weights (`docs/json-weights.md`; CHANGELOG.md, 2026-12-13).
 - [ ] **A learned boss**: the player's habits (parry rate, kiting, dodge timing) as observations,
   trained against bots with different play styles. Blocked on the flanking-enemy item and the game's boss arena.
