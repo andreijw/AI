@@ -1,10 +1,12 @@
 """``python -m rl_hardware.voice listen --drive``: voice commands on the MOTORplate, here simulated at
 its pins (rl_hardware.motorplate_sim). Nothing on a real header is touched.
 
-The loop and the drive's control thread run in real time on a clock that leaves out the pauses of a
-busy machine (``PauseSkippingClock``), so those pauses cannot halt the loop; the tests of a stall run
-on the monotonic clock, as the tool does. The plate has a virtual clock of its own, as two threads may
-not share one. Every test of an exit first sees the
+Most tests run the tool on a virtual clock in one thread: the drive ticks on it (``ticks_on``, as on
+the virtual robot) while the microphone's reads advance it, so they are exact and take no real time.
+What needs the drive's own control thread (a Ctrl-C, a motor write that hangs) runs in real time on a
+clock that leaves out the pauses of a busy machine (``PauseSkippingClock``), and the tests of a stall
+on the monotonic clock, as the tool does. The plate has a virtual clock of its own: two clocks, as two
+threads may not share one. Every test of an exit first sees the
 wheels turn: a run that starts halted ends stopped whatever the exit does.
 """
 
@@ -17,11 +19,13 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from rl_hardware import motor_guardian
 from rl_hardware.audio.microphone import MicrophoneError
+from rl_hardware.drive import THREAD_NAME as DRIVE_THREAD
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.gpio import LineBusyError
 from rl_hardware.linux_gpio import MonotonicClock
@@ -88,7 +92,7 @@ class Robot:
         self.stall_at_read = None  # every thread stalls STALL_S after this read, counted from 1
         self.config = write_config(tmp_path / "robot.toml")
         self.sim = SimulatedPlate(VirtualClock())
-        self.clock = clock or PauseSkippingClock()
+        self.clock = clock or VirtualClock()
         self.script, self.drive = script, drive
         # When a read first saw both wheels turn, and how much had been printed by then.
         self.turned_ns, self.printed_before = None, 0
@@ -216,6 +220,14 @@ class Robot:
         self.mics.append(Mic(clock))
         return self.mics[-1]
 
+    def ticking(self):
+        """``main``'s ``start_drive`` on a virtual clock, at the config's period (one thread: the
+        drive ticks as the microphone's reads advance the clock); none on a real one."""
+        if not isinstance(self.clock, VirtualClock):
+            return {}
+        period_ns = cli.load_drive_config(Path(self.config)).params.period_ns
+        return {"start_drive": ticks_on(self.clock, period_ns)}
+
     def run(self, *argv, seconds="1"):
         return cli.main(
             ["listen", "--drive", "--drive-config", self.config, "--model", "unused"]
@@ -227,6 +239,7 @@ class Robot:
             clock=self.clock,
             out=self.out,
             err=self.err,
+            **self.ticking(),
         )
 
     def lines(self, action, *, since_driving=False):
@@ -245,6 +258,22 @@ class Robot:
 FORWARD = "robot forward"
 
 
+def ticks_on(clock, period_ns):
+    """``listen``'s ``start_drive`` for a virtual clock: the drive ticks every ``period_ns`` of its
+    time, in the thread that advances it, as on the virtual robot. What a tick raises comes out of
+    the wait that ran it."""
+
+    def start(drive):
+        def tick():
+            drive.tick()
+            clock.schedule(clock.now_ns() + period_ns, tick)
+
+        clock.schedule(clock.now_ns() + period_ns, tick)
+        return lambda: True
+
+    return start
+
+
 def until_driving(command):
     """A resume and ``command``, again every 400 ms: the first pair will do unless the loop halts."""
     return [
@@ -252,6 +281,17 @@ def until_driving(command):
         for at in range(60, 4000, 400)
         for wait, text in ((0, "robot resume"), (80, command))
     ]
+
+
+def test_on_a_virtual_clock_the_drive_ticks_in_step_with_the_microphone(tmp_path):
+    robot = Robot(tmp_path, [(440, "stop", None)], drive=FORWARD, clock=VirtualClock())
+    started = time.monotonic_ns()
+    assert robot.run(seconds="10") == 0
+    assert time.monotonic_ns() - started < 2_000 * MS, "virtual time: no waiting"
+    ticks = 10_000 // SETTINGS["period_ms"]
+    assert 2 * ticks <= robot.beats <= 2 * ticks + 10, "a write per wheel per tick, and the stops'"
+    names = [thread.name for thread in threading.enumerate()]
+    assert DRIVE_THREAD not in names, "no control thread"
 
 
 # --- The clock: real time without the pauses of a busy machine -------------------------------------
@@ -309,7 +349,7 @@ def test_the_pause_skipping_clock_counts_all_of_a_sleep_on_it(scripted_time):
 
 @POSIX
 def test_on_the_pause_skipping_clock_a_stall_while_driving_changes_nothing(tmp_path):
-    robot = Robot(tmp_path, [(440, "stop", None)], drive=FORWARD)
+    robot = Robot(tmp_path, [(440, "stop", None)], drive=FORWARD, clock=PauseSkippingClock())
     robot.stall_at_read = 15  # while the wheels turn
     assert robot.run(seconds="1.6") == 0
     assert "behind the microphone" not in robot.out.getvalue()
@@ -436,6 +476,16 @@ def test_every_exit_stops_the_wheels_before_the_microphone_closes(tmp_path, wher
 
 @POSIX
 @pytest.mark.usefixtures("heeded_signals")
+def test_ctrl_c_with_the_drives_own_control_thread_stops_the_wheels_first(tmp_path):
+    """The exits above tick the drive on a virtual clock; on the robot it ticks on its own thread."""
+    robot = Robot(tmp_path, drive=FORWARD, when_driving=sends("SIGINT"), clock=PauseSkippingClock())
+    assert robot.run(seconds="3") == 130
+    assert robot.drove() and robot.at_close == [(0.0, 0.0)]
+    robot.assert_stopped()
+
+
+@POSIX
+@pytest.mark.usefixtures("heeded_signals")
 @pytest.mark.parametrize("read", [1, 5])
 def test_a_stall_before_the_wheels_turn_only_delays_the_drive(tmp_path, read):
     """A busy machine stalls the process and the loop rightly halts: the tests of an exit must
@@ -494,9 +544,16 @@ def test_a_microphone_that_cannot_be_reopened_ends_the_run_stopped(tmp_path):
     robot.assert_stopped()
 
 
-def test_a_failed_motor_write_ends_the_run_with_its_cause(tmp_path):
-    """The drive's control thread dies of it: without a check the loop would go on reporting moves
-    that drive nothing."""
+# The drive ticked on the virtual clock, or on its own thread, whose death the loop must notice.
+TICKING = pytest.mark.parametrize(
+    "clock", [VirtualClock, PauseSkippingClock], ids=["virtual", "thread"]
+)
+
+
+@TICKING
+def test_a_failed_motor_write_ends_the_run_with_its_cause(tmp_path, clock):
+    """On its own thread the drive dies of it, and without a check the loop would go on reporting
+    moves that drive nothing; ticked on the virtual clock, the error comes out of a microphone read."""
 
     def break_the_bus(robot):
         peer = robot.sim.spi.peer
@@ -508,10 +565,11 @@ def test_a_failed_motor_write_ends_the_run_with_its_cause(tmp_path):
 
         robot.sim.spi.connect(broken)
 
-    robot = Robot(tmp_path, [(740, "robot back", 0.9)], drive=FORWARD, when_driving=break_the_bus)
-    started = time.monotonic_ns()
+    script = [(740, "robot back", 0.9)]
+    robot = Robot(tmp_path, script, drive=FORWARD, when_driving=break_the_bus, clock=clock())
+    started = robot.clock.now_ns()
     assert robot.run(seconds="5") == 1
-    assert time.monotonic_ns() - started < 2_000 * MS, "at once, not at the end of the run"
+    assert robot.clock.now_ns() - started < 2_000 * MS, "at once, not at the end of the run"
     assert "the SPI write failed" in robot.err.getvalue()
     assert robot.lines("move", since_driving=True) == []
     robot.assert_stopped()
@@ -531,7 +589,7 @@ def test_a_motor_write_that_hangs_ends_the_run_with_the_motors_stopped_first(tmp
 
         robot.sim.spi.connect(hung)
 
-    robot = Robot(tmp_path, drive=FORWARD, when_driving=hang_the_bus)
+    robot = Robot(tmp_path, drive=FORWARD, when_driving=hang_the_bus, clock=PauseSkippingClock())
     try:
         assert robot.run(seconds="10") == 1
         assert "has not returned" in robot.err.getvalue()
@@ -604,6 +662,7 @@ def test_without_drive_no_board_is_opened(tmp_path):
         clock=robot.clock,
         out=robot.out,
         err=robot.err,
+        **robot.ticking(),
     )
     assert code == 0 and robot.out.getvalue().startswith("DRY RUN")
 
@@ -624,14 +683,15 @@ def test_without_a_guardian_nothing_is_driven(tmp_path):
     assert robot.order == ["model", "guardian"] and robot.mics == []
 
 
-def test_a_lost_guardian_ends_the_run_with_the_wheels_stopped(tmp_path):
+@TICKING
+def test_a_lost_guardian_ends_the_run_with_the_wheels_stopped(tmp_path, clock):
     def lose(robot):
         robot.lose_guardian = True
 
-    robot = Robot(tmp_path, drive=FORWARD, when_driving=lose)
-    started = time.monotonic_ns()
+    robot = Robot(tmp_path, drive=FORWARD, when_driving=lose, clock=clock())
+    started = robot.clock.now_ns()
     assert robot.run(seconds="5") == 1
-    assert time.monotonic_ns() - started < 2_000 * MS
+    assert robot.clock.now_ns() - started < 2_000 * MS
     assert "guardian is gone" in robot.err.getvalue() and robot.drove()
     robot.assert_stopped()
 

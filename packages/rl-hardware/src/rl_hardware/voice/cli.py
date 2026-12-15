@@ -116,6 +116,15 @@ OpenBoard = Callable[[DriveConfig, Clock], AbstractContextManager[MotorBoard]]
 OpenGuardian = Callable[[DriveConfig], AbstractContextManager["Guardian"]]
 #: Opens the microphone ``listen`` reads, from the parsed arguments and the clock.
 OpenMicrophone = Callable[[argparse.Namespace, Clock], Microphone]
+#: Starts the drive ticking and returns whether it still ticks: by default its own control thread
+#: (:func:`start_thread`); a test may tick it on a virtual clock instead, as the virtual robot does.
+StartDrive = Callable[[DifferentialDrive], Callable[[], bool]]
+
+
+def start_thread(drive: DifferentialDrive) -> Callable[[], bool]:
+    """Start the drive's control thread; it ticks until a motor write fails or the drive closes."""
+    drive.start()
+    return lambda: drive.running
 
 
 class ClipRun(NamedTuple):
@@ -432,6 +441,7 @@ def _listen(
     open_mic: OpenMicrophone,
     open_board: OpenBoard,
     open_guardian: OpenGuardian,
+    start_drive: StartDrive,
     clock: Clock | None,
     out: TextIO,
 ) -> int:
@@ -468,7 +478,7 @@ def _listen(
                 dispatcher = VoiceDispatcher(drive, clock, settings, lights=light)
                 if args.drive:
                     dispatcher.halt("not started")  # voice's own halt: a resume releases it
-                drive.start()
+                ticking = start_drive(drive)
                 mic = open_mic(args, clock)
                 source = ", ".join(path.name for path in args.wav) if args.wav else args.device
                 say(f"listening on {source}; Ctrl-C ends")
@@ -477,7 +487,7 @@ def _listen(
                 shown, last_duties, last_duty_ns = len(dispatcher.events), duties(), start
                 # A drive whose control thread died (a motor write failed) takes commands and
                 # drives nothing, with no watchdog: leaving the block raises what ended it.
-                while drive.running and (deadline is None or clock.now_ns() < deadline):
+                while ticking() and (deadline is None or clock.now_ns() < deadline):
                     try:
                         frame = listen(mic, recognizer, dispatcher)
                     finally:
@@ -580,14 +590,15 @@ def main(
     open_microphone: OpenMicrophone = open_microphone,
     open_board: OpenBoard = open_board,
     open_guardian: OpenGuardian = open_guardian,
+    start_drive: StartDrive = start_thread,
     list_devices: Callable[[], list[CaptureDevice]] = list_capture_devices,
     clock: Clock | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
     """Run the tool; returns the exit status. The keyword arguments let a test give it fakes: the
-    recogniser, the microphone, the board of ``--drive`` and its guardian, the device list and the clock (default: the
-    monotonic clock)."""
+    recogniser, the microphone, the board of ``--drive`` and its guardian, how the drive ticks, the device list
+    and the clock (default: the monotonic clock)."""
     out = out or sys.stdout
     err = err or sys.stderr
     commands = parser()
@@ -622,7 +633,15 @@ def main(
         if args.command == "transcribe":
             return _transcribe(args, settings, open_recognizer, out)
         return _listen(
-            args, settings, open_recognizer, open_microphone, open_board, open_guardian, clock, out
+            args,
+            settings,
+            open_recognizer,
+            open_microphone,
+            open_board,
+            open_guardian,
+            start_drive,
+            clock,
+            out,
         )
     except KeyboardInterrupt:
         print("interrupted", file=err)

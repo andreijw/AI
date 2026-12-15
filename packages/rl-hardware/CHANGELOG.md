@@ -8,6 +8,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_hardware.voice.cli.main` takes `start_drive`, how `listen` starts the drive ticking: its own control thread by
+  default (`start_thread`), as before; a test may tick it on a virtual clock instead.
 - `python -m rl_hardware.virtual --check-model` prints a note when a wheel joint of the model has no `armature` (the
   exit status stays 0), and the robot model contract recommends one.
 
