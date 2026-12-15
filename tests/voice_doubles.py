@@ -1,13 +1,61 @@
-"""Test doubles for the voice tests: a silent microphone on a clock, standard library only.
+"""Test doubles for the voice tests: a silent microphone on a clock, and a real-time clock that
+skips the process's pauses; standard library only.
 
 The virtual microphone with clips and motor noise is NumPy and comes with the audio backends; the
 voice layer's tests need only frames that arrive on time, late or with audio lost.
 """
 
+import threading
+import time
 from typing import Self
 
 from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame, MicrophoneError
 from rl_hardware.fake_gpio import VirtualClock
+
+MS = 1_000_000
+
+
+class PauseSkippingClock:
+    """Real time for code with threads, with the pauses of a busy machine left out.
+
+    A gap between two readings longer than :attr:`MAX_GAP_NS` counts as that much: the threads read
+    it every 20 ms or so, so a longer gap is the whole process stalled (a garbage collection of a
+    large test session takes 0.5 s), not time the code under test spent. A sleep on the clock counts
+    in full. Waits that do not read it, such as a lock's timeout, stay real.
+
+    Its limit: time is left out only when no thread reads the clock for more than 50 ms. While the
+    drive's control thread ticks, a loop that is really slow is measured in real time and still
+    halts. The lock keeps two threads from counting one gap twice. Implements
+    :class:`~rl_hardware.gpio.Clock`.
+    """
+
+    MAX_GAP_NS = 50 * MS
+    clock_id = "pause-skipping"
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._real_ns = time.monotonic_ns()
+        self._now_ns = 0
+
+    def now_ns(self) -> int:
+        """The real time since the clock was made, less what pauses took beyond the gap."""
+        with self._lock:
+            real_ns = time.monotonic_ns()
+            self._now_ns += min(real_ns - self._real_ns, self.MAX_GAP_NS)
+            self._real_ns = real_ns
+            return self._now_ns
+
+    def sleep_ns(self, duration_ns: int) -> None:
+        """Wait ``duration_ns`` of this clock's time, in steps no longer than the gap.
+
+        Raises:
+            ValueError: ``duration_ns`` is negative.
+        """
+        if duration_ns < 0:
+            raise ValueError(f"Cannot sleep a negative duration, {duration_ns} ns.")
+        end_ns = self.now_ns() + duration_ns
+        while (left_ns := end_ns - self.now_ns()) > 0:
+            time.sleep(min(left_ns, self.MAX_GAP_NS // 2) / 1e9)
 
 
 class ClockMicrophone:

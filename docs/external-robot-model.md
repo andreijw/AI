@@ -54,11 +54,11 @@ from its site's planar position and heading.
       <geom name="led_status" type="sphere" size="0.008" pos="0 0 0.045" rgba="0 1 0 1"
             contype="0" conaffinity="0" mass="0.001"/>
       <body name="left_wheel" pos="0 0.075 0">
-        <joint name="left_wheel" type="hinge" axis="0 1 0"/>
+        <joint name="left_wheel" type="hinge" axis="0 1 0" armature="0.0005"/>
         <geom name="left_wheel" type="cylinder" size="0.04 0.01" zaxis="0 1 0" mass="0.05"/>
       </body>
       <body name="right_wheel" pos="0 -0.075 0">
-        <joint name="right_wheel" type="hinge" axis="0 1 0"/>
+        <joint name="right_wheel" type="hinge" axis="0 1 0" armature="0.0005"/>
         <geom name="right_wheel" type="cylinder" size="0.04 0.01" zaxis="0 1 0" mass="0.05"/>
       </body>
     </body>
@@ -73,6 +73,13 @@ from its site's planar position and heading.
 Save it as `my_robot.xml`. The base sits at the wheels' radius above the floor, the two casters (condim 1 and
 priority 1, so they slide) hold it level, and the LED collides with nothing. The model holds the robot only: the
 virtual robot adds the floor and the room's walls and obstacles.
+
+Keep the wheel joints' `armature`: it is the inertia of the motor and gears as the wheel feels it. Without it, in
+each step the floor's push moves the robot while the light wheel hardly responds, so the robot runs ahead of its wheels
+while the drive ramps or reverses, and the wheel angles no longer tell how far it went. What counts is the inertia
+beside `timestep * kv * gear^2`: here the armature is half of that (0.002 x 0.5 x 1 / 2), which keeps the slip under
+1 mm in 0.1 s. Raise it in step if you raise one of the three; there is no need to lower it. `--check-model` prints a
+note when a wheel joint has none.
 
 A model exported the way a CAD tool writes one, with a mesh shell, nested bodies, angles in radians, reversed
 wheel axes and gears other than 1, is the test model

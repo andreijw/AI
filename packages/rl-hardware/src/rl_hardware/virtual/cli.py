@@ -64,7 +64,7 @@ from rl_hardware.virtual.key_script import (
     play_keys,
 )
 from rl_hardware.virtual.robot import VirtualRobot
-from rl_hardware.virtual.world import RobotModelError, build_world, robot_geometry
+from rl_hardware.virtual.world import WHEELS, RobotModelError, build_world, robot_geometry
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import Layout, LayoutParams, generate_layout
 from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
@@ -429,7 +429,8 @@ def _fixed(value: float, digits: int) -> str:
 
 def check_model(robot_xml: str | Path | None, out: Lines) -> None:
     """Print to ``out`` what the drivers will find in a robot model: the drive's geometry, each
-    sonar's trigger and echo offsets and its mount in the base's frame, each LED's offset.
+    sonar's trigger and echo offsets and its mount in the base's frame, each LED's offset; and a
+    note, not a refusal, on wheel joints without armature, whose wheels slip.
 
     The model is also given seed 0's room, as a run would be, so a model too big for the room is
     refused here too.
@@ -460,6 +461,13 @@ def check_model(robot_xml: str | Path | None, out: Lines) -> None:
         print("LEDs (fake chip offsets):", file=out)
         for name, pin in robot.led_pins.items():
             print(f"  {name}: pin {pin}", file=out)
+        bare = [wheel for wheel in WHEELS if robot.model.joint(wheel).armature[0] == 0.0]
+        if bare:
+            print(
+                f"note: no armature on {' and '.join(bare)}: the wheels may slip on the floor as the "
+                "drive ramps or reverses",
+                file=out,
+            )
         print("the model follows the contract.", file=out)
 
 

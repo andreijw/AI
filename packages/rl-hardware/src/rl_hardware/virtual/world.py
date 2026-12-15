@@ -26,6 +26,11 @@ Required:
   of each other;
 - a timestep that is a whole number of nanoseconds.
 
+Recommended: ``armature`` on both wheel joints, the inertia of the motor and gears seen at the wheel
+(``0.0005`` kg m^2 in the packaged model, half of its ``timestep * kv * gear^2``; a larger product
+needs more). With far less, in each step the floor's push moves the robot while the wheel hardly
+responds, and the wheels slip on the floor when the drive ramps or reverses.
+
 Optional, any number of each:
 
 - sites ``sonar_<name>``: an HC-SR04 each, pointing along the site's x axis. The sonars are 2D: they

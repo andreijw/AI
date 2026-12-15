@@ -61,6 +61,29 @@ Acrobot-v1) and
   published. Order: `rl-core`, then `rl-navigation` and `rl-challenges`, then `rl-hardware` and `rl-ros`, each step
   after the one before is published.
 
+### Fixed
+
+- **The virtual robot's wheels hold the ground** (`fix/virtual-wheel-slip`). The inertia of a wheel of the MuJoCo
+  model was tiny beside `timestep * kv`, so in each step the floor's push moved the robot while the wheel hardly
+  responded. The robot ran ahead of its wheels whenever the drive ramped or reversed, and their angles were useless as
+  odometry. The wheel joints of the packaged model and of the test model now
+  have an `armature` (the motor's and gears' inertia) of 0.0005 kg m^2, a plausible value, not a measured one.
+  - Worst slip in 0.1 s over ramps and reversals: 8.4 and 10.0 mm (packaged model, accelerations 0.25 and 1.0 m/s^2)
+    and 1.3 and 4.8 mm (test model) before, under 1 mm in all four now; a test holds them there.
+  - `--check-model` prints a note when a model's wheel joint has no armature; `docs/external-robot-model.md` and the
+    robot model contract say why to add one.
+- **The `listen --drive` tests no longer depend on the machine's timing** (`fix/voice-drive-test-stalls`). They ran
+  the tool in real time, and a pause of the whole process (a garbage collection of the full suite takes about 0.5 s)
+  made the loop halt, as it should once it is 0.25 s behind. The Ctrl-C test failed twice in full runs: one failure
+  fits such a pause, the other was never reproduced. `rl_hardware.voice.cli.main` now takes `start_drive`, how the
+  drive ticks, by default its own control thread as before. Most tests tick it on a virtual clock in one thread, as
+  the virtual robot does: exact, and 47 tests in 6 s instead of about 30. Those that need the control thread (a
+  Ctrl-C, a failed or hung motor write, a lost guardian) run in real time on `PauseSkippingClock`
+  (`tests/voice_doubles.py`), which leaves such pauses out, and two tests stall the process on the monotonic clock:
+  the loop halts, and the robot drives again only after "robot resume". With the process frozen for 0.4 s about once a
+  second, every run of the file passed, against 1 to 5 failures per run before. The tests of an exit also pass where
+  the shell ignores its signal (`nohup`, `$(...)`).
+
 ## 2026-12-13
 
 ### Added

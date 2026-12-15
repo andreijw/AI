@@ -467,6 +467,31 @@ def test_check_model_prints_a_mount_just_off_zero_as_zero(capsys, tmp_path):
 
 
 @needs_mujoco
+@pytest.mark.parametrize("bare", [("left_wheel",), ("right_wheel",), ("left_wheel", "right_wheel")])
+def test_check_model_notes_the_wheel_joints_without_armature_and_still_accepts_them(
+    capsys, tmp_path, bare
+):
+    joint = '<joint name="{}" type="hinge" axis="0 0 -1" damping="0.0001"'
+    path = mutated(
+        tmp_path,
+        *((joint.format(wheel) + ' armature="0.0005"', joint.format(wheel)) for wheel in bare),
+    )
+    assert cli.main(["--check-model", "--robot-xml", str(path)]) == 0
+    out = capsys.readouterr().out
+    (note,) = [line for line in out.splitlines() if line.startswith("note:")]
+    assert [wheel for wheel in ("left_wheel", "right_wheel") if wheel in note] == list(bare)
+    assert "armature" in note
+    assert "the model follows the contract." in out
+
+
+@needs_mujoco
+@pytest.mark.parametrize("arguments", [[], ["--robot-xml", str(TEST_MODEL)]])
+def test_check_model_has_no_note_for_wheel_joints_with_armature(capsys, arguments):
+    assert cli.main(["--check-model", *arguments]) == 0
+    assert "note:" not in capsys.readouterr().out
+
+
+@needs_mujoco
 def test_check_model_without_a_model_checks_the_packaged_one(capsys):
     assert cli.main(["--check-model"]) == 0
     out = capsys.readouterr().out

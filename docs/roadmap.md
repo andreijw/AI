@@ -413,7 +413,8 @@ them:
     virtual robot in MuJoCo (`rl_hardware.virtual`, the `virtual` extra), whose motor board, LEDs and HC-SR04 sonars
     are emulated so the drivers run on it unchanged, is done (CHANGELOG.md, 2026-12-07), and so is its follow-up,
     recording it to an MP4 from a key script (`--record`, `--keys`, `--demo`). Follow-ups noted: a real-time
-    runner for a ROS 2 node, a MuJoCo lidar, a navigation policy driving the virtual robot. PR 3 is two: PR 3a,
+    runner for a ROS 2 node, a navigation policy driving the virtual robot, and a simulated lidar (its own progress
+    note, next). PR 3 is two: PR 3a,
     the Pi-Plates MOTORplate driver (DC motors over SPI, `rl_hardware.motorplate`, `probe` and `stop`), is done
     (CHANGELOG.md, 2026-12-08). PR 3b is two: PR 3b-1, `spin` and the wheels-lifted calibration (duty to wheel
     speed, giving the robot's `DriveParams` in a TOML file), is done, and so is rehearsing it on a simulated plate
@@ -421,6 +422,11 @@ them:
     `MOT-2` has run on the robot, adds `drive` and the floor runs (`MOT-3`: speed scale, then `wheel_base` and
     `noise_per_metre`), and resends CONFIG while running if `MOT-2` shows the plate takes it live. The board has no
     failsafe of its own.
+  - **Progress, simulated lidar** (picked 2026-12-14): a lidar and wheel encoders on the virtual robot, so that SLAM
+    and the frontier explorer drive it, in three PRs of its own. Lidar PR 1, wheels that hold the ground, so that
+    encoders mean something, is done (CHANGELOG.md, 2026-12-14). Lidar PR 2 adds the sensors and `--explore`. Lidar
+    PR 3 judges it on 100 fresh layouts: no contact with an obstacle, at least 97 explored to completion, coverage of
+    at least 0.99 in at least 95, and a 95th percentile pose error (RMSE per layout) of at most 60 mm.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from

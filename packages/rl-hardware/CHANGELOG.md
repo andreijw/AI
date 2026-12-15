@@ -6,6 +6,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `rl_hardware.voice.cli.main` takes `start_drive`, how `listen` starts the drive ticking: its own control thread by
+  default (`start_thread`), as before; a test may tick it on a virtual clock instead.
+- `python -m rl_hardware.virtual --check-model` prints a note when a wheel joint of the model has no `armature` (the
+  exit status stays 0), and the robot model contract recommends one.
+
+### Fixed
+
+- The virtual robot's wheels no longer slip on the floor when the drive ramps or reverses: the packaged `robot.xml`
+  gives its wheel joints an `armature` of 0.0005 kg m^2. Before, wheel angles and ground travel disagreed by up to
+  10 mm in 0.1 s, at accelerations where rubber holds. A drive in the simulation now ends in a slightly different
+  place than before. Add `armature` to your own model's wheel joints too.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
