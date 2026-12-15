@@ -1,6 +1,7 @@
 """Shared base for the challenge environment wrappers, and the transport for a simulator that runs in its
 own process."""
 
+from .action_masks import ACTION_MASK_KEY
 from .base_env import (
     POSITIVE,
     BaseEnvWrapper,
@@ -23,6 +24,7 @@ from .line_process import (
 from .observation import OBSERVATION_DEFAULTS, ObservationOptions
 
 __all__ = [
+    "ACTION_MASK_KEY",
     "OBSERVATION_DEFAULTS",
     "POSITIVE",
     "BaseEnvWrapper",

@@ -33,6 +33,7 @@ Terms used throughout:
 The `BaseAgent` abstract class defines the interface for all RL agents:
 
 - `select_action()`: Choose actions based on observations
+- `select_masked_action()`: Choose among the legal actions an environment reports (below); refused by default
 - `update()`: Update policy based on collected experience
 - `_checkpoint_arrays()` / `_load_checkpoint_arrays(data)`: what a checkpoint holds; `BaseAgent.save()` and
   `load()` write and read it, with every generator. Before assigning anything, `load()` checks every entry the agent
@@ -84,7 +85,8 @@ without replacement, on its own named stream of the seed. The stored `done` mean
 takes the trainer's `terminated` flags, so a time-limit cut stays non-terminal. Actions are int64 (discrete) or float64
 vectors (`action_dim`). With an agent's observation statistics it stores raw observations and normalises each sampled
 batch (CHANGELOG.md, 2026-11-04). The checkpoint holds the filled part, the write index and the generator state, at
-about 40 bytes a transition compressed (CHANGELOG.md, 2026-10-21).
+about 40 bytes a transition compressed (CHANGELOG.md, 2026-10-21). Built with `mask_width` (DQN passes its action
+count), it also stores each transition's next legal actions; see [Action masks](#action-masks).
 
 ## Updating during the episode (`MidEpisodeUpdates`, `rl_core/agents/mid_episode.py`)
 
@@ -97,6 +99,37 @@ the discrete Actor-Critic train on whole episodes and refuse it; the continuous 
 `update_every` equal to its `n_steps` (true A2C); PPO accepts it only with several training environments
 (`training.num_envs`), where every rollout is whole windows of `update_every` steps from each (docs/usage.md,
 "Several training environments").
+
+## Action masks
+
+Reading and checking a mask is `rl_core/environments/action_masks.py`; the maths on scores is
+`rl_core/agents/action_masks.py`. An environment whose legal actions change from step to step reports them as
+`info["action_mask"]` (`rl_core.environments.ACTION_MASK_KEY`), Gymnasium's convention from its Taxi environment: one
+entry per action of its `Discrete(n)` space, 1 or `True` where legal, in the `info` of every `reset` and `step`, the
+mask of the observation that call returns. Nothing is configured: the `Trainer` reads the mask when the environment
+reports one and runs as before when it does not. Each episode's reset decides, and every step of that episode must
+agree.
+
+- **Acting.** The trainer calls `select_masked_action(obs, mask, training)` instead of `select_action`. `RandomAgent`
+  draws uniformly among the legal actions; REINFORCE, Actor-Critic and PPO take the softmax over the legal actions
+  only (an illegal logit becomes `-inf`, so its probability is exactly 0), for sampling and for the greedy action.
+  DQN takes the first largest legal Q-value, and when it explores draws uniformly among the legal actions. Every
+  other agent refuses masks with a ValueError naming it, rather than choose actions the environment forbids.
+- **Learning.** The batch carries `action_masks` and `next_action_masks`, one row of booleans per step. The policy
+  agents compute log-probabilities and entropy over each step's legal actions, so an illegal action's logit gets no
+  gradient; PPO stores the masks with its rollout and saves them in a checkpoint (`ppo_rollout_action_masks`), so the
+  old and new log-probabilities of its ratio are of the same masked policy. DQN's replay buffer stores each
+  transition's `next_action_masks` (checkpoint key `replay_next_action_masks`), and its target's max, or with
+  `double_q` the online network's argmax, runs over the next state's legal actions only. Dueling DQN computes
+  `mean_a A` over every action, so an illegal advantage still trains, but its Q-value is never used.
+  An update whose action is illegal under its own mask is refused, as is a buffer of masked and unmasked transitions.
+- **Refused.** A mask with no legal action where one must be chosen, a mask of the wrong length or with values other
+  than 0 and 1, a step that disagrees with its episode's reset about reporting one, and a mask with no legal action
+  after a truncated step or a `max_steps_per_episode` cut (both are bootstrapped from). After a terminated step it is
+  fine. The trainer keeps a copy of each mask, so an environment may rewrite one array in place.
+- **Exported policies** are unchanged: the caller picks the first largest output among the legal actions, the rule
+  [the JSON weights format](json-weights.md) gives, and `InferencePolicy.act(obs, action_mask)` follows. The export's
+  check plays greedy episodes with the environment's masks.
 
 ## Random agents (`RandomAgent`, `ContinuousRandomAgent`)
 

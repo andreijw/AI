@@ -6,6 +6,7 @@ import numpy as np
 
 from rl_core.utils.config_values import flag
 
+from .action_masks import batch_action_masks
 from .actor_critic_base import ActorCriticBase
 from .returns import discounted_returns
 
@@ -103,7 +104,8 @@ class ActorCriticAgent(ActorCriticBase):
                    - "actions":      integer array of shape (T,)
                    - "rewards":      float array of shape (T,)
                    and optionally "dones", "terminated" and "next_observations", read
-                   only with ``bootstrap_truncation`` (see :meth:`_bootstrap_cut`).
+                   only with ``bootstrap_truncation`` (see :meth:`_bootstrap_cut`), and
+                   "action_masks" (T, action_dim), each step's legal actions.
 
         Returns:
             Dictionary with keys ``"policy_loss"``, ``"value_loss"``, and
@@ -119,7 +121,8 @@ class ActorCriticAgent(ActorCriticBase):
             _, rewards = self._bootstrap_cut(batch, rewards)
         returns = discounted_returns(rewards, self.gamma)
 
-        components, grads = self._loss_and_grads(observations, actions, returns)
+        masks = batch_action_masks(batch, n_steps, self.action_dim)
+        components, grads = self._loss_and_grads(observations, actions, returns, None, masks)
 
         # One optimiser step on the gradient averaged over the episode
         self._step(grads, n_steps)
@@ -136,6 +139,7 @@ class ActorCriticAgent(ActorCriticBase):
         actions: np.ndarray,
         returns: np.ndarray,
         advantages: np.ndarray | None = None,
+        action_masks: np.ndarray | None = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
         """
         Compute the actor-critic loss and its gradients for one episode, changing no state.
@@ -152,6 +156,10 @@ class ActorCriticAgent(ActorCriticBase):
                           current weights is used, which lets :meth:`update` make a single forward
                           pass per step. Passing that same array explicitly gives identical
                           results.
+            action_masks: Optional booleans (T, action_dim): each step's legal actions. The policy
+                          is then the softmax over them; an illegal action's logit gets no
+                          gradient, its probability being exactly 0 (the 1e-8 clip keeps
+                          ``0 · log 0`` out of the entropy).
 
         Returns:
             Tuple of (components, gradients). Components holds the summed ``policy``, ``value``
@@ -168,8 +176,10 @@ class ActorCriticAgent(ActorCriticBase):
         total_value_loss = 0.0
         total_entropy = 0.0
 
-        for step, (obs, action, g) in enumerate(zip(observations, actions, returns, strict=True)):
-            probs, value, h = self._forward(obs)
+        masks = [None] * len(actions) if action_masks is None else action_masks
+        steps = zip(observations, actions, returns, masks, strict=True)
+        for step, (obs, action, g, mask) in enumerate(steps):
+            probs, value, h = self._forward(obs, mask)
 
             # Advantage estimate: how much better this action was than expected
             advantage = g - value if advantages is None else float(advantages[step])

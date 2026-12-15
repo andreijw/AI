@@ -9,6 +9,7 @@ import numpy.typing as npt
 from rl_core.seeding import AGENT_EXPLORATION_STREAM, AGENT_WEIGHTS_STREAM, derive_rng
 from rl_core.utils.config_values import flag, positive_int
 
+from .action_masks import batch_action_masks, legal_logits, masked_argmax, uniform_legal_action
 from .base_agent import BaseAgent
 from .inference import DenseLayer, InferencePolicy
 from .mid_episode import TRANSITIONS_KEY, MidEpisodeUpdates
@@ -82,6 +83,12 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
     * Epsilon-greedy action selection, decayed once per update call (``epsilon_decay``) or
       linearly per training action (``exploration_steps``).
     * Bootstrapping through time-limit cuts: only a true termination ends the Bellman target.
+    * Action masks (``info["action_mask"]``): :meth:`select_masked_action` acts greedily on the
+      legal actions and explores uniformly among them, and the target's max (with ``double_q``,
+      the online argmax) runs over the next state's legal actions, stored with each transition in
+      the replay buffer. A terminated transition may lead to no legal action; its target is ``r``.
+      With dueling the mean in ``Q = V + A − mean_a A`` stays over every action: illegal Q-values
+      are computed but never used.
     * Plain SGD with an element-wise clip (``grad_clip_value``) or a global-norm clip
       (``max_grad_norm``), or Adam with an optional global-norm clip (``optimizer: adam``).
     * An optional linear learning-rate decay to zero over ``anneal_steps`` transitions, as PPO's:
@@ -163,6 +170,7 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
             observation_dim=self.observation_dim,
             seed=config.get("seed"),
             normalizer=self.observation_normalizer,  # raw observations stored when normalising
+            mask_width=self.action_dim,
         )
         self._optimizer: Optimizer | None = optimizer_from_config(config, self._parameters())
 
@@ -380,11 +388,32 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
         Returns:
             Selected action index.
         """
+        return self._epsilon_greedy(observation, None, training)
+
+    def select_masked_action(
+        self, observation: np.ndarray, action_mask: np.ndarray, training: bool = True
+    ) -> int:
+        """
+        :meth:`select_action` among the legal actions: the first largest legal Q-value, or when
+        exploring a uniformly drawn legal action (Gymnasium's ``Discrete.sample(mask=...)``).
+        With every action legal it draws what :meth:`select_action` draws.
+        """
+        return self._epsilon_greedy(observation, np.asarray(action_mask, dtype=bool), training)
+
+    def _epsilon_greedy(
+        self, observation: np.ndarray, action_mask: np.ndarray | None, training: bool
+    ) -> int:
+        """The epsilon-greedy action, among the legal ones when ``action_mask`` is given."""
         if training and self._explore_rng.random() < self.epsilon:
-            action = int(self._explore_rng.integers(0, self.action_dim))
+            if action_mask is None:
+                action = int(self._explore_rng.integers(0, self.action_dim))
+            else:
+                action = uniform_legal_action(self._explore_rng, action_mask)
         else:
             q_vals, _ = self._forward_q(observation, target=False)
-            action = int(np.argmax(q_vals))
+            action = int(
+                np.argmax(q_vals) if action_mask is None else masked_argmax(q_vals, action_mask)
+            )
 
         if training and self.exploration_steps is not None:
             self._exploration_step += 1
@@ -396,6 +425,7 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
         rewards: np.ndarray,
         next_obs: np.ndarray,
         dones: np.ndarray,
+        next_action_masks: np.ndarray | None = None,
     ) -> np.ndarray:
         """
         Compute Bellman temporal-difference target values:
@@ -407,17 +437,21 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
             rewards: Batch of scalar rewards.
             next_obs: Batch of next observation vectors.
             dones: Batch of termination booleans.
+            next_action_masks: The legal actions of each next observation, shape
+                (batch_size, action_dim), or None: the max and argmax then run over every action.
+                A row with no legal action, which the replay buffer allows only after a
+                termination, values action 0, a finite number that ``(1 − done)`` then zeroes.
 
         Returns:
             Array of target values of shape (batch_size,).
         """
         next_q, _ = self._forward_q(next_obs, target=True)
-        if self.double_q:
-            online_next_q, _ = self._forward_q(next_obs, target=False)
-            choice = np.argmax(online_next_q, axis=-1)
-            next_value = np.take_along_axis(next_q, choice[..., np.newaxis], axis=-1)[..., 0]
-        else:
-            next_value = np.max(next_q, axis=-1)
+        # The next action: the target network's own argmax, or with double_q the online one's.
+        choosing = self._forward_q(next_obs, target=False)[0] if self.double_q else next_q
+        if next_action_masks is not None:
+            choosing = legal_logits(choosing, next_action_masks)
+        choice = np.argmax(choosing, axis=-1)
+        next_value = np.take_along_axis(next_q, choice[..., np.newaxis], axis=-1)[..., 0]
         not_done = 1.0 - dones.astype(np.float64)
         return rewards + not_done * self.gamma * next_value
 
@@ -462,6 +496,7 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
             With ``anneal_steps`` set, 'anneal_fraction' too: the share of ``learning_rate`` this
             call's steps used.
         """
+        self._check_batch_masks(batch)
         fraction = anneal_fraction(self._steps_trained, self.anneal_steps)
         n_stored = self.replay_buffer.add_transitions(batch)
         self._steps_trained += n_stored
@@ -492,8 +527,10 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
             next_obs = samples["next_observations"]
             dones = samples["dones"]
 
-            # 1. Compute Bellman targets
-            targets = self._compute_bellman_targets(rewards, next_obs, dones)
+            # 1. Compute Bellman targets (over the next states' legal actions, if masked)
+            targets = self._compute_bellman_targets(
+                rewards, next_obs, dones, samples.get("next_action_masks")
+            )
 
             # 2. TD loss and its gradients for the online network
             components, grads = self._loss_and_grads(obs, actions, targets)
@@ -524,6 +561,19 @@ class DQNAgent(MidEpisodeUpdates, BaseAgent):
             "mean_q": total_q / num_updates,
             **annealing,
         }
+
+    def _check_batch_masks(self, batch: Mapping[str, Any]) -> None:
+        """
+        Raises:
+            ValueError: If the batch has masks for its steps or for their next states but not
+                both, or a step's action is illegal under its own mask.
+        """
+        if ("action_masks" in batch) != ("next_action_masks" in batch):
+            raise ValueError(
+                "A masked batch needs both action_masks and next_action_masks: the first checks "
+                "each action, the second bounds each target"
+            )
+        batch_action_masks(batch, len(batch.get("actions", [])), self.action_dim)
 
     def _loss_and_grads(
         self,

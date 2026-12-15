@@ -95,7 +95,7 @@ class ContinuousPPOAgent(RolloutWindows, ContinuousActorCriticBase):
         rollout = self._rollout.add(part)
         if rollout is None:
             return {}
-        return self._train_on_rollout(*rollout)
+        return self._train_on_rollout(rollout)
 
     def _rollout_episode(self, trajectory: Any) -> RolloutColumns | None:
         """
@@ -151,10 +151,10 @@ class ContinuousPPOAgent(RolloutWindows, ContinuousActorCriticBase):
         advantages = gae(rewards, values, dones, self.gamma, self.gae_lambda, last_value=0.0)
         return advantages, advantages + values
 
-    def _train_on_rollout(
-        self, states: np.ndarray, actions: np.ndarray, rewards: np.ndarray, dones: np.ndarray
-    ) -> dict[str, float]:
+    def _train_on_rollout(self, rollout: RolloutColumns) -> dict[str, float]:
         """Run the PPO epochs over one rollout of whole episodes."""
+        states, actions, rewards, dones, masks = rollout
+        assert masks is None, "continuous actions have no action masks"
         n_steps = len(rewards)
         fraction = anneal_fraction(self._steps_trained, self.anneal_steps)
         learning_rate = self.learning_rate * fraction

@@ -92,12 +92,16 @@ class ActorCriticBase(DiscreteSampling, BaseAgent):
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _forward(self, obs: np.ndarray) -> tuple[np.ndarray, float, np.ndarray]:
+    def _forward(
+        self, obs: np.ndarray, action_mask: np.ndarray | None = None
+    ) -> tuple[np.ndarray, float, np.ndarray]:
         """
         Forward pass through the shared trunk and both heads.
 
         Args:
             obs: Single observation vector of shape (observation_dim,).
+            action_mask: Optional booleans (action_dim,): the probabilities are then the softmax
+                over the legal actions, exactly 0 elsewhere.
 
         Returns:
             Tuple of (action_probabilities, state_value, hidden_activations).
@@ -105,25 +109,28 @@ class ActorCriticBase(DiscreteSampling, BaseAgent):
         h = np.maximum(0.0, obs @ self._W1 + self._b1)  # ReLU hidden layer
 
         # Policy head
-        probs = stable_softmax(h @ self._W_pi + self._b_pi)
+        probs = stable_softmax(h @ self._W_pi + self._b_pi, action_mask)
 
         # Value head (scalar)
         value = float(h @ self._W_v) + self._b_v
 
         return probs, value, h
 
-    def _forward_batch(self, observations: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _forward_batch(
+        self, observations: np.ndarray, action_masks: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Forward pass for a batch of observations; row ``i`` matches :meth:`_forward` on row ``i``.
 
         Args:
             observations: Array of shape (B, observation_dim).
+            action_masks: Optional booleans (B, action_dim), each row's legal actions.
 
         Returns:
             Tuple of (probabilities (B, action_dim), values (B,), hidden activations (B, H)).
         """
         h = np.maximum(0.0, observations @ self._W1 + self._b1)
-        probs = stable_softmax(h @ self._W_pi + self._b_pi)  # per row
+        probs = stable_softmax(h @ self._W_pi + self._b_pi, action_masks)  # per row
         values = h @ self._W_v + self._b_v
         return probs, values, h
 
@@ -266,22 +273,11 @@ class ActorCriticBase(DiscreteSampling, BaseAgent):
     # BaseAgent interface
     # ------------------------------------------------------------------
 
-    def select_action(self, observation: np.ndarray, training: bool = True) -> int:
-        """
-        Select an action given an observation.
-
-        During training the action is sampled from the policy distribution.
-        During evaluation the greedy (highest-probability) action is returned.
-
-        Args:
-            observation: Current observation vector.
-            training:    If True, sample stochastically; otherwise act greedily.
-
-        Returns:
-            Selected action index.
-        """
-        probs, _, _ = self._forward(observation)
-        return self._select_action_from_probs(probs, training)
+    def _action_probabilities(
+        self, observation: np.ndarray, action_mask: np.ndarray | None
+    ) -> np.ndarray:
+        """The policy head's probabilities (``DiscreteSampling`` acts on them)."""
+        return self._forward(observation, action_mask)[0]
 
     @abstractmethod
     def update(self, batch: dict[str, Any]) -> dict[str, float]:

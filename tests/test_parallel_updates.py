@@ -254,7 +254,7 @@ def test_ppo_trains_once_at_the_end_of_a_call_on_every_segment(monkeypatch):
     agent = PPOAgent(4, 2, {"seed": 1, "rollout_steps": 8, "minibatch_size": 4, "ppo_epochs": 1})
     trained = []
     spy_on_ppo_rollout_training(
-        monkeypatch, agent, lambda f, o, a, r, d: (trained.append(len(r)), f(o, a, r, d))[1]
+        monkeypatch, agent, lambda f, rollout: (trained.append(len(rollout.rewards)), f(rollout))[1]
     )
     metrics = agent.update_segments([_discrete_segment(8, True, 1), _discrete_segment(4, False, 2)])
     assert trained == [12], "one rollout of both segments, trained after the last was added"
@@ -269,10 +269,12 @@ def test_ppo_bootstraps_every_segment_from_the_value_before_the_update(monkeypat
     assert expected is not None
     seen = {}
     spy_on_ppo_rollout_training(
-        monkeypatch, agent, lambda f, o, a, r, d: (seen.update(rewards=r.copy()), f(o, a, r, d))[1]
+        monkeypatch,
+        agent,
+        lambda f, rollout: (seen.update(rewards=rollout.rewards.copy()), f(rollout))[1],
     )
     agent.update_segments([first, second])
-    np.testing.assert_array_equal(seen["rewards"][-3:], expected.rewards)
+    np.testing.assert_array_equal(seen["rewards"][-3:], expected[2])
 
 
 # ----------------------------------------------------------------------------------------------

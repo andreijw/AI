@@ -42,6 +42,8 @@ STEPS = 12  # transitions per update
 UPDATES = 3
 
 _DISCRETE = {"observation_dim": 4, "action_dim": 3, "actions": "discrete"}
+# The same, from an environment that reports which actions are legal (info["action_mask"]).
+_MASKED = {**_DISCRETE, "masked": True}
 _CONTINUOUS = {"observation_dim": 3, "action_dim": 2, "actions": "continuous"}
 _POLICY = {"hidden_dim": 8, "learning_rate": 0.01, "optimizer": "adam", "seed": SEED}
 _OFF_POLICY = {
@@ -64,10 +66,18 @@ CASES: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
         _DISCRETE,
         {**_POLICY, "minibatch_size": 4, "normalize_observations": True},
     ),
+    # Trains on the first two episodes and keeps the third, with its masks, in its rollout.
+    "ppo_masked": ("rl_core.agents:PPOAgent", _MASKED, {**_POLICY, "rollout_steps": 20}),
     "dqn": (
         "rl_core.agents:DQNAgent",
         _DISCRETE,
         {**_POLICY, "batch_size": 4, "min_buffer_size": 8, "buffer_capacity": 64},
+    ),
+    # Its replay buffer holds each transition's next-state mask.
+    "dqn_masked": (
+        "rl_core.agents:DQNAgent",
+        _MASKED,
+        {**_POLICY, "batch_size": 4, "min_buffer_size": 8, "buffer_capacity": 64, "double_q": True},
     ),
     "dqn_dueling": (
         "rl_core.agents:DQNAgent",
@@ -125,7 +135,7 @@ def _batch(rng: np.random.Generator, dims: Mapping[str, Any]) -> dict[str, np.nd
         actions = rng.uniform(-1.0, 1.0, size=(STEPS, dims["action_dim"]))
     ends = np.zeros(STEPS, dtype=bool)
     ends[-1] = True
-    return {
+    batch = {
         "observations": obs[:-1],
         "actions": actions,
         "rewards": rng.standard_normal(STEPS),
@@ -133,6 +143,13 @@ def _batch(rng: np.random.Generator, dims: Mapping[str, Any]) -> dict[str, np.nd
         "dones": ends,
         "terminated": ends.copy(),
     }
+    if dims.get("masked"):
+        # Each step's taken action is legal, and some others are not.
+        masks = rng.random((STEPS + 1, dims["action_dim"])) < 0.5
+        masks[np.arange(STEPS), actions] = True
+        masks[STEPS, 0] = True
+        batch["action_masks"], batch["next_action_masks"] = masks[:-1], masks[1:]
+    return batch
 
 
 def trained(name: str) -> Any:
@@ -143,8 +160,11 @@ def trained(name: str) -> Any:
     rng = np.random.default_rng(SEED)
     for _ in range(UPDATES):
         batch = _batch(rng, dims)
-        for observation in batch["observations"][:3]:
-            agent.select_action(observation, training=True)
+        for step, observation in enumerate(batch["observations"][:3]):
+            if "action_masks" in batch:
+                agent.select_masked_action(observation, batch["action_masks"][step], training=True)
+            else:
+                agent.select_action(observation, training=True)
         agent.update(batch)
         agent.end_episode()
     return agent

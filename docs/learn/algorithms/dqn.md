@@ -59,6 +59,19 @@ to `epsilon_end` over that many training actions, advanced in `rl_core.agents.dq
 otherwise it is multiplied by `epsilon_decay` once per `update` call that trained. Evaluation is greedy and leaves
 epsilon alone.
 
+**With action masks** (an environment that reports `info["action_mask"]`, [How each agent
+works](../../agents.md#action-masks)), acting takes the first largest legal Q-value, and exploring draws uniformly
+among the legal actions. The replay buffer keeps each transition's next-state mask, and the max (with `double_q`, the
+online network's argmax) runs over the next state's legal actions only:
+
+```text
+y = r + gamma * (1 - terminated) * max_{a' legal in s'} Q_target(s', a')
+```
+
+An illegal Q-value is computed and never used: `rl_core.agents.action_masks.legal_logits` replaces it with `-inf`
+before the max. After a terminated step the next state may have no legal action at all, and `(1 - terminated)` drops
+it from the target; the buffer refuses that case on a step that did not terminate.
+
 **Dueling** (`dueling: true`): a second hidden layer and a one-output head on the observation give a state value, the
 first gives advantages, and `Q = V + A − mean_a A`. The network keeps plain DQN's depth with twice its hidden units.
 

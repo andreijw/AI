@@ -6,13 +6,19 @@ import os
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import gymnasium as gym
 import numpy as np
 
 from ..agents.base_agent import BaseAgent
 from ..environments import ResumableEnv
+from ..environments.action_masks import (
+    ACTION_MASK_KEY,
+    Mask,
+    action_mask_from_info,
+    choose_action,
+)
 from ..utils.config_values import optional_positive_int
 from ..utils.logger import json_safe
 from .checkpoints import (
@@ -47,9 +53,21 @@ class EpisodeResult:
     success: bool | None
 
 
-# One step as the trainer keeps it: (observation, action, reward, next observation, done,
-# terminated, raw observation, raw next observation), the observations as normalised for the agent.
-_Transition = tuple[Any, Any, Any, Any, bool, bool, Any, Any]
+class _Transition(NamedTuple):
+    """One step as the trainer keeps it, the observations as normalised for the agent."""
+
+    observation: Any
+    action: Any
+    reward: Any
+    next_observation: Any
+    done: Any  # terminated or truncated, as the environment gave them
+    terminated: bool
+    raw_observation: Any
+    raw_next_observation: Any
+    # The legal actions of ``observation`` and of ``next_observation`` (``info["action_mask"]``),
+    # or None for an environment that reports no masks.
+    action_mask: Mask | None = None
+    next_action_mask: Mask | None = None
 
 
 def _record_step(
@@ -64,6 +82,8 @@ def _record_step(
     *,
     length: int,
     max_steps: int,
+    action_mask: Mask | None = None,
+    next_action_mask: Mask | None = None,
 ) -> tuple[_Transition, bool]:
     """
     One environment step as the transition the trainer keeps, and whether it ends the episode.
@@ -78,7 +98,7 @@ def _record_step(
         ``max_steps``, which cuts the episode without a ``done``.
     """
     done = terminated or truncated
-    transition = (
+    transition = _Transition(
         observation,
         action,
         reward,
@@ -87,8 +107,53 @@ def _record_step(
         bool(terminated),
         raw_observation,
         raw_next_observation,
+        action_mask,
+        next_action_mask,
     )
     return transition, bool(done or length >= max_steps)
+
+
+def _next_action_mask(
+    info: Mapping[str, Any], action_dim: int, masked: bool, where: str
+) -> Mask | None:
+    """
+    The mask a step's ``info`` reports for the observation it returns. Whether an episode masks is
+    its reset's to say (``masked``); every step of it must agree.
+
+    Raises:
+        ValueError: If the step disagrees with the reset, or the mask is malformed.
+    """
+    mask = action_mask_from_info(info, action_dim)
+    if (mask is not None) != masked:
+        reset, step = ("reported", "did not") if masked else ("did not report", "did")
+        raise ValueError(
+            f"{where}: the episode's reset {reset} {ACTION_MASK_KEY} and this step {step}; an "
+            "environment reports it on every reset and step or on none"
+        )
+    return mask
+
+
+def _check_last_mask(transition: _Transition, cut: bool, where: str) -> None:
+    """
+    Raises:
+        ValueError: If the step's next observation allows no action and the episode was not
+            terminated there: a truncated or cut step is bootstrapped from that observation, as if
+            the episode went on from a state where nothing can be done. (A terminated one is never
+            bootstrapped from, and a step that continues the episode is refused when the agent has
+            to choose.)
+    """
+    mask = transition.next_action_mask
+    if mask is None or mask.any() or transition.terminated:
+        return
+    if transition.done:
+        how = "after a truncated step"
+    elif cut:
+        how = "at a max_steps_per_episode cut"
+    else:
+        return
+    raise ValueError(
+        f"{ACTION_MASK_KEY} allows no legal action {how}, which is bootstrapped from ({where})"
+    )
 
 
 @dataclass
@@ -103,6 +168,8 @@ class _Playing:
     # Steps not yet handed to the agent: the episode so far, or with update_every its steps
     # since the last window.
     transitions: list[_Transition] = field(default_factory=list)
+    # The legal actions of ``observation``; None when the episode's reset reported no mask.
+    action_mask: Mask | None = None
 
 
 def success_rate(successes: Sequence[bool | None]) -> float | None:
@@ -598,9 +665,10 @@ class Trainer:
                     starting.append(index)
             if starting:
                 settings = None if self.curriculum is None else self.curriculum.settings()
-                for index, raw, _ in pool.reset(starting, settings):
+                for index, raw, info in pool.reset(starting, settings):
                     obs = self.agent.normalize_observation(raw, training=True)
-                    playing[index] = _Playing(obs, raw)
+                    mask = action_mask_from_info(info, self.agent.action_dim)
+                    playing[index] = _Playing(obs, raw, action_mask=mask)
             if not playing:
                 if closed:
                     self._hand_over_window(playing, closed, episodes_ended)
@@ -608,7 +676,13 @@ class Trainer:
                 return
 
             actions = {
-                index: self.agent.select_action(playing[index].observation, training=True)
+                index: choose_action(
+                    self.agent,
+                    playing[index].observation,
+                    playing[index].action_mask,
+                    True,
+                    f"environment {index}, step {playing[index].length + 1}",
+                )
                 for index in sorted(playing)
             }
             ended = []
@@ -616,6 +690,9 @@ class Trainer:
                 episode = playing[index]
                 next_obs = self.agent.normalize_observation(raw_next, training=True)
                 episode.length += 1
+                where = f"environment {index}, step {episode.length}"
+                masked = episode.action_mask is not None
+                next_mask = _next_action_mask(info, self.agent.action_dim, masked, where)
                 transition, ends = _record_step(
                     episode.observation,
                     actions[index],
@@ -627,11 +704,15 @@ class Trainer:
                     raw_next,
                     length=episode.length,
                     max_steps=self.max_steps_per_episode,
+                    action_mask=episode.action_mask,
+                    next_action_mask=next_mask,
                 )
+                _check_last_mask(transition, ends, where)
                 episode.transitions.append(transition)
                 episode.reward += float(reward)
                 episode.success = bool(info["is_success"]) if "is_success" in info else None
                 episode.observation, episode.raw_observation = next_obs, raw_next
+                episode.action_mask = next_mask
                 if ends:
                     ended.append(index)
 
@@ -734,7 +815,13 @@ class Trainer:
             The episode's reward, length and success (see :class:`EpisodeResult`)
         """
         env = self.env if env is None else env
-        raw_obs, _ = env.reset(seed=reset_seed) if reset_seed is not None else env.reset()
+        raw_obs, info = env.reset(seed=reset_seed) if reset_seed is not None else env.reset()
+        # An environment that reports info["action_mask"] has the agent choose among the legal
+        # actions; the reset decides for the whole episode.
+        action_dim = self.agent.action_dim
+        mask = action_mask_from_info(info, action_dim)
+        masked = mask is not None
+        episode = f"episode {self.current_episode}" if training else "an evaluation episode"
         # Each observation passes through the agent's normalisation once (identity when off), so
         # the action, the stored transition and the next step's bootstrap share one input.
         obs = self.agent.normalize_observation(raw_obs, training=training)
@@ -751,9 +838,11 @@ class Trainer:
         # max_steps_per_episode is at least 1, so every episode plays a step.
         last = False
         while not last:
-            action = self.agent.select_action(obs, training=training)
+            where = f"{episode}, step {episode_length + 1}"
+            action = choose_action(self.agent, obs, mask, training, where)
             raw_next, reward, terminated, truncated, info = env.step(action)
             next_obs = self.agent.normalize_observation(raw_next, training=training)
+            next_mask = _next_action_mask(info, action_dim, masked, where)
             episode_length += 1
             transition, last = _record_step(
                 obs,
@@ -766,12 +855,15 @@ class Trainer:
                 raw_next,
                 length=episode_length,
                 max_steps=self.max_steps_per_episode,
+                action_mask=mask,
+                next_action_mask=next_mask,
             )
+            _check_last_mask(transition, last, where)
             transitions.append(transition)
 
             episode_reward += float(reward)
             success = bool(info["is_success"]) if "is_success" in info else None
-            obs, raw_obs = next_obs, raw_next
+            obs, raw_obs, mask = next_obs, raw_next, next_mask
             # The step that ends the episode goes with the final update below.
             if update_every is not None and episode_length % update_every == 0 and not last:
                 self._update_agent(transitions)
@@ -792,21 +884,29 @@ class Trainer:
         """
         These transitions, in order, as one batch. A normalising agent's batch also carries
         ``raw_observations`` and ``raw_next_observations``, the environment's observations before
-        normalisation, which a replay buffer stores; an on-policy agent ignores them.
+        normalisation, which a replay buffer stores; an on-policy agent ignores them. From an
+        environment that reports masks it carries ``action_masks`` and ``next_action_masks``,
+        (n, action_dim) booleans: the legal actions of each step's observation and next
+        observation (one episode's transitions, so all have masks or none do).
         """
-        (observations, actions, rewards, next_observations, dones, terminateds, raws,
-         raw_nexts) = zip(*transitions, strict=True)  # fmt: skip
+
+        def column(name: str) -> list[Any]:
+            return [getattr(transition, name) for transition in transitions]
+
         batch = {
-            "observations": np.array(observations),
-            "actions": np.array(actions),
-            "rewards": np.array(rewards),
-            "next_observations": np.array(next_observations),
-            "dones": np.array(dones),
-            "terminated": np.array(terminateds, dtype=bool),
+            "observations": np.array(column("observation")),
+            "actions": np.array(column("action")),
+            "rewards": np.array(column("reward")),
+            "next_observations": np.array(column("next_observation")),
+            "dones": np.array(column("done")),
+            "terminated": np.array(column("terminated"), dtype=bool),
         }
         if self.agent.observation_normalizer is not None:
-            batch["raw_observations"] = np.array(raws)
-            batch["raw_next_observations"] = np.array(raw_nexts)
+            batch["raw_observations"] = np.array(column("raw_observation"))
+            batch["raw_next_observations"] = np.array(column("raw_next_observation"))
+        if transitions[0].action_mask is not None:
+            batch["action_masks"] = np.array(column("action_mask"))
+            batch["next_action_masks"] = np.array(column("next_action_mask"))
         return batch
 
     def evaluate(self, num_episodes: int = 10) -> dict[str, float]:

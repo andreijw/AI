@@ -197,11 +197,14 @@ def boxed_gradients(grads: dict[str, Any]) -> dict[str, np.ndarray]:
     return {name: np.atleast_1d(np.asarray(g, dtype=np.float64)) for name, g in grads.items()}
 
 
-def probabilities(agent: DiscretePolicyAgent, observation: np.ndarray) -> np.ndarray:
-    """The policy's action probabilities for one observation."""
+def probabilities(
+    agent: DiscretePolicyAgent, observation: np.ndarray, action_mask: np.ndarray | None = None
+) -> np.ndarray:
+    """The policy's action probabilities for one observation, over the legal actions of
+    ``action_mask`` when one is given."""
     if isinstance(agent, ReinforceAgent):
-        return agent._policy(observation)[0]
-    return agent._forward(observation)[0]
+        return agent._policy(observation, action_mask)[0]
+    return agent._forward(observation, action_mask)[0]
 
 
 def hidden_activations(agent: PolicyAgent, observation: np.ndarray) -> np.ndarray:
@@ -254,10 +257,11 @@ def rollout_targets(
 
 
 def forward_batch(
-    agent: ActorCriticBase, observations: np.ndarray
+    agent: ActorCriticBase, observations: np.ndarray, action_masks: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """``(probabilities, values, hidden activations)`` for a batch of observations."""
-    return agent._forward_batch(observations)
+    """``(probabilities, values, hidden activations)`` for a batch of observations, the
+    probabilities over each row's legal actions when ``action_masks`` (B, A) is given."""
+    return agent._forward_batch(observations, action_masks)
 
 
 def loss_and_grads(
@@ -266,6 +270,7 @@ def loss_and_grads(
     actions: np.ndarray,
     returns: np.ndarray,
     advantages: np.ndarray | None = None,
+    action_masks: np.ndarray | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """
     One episode's loss and gradients, summed over steps, with nothing applied.
@@ -273,15 +278,20 @@ def loss_and_grads(
     For REINFORCE ``returns`` are the return weights it scales log-probabilities by and the loss
     is a float; for the actor-critic agents the loss is a dict of components and ``advantages``
     are optional. For DQN ``returns`` are the TD targets of one mini-batch, held constant.
+    ``action_masks`` (T, A), for the discrete policy agents, are each step's legal actions.
     """
     if isinstance(agent, DQNAgent):
-        if advantages is not None:
-            raise TypeError("DQN takes no advantages")
+        if advantages is not None or action_masks is not None:
+            raise TypeError("DQN takes no advantages or action masks")
         return agent._loss_and_grads(observations, actions, returns)
     if isinstance(agent, ReinforceAgent):
         if advantages is not None:
             raise TypeError("REINFORCE takes no advantages")
-        return agent._loss_and_grads(observations, actions, returns)
+        return agent._loss_and_grads(observations, actions, returns, action_masks)
+    if isinstance(agent, ActorCriticAgent):
+        return agent._loss_and_grads(observations, actions, returns, advantages, action_masks)
+    if action_masks is not None:
+        raise TypeError("a continuous agent takes no action masks")
     return agent._loss_and_grads(observations, actions, returns, advantages)
 
 
@@ -293,9 +303,16 @@ def ppo_minibatch_loss_and_grads(
     advantages: np.ndarray,
     old_log_probs: np.ndarray,
     clip_epsilon: float | None = None,
+    action_masks: np.ndarray | None = None,
 ) -> tuple[Any, ...]:
     """PPO's mean loss components and gradients for one mini-batch; the discrete agent also
-    returns its clipped-step count."""
+    returns its clipped-step count and takes ``action_masks`` (B, A)."""
+    if isinstance(agent, PPOAgent):
+        return agent._minibatch_loss_and_grads(
+            observations, actions, returns, advantages, old_log_probs, clip_epsilon, action_masks
+        )
+    if action_masks is not None:
+        raise TypeError("continuous PPO takes no action masks")
     return agent._minibatch_loss_and_grads(
         observations, actions, returns, advantages, old_log_probs, clip_epsilon
     )
@@ -339,8 +356,16 @@ def spy_on_loss_and_grads(
 def ppo_rollout_episode(
     agent: AnyPPOAgent, batch: dict[str, Any]
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    """One episode as PPO stores it in its rollout: ``(observations, actions, rewards, dones)``."""
-    return agent._rollout_episode(batch)
+    """One episode as PPO stores it in its rollout: ``(observations, actions, rewards, dones)``;
+    its action masks, if any, are left out (see :func:`ppo_rollout_masks`)."""
+    part = agent._rollout_episode(batch)
+    return None if part is None else (part.observations, part.actions, part.rewards, part.dones)
+
+
+def ppo_rollout_masks(agent: PPOAgent, batch: dict[str, Any]) -> np.ndarray | None:
+    """The action masks PPO stores with one episode, or None."""
+    part = agent._rollout_episode(batch)
+    return None if part is None else part.action_masks
 
 
 def optimizer(agent: PolicyAgent | DQNAgent) -> Optimizer | None:
@@ -401,13 +426,25 @@ def q_values(agent: DQNAgent, observations: np.ndarray, target: bool = False) ->
 
 
 def bellman_targets(
-    agent: DQNAgent | DDPGAgent, rewards: np.ndarray, next_obs: np.ndarray, ends: np.ndarray
+    agent: DQNAgent | DDPGAgent,
+    rewards: np.ndarray,
+    next_obs: np.ndarray,
+    ends: np.ndarray,
+    next_action_masks: np.ndarray | None = None,
 ) -> np.ndarray:
     """TD targets from the target network(s); ``ends`` stops the bootstrap (DQN's ``dones``,
-    DDPG's ``terminated``)."""
+    DDPG's ``terminated``). ``next_action_masks`` (DQN only) are the next states' legal actions."""
     if isinstance(agent, DQNAgent):
-        return agent._compute_bellman_targets(rewards, next_obs, ends)
+        return agent._compute_bellman_targets(rewards, next_obs, ends, next_action_masks)
+    if next_action_masks is not None:
+        raise TypeError(f"{type(agent).__name__} takes no action masks")
     return agent._bellman_targets(rewards, next_obs, ends)
+
+
+def spy_on_q_values(monkeypatch: Any, agent: DQNAgent, spy: Callable) -> None:
+    """Replace DQN's forward pass with ``spy(original, observations, target=...)`` for one test:
+    every Q-value the agent reads, in acting and in its targets, goes through it."""
+    _spy_on(monkeypatch, agent, "_forward_q", spy)
 
 
 def apply_gradients(agent: DQNAgent, grads: dict[str, np.ndarray]) -> None:
@@ -653,6 +690,16 @@ def with_extra_checkpoint_entry(agent_cls: type, key: str) -> type:
 
 
 def spy_on_ppo_rollout_training(monkeypatch: Any, agent: AnyPPOAgent, spy: Callable) -> None:
-    """Replace PPO's training on a full rollout with ``spy(original, observations, actions,
-    rewards, dones)`` for one test."""
+    """Replace PPO's training on a full rollout with ``spy(original, rollout)`` for one test,
+    ``rollout`` being the :class:`RolloutColumns` it trains on."""
     _spy_on(monkeypatch, agent, "_train_on_rollout", spy)
+
+
+def policy_head_names(agent: LearningAgent) -> tuple[str, str]:
+    """The weight and bias of the layer whose outputs are one per action (logits or Q-values):
+    column ``j`` of the weight and entry ``j`` of the bias feed only action ``j``."""
+    if isinstance(agent, ReinforceAgent | DQNAgent):
+        return "W2", "b2"
+    if isinstance(agent, ActorCriticBase):
+        return "W_pi", "b_pi"
+    raise TypeError(f"{type(agent).__name__} has no discrete policy head")

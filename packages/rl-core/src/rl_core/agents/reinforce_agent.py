@@ -8,6 +8,7 @@ import numpy as np
 from rl_core.seeding import AGENT_EXPLORATION_STREAM, AGENT_WEIGHTS_STREAM, derive_rng
 from rl_core.utils.config_values import positive_int
 
+from .action_masks import batch_action_masks
 from .base_agent import BaseAgent
 from .discrete_sampling import DiscreteSampling
 from .inference import DenseLayer, InferencePolicy
@@ -88,22 +89,30 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _policy(self, obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _policy(
+        self, obs: np.ndarray, action_mask: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Forward pass through the policy network.
 
         Args:
             obs: Single observation vector of shape (observation_dim,).
+            action_mask: Optional booleans (action_dim,): the probabilities are then the softmax
+                over the legal actions, exactly 0 elsewhere.
 
         Returns:
             Tuple of (action_probabilities, hidden_activations).
         """
         h = np.maximum(0.0, obs @ self._W1 + self._b1)  # ReLU
-        probs = stable_softmax(h @ self._W2 + self._b2)
+        probs = stable_softmax(h @ self._W2 + self._b2, action_mask)
         return probs, h
 
     def _loss_and_grads(
-        self, observations: np.ndarray, actions: np.ndarray, return_weights: np.ndarray
+        self,
+        observations: np.ndarray,
+        actions: np.ndarray,
+        return_weights: np.ndarray,
+        action_masks: np.ndarray | None = None,
     ) -> tuple[float, dict[str, np.ndarray]]:
         """
         Compute the REINFORCE loss and its gradients for one episode, changing no state.
@@ -115,6 +124,9 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
             observations:   Array of shape (T, observation_dim).
             actions:        Integer array of shape (T,).
             return_weights: Array of shape (T,): the (standardised) return credited to each step.
+            action_masks:   Optional booleans (T, action_dim): each step's legal actions. The
+                            policy is then the softmax over them, and an illegal action's logit
+                            gets no gradient (its probability is exactly 0).
 
         Returns:
             Tuple of (loss, gradients). Gradients are keyed ``W1``, ``b1``, ``W2``, ``b2`` and are
@@ -127,8 +139,11 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
 
         total_loss = 0.0
 
-        for obs, action, disc_return in zip(observations, actions, return_weights, strict=True):
-            probs, h = self._policy(obs)
+        masks = [None] * len(actions) if action_masks is None else action_masks
+        for obs, action, disc_return, mask in zip(
+            observations, actions, return_weights, masks, strict=True
+        ):
+            probs, h = self._policy(obs, mask)
 
             # d/d_logits log π(a|s) = one_hot(a) - π(·|s)
             d_logits = -probs.copy()
@@ -155,23 +170,11 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
     # BaseAgent interface
     # ------------------------------------------------------------------
 
-    def select_action(self, observation: np.ndarray, training: bool = True) -> int:
-        """
-        Select an action given an observation.
-
-        During training the action is sampled from the policy distribution,
-        preserving the stochasticity required for exploration.  During
-        evaluation the greedy (highest-probability) action is returned.
-
-        Args:
-            observation: Current observation vector.
-            training:    If True, sample stochastically; otherwise act greedily.
-
-        Returns:
-            Selected action index.
-        """
-        probs, _ = self._policy(observation)
-        return self._select_action_from_probs(probs, training)
+    def _action_probabilities(
+        self, observation: np.ndarray, action_mask: np.ndarray | None
+    ) -> np.ndarray:
+        """The policy's probabilities (``DiscreteSampling`` acts on them)."""
+        return self._policy(observation, action_mask)[0]
 
     def enable_parallel_envs(self, num_envs: int, update_every: int | None = None) -> None:
         """Accept several environments: each update is one finished episode, as with one."""
@@ -191,6 +194,7 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
                    - "observations": array of shape (T, observation_dim)
                    - "actions":      integer array of shape (T,)
                    - "rewards":      float array of shape (T,)
+                   and optionally "action_masks" (T, action_dim): each step's legal actions.
 
         Returns:
             Dictionary with key "policy_loss" (mean policy-gradient loss over episode).
@@ -217,7 +221,8 @@ class ReinforceAgent(DiscreteSampling, BaseAgent):
                 f"returns={len(returns)}"
             )
 
-        total_loss, grads = self._loss_and_grads(observations, actions, returns)
+        masks = batch_action_masks(batch, n_steps, self.action_dim)
+        total_loss, grads = self._loss_and_grads(observations, actions, returns, masks)
 
         if self._optimizer is None:
             # Gradient step (averaged over episode length)
