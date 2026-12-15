@@ -9,6 +9,7 @@ import pytest
 import rl_acrobot.environments.acrobot_env as acrobot_env_module
 import rl_bipedalwalker.environments.bipedalwalker_env as bipedalwalker_env_module
 import rl_cartpole.environments.cartpole_env as cartpole_env_module
+import rl_invertedpendulum.environments.invertedpendulum_env as invertedpendulum_env_module
 import rl_lunarlander.environments.lunarlander_env as lunarlander_env_module
 import rl_mountaincar.environments.mountaincar_env as mountaincar_env_module
 import rl_navigation.environments.navigation_env as navigation_env_module
@@ -67,6 +68,7 @@ EXPECTED_AGENTS = {
         "td3": TD3Agent,
     },
     "bipedalwalker": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
+    "invertedpendulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
 }
 
 ENV_CLASSES = {
@@ -80,6 +82,7 @@ ENV_CLASSES = {
     "navigation": navigation_env_module.NavigationEnv,
     "navigation_continuous": navigation_env_module.NavigationEnv,
     "bipedalwalker": bipedalwalker_env_module.BipedalWalkerEnv,
+    "invertedpendulum": invertedpendulum_env_module.InvertedPendulumEnv,
 }
 
 

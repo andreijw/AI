@@ -5,6 +5,7 @@ Each value pinned here was chosen from a five-seed measurement recorded in CHANG
 measurement, and this test makes that change visible in review.
 """
 
+import glob
 import os
 
 import numpy as np
@@ -43,6 +44,9 @@ STEP_BUDGETS = {
     ("bipedalwalker", "random"): 50_000,
     ("bipedalwalker", "sac"): 500_000,
     ("bipedalwalker", "td3"): 500_000,
+    ("invertedpendulum", "random"): 50_000,
+    ("invertedpendulum", "sac"): 150_000,
+    ("invertedpendulum", "td3"): 150_000,
     ("cartpole", "reinforce"): 500_000,
     ("cartpole", "actor_critic"): 500_000,
     ("cartpole", "ppo"): 200_000,
@@ -549,3 +553,85 @@ def test_navigation_continuous_td3_uses_pendulum_td3_settings_in_numpy():
     assert agent.policy_delay == 2
     assert (agent.target_policy_noise, agent.target_noise_clip) == pytest.approx((0.2, 0.5))
     assert (train_cfg["update_every"], train_cfg["total_steps"]) == (1, 100_000)
+
+
+@pytest.mark.parametrize(
+    "config_file",
+    sorted(os.path.basename(p) for p in glob.glob(os.path.join(CONFIGS_DIR, "*.yaml"))),
+)
+def test_no_committed_config_cuts_an_episode_before_its_environment_does(config_file):
+    """The Trainer cuts every episode at training.max_steps_per_episode (default 500). A config
+    whose environment runs longer (InvertedPendulum-v5's 1000 steps) would end every good episode
+    early: at 500 an InvertedPendulum run could never average 950. Read from the files, so CI checks
+    every config whatever it needs to build."""
+    config = load_config(os.path.join(CONFIGS_DIR, config_file))
+    limit = config.get("environment", {}).get("max_episode_steps")
+    if limit is None:
+        return
+    cut = config.get("training", {}).get("max_steps_per_episode", 500)
+    assert cut >= limit, (
+        f"{config_file}: the trainer cuts at {cut} steps, before the environment's {limit}"
+    )
+
+
+def _invertedpendulum_config(agent_type: str) -> dict:
+    """The committed InvertedPendulum config for ``agent_type``, read from the file: CI checks it
+    without MuJoCo, which building it needs."""
+    config = load_config(os.path.join(CONFIGS_DIR, f"invertedpendulum_{agent_type}.yaml"))
+    assert config["environment"]["name"] == "InvertedPendulum-v5"
+    assert "backend" not in config["agent"]["config"], "NumPy: runs in .venv (decision 2026-12-14)"
+    assert config["agent"]["config"]["hidden_sizes"] == [64, 64]
+    assert (
+        config["training"]["max_steps_per_episode"],
+        config["environment"]["max_episode_steps"],
+    ) == (
+        1000,
+        1000,
+    )
+    assert config["training"].get("update_every") == 1, "rl-zoo trains after every step"
+    return config
+
+
+def test_invertedpendulum_sac_uses_rl_zoos_mujoco_defaults_at_64x64():
+    """rl-zoo's MuJoCo defaults for SAC (hyperparams/sac.yml at 61956d9: 10,000 warm-up steps, SB3's
+    SAC defaults for the rest), at 64x64 in NumPy and 150,000 steps instead of rl-zoo's 1e6 and
+    [256, 256] (the maintainer's decisions, 2026-12-14). The buffer holds the whole run, as SB3's
+    1e6 does."""
+    config = _invertedpendulum_config("sac")
+    agent = config["agent"]["config"]
+    assert config["agent"]["type"] == "sac"
+    assert (agent["learning_rate"], agent["gamma"], agent["tau"]) == pytest.approx(
+        (3e-4, 0.99, 0.005)
+    )
+    assert (agent["batch_size"], agent["learning_starts"], agent["buffer_capacity"]) == (
+        256,
+        10_000,
+        150_000,
+    )
+    assert agent["updates_per_step"] == 1.0 and "max_updates_per_call" not in agent
+    assert (agent["ent_coef"], agent["target_entropy"]) == ("auto", "auto")
+    assert "max_grad_norm" not in agent, "SB3's SAC clips no gradient"
+    assert config["training"]["total_steps"] == 150_000
+
+
+def test_invertedpendulum_td3_uses_rl_zoos_mujoco_defaults_at_64x64():
+    """rl-zoo's MuJoCo defaults for TD3 (hyperparams/td3.yml at 61956d9: lr 1e-3, batch 256,
+    10,000 warm-up steps, Gaussian noise 0.1 in the [-1, 1] action space), SB3's TD3 defaults for
+    the rest, at 64x64 in NumPy and 150,000 steps instead of rl-zoo's [400, 300] and 1e6 (the
+    maintainer's decisions, 2026-12-14)."""
+    config = _invertedpendulum_config("td3")
+    agent = config["agent"]["config"]
+    assert config["agent"]["type"] == "td3"
+    assert (agent["learning_rate"], agent["gamma"], agent["tau"]) == pytest.approx(
+        (1e-3, 0.99, 0.005)
+    )
+    assert (agent["batch_size"], agent["learning_starts"], agent["buffer_capacity"]) == (
+        256,
+        10_000,
+        150_000,
+    )
+    assert (agent["noise_type"], agent["noise_std"]) == ("gaussian", pytest.approx(0.1))
+    assert agent["updates_per_step"] == 1.0 and "max_updates_per_call" not in agent
+    assert agent["policy_delay"] == 2
+    assert (agent["target_policy_noise"], agent["target_noise_clip"]) == pytest.approx((0.2, 0.5))
+    assert config["training"]["total_steps"] == 150_000

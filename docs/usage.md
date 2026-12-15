@@ -41,13 +41,14 @@ If script execution is disabled, run it once with `powershell -ExecutionPolicy B
 ### Linux and macOS Setup
 
 ```bash
-./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d, virtual (and voice) extras
+./setup.sh                  # .venv, the CPU profile: requirements-dev.txt, video, box2d, mujoco, virtual (and voice) extras
 ./setup.sh --profile gpu    # .venv-gpu, adds PyTorch for the DDPG, TD3 and SAC backend (backend: torch); ~5 GiB
 ```
 
 Each creates its environment if missing, brings its packages to the versions in `requirements-lock.txt` and runs the
 CI checks (`--skip-checks` to skip). Both build Box2D for LunarLander and BipedalWalker first (see
-[LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-hardware`'s `virtual` extra, MuJoCo, for
+[LunarLander (Box2D)](#lunarlander-box2d) below), and both install `rl-challenges`' `mujoco` extra for
+[the MuJoCo tasks](#mujoco-tasks) and `rl-hardware`'s `virtual` extra, MuJoCo, for
 [the virtual robot](#the-virtual-robot), and on Linux `rl-hardware[voice]` (Vosk, for
 [speech recognition](#speech-recognition-with-vosk)); CI's test job installs neither PyTorch, Box2D, MuJoCo nor Vosk and
 skips their tests; a separate Virtual Robot job installs MuJoCo (with software rendering) and runs the virtual robot's
@@ -70,7 +71,26 @@ pip install -r requirements-dev.txt -c requirements-lock.txt -e "./packages/rl-c
 
 `setup.ps1` does not install it on Windows. Without Box2D the LunarLander and BipedalWalker challenges are still
 listed, and building their environment fails at once with these steps: `BaseEnvWrapper` checks every Gymnasium Box2D
-environment (`rl_core.environments.uses_box2d`) before `gym.make`, so a new Box2D challenge gets the same message.
+environment (`rl_core.environments.missing_simulator`) before `gym.make`, so a new Box2D challenge gets the same
+message.
+
+### MuJoCo tasks
+
+InvertedPendulum-v5 runs in MuJoCo, through `rl-challenges`' `mujoco` extra: Gymnasium's own `mujoco` extra (MuJoCo,
+and `imageio`, which every Gymnasium MuJoCo environment imports when it is made) and `mujoco` at the floor
+`rl-hardware`'s `virtual` extra declares. MuJoCo ships prebuilt wheels, the Jetson's aarch64 included. `./setup.sh`
+installs it; by hand, inside the virtual environment, from the checkout's root:
+
+```bash
+pip install -e "./packages/rl-challenges[mujoco]" -c requirements-lock.txt
+```
+
+`setup.ps1` does not install it. Without it the challenge is still listed, and building its environment fails at once
+with that command: `BaseEnvWrapper` checks every Gymnasium MuJoCo environment (`rl_core.environments.missing_simulator`)
+before `gym.make`, as for Box2D. That check is new after `rl-core` 0.3.0; with the released 0.3.0 the build fails inside
+`gym.make` with Gymnasium's own message instead. Recording renders offscreen through MuJoCo's GL backend (`MUJOCO_GL`:
+`egl` on a headless Linux machine, `osmesa` for software rendering). CI's test job does not install the extra, so the
+tests that build the environment skip there; the config and install tests run.
 
 ### Manual Setup (any OS)
 
@@ -1220,6 +1240,13 @@ python train.py --config configs/bipedalwalker_default.yaml
 .venv-gpu/bin/python train.py --config configs/bipedalwalker_sac.yaml
 .venv-gpu/bin/python train.py --config configs/bipedalwalker_td3.yaml
 
+# InvertedPendulum random baseline, and SAC and TD3 at 64x64 in NumPy, 150,000 steps each (needs MuJoCo: see MuJoCo
+# tasks under Installation; about 28 and 19 minutes a seed with three runs at once; SAC reaches 950 on 5 of 5 seeds,
+# TD3 on 4 of 5)
+python train.py --config configs/invertedpendulum_default.yaml
+python train.py --config configs/invertedpendulum_sac.yaml
+python train.py --config configs/invertedpendulum_td3.yaml
+
 # Navigation random baselines, discrete and continuous (threshold 7.0, far above random; see docs/learn/challenges/navigation.md)
 python train.py --config configs/navigation_default.yaml
 python train.py --config configs/navigation_continuous_default.yaml
@@ -1255,10 +1282,11 @@ python train.py --config configs/cartpole_default.yaml --agent-type dqn --num-ep
 ```
 
 The challenge comes from the config's `environment.name`, which must be a registered challenge's environment id
-exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `LunarLander-v3`, `LunarLanderContinuous-v3`,
-`MountainCar-v0`, `MountainCarContinuous-v0`, `Navigation-v0`, `NavigationContinuous-v0` or `Pendulum-v1`); any other
-name is an error that lists the options. `--challenge acrobot`, `bipedalwalker`, `cartpole`, `lunarlander`,
-`lunarlander_continuous`, `mountaincar`, `mountaincar_continuous`, `navigation`, `navigation_continuous` or `pendulum`
+exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `InvertedPendulum-v5`, `LunarLander-v3`,
+`LunarLanderContinuous-v3`, `MountainCar-v0`, `MountainCarContinuous-v0`, `Navigation-v0`, `NavigationContinuous-v0` or
+`Pendulum-v1`); any other name is an error that lists the options. `--challenge acrobot`, `bipedalwalker`, `cartpole`,
+`invertedpendulum`, `lunarlander`, `lunarlander_continuous`, `mountaincar`, `mountaincar_continuous`, `navigation`,
+`navigation_continuous` or `pendulum`
 must agree with that name, and is required for a config that has no `environment.name`.
 An agent the challenge does not support (for example `--agent-type dqn` on Pendulum) is rejected before training.
 
@@ -1681,9 +1709,9 @@ from the PyTorch backend loads into the NumPy agent, so no PyTorch is needed.
 
 The `CartPoleEnv` class wraps Gymnasium's CartPole-v1 environment, `PendulumEnv` wraps Pendulum-v1, `AcrobotEnv`
 wraps Acrobot-v1, `MountainCarEnv` wraps MountainCar-v0 and MountainCarContinuous-v0, `LunarLanderEnv` wraps
-LunarLander-v3 and LunarLanderContinuous-v3 and `BipedalWalkerEnv` wraps BipedalWalker-v3 (observation noise only for
-those four), and `NavigationEnv` wraps this project's Navigation-v0 and NavigationContinuous-v0 ([the challenge
-page](learn/challenges/navigation.md)). All seven subclass
+LunarLander-v3 and LunarLanderContinuous-v3, `BipedalWalkerEnv` wraps BipedalWalker-v3 and `InvertedPendulumEnv` wraps
+InvertedPendulum-v5 (observation noise only for those five), and `NavigationEnv` wraps this project's Navigation-v0 and
+NavigationContinuous-v0 ([the challenge page](learn/challenges/navigation.md)). All eight subclass
 `rl_core.environments.BaseEnvWrapper`, which owns seeding, observation noise and episode statistics. They provide:
 
 - Episode tracking and statistics

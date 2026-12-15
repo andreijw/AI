@@ -22,14 +22,20 @@ PENDULUM_DR = {"l": [0.8, 1.2], "g": [9.0, 10.5]}
 
 
 def _wrapper_classes():
-    """Every challenge's wrapper, the Box2D ones (LunarLander, BipedalWalker) included where Box2D
-    is not installed: their classes import without it."""
+    """Every challenge's wrapper, the Box2D ones (LunarLander, BipedalWalker) and the MuJoCo one
+    (InvertedPendulum) included where their simulator is not installed: their classes import
+    without it."""
     classes = [CartPoleEnv, PendulumEnv, AcrobotEnv, MountainCarEnv, NavigationEnv]
     box2d = [
         importlib.import_module("rl_lunarlander.environments.lunarlander_env").LunarLanderEnv,
         importlib.import_module("rl_bipedalwalker.environments.bipedalwalker_env").BipedalWalkerEnv,
     ]
-    return classes + box2d
+    mujoco = [
+        importlib.import_module(
+            "rl_invertedpendulum.environments.invertedpendulum_env"
+        ).InvertedPendulumEnv,
+    ]
+    return classes + box2d + mujoco
 
 
 def _cartpole(**settings):

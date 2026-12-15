@@ -6,6 +6,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- The InvertedPendulum-v5 challenge (`invertedpendulum`, package `rl_invertedpendulum`): Gymnasium's MuJoCo
+  inverted pendulum, 1000-step episodes, solved at a 100-episode average of 950, with random, SAC and TD3 configs
+  in the repository's `configs/`. It needs the new `mujoco` extra (`gymnasium[mujoco]`, `mujoco>=4.1`). On seeds 1 to
+  5, SAC solves and holds on 5 and TD3 on 4, with greedy evaluation 1000 on all 10 runs (the repository's
+  `docs/benchmarks/invertedpendulum_results.md`).
+
 ## [0.3.0] - 2026-12-14
 
 ### Changed

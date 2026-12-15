@@ -1,0 +1,52 @@
+# InvertedPendulum-v5 TD3 Training Configuration
+# rl-baselines3-zoo has no TD3 entry for InvertedPendulum on MuJoCo, so this takes its MuJoCo defaults
+# (hyperparams/td3.yml at commit 61956d9, HalfCheetah-v4 &mujoco-defaults: learning rate 1e-3, batch 256, 10,000
+# warm-up steps, Gaussian noise 0.1, an update after every step) and SB3's TD3 defaults for the rest, in NumPy. It
+# needs rl-challenges' mujoco extra (./setup.sh). Departures (the maintainer's decisions, 2026-12-14):
+# - 64x64 networks instead of rl-zoo's 400x300: about 7.5 ms a gradient step in NumPy on the Jetson, about 20 minutes
+#   a seed, as configs/pendulum_td3.yaml.
+# - 150,000 steps instead of rl-zoo's 1,000,000, the budget of configs/invertedpendulum_sac.yaml (see its header).
+# - The replay buffer holds the whole run, as SB3's 1,000,000 does, with less memory.
+# A fall (the pole past 0.2 rad) is stored as terminal; the cut at the 1,000-step limit as non-terminal.
+# Measured 2026-12-14 on the Jetson's CPU, seeds 1 to 5 (docs/benchmarks/invertedpendulum_results.md): 4 of 5 reach a
+# 100-episode training average of 950 at 120,521 to 124,801 steps and hold it (final averages 992 to 1000); seed 5
+# peaks at 915.6 and does not solve, its exploration noise still tipping the pole now and then. Greedy evaluation
+# (10 episodes) 1000 on all 5. About 19 minutes a seed with three runs at once.
+
+environment:
+  name: "InvertedPendulum-v5"
+  render_mode: null
+  max_episode_steps: 1000
+  seed: 42
+
+agent:
+  type: "td3"
+  config:
+    hidden_sizes: [64, 64]     # Actor and both critics' hidden layers (rl-zoo: [400, 300]; see the header)
+    learning_rate: 0.001       # Adam step size for actor and critics (rl-zoo)
+    gamma: 0.99                # Discount factor (SB3 default)
+    tau: 0.005                 # Polyak rate per actor step (every policy_delay gradient steps): half-life ~280 steps
+    batch_size: 256            # Mini-batch size (rl-zoo)
+    buffer_capacity: 150000    # Replay buffer size: the whole run (SB3: 1,000,000, also never full)
+    learning_starts: 10000     # Uniform random actions in the bounds before learning (rl-zoo): ~1,600 short episodes
+    noise_type: gaussian       # Exploration noise (rl-zoo: normal)
+    noise_std: 0.1             # Std in the [-1, 1] action space, so 0.3 of the force (rl-zoo)
+    updates_per_step: 1.0      # Gradient steps per transition (rl-zoo train_freq 1, gradient_steps 1); no cap
+    policy_delay: 2            # Gradient steps per actor and target update (SB3 default)
+    target_policy_noise: 0.2   # Std of the target-action smoothing noise, [-1, 1] space (SB3 default)
+    target_noise_clip: 0.5     # Bound on that noise (SB3 default)
+    optimizer: adam
+    seed: 42
+
+training:
+  total_steps: 150000  # Environment steps (rl-zoo: 1e6); the budget of invertedpendulum_sac.yaml
+  max_steps_per_episode: 1000  # Must match the environment's limit: the Trainer's default is 500
+  update_every: 1  # Update after every environment step, as rl-zoo (train_freq 1)
+  eval_frequency: 100
+  save_frequency: 100
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+
+logging:
+  level: "INFO"
+  log_metrics: true

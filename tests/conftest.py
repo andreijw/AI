@@ -121,8 +121,9 @@ def clear_sdl(monkeypatch):
 
 @pytest.fixture
 def mujoco_gl():
-    """Skip unless MuJoCo can open an offscreen GL context here (the virtual extra installed, and an
-    EGL, OSMesa or display GL driver that works)."""
+    """Skip unless MuJoCo can open an offscreen GL context here (MuJoCo installed: rl-hardware's
+    virtual extra or rl-challenges' mujoco extra; and an EGL, OSMesa or display GL driver that
+    works)."""
     try:
         import mujoco
 

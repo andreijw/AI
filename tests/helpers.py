@@ -526,12 +526,22 @@ def uses_onnx(item: pytest.Item) -> bool:
     return any(m.kwargs.get("reason") == NEEDS_ONNX_REASON for m in item.iter_markers("skipif"))
 
 
-def env_marks(environment_id: str) -> list[pytest.MarkDecorator]:
-    """The marks a test that builds ``environment_id`` needs: ``needs_box2d`` for Gymnasium's Box2D
-    environments (the rule the wrappers' install hint uses), else none."""
-    from rl_core.environments import uses_box2d
+def needs_simulator(environment_id: str) -> pytest.MarkDecorator:
+    """Skip unless the simulator ``environment_id`` runs in is installed (Box2D, MuJoCo), with this
+    project's install hint as the reason: the rule the wrappers check before ``gym.make``."""
+    from rl_core.environments import missing_simulator
 
-    return [needs_box2d] if uses_box2d(environment_id) else []
+    hint = missing_simulator(environment_id)
+    return pytest.mark.skipif(hint is not None, reason=hint or "")
+
+
+def env_marks(environment_id: str) -> list[pytest.MarkDecorator]:
+    """The marks a test that builds ``environment_id`` needs: a skip whose reason is the install
+    hint where its simulator is missing here (as :func:`needs_simulator`), else none."""
+    from rl_core.environments import missing_simulator
+
+    hint = missing_simulator(environment_id)
+    return [] if hint is None else [pytest.mark.skipif(True, reason=hint)]
 
 
 def _build_challenge_env(challenge_cls: type, **settings: object) -> object:

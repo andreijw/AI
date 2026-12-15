@@ -29,7 +29,8 @@ page ends with one train and one record command that work as written once the en
    "not yet" for a long time.
 4. [Pendulum](challenges/pendulum.md), the first continuous action space, with [DDPG and
    TD3](algorithms/ddpg-td3.md) and [SAC](algorithms/sac.md).
-5. [LunarLander](challenges/lunarlander.md), then [BipedalWalker](challenges/bipedalwalker.md): the larger problems.
+5. [LunarLander](challenges/lunarlander.md), then [BipedalWalker](challenges/bipedalwalker.md): the larger problems;
+   [InvertedPendulum](challenges/invertedpendulum.md), the first MuJoCo task, beside them.
 6. [Navigation](challenges/navigation.md), then the navigation track from [the simulator and its
    sensors](navigation/sim-and-sensors.md) to [export to the robot](navigation/export-to-robot.md).
 
@@ -43,7 +44,7 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
 - Challenges: [CartPole-v1](challenges/cartpole.md), [Acrobot-v1](challenges/acrobot.md),
   [MountainCar-v0](challenges/mountaincar.md), [Pendulum-v1](challenges/pendulum.md),
   [LunarLander-v3](challenges/lunarlander.md), [BipedalWalker-v3](challenges/bipedalwalker.md),
-  [Navigation-v0](challenges/navigation.md)
+  [InvertedPendulum-v5](challenges/invertedpendulum.md), [Navigation-v0](challenges/navigation.md)
 - Algorithms: [Policy gradients](algorithms/policy-gradient.md), [PPO](algorithms/ppo.md),
   [DQN and its variants](algorithms/dqn.md), [DDPG and TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md)
 - Navigation track, after the Navigation challenge: [the simulator and its sensors](navigation/sim-and-sensors.md),
@@ -69,6 +70,7 @@ the row of [results.md](../results.md#which-agents-solve-which-challenge) and in
 | [LunarLander-v3](challenges/lunarlander.md) | discrete | many-part shaped reward, long episodes | [DQN](algorithms/dqn.md) | solves and holds; no report |
 | [LunarLanderContinuous-v3](challenges/lunarlander.md) | continuous | the same, with two engine throttles | [TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md) | both solve and hold; [report](../benchmarks/lunarlander_continuous_results.md) (TD3 only) |
 | [BipedalWalker-v3](challenges/bipedalwalker.md) | continuous | four joints, long episodes, falls | [TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md) | SAC solves on most seeds and holds on one; TD3 solves on some and holds on none; [report](../benchmarks/bipedalwalker_results.md) |
+| [InvertedPendulum-v5](challenges/invertedpendulum.md) | continuous | a fall ends the episode, and solving asks for nearly every episode to run to the time limit | [TD3](algorithms/ddpg-td3.md), [SAC](algorithms/sac.md) | SAC solves and holds; TD3 solves and holds on most seeds; [report](../benchmarks/invertedpendulum_results.md) |
 | [Navigation-v0](challenges/navigation.md) | discrete | this repository's own simulator; sensors, obstacles | [PPO](algorithms/ppo.md), [DQN](algorithms/dqn.md) | DQN solves and holds; PPO solves, holds on few; [report](../benchmarks/navigation_results.md) |
 | [NavigationContinuous-v0](challenges/navigation.md) | continuous | the same, with speed and turn rate | [PPO](algorithms/ppo.md), [TD3](algorithms/ddpg-td3.md) | TD3 solves and holds; PPO solves, does not hold; [report](../benchmarks/navigation_continuous_results.md) |
 

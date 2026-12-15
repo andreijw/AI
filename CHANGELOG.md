@@ -74,6 +74,17 @@ Acrobot-v1) and
   - Checked by hand-worked targets for plain and double DQN, a test that inflates illegal Q-values to 1e9 in all four
     variants and finds the targets and actions unchanged, and a 5,000-step CartPole smoke run (1 seed; not evidence
     of learning). Not verified: learning on a real masked environment, now the roadmap's Taxi-v4 item.
+- **InvertedPendulum-v5, the first MuJoCo challenge** (`feature/mujoco-inverted-pendulum`). A new challenge,
+  `rl_invertedpendulum` in `rl-challenges`, with `configs/invertedpendulum_{sac,td3,default}.yaml` (rl-zoo's MuJoCo
+  settings with Stable-Baselines3's defaults, 64x64 NumPy networks, 150,000 steps, solve threshold 950 over 100
+  episodes). MuJoCo comes from `rl-challenges`' new optional `mujoco` extra, which `./setup.sh` installs; without it
+  the challenge says which extra to install. `imageio` is pinned at 2.38.1 in `requirements-lock.txt`. CI installs no
+  MuJoCo for the unit tests, so those tests skip there.
+  - Seeds 1 to 5 (`docs/benchmarks/invertedpendulum_results.md`): SAC solves and holds on 5 of 5, at 120,859 to 128,026
+    steps; TD3 on 4 of 5, at 120,521 to 124,801. TD3 seed 5 peaks at a 915.6 training average and does not solve.
+    Greedy evaluation (10 episodes) scores 1000 on all 10 runs; the random agent scores 5.0 +/- 0.8. Solves cluster
+    late because the 100-episode rule needs about 95,000 steps of full episodes after the policy first balances
+    (about 27,000 to 31,000 steps). Not verified: a recorded video of a trained policy (TESTING.md `VID-14`).
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

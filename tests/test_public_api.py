@@ -95,6 +95,7 @@ PUBLIC_API = {
         "LineProcessError",
         "ProcessExitedError",
         "ProcessTimeoutError",
+        "missing_simulator",
     },
     "rl_core.export": {"c_header", "json_weights", "onnx_model", "rollout", "verify"},
     "rl_core.export.c_header": {"render_c_header"},
