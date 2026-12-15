@@ -425,8 +425,10 @@ them:
   - **Progress, simulated lidar** (picked 2026-12-14): a lidar and wheel encoders on the virtual robot, so that SLAM
     and the frontier explorer drive it, in three PRs of its own. Lidar PR 1, wheels that hold the ground, so that
     encoders mean something, and lidar PR 2, the sensors and `--explore`, are done (CHANGELOG.md, 2026-12-14). Lidar
-    PR 3 judges it on 100 fresh layouts: no contact with an obstacle, at least 97 explored to completion, coverage of
-    at least 0.99 in at least 95, and a 95th percentile pose error (RMSE per layout) of at most 60 mm.
+    PR 3 judges it on 100 fresh layouts (90000 to 90099, TESTING.md `VR-6`): no contact with an obstacle, at least 97
+    explored to completion, coverage of at least 0.99 in at least 95, and a 95th percentile pose error (RMSE per
+    layout) of at most 60 mm. Its tool, `evaluate_virtual_explorer.py`, and SLAM's map in the recording's inset are
+    done (CHANGELOG.md, 2026-12-15); the judged run comes next, on the committed tree.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from

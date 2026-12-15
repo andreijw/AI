@@ -12,6 +12,19 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-15
+
+### Added
+
+- **The virtual robot's exploration can be judged, and its recordings show SLAM's map**
+  (`feature/virtual-explore-evaluation`, lidar PR 3 of 3, first commit). `evaluate_virtual_explorer.py` explores
+  seeded rooms (`exploration_comparison.layout_case`) with the virtual robot as `--explore --headless` does, ends a
+  room at its first touch (`VirtualRobot.room_contacts()`, every 10 ms) and scores it as `compare_explorer.py` scores
+  its rows, with the gates the maintainer registered on 2026-12-14 in its report: no contact, at least 97 of 100
+  complete, coverage of at least 0.99 in at least 95, pose RMSE 95th percentile at most 60 mm (TESTING.md `VR-6`, on
+  rooms 90000 to 90099; not run yet). With `--explore`, `--record`'s map inset draws SLAM's map under the true path
+  and pose; docs/usage.md shows it in a clip of room 1 (`docs/images/virtual_explore.gif`).
+
 ## 2026-12-14
 
 ### Added

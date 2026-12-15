@@ -439,21 +439,24 @@ LAYOUT_SEED = 10007
 
 
 def contacts(bot):
-    """A list that collects, every 10 ms of the robot's clock, the pairs of the robot's geoms and the
-    room's (not the floor) in contact."""
-    model, data = bot.model, bot.data
-    on_robot = model.body_rootid[model.geom_bodyid] == model.body("base").id
-    floor = model.geom("floor").id
+    """A list that collects, every 10 ms of the robot's clock, the robot's contacts with the room."""
     touches = []
-
-    def check():
-        for k in range(data.ncon):
-            first, second = (int(g) for g in data.contact[k].geom)
-            if floor not in (first, second) and on_robot[first] != on_robot[second]:
-                touches.append((model.geom(first).name, model.geom(second).name))
-
-    bot.every(10 * MS, check)
+    bot.every(10 * MS, lambda: touches.extend(bot.room_contacts()))
     return touches
+
+
+@needs_mujoco
+def test_room_contacts_name_what_the_robot_touches_and_never_the_floor():
+    with robot() as bot:  # facing the boundary at x = 3 m, 2 m away
+        assert bot.room_contacts() == [], (
+            "a robot standing on the floor touches nothing of the room"
+        )
+        drive_for(bot, 0.4, 0.0, 7000 * MS)
+        touches = bot.room_contacts()
+    assert touches, "a robot driven into the boundary should touch it"
+    for robot_geom, room_geom in touches:
+        assert room_geom.startswith("boundary_"), f"it touched {room_geom}, not the boundary"
+        assert not robot_geom.startswith(("boundary_", "floor")), f"{robot_geom} is not the robot's"
 
 
 @needs_mujoco

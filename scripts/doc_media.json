@@ -983,6 +983,10 @@
         "pillow": "11.3.0",
         "pygame_ce": "2.5.8"
       }
+    },
+    {
+      "path": "docs/images/virtual_explore.gif",
+      "made_by": "python -m rl_hardware.virtual --explore --record <scratch>/explore.mp4 --seconds 40 --seed 1 (TESTING.md VR-5), then every 20th frame resized to 427x240 with Pillow (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame"
     }
   ]
 }

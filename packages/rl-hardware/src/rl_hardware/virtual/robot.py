@@ -147,6 +147,8 @@ class VirtualRobot:
         self._wheel_qpos = [int(model.joint(name).qposadr[0]) for name in WHEELS]
         self._wheel_dof = [int(model.joint(name).dofadr[0]) for name in WHEELS]
         self._motors = [int(model.actuator(name).id) for name in MOTORS]
+        self._on_robot = model.body_rootid[model.geom_bodyid] == model.body("base").id
+        self._floor = int(model.geom("floor").id)
         # +1 where the joint's angle grows as the wheel rolls forward: sign(axis . y), from the scale.
         self._wheel_forward = [
             float(np.sign(scale * model.actuator_gear[motor][0]))
@@ -315,6 +317,19 @@ class VirtualRobot:
         w, qx, qy, qz = self.data.qpos[i + 3 : i + 7]
         theta = math.atan2(2.0 * (w * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
         return np.array([self.data.qpos[i], self.data.qpos[i + 1], theta])
+
+    def room_contacts(self) -> list[tuple[str, str]]:
+        """``(robot geom, room geom)`` the names of each pair in contact now, the floor left out: a
+        robot touching nothing but the floor gives ``[]``."""
+        model, data = self.model, self.data
+        touches = []
+        for k in range(data.ncon):
+            first, second = (int(g) for g in data.contact[k].geom)
+            if self._floor in (first, second) or self._on_robot[first] == self._on_robot[second]:
+                continue
+            mine, room = (first, second) if self._on_robot[first] else (second, first)
+            touches.append((model.geom(mine).name, model.geom(room).name))
+        return touches
 
     def wheel_angles(self) -> NDArray[np.float64]:
         """The ``(left, right)`` wheel angles in radians, forward positive, since the start."""
