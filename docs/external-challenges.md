@@ -86,6 +86,17 @@ gym.register(id="Corridor-v0", entry_point="my_game.env:CorridorEnv")
 A real game exposes its state as the observation (positions, health, a downscaled frame) and its controls as the
 action space; it must be able to run without a window, faster than real time, and from a seed.
 
+**Actions that are not always allowed.** When some actions cannot be taken in some states (a move on cooldown, a
+target out of reach), report which ones can: put `"action_mask"` in the `info` of every `reset` and `step`, one entry
+per action, 1 where it is legal, for the observation that call returns (Gymnasium's Taxi does the same). The discrete
+policy agents and the random baseline then choose among the legal actions only, in training and evaluation, and learn
+nothing about the others ([How each agent works](agents.md#action-masks)). At least one action must be legal wherever
+the agent has to act; after the step that ends the game (`terminated`) none need be. An environment written for
+SB3-contrib's `MaskablePPO`, which calls an `action_masks()` method instead, adds one line to `reset` and to `step`:
+`info["action_mask"] = self.action_masks()`. If the wrapper changes actions on the way in (action noise, as the
+CartPole wrapper's `_prepare_action` flips one), the action it applies must still be legal, or the agent learns from an
+action it did not take.
+
 ## 3. The challenge
 
 The challenge tells the framework how to build the environment and which agents may run on it. `BaseEnvWrapper` adds

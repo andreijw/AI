@@ -60,9 +60,11 @@ For an observation `x` of `input_dim` finite float32 numbers:
 3. **The action** is the index of the largest of the last layer's outputs, the first one if several are equal. It is
    the training environment's action number, from 0.
 
-**With illegal actions.** If some actions are not allowed now, take the first largest output among the legal ones. Start
-the search at the first legal action, not at action 0, which may be illegal. If none is legal there is no answer, and
-asking is the caller's mistake.
+**With illegal actions.** A policy trained on an environment that reports which actions are legal
+(`info["action_mask"]`) learned to choose among those only, and must be run with the same mask. If some actions are not
+allowed now, take the first largest output among the legal ones. Start the search at the first legal action, not at
+action 0, which may be illegal. If none is legal there is no answer: `InferencePolicy.act` raises a
+ValueError rather than return an illegal action.
 
 The outputs are scores whose order is what matters: action preferences (logits) or estimated returns (Q-values),
 depending on the agent. They are not probabilities.

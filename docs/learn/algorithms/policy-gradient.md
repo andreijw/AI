@@ -120,6 +120,12 @@ The current values are in the configs, with a comment on each key:
 - `normalize_observations` (every agent here): a running mean and variance of the inputs, frozen in evaluation.
 - `training.num_envs`: several environments in lockstep; each finished episode is still its own batch.
 
+**With action masks** (an environment that reports `info["action_mask"]`), REINFORCE and the discrete Actor-Critic
+take the softmax over each step's legal actions, in acting and in the update
+(`rl_core.agents.reinforce_agent.ReinforceAgent._loss_and_grads`,
+`rl_core.agents.actor_critic_agent.ActorCriticAgent._loss_and_grads`): an illegal action has probability exactly
+zero and its logit gets no gradient, with the same formulas as above.
+
 ## Pitfalls
 
 - **Treating a time-limit cut as the end.** CartPole stops at its time limit while the pole is still up; a return that

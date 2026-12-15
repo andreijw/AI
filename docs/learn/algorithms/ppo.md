@@ -64,6 +64,15 @@ does not depend on the state. The continuous agent also treats a log-ratio beyon
 before the exponential, so it cannot overflow, and that sample gets no policy gradient. `c_v` is `value_coef` and `c_e`
 is `entropy_coef`.
 
+**With action masks** (an environment that reports `info["action_mask"]`, [How each agent
+works](../../agents.md#action-masks)), the discrete
+agent's `pi` is the softmax over each step's legal actions: an illegal logit is replaced by `-inf`
+(`rl_core.agents.action_masks.legal_logits`), so its probability is exactly zero. The rollout keeps every step's mask
+(`rl_core.agents.rollout.RolloutColumns`), and both `log pi_old` and every mini-batch use it, so the ratio compares the
+same masked policy. The gradient formulas do not change: with `pi_j = 0` the terms `onehot(a) - pi` and
+`pi * (log pi + H)` vanish for an illegal action, the second thanks to the clip before the logarithm. `H` is then at
+most the logarithm of the number of legal actions, so a masked run logs a lower `entropy_bonus`.
+
 The discrete agent steps with SGD or Adam (`optimizer`), the continuous one always with Adam and a global-norm clip.
 Shuffling draws from the agent's own seed stream. A checkpoint holds the partly filled rollout and the annealing
 counter, so a resumed run continues where it stopped.
@@ -97,6 +106,9 @@ Current values, each with its comment: [`cartpole_ppo.yaml`](../../../configs/ca
 - **A time limit treated as terminal.** It teaches the critic that the last states of every episode are worth nothing.
 - **Inputs whose statistics keep moving while the step size anneals to zero.** With `normalize_observations`, the policy
   late in a run sees inputs normalised differently from those it learned on and cannot follow.
+- **A mask used for acting but not for the update.** The old log-probability would be that of the masked policy and the
+  new one that of the unmasked one, so no ratio starts at one, and the entropy bonus would push probability onto actions
+  that can never be taken. Store each step's mask and use it in both.
 - **An unseeded shuffle.** A mini-batch order drawn from NumPy's global generator makes a seeded run irreproducible.
 
 ## Fixes this repo needed

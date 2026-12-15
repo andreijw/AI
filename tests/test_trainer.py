@@ -848,11 +848,15 @@ def test_record_step_builds_the_transition_and_says_whether_the_episode_ends(
         obs, 1, 0.5, next_obs, terminated, truncated, raw, raw_next, length=length, max_steps=5
     )
     assert ended is ends
-    assert transition[4] == done
-    assert type(transition[4]) is type(terminated or truncated), "done keeps the environment's type"
-    assert transition[5] is bool(terminated), "terminated is stored as a Python bool"
-    # The arrays are the step's own, not copies, in the order the batch reads them.
-    for position, expected in ((0, obs), (3, next_obs), (6, raw), (7, raw_next)):
-        assert transition[position] is expected
-    assert transition[1:3] == (1, 0.5)
-    assert len(transition) == 8
+    assert transition.done == done
+    assert type(transition.done) is type(terminated or truncated), (
+        "done keeps the environment's type"
+    )
+    assert transition.terminated is bool(terminated), "terminated is stored as a Python bool"
+    # The arrays are the step's own, not copies.
+    assert transition.observation is obs and transition.next_observation is next_obs
+    assert transition.raw_observation is raw and transition.raw_next_observation is raw_next
+    assert (transition.action, transition.reward) == (1, 0.5)
+    assert transition.action_mask is None and transition.next_action_mask is None, (
+        "a step without masks keeps none"
+    )

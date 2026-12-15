@@ -8,6 +8,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- Action masks: an environment that reports `info["action_mask"]` (one entry per action, 1 where legal, on every reset
+  and step; `rl_core.environments.ACTION_MASK_KEY`) has the agent choose among the legal actions only, in training and
+  evaluation. `BaseAgent.select_masked_action(obs, mask, training)` is the new entry point; `RandomAgent`,
+  `ReinforceAgent`, `ActorCriticAgent` and `PPOAgent` implement it and learn over the legal actions (the batch's
+  `action_masks` and `next_action_masks`; PPO keeps them in its rollout and checkpoint), and every other agent refuses
+  masks with a ValueError. `InferencePolicy.act(obs, action_mask=None)` and the export's verification rollout pick
+  the first largest legal output. Without a mask nothing changes.
+
 - `rl_core.environments.JsonLineProcess`: a simulator run as a child process that answers one line of JSON with one
   line, with a deadline on every wait. It is ended on close, on an error and at a normal interpreter exit. Its errors
   are `LineProcessError` and its subclasses `ProcessExitedError`, `ProcessTimeoutError` and `LineFormatError`.

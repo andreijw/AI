@@ -17,6 +17,7 @@ from typing import Literal, get_args
 import numpy as np
 import numpy.typing as npt
 
+from rl_core.agents.action_masks import masked_argmax
 from rl_core.agents.observation_normalizer import standardize
 
 Array = npt.NDArray[np.float64]
@@ -195,13 +196,29 @@ class InferencePolicy:
                 x = np.maximum(x, 0.0)
         return x
 
-    def act(self, observation: npt.ArrayLike) -> int | npt.NDArray[np.int64] | Array:
-        """The greedy action: an int for one observation of a discrete policy, an index array for a
-        batch, and float64 actions (A,) or (B, A) for a continuous one."""
+    def act(
+        self, observation: npt.ArrayLike, action_mask: npt.ArrayLike | None = None
+    ) -> int | npt.NDArray[np.int64] | Array:
+        """
+        The greedy action: an int for one observation of a discrete policy, an index array for a
+        batch, and float64 actions (A,) or (B, A) for a continuous one.
+
+        With ``action_mask`` (booleans shaped like the outputs, True where legal) a discrete
+        policy takes the first largest legal output, as ``docs/json-weights.md`` tells readers to:
+        the argmax of the softmax over the legal actions, or of the legal Q-values.
+
+        Raises:
+            ValueError: If a mask is given to a continuous policy, or allows no action.
+        """
         z = self.outputs(observation)
         if self.head == "argmax":
-            choice = np.argmax(z, axis=-1).astype(np.int64)
+            if action_mask is None:
+                choice = np.argmax(z, axis=-1).astype(np.int64)
+            else:
+                choice = masked_argmax(z, np.asarray(action_mask, dtype=bool))
             return int(choice) if choice.ndim == 0 else choice
+        if action_mask is not None:
+            raise ValueError("action masks are for discrete policies; this one is continuous")
         assert self.action_low is not None and self.action_high is not None  # _check_head
         if self.head == "tanh_scale":
             z = self.squash_centre + self.squash_half_width * np.tanh(z)

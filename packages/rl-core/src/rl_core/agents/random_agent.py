@@ -60,6 +60,18 @@ class RandomAgent(BaseAgent):
         rng = self._rng if training else self._eval_rng
         return int(rng.integers(0, self.action_dim))
 
+    def select_masked_action(
+        self, observation: np.ndarray, action_mask: np.ndarray, training: bool = True
+    ) -> int:
+        """
+        A legal action, uniformly at random among the legal ones (Gymnasium's
+        ``Discrete.sample(mask=...)``), from the same generators as :meth:`select_action`. With
+        every action legal it draws what :meth:`select_action` draws.
+        """
+        rng = self._rng if training else self._eval_rng
+        legal = np.flatnonzero(action_mask)
+        return int(legal[rng.integers(0, len(legal))])
+
     def enable_mid_episode_updates(self, update_every: int) -> None:
         """Accepted: it learns nothing, so a benchmark floor can share a config with update_every."""
 

@@ -166,6 +166,30 @@ class BaseAgent(CheckpointMixin, ABC):
             Selected action (discrete int or continuous float/vector)
         """
 
+    def select_masked_action(
+        self, observation: np.ndarray, action_mask: np.ndarray, training: bool = True
+    ) -> Any:
+        """
+        Select an action among the legal ones, for an environment that reports
+        ``info["action_mask"]`` (``rl_core.environments.action_masks``).
+
+        An agent that can act and learn with masks overrides this; the masked batch it then
+        receives carries ``action_masks`` and ``next_action_masks`` (see ``Trainer``).
+
+        Args:
+            observation: Current observation from environment.
+            action_mask: Booleans, one per action, True where legal; at least one is.
+            training: Whether in training mode (affects exploration).
+
+        Raises:
+            ValueError: Always here: this agent cannot take action masks, and ignoring them would
+                let it choose actions the environment does not allow.
+        """
+        raise ValueError(
+            f"{type(self).__name__} cannot take action masks, and the environment reports "
+            "info['action_mask']: use an agent that masks, or an environment without masks"
+        )
+
     def end_episode(self) -> None:
         """
         Called by the Trainer after every training episode's :meth:`update`, before anything is

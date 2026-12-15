@@ -15,6 +15,13 @@ class RolloutColumns(NamedTuple):
     actions: np.ndarray  # (n,) discrete or (n, action_dim) continuous
     rewards: np.ndarray  # (n,) as processed for training: scaled, a cut's last one bootstrapped
     dones: np.ndarray  # (n,) True where the advantage estimate stops
+    # (n, action_dim) bool, each step's legal actions, for an environment that reports masks;
+    # None otherwise (and always for continuous actions)
+    action_masks: np.ndarray | None = None
+
+
+# The columns every rollout has; ``action_masks`` is optional.
+_REQUIRED = ("observations", "actions", "rewards", "dones")
 
 
 class EpisodeRollout:
@@ -22,10 +29,10 @@ class EpisodeRollout:
     Whole episodes buffered until they hold at least ``rollout_steps`` transitions.
 
     Training waits for whole episodes, so a rollout can exceed ``rollout_steps`` by up to one
-    episode. A partly filled rollout is saved in checkpoints (``ppo_rollout_<column>`` keys,
-    none while the buffer is empty) and restored on load. The steps are saved as processed, so
-    a resume with a different ``reward_scale`` keeps the old scale for them. When training ends,
-    a partly filled rollout is not trained on.
+    episode. Its episodes all carry action masks or none do. A partly filled rollout is saved in
+    checkpoints (``ppo_rollout_<column>`` keys, none while the buffer is empty) and restored on
+    load. The steps are saved as processed, so a resume with a different ``reward_scale`` keeps
+    the old scale for them. When training ends, a partly filled rollout is not trained on.
     """
 
     KEY_PREFIX = "ppo_rollout_"
@@ -47,6 +54,7 @@ class EpisodeRollout:
             The full rollout, its episodes joined in order, once it holds ``rollout_steps``
             transitions (the buffer then starts again); otherwise None.
         """
+        self._check_masks([episode])
         self._episodes.append(episode)
         self._length += len(episode.rewards)
         if self._length < self.rollout_steps:
@@ -64,6 +72,7 @@ class EpisodeRollout:
         Returns:
             The full rollout, as :meth:`add` returns it, or None.
         """
+        self._check_masks(episodes)
         self._episodes.extend(episodes)
         self._length += sum(len(episode.rewards) for episode in episodes)
         if not self._episodes or self._length < self.rollout_steps:
@@ -76,10 +85,15 @@ class EpisodeRollout:
         """The buffered steps as checkpoint arrays; empty while nothing is buffered."""
         if not self._episodes:
             return {}
-        return {f"{self.KEY_PREFIX}{k}": v for k, v in self._joined()._asdict().items()}
+        columns = self._joined()._asdict().items()
+        return {f"{self.KEY_PREFIX}{k}": v for k, v in columns if v is not None}
 
     def restore(
-        self, data: Mapping[str, Any], observation_dim: int, action_shape: tuple[int, ...]
+        self,
+        data: Mapping[str, Any],
+        observation_dim: int,
+        action_shape: tuple[int, ...],
+        mask_width: int | None = None,
     ) -> None:
         """
         Replace the buffer with a checkpoint's; a checkpoint without rollout keys empties it.
@@ -88,45 +102,91 @@ class EpisodeRollout:
             data: The checkpoint's arrays by name.
             observation_dim: Width of each observation.
             action_shape: Shape of one action: ``()`` for discrete, ``(action_dim,)`` continuous.
+            mask_width: The number of actions a saved mask may cover (the discrete agent's
+                ``action_dim``), or None where a rollout has no masks.
 
         Raises:
-            ValueError: If only some rollout keys are present, or a column's shape is not
-                ``(n, *step_shape)`` for one common ``n``. The buffer is then left unchanged.
+            ValueError: If only some rollout keys are present, a column's shape is not
+                ``(n, *step_shape)`` for one common ``n``, or the masks are not booleans of shape
+                ``(n, mask_width)`` (or are there with no ``mask_width``). The buffer is then left
+                unchanged.
         """
-        columns = self._checked_columns(data, observation_dim, action_shape)
+        columns = self._checked_columns(data, observation_dim, action_shape, mask_width)
         n_steps = 0 if columns is None else len(columns.rewards)
         self._episodes, self._length = (
             ([columns], n_steps) if columns is not None and n_steps else ([], 0)
         )
 
     def check(
-        self, data: Mapping[str, Any], observation_dim: int, action_shape: tuple[int, ...]
+        self,
+        data: Mapping[str, Any],
+        observation_dim: int,
+        action_shape: tuple[int, ...],
+        mask_width: int | None = None,
     ) -> None:
         """Raise the ValueError :meth:`restore` would, changing nothing."""
-        self._checked_columns(data, observation_dim, action_shape)
+        self._checked_columns(data, observation_dim, action_shape, mask_width)
 
     def _checked_columns(
-        self, data: Mapping[str, Any], observation_dim: int, action_shape: tuple[int, ...]
+        self,
+        data: Mapping[str, Any],
+        observation_dim: int,
+        action_shape: tuple[int, ...],
+        mask_width: int | None,
     ) -> RolloutColumns | None:
         """The checkpoint's rollout columns once validated, or None if it holds no rollout."""
-        keys = [f"{self.KEY_PREFIX}{name}" for name in RolloutColumns._fields]
+        keys = [f"{self.KEY_PREFIX}{name}" for name in _REQUIRED]
         missing = [key for key in keys if key not in data]
-        if len(missing) == len(keys):
+        if len(missing) == len(keys) and f"{self.KEY_PREFIX}action_masks" not in data:
             return None
         if missing:
             raise ValueError(f"Checkpoint holds part of a rollout; missing {', '.join(missing)}")
-        columns = RolloutColumns(*(np.asarray(data[key]) for key in keys))
-        n_steps = len(columns.observations) if columns.observations.ndim else 0
+        required = [np.asarray(data[key]) for key in keys]
+        n_steps = len(required[0]) if required[0].ndim else 0
         step_shapes = ((observation_dim,), action_shape, (), ())
-        for key, column, step_shape in zip(keys, columns, step_shapes, strict=True):
+        for key, column, step_shape in zip(keys, required, step_shapes, strict=True):
             if column.shape != (n_steps, *step_shape):
                 raise ValueError(
                     f"{key} has shape {column.shape}, expected {(n_steps, *step_shape)}"
                 )
-        return columns
+        observations, actions, rewards, dones = required
+        masks = self._checked_masks(data, n_steps, mask_width)
+        return RolloutColumns(observations, actions, rewards, dones, masks)
+
+    def _checked_masks(
+        self, data: Mapping[str, Any], n_steps: int, mask_width: int | None
+    ) -> np.ndarray | None:
+        key = f"{self.KEY_PREFIX}action_masks"
+        if key not in data:
+            return None
+        masks = np.asarray(data[key])
+        if mask_width is None:
+            raise ValueError(f"{key} is saved, but this agent's rollouts take no action masks")
+        if masks.shape != (n_steps, mask_width) or masks.dtype != bool:
+            raise ValueError(
+                f"{key} has shape {masks.shape} and dtype {masks.dtype}, expected "
+                f"{(n_steps, mask_width)} and bool"
+            )
+        return masks
+
+    def _check_masks(self, episodes: Sequence[RolloutColumns]) -> None:
+        """Refuse a mix of episodes with and without action masks: each step needs its mask."""
+        masked = {episode.action_masks is not None for episode in [*self._episodes[:1], *episodes]}
+        if len(masked) > 1:
+            raise ValueError(
+                "A rollout cannot mix episodes with and without an action mask: an environment "
+                "reports info['action_mask'] on every reset and step or on none"
+            )
 
     def _joined(self) -> RolloutColumns:
-        return RolloutColumns(*(np.concatenate(c) for c in zip(*self._episodes, strict=True)))
+        observations, actions, rewards, dones = (
+            np.concatenate([getattr(episode, name) for episode in self._episodes])
+            for name in _REQUIRED
+        )
+        # _check_masks lets in episodes that all have masks or none.
+        masks = [e.action_masks for e in self._episodes if e.action_masks is not None]
+        joined = np.concatenate(masks) if masks else None
+        return RolloutColumns(observations, actions, rewards, dones, joined)
 
 
 class RolloutWindows:
@@ -143,13 +203,13 @@ class RolloutWindows:
     environment keeps training on whole episodes.
 
     The class using it provides ``rollout_steps``, ``_rollout`` (an :class:`EpisodeRollout`),
-    ``_rollout_episode(batch)`` and ``_train_on_rollout(*columns)``.
+    ``_rollout_episode(batch)`` and ``_train_on_rollout(rollout)``.
     """
 
     rollout_steps: int
     _rollout: EpisodeRollout
     _rollout_episode: Callable[[Any], RolloutColumns | None]
-    _train_on_rollout: Callable[..., dict[str, float]]
+    _train_on_rollout: Callable[[RolloutColumns], dict[str, float]]
     _num_envs: int = 1
 
     def enable_parallel_envs(self, num_envs: int, update_every: int | None = None) -> None:
@@ -188,4 +248,4 @@ class RolloutWindows:
         """Buffer every part of the window, then train once if the rollout is full."""
         parts = [part for part in map(self._rollout_episode, segments) if part is not None]
         rollout = self._rollout.extend(parts)
-        return [] if rollout is None else [self._train_on_rollout(*rollout)]
+        return [] if rollout is None else [self._train_on_rollout(rollout)]

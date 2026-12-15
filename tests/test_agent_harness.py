@@ -18,6 +18,7 @@ from rl_core.agents import (
     TD3Agent,
 )
 from rl_core.agents.off_policy import OffPolicyAgent
+from tests.agent_internals import policy_head_names, weights
 from tests.helpers import torch_backend_cases
 
 ALL_AGENTS: list[tuple[type[BaseAgent], dict[str, object]]] = [
@@ -262,3 +263,54 @@ def test_end_episode_is_safe_for_every_agent(agent_cls: type[BaseAgent], config:
     assert agent.end_episode() is None
     if agent_cls not in (RandomAgent, ContinuousRandomAgent):
         np.testing.assert_array_equal(agent.select_action(obs, training=False), before)
+
+
+def _accepts_masks(agent: BaseAgent) -> bool:
+    return type(agent).select_masked_action is not BaseAgent.select_masked_action
+
+
+@pytest.mark.parametrize("agent_cls,config", ALL_AGENTS, ids=ALL_AGENT_IDS)
+def test_an_agent_that_acts_with_masks_learns_nothing_about_an_illegal_action(
+    agent_cls: type[BaseAgent], config: dict[str, object]
+) -> None:
+    """Masked acting and masked learning go together: an agent that takes masks, updated on steps
+    where action 2 was never legal, must leave every weight that feeds action 2's output alone.
+    An agent that cannot learn with masks must refuse them when acting."""
+    agent = agent_cls(observation_dim=4, action_dim=3, config=config)
+    mask = np.array([True, True, False])
+    obs = np.array([0.05, -0.1, 0.02, 0.08])
+    if not _accepts_masks(agent):
+        with pytest.raises(ValueError, match=agent_cls.__name__):
+            agent.select_masked_action(obs, mask)
+        return
+
+    for training in (True, False):
+        assert agent.select_masked_action(obs, mask, training) in (0, 1), "only a legal action"
+    rng = np.random.default_rng(0)
+    n = 6
+    masks = np.tile(mask, (n, 1))
+    batch = {
+        "observations": rng.standard_normal((n, 4)),
+        "actions": rng.integers(0, 2, size=n),
+        "rewards": rng.uniform(-1.0, 2.0, size=n),
+        "next_observations": rng.standard_normal((n, 4)),
+        "dones": np.arange(n) == n - 1,
+        "terminated": np.arange(n) == n - 1,
+        "action_masks": masks,
+        "next_action_masks": masks,
+    }
+    if agent_cls is RandomAgent:
+        assert agent.update(batch) == {}
+        return
+    names = policy_head_names(agent)
+    before = {name: weights(agent)[name].copy() for name in names}
+    agent.update(batch)
+    after = weights(agent)
+    weight, bias = names
+    np.testing.assert_array_equal(
+        after[weight][:, 2], before[weight][:, 2], err_msg="the illegal action's weights moved"
+    )
+    assert after[bias][2] == before[bias][2], "the illegal action's bias moved"
+    assert not np.array_equal(after[weight][:, :2], before[weight][:, :2]), (
+        "the legal actions' weights should have trained"
+    )

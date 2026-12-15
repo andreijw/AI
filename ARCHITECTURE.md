@@ -803,17 +803,22 @@ classDiagram
         +int action_dim
         +dict config
         +select_action(obs, training)
+        +select_masked_action(obs, mask, training)
         +update(batch)* dict
         +inference_policy() InferencePolicy
         #_inference_network() InferencePolicy
     }
 
     class DiscreteSampling {
+        +select_action(obs, training) int
+        +select_masked_action(obs, mask, training) int
+        #_action_probabilities(obs, mask)* ndarray
         #_select_action_from_probs(probs, training) int
     }
 
     class RandomAgent {
         +select_action(obs, training) int
+        +select_masked_action(obs, mask, training) int
         +update(batch) dict
     }
 
@@ -825,14 +830,14 @@ classDiagram
     }
 
     class ReinforceAgent {
-        +select_action(obs, training) int
+        #_action_probabilities(obs, mask) ndarray
         +update(batch) dict
     }
 
     class ActorCriticBase {
         <<abstract>>
         #ndarray _W1, _b1, _W_pi, _b_pi, _W_v, _b_v
-        +select_action(obs, training) int
+        #_action_probabilities(obs, mask) ndarray
         #_bootstrap_cut(batch, rewards) tuple
     }
 
@@ -982,8 +987,11 @@ and load, `_checkpoint_kind`), the path rules, the generator and observation-set
 `BaseAgent` in every agent's MRO and every override, a PyTorch backend's included, resolves first; the three key
 prefixes (generator, observation, normalisation) and `check_checkpoint_shapes` are still importable from `base_agent`.
 REINFORCE and `ActorCriticBase` (the discrete Actor-Critic and PPO) list `DiscreteSampling`
-(`rl_core/agents/discrete_sampling.py`) before `BaseAgent` for `_select_action_from_probs`, which samples an action from
-the policy's probabilities with `_explore_rng`.
+(`rl_core/agents/discrete_sampling.py`) before `BaseAgent`: it acts from the probabilities the agent's
+`_action_probabilities(obs, mask)` gives, sampling with `_explore_rng` (`_select_action_from_probs`), for
+`select_action` and for `select_masked_action`, which chooses among the legal actions of an environment that reports
+`info["action_mask"]` ([How each agent works](docs/agents.md#action-masks)). `BaseAgent.select_masked_action` refuses
+masks, so an agent that cannot learn with them never silently ignores them.
 
 Every agent is NumPy by default. `BaseAgent.class_for_config(config)` returns the class to build for the config's
 `backend` key (`numpy` when absent): the class itself, or the version its `BACKENDS` names, imported only then.
@@ -1108,7 +1116,7 @@ sequenceDiagram
         Trainer->>Env: reset()
         Env-->>Trainer: obs, info
         loop Step Loop (until done or max_steps)
-            Trainer->>Agent: select_action(obs, training=True)
+            Trainer->>Agent: select_action(obs, training=True), or select_masked_action with info's action_mask
             Agent-->>Trainer: action
             Trainer->>Env: step(action)
             Env-->>Trainer: next_obs, reward, terminated, truncated, info

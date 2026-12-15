@@ -7,6 +7,7 @@ import numpy as np
 from rl_core.seeding import AGENT_REPLAY_STREAM, derive_rng
 from rl_core.utils.config_values import optional_positive_int, positive_int
 
+from .action_masks import batch_action_masks
 from .actor_critic_base import ActorCriticBase
 from .optim import anneal_fraction, anneal_steps_from_config
 from .returns import gae
@@ -35,6 +36,12 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
     are whole windows of every environment's steps instead (:class:`RolloutWindows`).
     Rollouts are whole episodes, so the counter can step past ``anneal_steps`` mid-rollout; the
     fraction is then held at zero.
+
+    With action masks (a batch's ``action_masks``, from an environment that reports
+    ``info["action_mask"]``) the policy is the softmax over each step's legal actions, at
+    collection and in the update: the masks are stored with the rollout, so the old and new
+    log-probabilities and the entropy are all of the masked policy (Huang & Ontañón, 2020, as
+    SB3-contrib's MaskablePPO). An illegal action's logit gets no gradient.
 
     Config keys (all optional):
         learning_rate (float): Step size for the configured optimizer. Default: 3e-4.
@@ -86,7 +93,8 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
 
         Args:
             batch: Dictionary with "observations", "actions" and "rewards", and optionally
-                "dones", "terminated" and "next_observations". The batch is taken to be whole
+                "dones", "terminated", "next_observations" and "action_masks" (each step's legal
+                actions, (n, action_dim) booleans). The batch is taken to be whole
                 episodes: its last step always ends an episode. See :meth:`_rollout_episode` for
                 how a cut episode is bootstrapped.
 
@@ -104,34 +112,31 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
         rollout = self._rollout.add(episode)
         if rollout is None:
             return {}
-        return self._train_on_rollout(*rollout)
+        return self._train_on_rollout(rollout)
 
     def _rollout_episode(self, batch: dict[str, Any]) -> RolloutColumns | None:
         """
-        One episode as ``(observations, actions, rewards, dones)`` ready to join a rollout.
+        One episode as ``(observations, actions, rewards, dones, action_masks)`` ready to join a
+        rollout; ``action_masks`` is None for a batch without them.
 
         A cut episode is bootstrapped by :meth:`_bootstrap_cut`. The caller's arrays are not
         modified.
 
         Returns:
-            The four arrays, or None for an empty episode.
+            The columns, or None for an empty episode.
         """
         observations, actions, rewards, n_steps = self._parse_trajectory(batch)
         if n_steps == 0:
             return None
         dones, rewards = self._bootstrap_cut(batch, rewards)
-        return RolloutColumns(observations, actions, rewards, dones)
+        masks = batch_action_masks(batch, n_steps, self.action_dim)
+        return RolloutColumns(observations, actions, rewards, dones, masks)
 
-    def _train_on_rollout(
-        self,
-        observations: np.ndarray,
-        actions: np.ndarray,
-        rewards: np.ndarray,
-        dones: np.ndarray,
-    ) -> dict[str, float]:
-        """Run the PPO epochs over one rollout of whole episodes."""
+    def _train_on_rollout(self, rollout: RolloutColumns) -> dict[str, float]:
+        """Run the PPO epochs over one rollout of whole episodes, with its stored masks."""
+        observations, actions, rewards, dones, masks = rollout
         n_steps = len(rewards)
-        probs, values, _ = self._forward_batch(observations)
+        probs, values, _ = self._forward_batch(observations, masks)
         old_log_probs = np.log(np.clip(probs[np.arange(n_steps), actions], 1e-8, 1.0))
 
         advantages = gae(rewards, values, dones, self.gamma, self.gae_lambda)
@@ -160,6 +165,7 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
                     advantages[idx],
                     old_log_probs[idx],
                     clip_epsilon=clip_epsilon,
+                    action_masks=None if masks is None else masks[idx],
                 )
                 self._step(grads, 1, learning_rate)
                 policy_losses.append(components["policy"])
@@ -185,6 +191,7 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
         advantages: np.ndarray,
         old_log_probs: np.ndarray,
         clip_epsilon: float | None = None,
+        action_masks: np.ndarray | None = None,
     ) -> tuple[dict[str, float], dict[str, Any], int]:
         """
         Compute the PPO loss and its gradients for one mini-batch, changing no state.
@@ -202,6 +209,10 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
             advantages:    Array of shape (B,): the (normalised) advantage of each step.
             old_log_probs: Array of shape (B,): log π_old(a|s) recorded before the update.
             clip_epsilon:  Clip range for this step; defaults to ``self.clip_epsilon``.
+            action_masks:  Optional booleans (B, action_dim): the legal actions each step was
+                           taken under. π is then the softmax over them; an illegal action has
+                           π = 0, so ``onehot(a) − π`` and ``π·(log π + H)`` give its logit no
+                           gradient (the 1e-8 clip keeps ``0 · log 0`` out of the entropy).
 
         Returns:
             Tuple of (components, gradients, clipped_count). Components holds the mean
@@ -211,7 +222,7 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
         """
         b_size = len(actions)
         rows = np.arange(b_size)
-        probs, values, h = self._forward_batch(observations)
+        probs, values, h = self._forward_batch(observations, action_masks)
         log_probs_all = np.log(np.clip(probs, 1e-8, 1.0))
         log_probs = log_probs_all[rows, actions]
 
@@ -261,8 +272,8 @@ class PPOAgent(RolloutWindows, ActorCriticBase):
         }
 
     def _check_extra_checkpoint_state(self, data: Any) -> None:
-        self._rollout.check(data, self.observation_dim, ())
+        self._rollout.check(data, self.observation_dim, (), mask_width=self.action_dim)
 
     def _load_extra_checkpoint_state(self, data: Any) -> None:
-        self._rollout.restore(data, self.observation_dim, ())
+        self._rollout.restore(data, self.observation_dim, (), mask_width=self.action_dim)
         self._steps_trained = int(data["ppo_steps_trained"]) if "ppo_steps_trained" in data else 0

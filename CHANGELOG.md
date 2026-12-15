@@ -30,6 +30,18 @@ Acrobot-v1) and
   - Tested on one tuning layout of the plan (10007, robot seed 10007): explored to completion with no contact at a
     `max_accel` of 1.0 and of 0.25 m/s^2. Not yet judged: the evaluation over 100 fresh layouts is lidar PR 3.
 
+- **Action masks, part 1 of 2** (`feature/action-masks`). An environment that reports `info["action_mask"]` (one entry
+  per action, 1 where legal, from every `reset()` and `step()`; `rl_core.environments.ACTION_MASK_KEY`) has the agent
+  choose among the legal actions only, in training and in evaluation. The random agent, REINFORCE, Actor-Critic and PPO
+  act and learn over the legal actions (illegal logits are -inf: probability and gradient exactly 0); PPO keeps the
+  masks in its rollout and its checkpoint. Every other agent refuses a mask with a ValueError; the DQN family follows in
+  part 2. `InferencePolicy.act` and the export's verification rollout take a mask; the exported JSON, C and ONNX files
+  do not change. A mask is refused when it has the wrong length, holds values other than 0 and 1, appears on only some
+  steps of an episode, or allows no action anywhere but on a terminated step. Without a mask every number is the same
+  bit for bit: no golden file changed.
+  - Checked by finite-difference gradient checks for masked PPO, REINFORCE and Actor-Critic, and at test scale on a
+    bandit whose best arm is illegal (3 seeds, 3 agents). Not verified: learning on a real masked environment; no
+    challenge here reports masks yet.
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

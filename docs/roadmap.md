@@ -500,10 +500,13 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [ ] **Action masks in the discrete agents**: an environment reports which actions are legal, and the policy chooses
-  among those only, in training, in evaluation and in an exported policy. Needed once a policy for the game chooses
-  among three or more tactics: until then its environment turns an illegal choice into a legal one, which is only right
-  with two.
+- [~] **Action masks in the discrete agents** (picked 2026-12-14): an environment reports which actions are legal, and
+  the policy chooses among those only, in training, in evaluation and in an exported policy. Needed once a policy for
+  the game chooses among three or more tactics: until then its environment turns an illegal choice into a legal one,
+  which is only right with two.
+  - Progress: part 1 (`feature/action-masks`; CHANGELOG.md, 2026-12-14) covers the protocol, the trainer, the random
+    agent, REINFORCE, Actor-Critic, PPO and the exports. Part 2, the DQN family (masked acting, and the target's max
+    over the next state's legal actions), stacks on it.
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
   room. The claim, the reward and the win-rate band are written down before the run. The environment
   is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics, on the item above, and on

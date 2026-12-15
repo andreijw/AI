@@ -89,6 +89,7 @@ PUBLIC_API = {
     "rl_core": {"__version__"},
     "rl_core.environments": {
         *RELEASED_0_1_0["rl_core.environments"],
+        "ACTION_MASK_KEY",
         "JsonLineProcess",
         "LineFormatError",
         "LineProcessError",
