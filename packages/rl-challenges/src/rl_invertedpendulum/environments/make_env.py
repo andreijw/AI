@@ -1,4 +1,4 @@
-"""Factory function for creating the Gymnasium inverted pendulum environment."""
+"""Factory functions for creating the Gymnasium inverted pendulum environments, single and double."""
 
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ ENV_DEFAULTS: dict[str, Any] = {
     **OBSERVATION_DEFAULTS,
 }
 
+# The same for InvertedDoublePendulum-v5, which shares the wrapper.
+DOUBLE_ENV_DEFAULTS: dict[str, Any] = {**ENV_DEFAULTS, "name": "InvertedDoublePendulum-v5"}
+
 
 def make_env_from_config(config: dict[str, Any]) -> InvertedPendulumEnv:
     """
@@ -27,3 +30,14 @@ def make_env_from_config(config: dict[str, Any]) -> InvertedPendulumEnv:
         ImportError: If MuJoCo is not installed.
     """
     return env_from_config(InvertedPendulumEnv, config, ENV_DEFAULTS)
+
+
+def make_double_env_from_config(config: dict[str, Any]) -> InvertedPendulumEnv:
+    """
+    Create an InvertedDoublePendulum-v5 environment from a configuration dictionary.
+
+    Raises:
+        ValueError: If the config sets a setting it does not support (see DOUBLE_ENV_DEFAULTS).
+        ImportError: If MuJoCo is not installed.
+    """
+    return env_from_config(InvertedPendulumEnv, config, DOUBLE_ENV_DEFAULTS)

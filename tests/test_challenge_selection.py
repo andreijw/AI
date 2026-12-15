@@ -69,6 +69,7 @@ EXPECTED_AGENTS = {
     },
     "bipedalwalker": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "invertedpendulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
+    "inverteddoublependulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
 }
 
 ENV_CLASSES = {
@@ -83,6 +84,7 @@ ENV_CLASSES = {
     "navigation_continuous": navigation_env_module.NavigationEnv,
     "bipedalwalker": bipedalwalker_env_module.BipedalWalkerEnv,
     "invertedpendulum": invertedpendulum_env_module.InvertedPendulumEnv,
+    "inverteddoublependulum": invertedpendulum_env_module.InvertedPendulumEnv,
 }
 
 

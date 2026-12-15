@@ -1,0 +1,35 @@
+# InvertedDoublePendulum-v5 Random Baseline Configuration
+# InvertedDoublePendulum-v5 (MuJoCo): two poles stacked on a cart, 9 observations (cart position, sines and cosines of
+# the two hinge angles, cart and hinge velocities, a constraint force that is always 0 in v5), one force on the cart in
+# [-1, 1]. Every step earns 10 less penalties for the tip's distance from upright and the hinges' speeds (about 9.35 at
+# best) until the tip drops to a height of 1; 1,000-step limit, so the best return is about 9,350. Solved at a
+# 100-episode training average of 9100 (Gymnasium's reward_threshold). Needs rl-challenges' mujoco extra: ./setup.sh
+# installs it (docs/usage.md, MuJoCo tasks). Measured 2026-12-15, seeds 1 to 5: greedy evaluation 50.3 +/- 5.5
+# (docs/benchmarks/inverteddoublependulum_results.md).
+
+# Environment settings
+environment:
+  name: "InvertedDoublePendulum-v5"
+  render_mode: null  # Set to 'human' for visualization
+  max_episode_steps: 1000
+  seed: 42
+
+# Agent settings
+agent:
+  type: "random"  # Options: "random"
+  config:
+    seed: 42  # Makes the random forces reproducible; the bounds come from the environment
+
+# Training settings
+training:
+  total_steps: 50000  # Environment steps (random baseline: episodes of about 6 steps)
+  max_steps_per_episode: 1000  # Must match the environment's limit: the Trainer's default is 500
+  eval_frequency: 50  # Evaluate every N episodes
+  save_frequency: 100  # Save checkpoint every N episodes (train.py also after the last)
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+
+# Logging settings
+logging:
+  level: "INFO"
+  log_metrics: true

@@ -33,6 +33,16 @@ Acrobot-v1) and
   the gate (2026-12-15); it moves to the new roadmap item "SLAM accuracy on the virtual robot", to be judged on fresh
   rooms. `merge_jobs` gives a merged run one Seeds line, and `render_report` leaves out its paragraph on the reference
   rows when the report has none of them.
+- **InvertedDoublePendulum-v5, the second MuJoCo challenge** (`feature/mujoco-inverted-double-pendulum`). The
+  challenge `inverteddoublependulum` joins InvertedPendulum in `rl_invertedpendulum`, with
+  `configs/inverteddoublependulum_{sac,td3,default}.yaml`: InvertedPendulum's settings with 300,000 steps and solve
+  threshold 9100 (a 100-episode training average). TD3 smooths its target actions with noise 0.1, not 0.2 (the
+  maintainer's decision): a `training-doctor` diagnosis found that with 0.2 its critic learns the value of a policy
+  that falls (Q 250 to 550 against a true value of about 933), and with 0.1 it tracks the true value (790 to 877).
+  - Seeds 1 to 5 (`docs/benchmarks/inverteddoublependulum_results.md`): SAC solves and holds on 5 of 5, at 122,606 to
+    140,905 steps; TD3 solves on 5 of 5, at 120,904 to 285,684, and holds on 4 of 5 (seed 1 falls back to 8482.8).
+    Greedy evaluation (10 episodes) scores 9350.5 to 9359.8 on all 10 runs; the random agent scores 50.3 +/- 5.5. Not
+    verified: a recorded video of a trained policy (TESTING.md `VID-15`).
 
 ## 2026-12-14
 

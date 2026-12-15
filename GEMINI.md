@@ -88,10 +88,11 @@ To optimize token usage and context window limits:
   TD3), which needs Box2D as LunarLander does.
   * `rl_bipedalwalker/environments/`: bipedal walker wrapper (observation noise only) and its factory.
   * `rl_bipedalwalker/benchmark.py`: BipedalWalker benchmark challenge implementation.
-* **`packages/rl-challenges/src/rl_invertedpendulum/`**: InvertedPendulum-v5 cart-pole balancing challenge in MuJoCo
-  (random, SAC and TD3), which needs the `mujoco` extra.
-  * `rl_invertedpendulum/environments/`: inverted pendulum wrapper (observation noise only) and its factory.
-  * `rl_invertedpendulum/benchmark.py`: InvertedPendulum benchmark challenge implementation.
+* **`packages/rl-challenges/src/rl_invertedpendulum/`**: InvertedPendulum-v5 and InvertedDoublePendulum-v5 cart-pole
+  balancing challenges in MuJoCo (random, SAC and TD3), which need the `mujoco` extra.
+  * `rl_invertedpendulum/environments/`: inverted pendulum wrapper, single and double (observation noise only), and
+    their factories.
+  * `rl_invertedpendulum/benchmark.py`: both inverted pendulum benchmark challenge implementations.
 * **`packages/rl-navigation/src/rl_navigation/`**: Navigation-v0 (discrete) and NavigationContinuous-v0 range-sensor
   navigation challenges (Phase 8); `__init__.py` imports nothing, so each layer below can be imported without the ones
   above it.

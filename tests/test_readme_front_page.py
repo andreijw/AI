@@ -17,6 +17,7 @@ README_NAMES = {
     "bipedalwalker": "BipedalWalker-v3",
     "cartpole": "CartPole-v1",
     "invertedpendulum": "InvertedPendulum-v5",
+    "inverteddoublependulum": "InvertedDoublePendulum-v5",
     "lunarlander": "LunarLander-v3",
     "lunarlander_continuous": "LunarLanderContinuous-v3",
     "mountaincar": "MountainCar-v0",

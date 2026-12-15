@@ -13,6 +13,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   in the repository's `configs/`. It needs the new `mujoco` extra (`gymnasium[mujoco]`, `mujoco>=4.1`). On seeds 1 to
   5, SAC solves and holds on 5 and TD3 on 4, with greedy evaluation 1000 on all 10 runs (the repository's
   `docs/benchmarks/invertedpendulum_results.md`).
+- The InvertedDoublePendulum-v5 challenge (`inverteddoublependulum`, in `rl_invertedpendulum`, with
+  `make_double_env_from_config`): Gymnasium's MuJoCo double inverted pendulum, 1000-step episodes, solved at a
+  100-episode average of 9100, with random, SAC and TD3 configs in the repository's `configs/` (TD3 with a target
+  policy noise of 0.1). On seeds 1 to 5 both solve on 5; SAC holds on 5 and TD3 on 4, with greedy evaluation 9350 to
+  9360 on all 10 runs (the repository's `docs/benchmarks/inverteddoublependulum_results.md`).
 
 ## [0.3.0] - 2026-12-14
 

@@ -47,6 +47,9 @@ STEP_BUDGETS = {
     ("invertedpendulum", "random"): 50_000,
     ("invertedpendulum", "sac"): 150_000,
     ("invertedpendulum", "td3"): 150_000,
+    ("inverteddoublependulum", "random"): 50_000,
+    ("inverteddoublependulum", "sac"): 300_000,
+    ("inverteddoublependulum", "td3"): 300_000,
     ("cartpole", "reinforce"): 500_000,
     ("cartpole", "actor_critic"): 500_000,
     ("cartpole", "ppo"): 200_000,
@@ -574,11 +577,11 @@ def test_no_committed_config_cuts_an_episode_before_its_environment_does(config_
     )
 
 
-def _invertedpendulum_config(agent_type: str) -> dict:
-    """The committed InvertedPendulum config for ``agent_type``, read from the file: CI checks it
-    without MuJoCo, which building it needs."""
-    config = load_config(os.path.join(CONFIGS_DIR, f"invertedpendulum_{agent_type}.yaml"))
-    assert config["environment"]["name"] == "InvertedPendulum-v5"
+def _pendulum_config(key: str, agent_type: str) -> dict:
+    """The committed InvertedPendulum or InvertedDoublePendulum config for ``agent_type``, read from
+    the file: CI checks it without MuJoCo, which building it needs."""
+    config = load_config(os.path.join(CONFIGS_DIR, f"{key}_{agent_type}.yaml"))
+    assert config["environment"]["name"] == PENDULUM_ENVS[key]
     assert "backend" not in config["agent"]["config"], "NumPy: runs in .venv (decision 2026-12-14)"
     assert config["agent"]["config"]["hidden_sizes"] == [64, 64]
     assert (
@@ -592,13 +595,24 @@ def _invertedpendulum_config(agent_type: str) -> dict:
     return config
 
 
-def test_invertedpendulum_sac_uses_rl_zoos_mujoco_defaults_at_64x64():
+# Each MuJoCo pendulum's environment and its SAC and TD3 budget, environment steps (the
+# maintainer's decisions, 2026-12-14): the replay buffer holds the whole run, as SB3's 1e6 does.
+PENDULUM_ENVS = {
+    "invertedpendulum": "InvertedPendulum-v5",
+    "inverteddoublependulum": "InvertedDoublePendulum-v5",
+}
+PENDULUM_BUDGETS = {"invertedpendulum": 150_000, "inverteddoublependulum": 300_000}
+
+
+@pytest.mark.parametrize("key", sorted(PENDULUM_ENVS))
+def test_the_pendulums_sac_uses_rl_zoos_mujoco_defaults_at_64x64(key):
     """rl-zoo's MuJoCo defaults for SAC (hyperparams/sac.yml at 61956d9: 10,000 warm-up steps, SB3's
-    SAC defaults for the rest), at 64x64 in NumPy and 150,000 steps instead of rl-zoo's 1e6 and
-    [256, 256] (the maintainer's decisions, 2026-12-14). The buffer holds the whole run, as SB3's
-    1e6 does."""
-    config = _invertedpendulum_config("sac")
+    SAC defaults for the rest), at 64x64 in NumPy and 150,000 (InvertedPendulum) or 300,000
+    (InvertedDoublePendulum) steps instead of rl-zoo's 1e6 and [256, 256] (the maintainer's
+    decisions, 2026-12-14). The buffer holds the whole run, as SB3's 1e6 does."""
+    config = _pendulum_config(key, "sac")
     agent = config["agent"]["config"]
+    budget = PENDULUM_BUDGETS[key]
     assert config["agent"]["type"] == "sac"
     assert (agent["learning_rate"], agent["gamma"], agent["tau"]) == pytest.approx(
         (3e-4, 0.99, 0.005)
@@ -606,21 +620,28 @@ def test_invertedpendulum_sac_uses_rl_zoos_mujoco_defaults_at_64x64():
     assert (agent["batch_size"], agent["learning_starts"], agent["buffer_capacity"]) == (
         256,
         10_000,
-        150_000,
+        budget,
     )
     assert agent["updates_per_step"] == 1.0 and "max_updates_per_call" not in agent
     assert (agent["ent_coef"], agent["target_entropy"]) == ("auto", "auto")
     assert "max_grad_norm" not in agent, "SB3's SAC clips no gradient"
-    assert config["training"]["total_steps"] == 150_000
+    assert config["training"]["total_steps"] == budget
 
 
-def test_invertedpendulum_td3_uses_rl_zoos_mujoco_defaults_at_64x64():
+@pytest.mark.parametrize(
+    ("key", "target_policy_noise"),
+    [("invertedpendulum", 0.2), ("inverteddoublependulum", 0.1)],
+)
+def test_the_pendulums_td3_uses_rl_zoos_mujoco_defaults_at_64x64(key, target_policy_noise):
     """rl-zoo's MuJoCo defaults for TD3 (hyperparams/td3.yml at 61956d9: lr 1e-3, batch 256,
     10,000 warm-up steps, Gaussian noise 0.1 in the [-1, 1] action space), SB3's TD3 defaults for
-    the rest, at 64x64 in NumPy and 150,000 steps instead of rl-zoo's [400, 300] and 1e6 (the
-    maintainer's decisions, 2026-12-14)."""
-    config = _invertedpendulum_config("td3")
+    the rest, at 64x64 in NumPy and 150,000 or 300,000 steps instead of rl-zoo's [400, 300] and 1e6
+    (the maintainer's decisions, 2026-12-14). InvertedDoublePendulum smooths its target actions
+    with 0.1, not SB3's 0.2: with 0.2 the critic learned the value of a policy that falls (the
+    maintainer's decision, 2026-12-15, from a training-doctor diagnosis)."""
+    config = _pendulum_config(key, "td3")
     agent = config["agent"]["config"]
+    budget = PENDULUM_BUDGETS[key]
     assert config["agent"]["type"] == "td3"
     assert (agent["learning_rate"], agent["gamma"], agent["tau"]) == pytest.approx(
         (1e-3, 0.99, 0.005)
@@ -628,10 +649,12 @@ def test_invertedpendulum_td3_uses_rl_zoos_mujoco_defaults_at_64x64():
     assert (agent["batch_size"], agent["learning_starts"], agent["buffer_capacity"]) == (
         256,
         10_000,
-        150_000,
+        budget,
     )
     assert (agent["noise_type"], agent["noise_std"]) == ("gaussian", pytest.approx(0.1))
     assert agent["updates_per_step"] == 1.0 and "max_updates_per_call" not in agent
     assert agent["policy_delay"] == 2
-    assert (agent["target_policy_noise"], agent["target_noise_clip"]) == pytest.approx((0.2, 0.5))
-    assert config["training"]["total_steps"] == 150_000
+    assert (agent["target_policy_noise"], agent["target_noise_clip"]) == pytest.approx(
+        (target_policy_noise, 0.5)
+    )
+    assert config["training"]["total_steps"] == budget

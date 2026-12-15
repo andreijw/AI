@@ -24,6 +24,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 │                                  LunarLanderContinuousChallenge  continuous │
 │  rl_bipedalwalker BipedalWalkerEnv BipedalWalkerChallenge continuous; Box2D │
 │  rl_invertedpendulum InvertedPendulumEnv InvertedPendulumChallenge  MuJoCo  │
+│                      InvertedDoublePendulumChallenge  continuous; MuJoCo    │
 │                                                                             │
 │  rl_navigation   NavigationEnv   NavigationChallenge   discrete; noise, DR  │
 │                                  NavigationContinuousChallenge  continuous  │
@@ -675,7 +676,7 @@ flowchart TD
         MountainCar["rl_mountaincar: MountainCarEnv (Discrete and Continuous)"]
         LunarLander["rl_lunarlander: LunarLanderEnv (Discrete and Continuous, Box2D)"]
         BipedalWalker["rl_bipedalwalker: BipedalWalkerEnv (Continuous, Box2D)"]
-        InvertedPendulum["rl_invertedpendulum: InvertedPendulumEnv (Continuous, MuJoCo)"]
+        InvertedPendulum["rl_invertedpendulum: InvertedPendulumEnv (Single and Double, MuJoCo)"]
         Navigation["rl_navigation: NavigationEnv (Discrete and Continuous)"]
     end
 
@@ -1230,9 +1231,9 @@ plots/
      `make_env_from_config`, which reads them with `rl_core.utils.read_env_settings`: null takes the
      default, and any other setting given a value is rejected rather than ignored. A wrapper with observation
      settings only builds through `rl_core.environments.env_from_config(wrapper, config, ENV_DEFAULTS)` (Acrobot,
-     MountainCar, LunarLander, BipedalWalker, InvertedPendulum). No vectorized factory: `training.num_envs` builds
-     several environments (CartPole's and Pendulum's `make_env`, `make_vec_env` and `make_vec_env_from_config` were
-     removed in rl-challenges 0.3.0; they have `make_env_from_config` only).
+     MountainCar, LunarLander, BipedalWalker, both inverted pendulums). No vectorized factory: `training.num_envs`
+     builds several environments (CartPole's and Pendulum's `make_env`, `make_vec_env` and `make_vec_env_from_config`
+     were removed in rl-challenges 0.3.0; they have `make_env_from_config` only).
    - `benchmark.py`: a `BenchmarkChallenge` subclass from `rl_core.challenges`, decorated with `@register_challenge`. It
      implements `make_env(env_config, render_mode)` (usually the package's `make_env_from_config`) and lists its agents
      in the class variable `AGENT_CLASSES` (agent type to class). The base class's `supported_agents` and `make_agent`

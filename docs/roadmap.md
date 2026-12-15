@@ -112,9 +112,10 @@ when picked.
     CHANGELOG.md, 2026-11-05), in this order: InvertedPendulum and InvertedDoublePendulum first, then Hopper and
     HalfCheetah, then Reacher and Pusher. Needs the `mujoco` package: one new dependency, one decision of the
     maintainer's for all three steps (taken 2026-12-14: `rl-challenges`' optional `mujoco` extra).
-  - **Progress**: InvertedPendulum-v5 is done (`feature/mujoco-inverted-pendulum`; CHANGELOG.md, 2026-12-14).
-    InvertedDoublePendulum-v5 is next, on its own branch; TD3 lost its hold there in a first single-seed run, which
-    `training-doctor` looks at before its five-seed check.
+  - **Progress**: the first step is done: InvertedPendulum-v5 (`feature/mujoco-inverted-pendulum`; CHANGELOG.md,
+    2026-12-14) and InvertedDoublePendulum-v5 (`feature/mujoco-inverted-double-pendulum`; CHANGELOG.md, 2026-12-15).
+    Hopper and HalfCheetah are next. TD3 held InvertedDoublePendulum's 9100 on 4 of 5 seeds only, with seed 2 solving
+    at 285,684 of 300,000 steps: its budget is tight, worth a look if TD3 is tuned again.
 
 - [ ] **Gymnasium-Robotics arms (proposed)**
   - **Description**: Fetch (reach, push, pick and place) and Franka Kitchen from the `gymnasium-robotics` package, as

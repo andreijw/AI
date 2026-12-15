@@ -9,9 +9,9 @@ are in [`benchmarks/`](benchmarks/).
 
 A run solves the challenge when its average training reward over 100 episodes reaches the threshold: 475 for
 CartPole-v1, -200 for Pendulum-v1, -100 for Acrobot-v1, -110 for MountainCar-v0, 90 for MountainCarContinuous-v0, 200
-for LunarLander-v3 and LunarLanderContinuous-v3, 300 for BipedalWalker-v3, 950 for InvertedPendulum-v5, 7 for
-Navigation-v0 and NavigationContinuous-v0. It **holds** when the average over its last 100 episodes is still at or
-above the threshold.
+for LunarLander-v3 and LunarLanderContinuous-v3, 300 for BipedalWalker-v3, 950 for InvertedPendulum-v5, 9100 for
+InvertedDoublePendulum-v5, 7 for Navigation-v0 and NavigationContinuous-v0. It **holds** when the average over its
+last 100 episodes is still at or above the threshold.
 Each agent trains for a budget of environment steps set against its rl-baselines3-zoo reference (see the config
 comments). Measured with the committed configs on seeds 1 to 5 (MountainCar-v0 DQN also on seeds 11 to 15) on 2026-10-18
 (CartPole on 2026-11-12, after time-limit cuts were bootstrapped in PPO and Actor-Critic; the Pendulum report on
@@ -22,7 +22,9 @@ comments). Measured with the committed configs on seeds 1 to 5 (MountainCar-v0 D
 and TD3 on 2026-11-05 in [`docs/benchmarks/bipedalwalker_results.md`](benchmarks/bipedalwalker_results.md); navigation
 on 2026-11-07 in [`docs/benchmarks/navigation_results.md`](benchmarks/navigation_results.md) and
 [`docs/benchmarks/navigation_continuous_results.md`](benchmarks/navigation_continuous_results.md); InvertedPendulum SAC
-and TD3 on 2026-12-14 in [`docs/benchmarks/invertedpendulum_results.md`](benchmarks/invertedpendulum_results.md)).
+and TD3 on 2026-12-14 in [`docs/benchmarks/invertedpendulum_results.md`](benchmarks/invertedpendulum_results.md);
+InvertedDoublePendulum SAC and TD3 on 2026-12-15 in
+[`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md)).
 `train.py` uses seed
 42, which the published benchmarks do not include (BipedalWalker's one seed-42 run is on [its
 page](learn/challenges/bipedalwalker.md); `benchmark.py` itself defaults to seeds 42 and 123 when `--seeds` is not
@@ -51,6 +53,8 @@ given), so a single `train.py` run may land on the unlucky side of these numbers
 | BipedalWalker-v3 | TD3 | `bipedalwalker_td3.yaml` (rl-zoo settings, 400×300 networks, updates after every step, PyTorch backend, half rl-zoo's budget); CHANGELOG.md, 2026-11-05 | 500,000 | 2 of 5 | 399k to 425k | 0 of 5 |
 | InvertedPendulum-v5 | SAC | `invertedpendulum_sac.yaml` (rl-zoo's MuJoCo defaults with SB3's SAC defaults, 64×64 networks, NumPy); greedy evaluation 1000 on 5 of 5 | 150,000 | 5 of 5 | 121k to 128k | 5 of 5 |
 | InvertedPendulum-v5 | TD3 | `invertedpendulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy); seed 5 peaks at 915.6 and does not solve, greedy evaluation 1000 on 5 of 5 | 150,000 | 4 of 5 | 121k to 125k | 4 of 5 |
+| InvertedDoublePendulum-v5 | SAC | `inverteddoublependulum_sac.yaml` (rl-zoo's MuJoCo defaults with SB3's SAC defaults, 64×64 networks, NumPy); greedy evaluation 9350.5 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 123k to 141k | 5 of 5 |
+| InvertedDoublePendulum-v5 | TD3 | `inverteddoublependulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy, target policy noise 0.1); seed 1 falls back to 8482.8, greedy evaluation 9353.9 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 121k to 286k | 4 of 5 |
 | Navigation-v0 | PPO | `navigation_ppo.yaml` (`docs/benchmarks/navigation_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 116k (mean) | 1 of 5 |
 | Navigation-v0 | DQN | `navigation_dqn.yaml` (`td_loss: huber`, decaying rate; same report) | 300,000 | 5 of 5 | 227k (mean) | 5 of 5 |
 | NavigationContinuous-v0 | PPO | `navigation_continuous_ppo.yaml` (`docs/benchmarks/navigation_continuous_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 82k (mean) | 0 of 5 |
@@ -61,4 +65,5 @@ measurements that have no published report, is on each challenge's page:
 [CartPole](learn/challenges/cartpole.md), [Acrobot](learn/challenges/acrobot.md),
 [MountainCar](learn/challenges/mountaincar.md), [Pendulum](learn/challenges/pendulum.md),
 [LunarLander](learn/challenges/lunarlander.md), [BipedalWalker](learn/challenges/bipedalwalker.md),
-[InvertedPendulum](learn/challenges/invertedpendulum.md) and [Navigation](learn/challenges/navigation.md).
+[InvertedPendulum and InvertedDoublePendulum](learn/challenges/invertedpendulum.md) and
+[Navigation](learn/challenges/navigation.md).
