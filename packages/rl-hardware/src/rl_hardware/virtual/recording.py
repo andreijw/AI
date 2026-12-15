@@ -1,9 +1,12 @@
 """Frames of the virtual robot, rendered offscreen on its clock: what ``--record`` writes to an MP4.
 
 :class:`Recorder` renders a camera following the robot at exact virtual times, burns in a caption
-and the robot's state with MuJoCo's own text overlay, and pastes a map of the room with the robot
-and its path in the top-right corner. It reads only the robot (its pose, drive and LED), never what
-drives it, so keys, a script or a policy can drive a recorded robot alike.
+and the robot's state with MuJoCo's own text overlay, and pastes a map with the robot and its path
+in the top-right corner. It reads only the robot (its pose, drive and LED), never what drives it, so
+keys, a script or a policy can drive a recorded robot alike. The map is the room's, or the map the
+robot has built when given one (:attr:`Recorder.slam_map`, which ``--explore`` sets to SLAM's): free
+white, occupied dark, never seen grey, with the true pose and path over it, so a map that drifted
+from the room shows against them.
 
 Offscreen rendering needs no display, but MuJoCo picks its GL backend when it is imported:
 :func:`gl_backend` says which to set in ``MUJOCO_GL`` before that. MuJoCo is imported inside the
@@ -17,9 +20,11 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from rl_hardware.virtual.cli import follow
 from rl_navigation.sim.render import (
+    FREE_COLOUR,
     HEADING_COLOUR,
     OBSTACLE_COLOUR,
     ROBOT_COLOUR,
@@ -34,6 +39,7 @@ if TYPE_CHECKING:
     from rl_navigation.sim.geometry import Arena
 
 PATH_COLOUR = (230, 120, 40)
+UNKNOWN_COLOUR = (170, 170, 170)  # a map's never seen cells
 INSET_MARGIN = 10  # pixels between the map and the frame's edges
 INSET_FRACTION = 3  # the map's longer side is the frame's shorter side over this
 MAX_GEOMS = 10_000
@@ -66,6 +72,37 @@ class LastLine:
         if lines:
             self.last = lines[-1]
         return len(text)
+
+
+#: A map, as SLAM keeps it: ``(log_odds, observed)``, each ``(rows, cols)`` over the room, row 0 at
+#: y = 0 (``OccupancyMap.window_state``).
+MapState = tuple[ArrayLike, ArrayLike]
+
+
+def map_image(
+    log_odds: ArrayLike,
+    observed: ArrayLike,
+    shape: tuple[int, int],
+    pixels_per_metre: float,
+    cell_size: float,
+) -> Image:
+    """``(rows, cols, 3)`` an occupancy map of ``cell_size`` metre cells drawn as
+    :func:`arena_image` draws the room, y up: a pixel takes the cell under its centre (pixels past
+    the map take its edge cells), free where seen with log-odds below 0, occupied where above,
+    unknown (:data:`UNKNOWN_COLOUR`) otherwise."""
+    logs = np.asarray(log_odds, dtype=np.float64)
+    seen = np.asarray(observed, dtype=bool)
+    rows, cols = shape
+    y = (rows - 1 - np.arange(rows) + 0.5) / pixels_per_metre
+    x = (np.arange(cols) + 0.5) / pixels_per_metre
+    i = np.clip((y / cell_size).astype(int), 0, logs.shape[0] - 1)[:, None]
+    j = np.clip((x / cell_size).astype(int), 0, logs.shape[1] - 1)[None, :]
+    picked, known = logs[i, j], seen[i, j]
+    image = np.empty((rows, cols, 3), dtype=np.uint8)
+    image[...] = UNKNOWN_COLOUR
+    image[known & (picked < 0.0)] = FREE_COLOUR
+    image[known & (picked > 0.0)] = OBSTACLE_COLOUR
+    return image
 
 
 def _font_scale(height: int) -> int:
@@ -103,6 +140,8 @@ class Recorder:
         self.sink = sink
         self.fps = fps
         self.caption = ""
+        #: None for the room in the inset, or a function giving the map to draw instead.
+        self.slam_map: Callable[[], MapState] | None = None
         self.out = LastLine()  # give it to cli.run's out: the latest sonar line is shown
         width, height = size
         model = robot.model
@@ -127,6 +166,8 @@ class Recorder:
         self._pixels = np.empty((height, width, 3), dtype=np.uint8)
         self._ppm = min(width, height) / INSET_FRACTION / max(arena.width, arena.height)
         self._map = arena_image(arena, self._ppm)
+        self._room_width = arena.width
+        self._trail = np.zeros(self._map.shape[:2], dtype=bool)  # the pixels of the path so far
         self._last_xy = robot.true_pose()[:2]
         self._closed = False
 
@@ -203,9 +244,17 @@ class Recorder:
 
     def _paste_inset(self, image: Image) -> None:
         pose = self.robot.true_pose()
-        paint_path(self._map, [self._last_xy, pose[:2]], PATH_COLOUR, self._ppm)
+        segment = np.zeros_like(self._map)
+        paint_path(segment, [self._last_xy, pose[:2]], PATH_COLOUR, self._ppm)
+        self._trail |= segment.any(axis=-1)
         self._last_xy = pose[:2]
-        inset = self._map.copy()
+        if self.slam_map is None:
+            inset = self._map.copy()
+        else:
+            log_odds, observed = self.slam_map()
+            cell = self._room_width / np.shape(log_odds)[1]  # the map spans the room
+            inset = map_image(log_odds, observed, self._map.shape[:2], self._ppm, cell)
+        inset[self._trail] = PATH_COLOUR
         radius = self.robot.geometry.wheel_base / 2
         paint_pose(inset, pose, radius, ROBOT_COLOUR, HEADING_COLOUR, self._ppm)
         inset = np.pad(inset, ((1, 1), (1, 1), (0, 0)))

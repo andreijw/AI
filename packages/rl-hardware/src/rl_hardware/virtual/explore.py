@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -205,37 +206,62 @@ class Explorer:
         self._drive.command(self._command.v, self._command.omega)
 
 
+def slam_steering(
+    robot: VirtualRobot,
+    lidar: VirtualLidar,
+    encoders: VirtualEncoders,
+    *,
+    max_steps: int = ExplorerParams.max_steps,
+) -> SlamExplorer:
+    """A :class:`~rl_navigation.autonomy.SlamExplorer` for ``robot`` from its pose now, on the
+    sensor and odometry of ``lidar`` and ``encoders``: SLAM's default settings, planning for the
+    robot's footprint, no last resort frontier, :func:`speed_limits` of the drive's settings, and
+    ``max_steps`` steps before it times out."""
+    radius = robot.geometry.footprint_radius
+    v_max, omega_max = speed_limits(robot.params)
+    navigator, follower = tuned_params(
+        v_max, omega_max, EXPLORE_PERIOD_NS / 1e9, robot_radius=radius
+    )
+    defaults = ExplorerParams()
+    params = dataclasses.replace(
+        defaults,
+        frontier=dataclasses.replace(defaults.frontier, robot_radius=radius),
+        last_resort_area=None,
+        max_steps=max_steps,
+    )
+    return SlamExplorer.build(
+        lidar.sensor,
+        encoders.odometry,
+        robot.true_pose(),
+        navigator,
+        follower,
+        (robot.arena.width, robot.arena.height),
+        explorer=params,
+    )
+
+
 def explorer_for(robot: VirtualRobot, steering: Steering | None = None) -> Explorer:
     """An :class:`Explorer` on ``robot``'s drive, clock, a :class:`VirtualLidar` and
     :class:`VirtualEncoders` (in that order from the robot's streams).
 
     Args:
         robot: The robot to explore with.
-        steering: None for a :class:`~rl_navigation.autonomy.SlamExplorer` from the robot's pose now,
-            with SLAM's default settings, planning for the robot's footprint, no last resort
-            frontier, and :func:`speed_limits` of the drive's settings.
+        steering: None for :func:`slam_steering` with its defaults.
     """
     lidar = VirtualLidar(robot)
     encoders = VirtualEncoders(robot)
     if steering is None:
-        radius = robot.geometry.footprint_radius
-        v_max, omega_max = speed_limits(robot.params)
-        navigator, follower = tuned_params(
-            v_max, omega_max, EXPLORE_PERIOD_NS / 1e9, robot_radius=radius
-        )
-        defaults = ExplorerParams()
-        params = dataclasses.replace(
-            defaults,
-            frontier=dataclasses.replace(defaults.frontier, robot_radius=radius),
-            last_resort_area=None,
-        )
-        steering = SlamExplorer.build(
-            lidar.sensor,
-            encoders.odometry,
-            robot.true_pose(),
-            navigator,
-            follower,
-            (robot.arena.width, robot.arena.height),
-            explorer=params,
-        )
+        steering = slam_steering(robot, lidar, encoders)
     return Explorer(robot.drive, robot.clock, lidar, encoders, steering)
+
+
+def slam_map(
+    explorer: Explorer,
+) -> Callable[[], tuple[NDArray[np.float64], NDArray[np.bool_]]] | None:
+    """A function giving the map ``explorer``'s SLAM has built so far, ``(log_odds, observed)`` over
+    the room (for :attr:`~rl_hardware.virtual.recording.Recorder.slam_map`); None for a steering
+    that is not a :class:`~rl_navigation.autonomy.SlamExplorer`."""
+    steering = explorer.steering
+    if isinstance(steering, SlamExplorer):
+        return steering.loop.world_map.window_state
+    return None

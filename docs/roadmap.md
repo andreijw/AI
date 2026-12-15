@@ -191,6 +191,25 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     NEES ratio (1.86, then 2.22) sits at its 2.0 gate. A better 64-beam map, or a measurement model that inflates its
     noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
+- [ ] **SLAM accuracy on the virtual robot** (added 2026-12-15; CHANGELOG.md, 2026-12-15;
+  `docs/benchmarks/virtual_exploration_results.md`). Not picked.
+  - **Description**: on the virtual robot (`rl_hardware.virtual`, `--explore`), scan-matching SLAM's pose drift draws
+    the walls about a cell thicker, so the explorer's map leaves free cells beside the walls occupied. The judged run on
+    layouts 90000 to 90099 (TESTING.md `VR-6`) reached coverage of 0.99 in 89 of 100 against the 95 registered, while
+    every layout was explored to the end, nothing was touched and the pose error p95 was 47.2 mm. On the tuning layouts
+    10000 to 10047, 11 of 48 fall below 0.99 on SLAM and 1 of 48 on the true pose; SLAM leaves 3113 cells uncovered
+    against 1394, of which 2861 against 1208 were seen and drawn occupied, nearly all within one cell of a true wall
+    (the true pose's own thick walls are "Walls a cell thick close narrow passages", in "Frontier exploration
+    follow-ups"). Find why SLAM drifts more on the virtual robot than its bounds allow (the virtual lidar's noise
+    against SLAM's sensor model, the scan-matching settings, the odometry noise SLAM assumes against the encoders') and
+    fix it.
+  - **Acceptance criteria**: the coverage gate as registered on 2026-12-14 (coverage of at least 0.99 in at least 95 of
+    100), together with the other three (no contact, at least 97 complete, pose RMSE p95 at most 60 mm), on 100 layouts
+    never read before, registered before the run; 90000 to 90099 are not run again. Tuning on layouts 10000 to 10047.
+  - **Edge cases**: layout 10008 misses with the true pose too (65 cells never seen): an explorer or region case, not
+    drift; a fix to the map that thins walls must keep the occupied precision and the surface recall.
+  - **Out of scope**: changing how coverage is measured (the maintainer's choice, 2026-12-15); the desk harness's rows.
+
 - [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; builds on the opt-in physical
   preset `hc_sr04_physical()`, CHANGELOG.md, 2026-12-01; not picked)
   - **Description**: a sonar measurement model built from the physical HC-SR04 model (directivity, silence past the
@@ -414,7 +433,7 @@ them:
     are emulated so the drivers run on it unchanged, is done (CHANGELOG.md, 2026-12-07), and so is its follow-up,
     recording it to an MP4 from a key script (`--record`, `--keys`, `--demo`). Follow-ups noted: a real-time
     runner for a ROS 2 node, a navigation policy driving the virtual robot, and a simulated lidar (its own progress
-    note, next). PR 3 is two: PR 3a,
+    note, below). PR 3 is two: PR 3a,
     the Pi-Plates MOTORplate driver (DC motors over SPI, `rl_hardware.motorplate`, `probe` and `stop`), is done
     (CHANGELOG.md, 2026-12-08). PR 3b is two: PR 3b-1, `spin` and the wheels-lifted calibration (duty to wheel
     speed, giving the robot's `DriveParams` in a TOML file), is done, and so is rehearsing it on a simulated plate
@@ -422,11 +441,10 @@ them:
     `MOT-2` has run on the robot, adds `drive` and the floor runs (`MOT-3`: speed scale, then `wheel_base` and
     `noise_per_metre`), and resends CONFIG while running if `MOT-2` shows the plate takes it live. The board has no
     failsafe of its own.
-  - **Progress, simulated lidar** (picked 2026-12-14): a lidar and wheel encoders on the virtual robot, so that SLAM
-    and the frontier explorer drive it, in three PRs of its own. Lidar PR 1, wheels that hold the ground, so that
-    encoders mean something, and lidar PR 2, the sensors and `--explore`, are done (CHANGELOG.md, 2026-12-14). Lidar
-    PR 3 judges it on 100 fresh layouts: no contact with an obstacle, at least 97 explored to completion, coverage of
-    at least 0.99 in at least 95, and a 95th percentile pose error (RMSE per layout) of at most 60 mm.
+  - **Progress, simulated lidar** (picked 2026-12-14): done in three PRs (CHANGELOG.md, 2026-12-14 and 2026-12-15):
+    wheels that hold the ground, a lidar and wheel encoders with `--explore`, and `evaluate_virtual_explorer.py` with
+    SLAM's map in the recording's inset. Its judged run passed 3 of 4 gates; the coverage gate failed and moved to
+    "SLAM accuracy on the virtual robot" (Phase 8).
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board
     (PWM plus direction pins, or a PWM board over I2C), differential-drive kinematics that turn a forward speed
     and turn rate into wheel speeds (the unicycle model the simulator already uses), and wheel odometry from

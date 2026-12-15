@@ -92,21 +92,26 @@ def _edge_table(rows: Sequence[Row]) -> list[str]:
 
 
 def render_report(rows: Sequence[Row], *, title: str, header: Sequence[tuple[str, str]]) -> str:
-    """The report of ``rows`` under ``title``, with ``header``'s lines first."""
+    """The report of ``rows`` under ``title``, with ``header``'s lines first; the paragraph on the
+    rows only when some of them are in :data:`ROWS`."""
     lines = [f"# {title}", ""]
     lines += [f"- {name}: {value}" for name, value in header]
+    known = [row for row in rows if row.name in ROWS]
+    if known:
+        lines += [
+            "",
+            "Rows: "
+            + "; ".join(
+                f"{row.name}, {ROWS[row.name].description}"
+                + ("" if ROWS[row.name].gated else " (reported only)")
+                for row in known
+            )
+            + ". The references are not an optimal tour (finding one is NP-hard): they bound what "
+            "the explorer loses to SLAM (E-truepose) and to the map it builds (E-oracle). E-oracle "
+            "runs without the last resort, which squeezes through gaps the robot's own map draws "
+            "too narrow.",
+        ]
     lines += [
-        "",
-        "Rows: "
-        + "; ".join(
-            f"{row.name}, {ROWS[row.name].description}"
-            + ("" if ROWS[row.name].gated else " (reported only)")
-            for row in rows
-            if row.name in ROWS
-        )
-        + ". The references are not an optimal tour (finding one is NP-hard): they bound what the "
-        "explorer loses to SLAM (E-truepose) and to the map it builds (E-oracle). E-oracle runs "
-        "without the last resort, which squeezes through gaps the robot's own map draws too narrow.",
         "",
         "## Rows",
         "",

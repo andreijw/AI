@@ -529,7 +529,25 @@ included. `--headless` and `--record` end once the exploration has ended and the
 `--seconds`) and print how it ended (seed 1: `exploration complete at 38.1 s (379 steps)`); the viewer stays open on the
 stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms.
 SLAM starts from the robot's start pose, in the room's frame; after that the explorer sees only the lidar, the
-encoders and the drive. How well it explores is not measured yet: the evaluation over 100 rooms is the next PR.
+encoders and the drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
+
+![The virtual robot exploring room 1 on its lidar, SLAM's map growing in the inset](images/virtual_explore.gif)
+
+`evaluate_virtual_explorer.py` (repository root) explores seeded rooms the same way, headless, and judges the runs:
+
+```bash
+.venv/bin/python evaluate_virtual_explorer.py --first-seed 10000 --episodes 5 --records <scratch>/r.json
+.venv/bin/python evaluate_virtual_explorer.py --from-records <scratch>/r.json --report <scratch>/report.md
+```
+
+Each room is `exploration_comparison.layout_case(seed)` with the packaged robot, the drive's default settings and the
+robot's noise seeded by the room's seed. A run ends when the exploration does, or at the first touch of the room
+(`VirtualRobot.room_contacts()`, checked every 10 ms) as `collision`, and is scored as `compare_explorer.py` scores
+its rows: coverage of SLAM's map and the position RMSE of SLAM's estimate against the true pose. The report adds the
+gates registered for the judged run on rooms 90000 to 90099 (TESTING.md `VR-6`): no contact, at least 97 of 100
+complete, coverage of at least 0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. That run
+passed all but coverage, 89 of 100 (docs/benchmarks/virtual_exploration_results.md): SLAM's drift draws walls about a
+cell thicker. Rooms 10000 to 10047 are the tuning rooms; never play the judged ones again.
 
 #### Recording the virtual robot
 
@@ -549,7 +567,8 @@ frame rate and size; `--seconds` and `--fps` must be positive. Stopped with Ctrl
 far is, as the file stays (remove it to record again). Each frame shows a camera
 following the robot; MuJoCo's text overlay with the virtual time, the wheel speeds, whether the drive is running or
 halted, the LED on or off and the latest sonar line (top left); the current key caption in a large font (bottom left);
-and a map of the room with the robot's path and pose (top right, a third of the frame's shorter side). The MP4 is
+and a map of the room with the robot's path and pose (top right, a third of the frame's shorter side; with
+`--explore`, SLAM's map instead of the room: free white, occupied dark, never seen grey). The MP4 is
 written by imageio-ffmpeg, which the `virtual` extra installs. Recording the demo (19.5 s at 1280x720 and 30 frames a
 second, 585 frames) took 6.6 s on the Jetson Orin Nano and gave a 0.3 MB file (2026-12-07).
 

@@ -14,7 +14,7 @@ import pytest
 from rl_hardware.virtual import cli, key_script, recording
 from rl_hardware.virtual.key_script import KeyEvent, parse_key_script
 from rl_navigation.sim.geometry import Arena
-from rl_navigation.sim.render import ROBOT_COLOUR
+from rl_navigation.sim.render import FREE_COLOUR, OBSTACLE_COLOUR, ROBOT_COLOUR
 from tests.helpers import needs_mujoco, needs_video
 
 MS = 1_000_000
@@ -183,6 +183,57 @@ def test_the_map_inset_shows_the_robot_and_its_path(mujoco_gl):
     assert (first == recording.PATH_COLOUR).all(axis=-1).sum() == 0, "no path before it moves"
 
 
+def test_a_map_is_drawn_y_up_free_occupied_and_unknown_in_the_rooms_colours():
+    # 1 x 1 m at 0.5 m cells, row 0 at y = 0: (row 0, col 1) occupied, (row 1, col 0) free, the
+    # rest never seen; a seen cell at log-odds 0 is drawn as unknown
+    log_odds = np.array([[0.0, 2.0], [-1.5, 0.0]])
+    observed = np.array([[True, True], [True, False]])
+    image = recording.map_image(log_odds, observed, (4, 5), pixels_per_metre=4.0, cell_size=0.5)
+    expected = {
+        (3, 3): OBSTACLE_COLOUR,  # bottom right: x 0.5-1, y 0-0.5
+        (2, 2): OBSTACLE_COLOUR,
+        (1, 1): FREE_COLOUR,  # top left: x 0-0.5, y 0.5-1
+        (0, 0): FREE_COLOUR,
+        (3, 0): recording.UNKNOWN_COLOUR,  # seen at 0
+        (0, 3): recording.UNKNOWN_COLOUR,  # never seen
+        (3, 4): OBSTACLE_COLOUR,  # past the map (x 1-1.25 m): its edge cell
+        (0, 4): recording.UNKNOWN_COLOUR,
+    }
+    for (row, col), colour in expected.items():
+        assert tuple(image[row, col]) == colour, f"pixel {row, col}: {image[row, col]}"
+    assert image.shape == (4, 5, 3) and image.dtype == np.uint8
+
+
+def test_the_inset_draws_slams_map_under_the_robot_and_its_path(mujoco_gl):
+    frames = []
+    unseen = (np.zeros((60, 60)), np.zeros((60, 60), dtype=bool))  # the room at 0.05 m
+    with (
+        robot() as bot,
+        recording.Recorder(bot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
+    ):
+        recorder.slam_map = lambda: unseen
+        keys = queue.SimpleQueue()
+        key_script.play_keys(bot, parse_key_script("0 forward*6"), keys)
+        recorder.start(2.0)
+        cli.run(bot, 2.0, keys)
+    side = 240 // 3
+    inset = frames[-1][: side + 20, -side - 20 :]
+    unknown = (inset == recording.UNKNOWN_COLOUR).all(axis=-1).sum()
+    assert unknown > 0.8 * side * side, f"an unseen map is grey: {unknown} pixels"
+    assert (inset == ROBOT_COLOUR).all(axis=-1).sum() > 4
+    assert (inset == recording.PATH_COLOUR).all(axis=-1).sum() > 4
+
+
+def test_without_slams_map_the_inset_draws_the_room(mujoco_gl):
+    with robot() as bot, recording.Recorder(bot, ROOM, lambda image: None, size=(320, 240)) as rec:
+        image = rec.frame()
+    side = 240 // 3
+    inset = image[: side + 20, -side - 20 :]
+    assert (inset == recording.UNKNOWN_COLOUR).all(axis=-1).sum() == 0
+    free = (inset == FREE_COLOUR).all(axis=-1).sum()
+    assert free > 0.8 * side * side, f"the empty room is drawn free: {free} pixels"
+
+
 def test_the_state_shows_the_wheels_the_drive_the_led_and_the_sonars(mujoco_gl):
     states = []
     with (
@@ -330,6 +381,25 @@ def test_record_writes_the_scripted_drive_to_an_mp4(mujoco_gl, capsys, tmp_path)
     meta = next(reader)
     assert tuple(meta["size"]) == (160, 120) and meta["fps"] == pytest.approx(10)
     assert sum(1 for _ in reader) == 5
+
+
+@needs_video
+def test_exploring_records_slams_map_in_the_inset(mujoco_gl, capsys, tmp_path, monkeypatch):
+    maps = []
+
+    class Capture(recording.Recorder):
+        def start(self, seconds):
+            maps.append(self.slam_map)
+            return super().start(seconds)
+
+    monkeypatch.setattr(recording, "Recorder", Capture)
+    path = tmp_path / "explore.mp4"
+    argv = ["--record", str(path), "--seconds", "0.3", "--fps", "10", "--size", "160x120"]
+    assert cli.main([*argv, "--explore", "--seed", "2"]) == 0
+    assert len(maps) == 1 and maps[0] is not None, "--explore should hand SLAM's map to the inset"
+    log_odds, observed = maps[0]()
+    assert log_odds.shape == observed.shape == (100, 100), "the 5 x 5 m room at 0.05 m"
+    assert observed.any(), "SLAM has seen part of the room after its first scans"
 
 
 @needs_video

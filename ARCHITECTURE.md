@@ -473,7 +473,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      script's events (`parse_key_script`; the packaged `demo.keys` for `--demo`) to put theirs on it at their virtual
      times, so a scripted key takes the path of a pressed one (standard library only). With `--record`,
      `recording.Recorder` renders a frame offscreen at each exact virtual time k/fps, reading only the robot (pose,
-     drive, LED) and the sonar lines `run` prints, and pushes it to `rl_navigation.video.VideoWriter`; it imports
+     drive, LED), the sonar lines `run` prints and, with `--explore`, SLAM's map for its inset (`Recorder.slam_map`,
+     set from `explore.slam_map`), and pushes it to `rl_navigation.video.VideoWriter`; it imports
      MuJoCo inside its functions, and `gl_backend` picks `MUJOCO_GL` (EGL on Linux) before MuJoCo is imported:
 
      ```mermaid
@@ -506,6 +507,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Explorer -- "command, halt, resume" --> Drive["DifferentialDrive"]
          Run["cli.run: keys, each frame"] -- "press, feed" --> Explorer
      ```
+
+     `evaluate_virtual_explorer.py`, at the root beside `compare_explorer.py`, is the desk tool that judges it: it
+     builds the same `Explorer` from `explore.slam_steering` with the steering wrapped to score each step against the
+     true pose, ends a room at the first `VirtualRobot.room_contacts()`, and keeps and reports the rooms with
+     `rl_navigation.exploration_comparison`'s records, coverage and report, so `rl_hardware` itself imports none of
+     that harness.
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
      `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,

@@ -164,7 +164,8 @@ To optimize token usage and context window limits:
     `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`), `sensors.py` (`VirtualLidar`,
     `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot), `explore.py` (`Explorer`,
-    `explorer_for`, `speed_limits`: SLAM and the frontier explorer drive the robot on them, the one module of
+    `explorer_for`, `slam_steering`, `slam_map`, `speed_limits`: SLAM and the frontier explorer drive the robot on
+    them, the one module of
     `rl_hardware` that imports `rl_navigation.autonomy` and `planning`) and `cli.py` with `__main__.py`
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display; `--robot-xml FILE` for another robot model,
@@ -235,7 +236,9 @@ To optimize token usage and context window limits:
     scan per step, with an opt-in `goal_radius` that latches `reached`; `slam_explorer.py` (`SlamExplorer`): the
     same loop exploring to frontiers until none is left (it refuses a `goal_radius`); they
     import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
-  * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py`: `arenas.py`
+  * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py` (and, for its
+    records, coverage and report, the root `evaluate_virtual_explorer.py`, which judges the virtual robot's
+    `--explore` on seeded rooms): `arenas.py`
     (`layout_case`, the hand-built `EDGE_CASES`), `rows.py` (`ROWS`: `E-slam`, `E-truepose`, `E-oracle`, `E-big`,
     `E-edge`; `TruePoseSlam`, `OracleMap`), `episodes.py` (`run_episode`), `metrics.py` (`coverage_region`,
     `map_scores`, `summarize`, `pair`), `records.py` (JSON records, `merge_records`) and `report.py`

@@ -14,6 +14,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   requires `rl_navigation.autonomy` and `rl_navigation.planning` for `--explore` (already in `rl-navigation`).
 - `rl_hardware.virtual.cli.run` takes `source`, the command source (`CommandSource`: the keys' `Teleop` by default),
   and `until_done`.
+- With `--explore`, `--record`'s map inset shows SLAM's map as it is built (free white, occupied dark, never seen
+  grey) under the robot's true path and pose: `rl_hardware.virtual.recording.Recorder.slam_map`, `map_image` and
+  `UNKNOWN_COLOUR`, and `rl_hardware.virtual.explore.slam_map`.
+- `VirtualRobot.room_contacts()`: the robot's geoms touching the room's now, the floor left out.
+- `rl_hardware.virtual.explore.slam_steering`: the `SlamExplorer` `explorer_for` builds, with `max_steps`.
 - `rl_hardware.voice.cli.main` takes `start_drive`, how `listen` starts the drive ticking: its own control thread by
   default (`start_thread`), as before; a test may tick it on a virtual clock instead.
 - `python -m rl_hardware.virtual --check-model` prints a note when a wheel joint of the model has no `armature` (the

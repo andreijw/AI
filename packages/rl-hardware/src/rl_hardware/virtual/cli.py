@@ -568,6 +568,10 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys, partial(setattr, recorder, "caption"))
             explorer = _explorer(args, robot)
+            if explorer is not None:
+                from rl_hardware.virtual.explore import slam_map
+
+                recorder.slam_map = slam_map(explorer)
             recorder.start(args.seconds)
             run(robot, args.seconds, keys, out=recorder.out, source=explorer)
             _report(explorer, robot)
