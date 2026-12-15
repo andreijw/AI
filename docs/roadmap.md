@@ -424,7 +424,7 @@ them:
     failsafe of its own.
   - **Progress, simulated lidar** (picked 2026-12-14): a lidar and wheel encoders on the virtual robot, so that SLAM
     and the frontier explorer drive it, in three PRs of its own. Lidar PR 1, wheels that hold the ground, so that
-    encoders mean something, is done (CHANGELOG.md, 2026-12-14). Lidar PR 2 adds the sensors and `--explore`. Lidar
+    encoders mean something, and lidar PR 2, the sensors and `--explore`, are done (CHANGELOG.md, 2026-12-14). Lidar
     PR 3 judges it on 100 fresh layouts: no contact with an obstacle, at least 97 explored to completion, coverage of
     at least 0.99 in at least 95, and a 95th percentile pose error (RMSE per layout) of at most 60 mm.
   - **Description**: a module for the wheeled base: each motor's speed and direction through a motor driver board

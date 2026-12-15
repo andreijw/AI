@@ -28,6 +28,13 @@ on wheels wired as it says (:func:`~rl_hardware.virtual.robot.believed_wheels`).
 section is checked but has no effect: the virtual robot has its own motor board. The watchdog is the
 file's too. This loop sends no command while the sonars are read (up to about 130 ms with three) or the
 LED blinks (400 ms), so a shorter one stops the motors meanwhile, as it would on the robot.
+
+``--explore`` hands the drive to the explorer (:mod:`rl_hardware.virtual.explore`): SLAM and the
+frontier explorer map the room from the robot's lidar and wheel encoders and drive to its frontiers.
+The keys then only halt, resume and blink. ``--headless`` and ``--record`` end once the exploration
+has ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the viewer stays
+open on the stopped robot. It refuses a drive config whose watchdog is under 200 ms
+(:data:`~rl_hardware.virtual.explore.MIN_WATCHDOG_NS`), and the key scripts (``--keys``, ``--demo``).
 """
 
 from __future__ import annotations
@@ -72,6 +79,8 @@ from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 if TYPE_CHECKING:
     import mujoco
 
+    from rl_hardware.virtual.explore import Explorer
+
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 SONAR_PERIOD_NS = 250_000_000
@@ -82,6 +91,24 @@ class Lines(Protocol):
     """Where :func:`run` prints the sonar lines: a text stream, or anything ``print`` can write to."""
 
     def write(self, text: str, /) -> int: ...
+
+
+class CommandSource(Protocol):
+    """What :func:`run` drives the robot from: the keys (:class:`Teleop`), or the explorer
+    (:class:`~rl_hardware.virtual.explore.Explorer`)."""
+
+    def press(self, key: int) -> str | None:
+        """Act on a pressed key; returns its name in :data:`KEYS`, or None for a key not bound."""
+        ...
+
+    def feed(self) -> None:
+        """Send this frame's command to the drive."""
+        ...
+
+    @property
+    def done(self) -> bool:
+        """Whether it has nothing left to drive: :func:`run` may stop."""
+        ...
 
 
 class Teleop:
@@ -139,6 +166,11 @@ class Teleop:
         """Send the target to the drive (ignored by a halted drive)."""
         self.drive.command(self.v, self.omega)
 
+    @property
+    def done(self) -> bool:
+        """Never: the keys drive until the run ends."""
+        return False
+
 
 @contextlib.contextmanager
 def _drivers(robot: VirtualRobot) -> Iterator[tuple[dict[str, HcSr04], Led | None]]:
@@ -172,19 +204,25 @@ def run(
     *,
     running: Callable[[], bool] = lambda: True,
     out: Lines | None = None,
+    source: CommandSource | None = None,
+    until_done: bool = True,
 ) -> None:
     """Drive ``robot`` from ``keys`` for ``seconds`` of virtual time (None: while ``running()``).
 
-    Each frame drains the key queue, feeds the drive and advances the robot a frame. The keys' speed
-    stops at the drive's ``max_wheel_speed``. With ``out``,
-    every :data:`SONAR_PERIOD_NS` the sonars are read and their ranges written to it.
+    Each frame drains the key queue into the command ``source``, has it feed the drive and advances
+    the robot a frame. The source is the keys (:class:`Teleop`, whose speed stops at the drive's
+    ``max_wheel_speed``) unless given; ``until_done`` ends the run once the source is
+    :attr:`~CommandSource.done`. With ``out``, every :data:`SONAR_PERIOD_NS` the sonars are read
+    and their ranges written to it.
     """
-    teleop = Teleop(robot.drive, max_v=robot.params.max_wheel_speed)
+    teleop = Teleop(robot.drive, max_v=robot.params.max_wheel_speed) if source is None else source
     clock = robot.clock
     end = None if seconds is None else clock.now_ns() + round(seconds * 1e9)
     next_reading = clock.now_ns()
     with _drivers(robot) as (sonars, led):
-        while running() and (end is None or clock.now_ns() < end):
+        while (
+            running() and (end is None or clock.now_ns() < end) and not (until_done and teleop.done)
+        ):
             while True:
                 try:
                     key = keys.get_nowait()
@@ -239,6 +277,12 @@ def _parser() -> argparse.ArgumentParser:
         "--demo",
         action="store_true",
         help=f"play the packaged demo key script (seed {DEMO_SEED}, {DEMO_SECONDS:g} s unless given)",
+    )
+    script.add_argument(
+        "--explore",
+        action="store_true",
+        help="explore the room on the lidar: SLAM and the frontier explorer drive, the keys only "
+        "halt and resume; --headless runs until the exploration ends unless --seconds is given",
     )
     parser.add_argument(
         "--record", type=Path, metavar="OUT.mp4", help="render to a new MP4 instead of the viewer"
@@ -483,6 +527,24 @@ def _robot(args: argparse.Namespace) -> VirtualRobot:
     )
 
 
+def _explorer(args: argparse.Namespace, robot: VirtualRobot) -> Explorer | None:
+    """With ``--explore``, the robot's explorer (imported only then: SLAM and the planner)."""
+    if not args.explore:
+        return None
+    from rl_hardware.virtual.explore import explorer_for
+
+    return explorer_for(robot)
+
+
+def _report(explorer: Explorer | None, robot: VirtualRobot) -> None:
+    """With an explorer, print how its exploration stands."""
+    if explorer is not None:
+        print(
+            f"exploration {explorer.status} at {robot.clock.now_ns() / 1e9:.1f} s "
+            f"({explorer.steps} steps)"
+        )
+
+
 def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     """Run ``--seconds`` with the scripted keys, rendering every frame to ``--record``."""
     from rl_hardware.virtual import recording  # it imports this module's follow
@@ -505,8 +567,10 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         with recorder:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys, partial(setattr, recorder, "caption"))
+            explorer = _explorer(args, robot)
             recorder.start(args.seconds)
-            run(robot, args.seconds, keys, out=recorder.out)
+            run(robot, args.seconds, keys, out=recorder.out, source=explorer)
+            _report(explorer, robot)
     print(f"wrote {writer.count} frames to {args.record}")
     return 0
 
@@ -523,6 +587,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("--seconds", args.seconds is not None),
                 ("--keys", args.keys is not None),
                 ("--demo", args.demo),
+                ("--explore", args.explore),
                 ("--record", args.record is not None),
                 ("--seed", args.seed is not None),
                 ("--drive-config", args.drive_config is not None),
@@ -536,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         args.seed = DEMO_SEED if args.seed is None else args.seed
         args.seconds = DEMO_SECONDS if args.seconds is None else args.seconds
     args.seed = 0 if args.seed is None else args.seed
-    if args.headless and args.seconds is None:
+    if args.headless and args.seconds is None and not args.explore:
         parser.error("--headless needs --seconds")
     if args.record is not None:
         if args.seconds is None:
@@ -549,6 +614,13 @@ def main(argv: list[str] | None = None) -> int:
             args.drive_config = load_drive_config(args.drive_config)
         except (ValueError, OSError) as error:
             parser.error(f"--drive-config: {error}")
+        if args.explore:
+            from rl_hardware.virtual.explore import check_watchdog
+
+            try:
+                check_watchdog(args.drive_config.params)
+            except ValueError as error:
+                parser.error(f"--explore with this --drive-config: {error}")
     if args.record is not None:
         try:
             require_imageio_ffmpeg(VIRTUAL_EXTRA)
@@ -578,8 +650,10 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         with exit_on_signals(), _robot(args) as robot:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys)
+            explorer = _explorer(args, robot)
             if args.headless:
-                run(robot, args.seconds, keys, out=sys.stdout)
+                run(robot, args.seconds, keys, out=sys.stdout, source=explorer)
+                _report(explorer, robot)
                 return 0
             import mujoco.viewer
 
@@ -590,7 +664,16 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
                 with viewer.lock():
                     follow(viewer.cam, robot.model)
                 robot.every(FRAME_NS, paced(viewer, robot))
-                run(robot, args.seconds, keys, running=viewer.is_running, out=sys.stdout)
+                run(
+                    robot,
+                    args.seconds,
+                    keys,
+                    running=viewer.is_running,
+                    out=sys.stdout,
+                    source=explorer,
+                    until_done=False,  # the window stays open on the stopped robot
+                )
+                _report(explorer, robot)
     except KeyboardInterrupt:
         print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)
         if args.record is not None and taken(args.record):

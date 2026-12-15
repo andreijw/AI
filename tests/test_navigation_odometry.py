@@ -53,6 +53,26 @@ def test_read_noise_matches_the_model_over_many_draws():
     )
 
 
+def test_noisy_adds_each_wheels_own_noise_to_a_given_travel():
+    odometry = WheelOdometry(noise_per_metre=2.5e-4)
+    z = np.random.default_rng(3).standard_normal(2)
+    expected = np.array([-0.04, 0.09]) + z * np.sqrt(2.5e-4 * np.array([0.04, 0.09]))
+    np.testing.assert_array_equal(
+        odometry.noisy([-0.04, 0.09], np.random.default_rng(3)),
+        expected,
+        err_msg="noisy should add z sqrt(k |travel|) to each wheel's travel, z from two normals.",
+    )
+
+
+def test_read_is_noisy_on_the_exact_travel():
+    odometry = WheelOdometry(wheel_base=0.25, noise_per_metre=1e-3)
+    np.testing.assert_array_equal(
+        odometry.read(0.4, -1.5, 0.1, np.random.default_rng(8)),
+        odometry.noisy(odometry.wheel_travel(0.4, -1.5, 0.1), np.random.default_rng(8)),
+        err_msg="read should be noisy on wheel_travel, bit for bit, so the two cannot drift apart.",
+    )
+
+
 def test_a_still_robot_reads_exactly_zero_and_still_draws_twice():
     odometry = WheelOdometry()
     rng, reference = np.random.default_rng(5), np.random.default_rng(5)

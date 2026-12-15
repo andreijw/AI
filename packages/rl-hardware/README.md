@@ -54,6 +54,9 @@ virtual times (`rl_hardware.virtual.key_script`), and `--demo` plays the package
 own MJCF robot, following the robot model contract in the docstring of `rl_hardware.virtual.world`, and
 `--check-model` prints what the drivers will find in it (geometry, sonar and LED pins) or every problem with it;
 `--drive-config ROBOT.toml` drives with your robot's settings file, on virtual wheels wired as it says;
+`--explore` hands the drive to SLAM and the frontier explorer, which map the room from the robot's lidar and wheel
+encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`; `rl_hardware.virtual.explore`) and drive
+to its frontiers, headless until the exploration ends (it refuses the key scripts and a watchdog under 200 ms);
 [Driving your robot's model](https://github.com/andreijw/AI/blob/develop/docs/external-robot-model.md) walks
 through writing, exporting, checking and driving one. MuJoCo is imported only when a world is built or a frame
 rendered, so the package imports without it.

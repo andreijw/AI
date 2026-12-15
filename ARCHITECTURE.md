@@ -357,7 +357,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      bool is neither; `check_positive`, `check_positive_int`, `check_non_negative`), standard library only. The
      dependency runs one way: `rl_hardware` imports `rl_navigation.sim`, `rl_navigation.stats` and (for the virtual
      robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
-     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing uses it yet.
+     (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing outside this repository uses
+     `rl_hardware` yet. One module is the exception to that boundary: `virtual/explore.py`, the virtual robot's
+     explorer, also imports `rl_navigation.autonomy` and `rl_navigation.planning` (the maintainer's decision,
+     2026-12-14), and the CLI imports it only for `--explore`.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
      delay_us=)` returns the bytes clocked in, `close()`, a context manager) and `SpiError`. `linux_spi` is the real
@@ -483,6 +486,25 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Robot -- "every 1/fps virtual s" --> Recorder
          Script -- "caption" --> Recorder
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
+     ```
+
+     `run`'s commands come from a command source (`press` a key, `feed` the drive, `done`): `Teleop`, the keys, or
+     with `--explore` `explore.Explorer`. Every 100 ms of virtual time the explorer reads `sensors.VirtualEncoders`
+     (the wheels' travel since the last read, from the physics' wheel angles, with `WheelOdometry.noisy`) and
+     `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as the sonars are), gives
+     both to a `SlamExplorer` and drives its command; it holds the drive, the clock and the two readers, never the
+     robot. It does not step while the drive is halted, and commands a stop once the exploration has ended:
+
+     ```mermaid
+     flowchart LR
+         Robot["VirtualRobot: wheel angles, true pose"] --> Encoders["sensors.VirtualEncoders"]
+         Robot --> Lidar["sensors.VirtualLidar"]
+         Encoders -- "travel" --> Explorer["explore.Explorer, every 100 ms"]
+         Lidar -- "scan" --> Explorer
+         Explorer -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
+         Slam -- "Command" --> Explorer
+         Explorer -- "command, halt, resume" --> Drive["DifferentialDrive"]
+         Run["cli.run: keys, each frame"] -- "press, feed" --> Explorer
      ```
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
@@ -671,7 +693,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore also autonomy + planning)"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]
