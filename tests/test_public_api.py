@@ -157,6 +157,8 @@ SCRIPT_DEEP_IMPORTS = {
     "record.py: rl_core.utils.video.require_imageio_ffmpeg",
     "robustness.py: rl_core.training.checkpoints.file_sha256",
     "robustness.py: rl_core.training.curriculum.curriculum_from_config",
+    "scripts/make_doc_media.py: rl_core.environments.action_masks.action_mask_from_info",
+    "scripts/make_doc_media.py: rl_core.environments.action_masks.choose_action",
     "scripts/make_doc_media.py: rl_core.training.checkpoints.file_sha256",
     "train.py: rl_core.training.budget.apply_budget_override",
     "train.py: rl_core.training.curriculum.curriculum_from_config",

@@ -47,11 +47,12 @@ action is never a `-10` (CHANGELOG.md, 2026-12-16). DQN's exploration ends at 1%
 
 ## Who solves it
 
-Not yet measured: PPO and DQN, each with and without the mask, on seeds 1 to 5, follow in the next change. The
-committed configs are `configs/taxi_dqn.yaml` and `configs/taxi_ppo.yaml` with the mask, and their twins
-`configs/taxi_dqn_unmasked.yaml` and `configs/taxi_ppo_unmasked.yaml`, which differ in `action_mask: false` and in
-their output directories only. A random agent averages about -190 with the mask and about -765 without it
-(CHANGELOG.md, 2026-12-16).
+With the mask, DQN solves and holds Taxi on every seed and PPO on most; without it, neither solves it on any seed.
+The table is in [results.md](../../results.md#which-agents-solve-which-challenge), and the runs, with the random
+floor, in [the Taxi report](../../benchmarks/taxi_results.md) and [the report without the
+mask](../../benchmarks/taxi_unmasked_results.md). The committed configs are `configs/taxi_dqn.yaml` and
+`configs/taxi_ppo.yaml` with the mask, and their twins `configs/taxi_dqn_unmasked.yaml` and
+`configs/taxi_ppo_unmasked.yaml`, which differ in `action_mask: false` and in their output directories only.
 
 ## What was hard
 
@@ -59,8 +60,40 @@ their output directories only. A random agent averages about -190 with the mask 
   on today's map.
 - **What the mask removes.** More than the `-10` actions: moves into walls are masked too, so a masked agent has
   2.78 legal actions per state on average instead of 6 (CHANGELOG.md, 2026-12-16).
+- **The mask is the difference.** Seeds 1 to 5 with the committed configs. With the mask, DQN solved and held on all 5
+  within its 200,000 steps, at 20,985 to 52,673 steps, its final 100-episode averages 7.30 to 8.11 against the optimum's
+  7.93, an average over start states that a 100-episode sample of easy starts can beat ([the Taxi
+  report](../../benchmarks/taxi_results.md)). Without it, the same DQN solved on none: its final averages were -205.85
+  to -62.10, and one seed never delivered the passenger at all ([the report without the
+  mask](../../benchmarks/taxi_unmasked_results.md)). The random agent shows the size of the gap: about -188 with the
+  mask, about -765 without ([the Taxi report](../../benchmarks/taxi_results.md)).
+- **PPO without the mask learns to do almost nothing wrong, and nothing else.** All 5 seeds ended at -200.18 to
+  -200.72 in training: 200 steps of `-1` and no delivery, with a few illegal pickups or drop-offs left (2 to 8 per 100
+  episodes); greedy evaluation scored exactly -200 on every seed ([the report without the
+  mask](../../benchmarks/taxi_unmasked_results.md)). A likely reading: the pickup that costs `-10` almost everywhere is
+  also the only way to the `+20`, and a policy that learns to stop trying it never finds the delivery.
+- **PPO with the mask is slow.** It solved and held on 3 of 5 seeds, at 241,433 to 322,976 of its 500,000 steps; seed 2
+  ended at -7.05 delivering in every episode, and seed 1 at -113.19 delivering in 44% of them, when the budget ran out;
+  the runs kept no learning curve, so whether they were still improving is not known. DQN's solved seeds needed 37,174
+  steps on average and PPO's 277,902 ([the Taxi report](../../benchmarks/taxi_results.md)): a likely reason is that
+  DQN's replay buffer reuses each transition for many updates, where PPO learns from a rollout for 10 epochs and
+  discards it.
 
 ## See it
+
+![Taxi-v4, trained DQN with the action mask: to the passenger at Y, then to R in 13 steps](../../images/taxi_dqn.gif)
+
+DQN of `configs/taxi_dqn.yaml`, seed 1, trained 2026-12-16, not a reported run (final 100-episode training average
+8.11). Its final checkpoint delivered the passenger in each of 20 greedy episodes (reset seeds 0 to 19, returns 5 to
+14), every one by the shortest route; the clip is the one from reset seed 4, whose return of 8 is nearest their median
+(CHANGELOG.md, 2026-12-16). The taxi turns green while the passenger is aboard.
+
+![Taxi-v4, the random agent with the action mask: no illegal move, and no plan](../../images/taxi_random.gif)
+
+The random agent of `configs/taxi_default.yaml`, with the mask: the start of a long episode that it finishes only by
+chance. It never drives into a wall or tries a pickup with nobody there, and still wanders.
+
+To record a checkpoint of your own:
 
 ```bash
 python record.py --config configs/taxi_dqn.yaml --checkpoint checkpoints/taxi/dqn/agent_episode_<n>.pt

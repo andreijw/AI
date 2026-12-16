@@ -5,8 +5,9 @@
 # unmasked policy averages 7.15 in training against the 7.0 threshold (0.01: 7.54 unmasked, 7.83 masked);
 # and SB3's train_freq 4 with gradient_steps 1, done across episodes by training.update_every 4 with 0.25
 # gradient steps per transition (one step per 4 environment steps; acrobot's 1.0 costs 3.6x the time here).
-# taxi_dqn_unmasked.yaml is this file with environment.action_mask: false. Proposed values, not yet
-# measured on seeds 1 to 5 (the maintainer's decisions, 2026-12-16).
+# taxi_dqn_unmasked.yaml is this file with environment.action_mask: false. Seeds 1 to 5 (2026-12-16,
+# docs/benchmarks/taxi_results.md): solves and holds on 5 of 5, at 21k to 53k steps; without the mask
+# on 0 of 5. Values chosen by the maintainer, 2026-12-16.
 
 # Environment settings
 environment:

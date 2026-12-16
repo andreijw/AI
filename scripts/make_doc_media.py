@@ -6,7 +6,8 @@ command's output) says in ``made_by`` how it was made, and is left alone. A reci
 
 - ``still``: frame ``frame`` (0 is the reset's) of one episode, as a PNG.
 - ``clip``: one episode, or its first 10 s, as a GIF: 300 px wide, 15 to 25 fps, 32 to 64 colours,
-  every ``frame_step``-th rendered frame.
+  every ``frame_step``-th rendered frame, each shown for ``hold`` clip frames (default 1; for an
+  environment that renders a few frames a second, such as Taxi's 4).
 - ``mapping``: occupancy grids of one wandering robot's scans (``mapping.evaluation``'s
   ``record_run`` and ``build_map``), from the true poses (left) and from dead reckoning (right).
 - ``sonar``: one of the HC-SR04 figures drawn by ``scripts/sonar_figures.py`` (``figure``: ``cone``,
@@ -57,6 +58,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))  # train.py's helpers, which record.py builds with
 
 from rl_core.challenges import discover_challenges  # noqa: E402
+from rl_core.environments.action_masks import action_mask_from_info, choose_action  # noqa: E402
 from rl_core.training.checkpoints import file_sha256  # noqa: E402
 from train import (  # noqa: E402
     headless_rendering,
@@ -194,6 +196,7 @@ def check_recipe(path: str, recipe: Mapping[str, Any]) -> None:
         )
     _int_in(recipe, "colours", *CLIP_COLOURS, path)
     _int_in({"frame_step": 1, **recipe}, "frame_step", 1, float("inf"), path)
+    _int_in({"hold": 1, **recipe}, "hold", 1, float("inf"), path)
 
 
 # --- playing an episode --------------------------------------------------------------------------
@@ -220,13 +223,14 @@ def play(
     root: Path, recipe: Mapping[str, Any], frame_step: int = 1, max_frames: int | None = None
 ) -> Episode:
     """One greedy episode from ``reset(seed=recipe["seed"])``, keeping every ``frame_step``-th frame
-    until the episode ends or ``max_frames`` are kept."""
+    until the episode ends or ``max_frames`` are kept. Where the environment reports
+    ``info["action_mask"]`` the agent chooses among the legal actions, as ``record.py``'s does."""
     episode = Episode()
     with headless_rendering():
         env, agent = build(root, recipe)
         try:
             episode.render_fps = env.env.metadata.get("render_fps")
-            observation, _ = env.reset(seed=recipe["seed"])
+            observation, info = env.reset(seed=recipe["seed"])
             step, done = 0, False
             while True:
                 episode.observations.append(observation)
@@ -234,10 +238,14 @@ def play(
                     episode.frames.append(np.asarray(env.render()))
                 if done or (max_frames is not None and len(episode.frames) >= max_frames):
                     break
-                action = agent.select_action(
-                    agent.normalize_observation(observation, training=False), training=False
+                action = choose_action(
+                    agent,
+                    agent.normalize_observation(observation, training=False),
+                    action_mask_from_info(info, agent.action_dim),
+                    False,
+                    f"step {step + 1}",
                 )
-                observation, _, terminated, truncated, _ = env.step(action)
+                observation, _, terminated, truncated, info = env.step(action)
                 episode.actions.append(action)
                 step, done = step + 1, terminated or truncated
         finally:
@@ -308,9 +316,10 @@ def _still(root: Path, path: str, recipe: Mapping[str, Any]) -> tuple[bytes, dic
 
 
 def _clip(root: Path, recipe: Mapping[str, Any]) -> tuple[bytes, dict[str, Any]]:
-    max_frames = CLIP_SECONDS * 1000 // _delay_ms(recipe["fps"])
+    hold = recipe.get("hold", 1)
+    max_frames = CLIP_SECONDS * 1000 // _delay_ms(recipe["fps"]) // hold
     episode = play(root, recipe, frame_step=recipe.get("frame_step", 1), max_frames=max_frames)
-    images = [_image(frame, recipe) for frame in episode.frames]
+    images = [_image(frame, recipe) for frame in episode.frames for _ in range(hold)]
     data = _gif(images, recipe["fps"], recipe["colours"])
     extra = {"render_fps": episode.render_fps, "frames": len(images)}
     return data, {**extra, "delay_ms": _delay_ms(recipe["fps"])}

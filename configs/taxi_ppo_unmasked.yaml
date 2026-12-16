@@ -4,7 +4,9 @@
 # navigation_ppo.yaml, annealed over the whole 500,000-step budget. The masked policy's entropy is at most
 # the log of the number of legal actions (2.78 on average), so a masked run logs a lower entropy_bonus.
 # The twin of taxi_ppo.yaml: the same with environment.action_mask: false and its own output
-# directories. Proposed values, not yet measured on seeds 1 to 5 (the maintainer's decisions, 2026-12-16).
+# directories. Seeds 1 to 5 (2026-12-16, docs/benchmarks/taxi_unmasked_results.md): solves on 0 of 5, every
+# seed ending at -200 (no delivery, a few illegal actions); taxi_ppo.yaml solves on 3 of 5. Values chosen by the
+# maintainer, 2026-12-16.
 
 # Environment settings
 environment:

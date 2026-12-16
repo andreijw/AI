@@ -150,6 +150,28 @@ def test_environment_settings_in_a_recipe_reach_the_environment():
 
 
 @needs_pygame
+def test_an_episode_with_an_action_mask_plays_only_legal_actions(clear_sdl):
+    gym = pytest.importorskip("gymnasium")
+    recipe = {"config": "configs/taxi_default.yaml", "seed": 3}
+    episode = make_doc_media.play(REPO_ROOT, recipe, max_frames=60)
+    taxi = gym.make("Taxi-v4").unwrapped
+
+    illegal = [
+        step
+        for step, (observation, action) in enumerate(
+            zip(episode.observations[: len(episode.actions)], episode.actions, strict=True)
+        )
+        if not taxi.action_mask(int(np.argmax(observation)))[int(action)]
+    ]
+
+    assert episode.actions, "the masked random agent should take at least one step"
+    assert illegal == [], (
+        f"steps {illegal} took an action info['action_mask'] forbids: a clip of a masked "
+        "agent should show the actions it chooses among the legal ones, as record.py does"
+    )
+
+
+@needs_pygame
 def test_frame_step_keeps_every_nth_frame(clear_sdl):
     every = make_doc_media.play(REPO_ROOT, STILL)
     second = make_doc_media.play(REPO_ROOT, STILL, frame_step=2)
@@ -226,6 +248,29 @@ def test_a_clip_stops_after_ten_seconds():
     assert made["delay_ms"] == 60, "the manifest records the delay actually stored"
     assert made["frames"] == 166, "the clip is cut at the last whole frame within 10 s"
     assert sum(delays) == 9_960, "the clip plays for its first 10 s and no longer"
+
+
+@needs_pygame
+def test_hold_shows_each_kept_frame_for_that_many_clip_frames(clear_sdl):
+    data, made = make_doc_media.render_item(REPO_ROOT, "docs/images/clip.gif", {**CLIP, "hold": 3})
+
+    _, _, delays, _ = _gif_frames(data)
+    assert made["frames"] == 3 * len(CARTPOLE_OBSERVATIONS), (
+        "each of the 11 rendered frames is shown 3 times: 33 clip frames"
+    )
+    # Pillow merges a frame identical to the one before into it, adding up their delays.
+    assert sum(delays) == 33 * 40, "33 clip frames at 25 fps (40 ms) play for 1.32 s"
+
+
+def test_hold_counts_against_the_ten_seconds():
+    recipe = {**CLIP, "config": NAVIGATION, "fps": 16, "hold": 4}
+
+    data, made = make_doc_media.render_item(REPO_ROOT, "docs/images/clip.gif", recipe)
+
+    _, _, delays, _ = _gif_frames(data)
+    # 10 s holds 166 frames of 60 ms; shown 4 times each, 41 rendered frames fit (164 clip frames).
+    assert made["frames"] == 164, "the clip keeps the rendered frames whose 4 copies fit in 10 s"
+    assert sum(delays) == 164 * 60, "the clip plays for at most its first 10 s"
 
 
 @pytest.mark.parametrize("fps, accepted", [(15, False), (16, True), (25, True), (26, False)])
@@ -363,6 +408,8 @@ def test_make_refuses_an_entry_outside_docs_images_and_writes_nothing(tmp_path):
         ("a.gif", {"colours": 128}, "colours"),
         ("a.gif", {"width": 400}, "300 px"),
         ("a.gif", {"frame_step": 0}, "frame_step"),
+        ("a.gif", {"hold": 0}, "hold"),
+        ("a.gif", {"hold": 1.5}, "hold"),
         ("a.png", {}, ".gif"),
         ("a.gif", {"kind": "video"}, "kind"),
         ("a.gif", {"config": None}, "config"),

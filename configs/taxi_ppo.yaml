@@ -3,8 +3,9 @@
 # minibatches, gamma 0.99, GAE lambda 0.95, clip 0.2, Adam 3e-4) with an entropy bonus of 0.01, as
 # navigation_ppo.yaml, annealed over the whole 500,000-step budget. The masked policy's entropy is at most
 # the log of the number of legal actions (2.78 on average), so a masked run logs a lower entropy_bonus.
-# taxi_ppo_unmasked.yaml is this file with environment.action_mask: false. Proposed values, not yet
-# measured on seeds 1 to 5 (the maintainer's decisions, 2026-12-16).
+# taxi_ppo_unmasked.yaml is this file with environment.action_mask: false. Seeds 1 to 5 (2026-12-16,
+# docs/benchmarks/taxi_results.md): solves and holds on 3 of 5, at 241k to 323k steps; seeds 1 and 2 end at -113
+# and -7. Without the mask on 0 of 5. Values chosen by the maintainer, 2026-12-16.
 
 # Environment settings
 environment:
