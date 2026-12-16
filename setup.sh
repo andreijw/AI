@@ -2,7 +2,8 @@
 # Create a virtual environment for this project on Linux or macOS (Windows: setup.ps1).
 #
 # Both install requirements-dev.txt (the five distributions under packages/, editable, and the dev tools) plus:
-#   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d], rl-navigation[video],
+#   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d,mujoco] (MuJoCo, for InvertedPendulum),
+#                             rl-navigation[video],
 #                             rl-hardware[virtual] (MuJoCo, for the virtual robot), and on Linux
 #                             rl-hardware[voice] (Vosk, for speech; its model is a separate download)
 #                             No PyTorch: the default environment for every tool.
@@ -71,7 +72,7 @@ if "$venv/bin/python" -m pip show --quiet rl-cartpole > /dev/null 2>&1; then
 fi
 # PyTorch (the gpu profile's torch extra) is the one package outside the lock: it comes from PyTorch's CUDA index.
 "$venv/bin/python" -m pip install --upgrade -r requirements-dev.txt "${lock[@]}" -e "./packages/rl-core[$core_extras]" \
-    -e "./packages/rl-navigation[gym,challenge,video]" -e "./packages/rl-challenges[box2d]" \
+    -e "./packages/rl-navigation[gym,challenge,video]" -e "./packages/rl-challenges[box2d,mujoco]" \
     -e "./packages/rl-hardware[$hardware_extras]" "${index_args[@]}"
 if [[ -d src ]] && [[ -z "$(git ls-files src)" ]]; then
     echo "src/ holds no tracked file since the split into packages/: review \`git clean -ndX src/\`," \

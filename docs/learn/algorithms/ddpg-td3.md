@@ -114,6 +114,11 @@ Current values, each with its comment: [`pendulum_ddpg.yaml`](../../../configs/p
   policy; updating every step, as rl-zoo does, can change the result.
 - **Network sizes copied from a GPU library into NumPy.** The same width costs far more on a CPU; time a short run
   first.
+- **Target smoothing wider than the task forgives.** TD3 scores each target action with noise added, so its critic
+  learns the value of a slightly perturbed policy. Where a small push already ends the episode, that value is the
+  value of a policy that falls: on InvertedDoublePendulum, with `target_policy_noise` 0.2 the critic valued the greedy
+  policy at 250 to 550 against a true value of about 933; with 0.1 it tracked it, at 790 to 877
+  (TESTING.md `TR-41`).
 - **Reading TD3 as faster.** On an easy task it solves a little later than DDPG, because its actor updates half as
   often; its gain shows on the long tasks.
 
@@ -144,3 +149,6 @@ Current values, each with its comment: [`pendulum_ddpg.yaml`](../../../configs/p
   Pendulum TD3 (CHANGELOG.md, 2026-11-04).
 - **BipedalWalker at half rl-zoo's budget.** At 500,000 steps TD3 reached 300 on 2 of 5 seeds and held it on none,
   behind SAC on every paired seed (CHANGELOG.md, 2026-11-05).
+- **Less target smoothing on the double pendulum.** `inverteddoublependulum_td3.yaml` sets `target_policy_noise` to 0.1
+  instead of SB3's 0.2, after a diagnosis found the critic valuing a falling policy with 0.2; on seeds 1 to 5 it then
+  reached 9100 on 5 and held it on 4 (TESTING.md `TR-41`).

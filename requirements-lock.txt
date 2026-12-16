@@ -38,6 +38,9 @@ gpiod==2.6.0 ; sys_platform == "linux"
 gymnasium==1.4.0
 identify==2.6.20
 idna==3.22
+# imageio: Gymnasium's mujoco extra, through rl-challenges' mujoco extra (tests/test_versions.py::
+# test_the_mujoco_extra_is_locked walks it, since requirements-dev.txt does not install it).
+imageio==2.38.1
 imageio-ffmpeg==0.6.0
 iniconfig==2.3.1
 isort==9.0.2
@@ -48,8 +51,9 @@ matplotlib==3.11.2
 mccabe==0.7.0
 mdurl==0.1.2
 ml_dtypes==0.6.0
-# The virtual extra of rl-hardware (MuJoCo, and imageio-ffmpeg, pinned above) and what MuJoCo pulls in:
-# glfw, mujoco-core, mujoco-studio, mujoco-studio-wasm, pyopengl, websockets. setup.sh installs it;
+# The virtual extra of rl-hardware (MuJoCo, and imageio-ffmpeg, pinned above) and rl-challenges' mujoco extra
+# (MuJoCo, and imageio, pinned above), and what MuJoCo pulls in: glfw, mujoco-core, mujoco-studio,
+# mujoco-studio-wasm, pyopengl, websockets. setup.sh installs both;
 # requirements-dev.txt (CI) does not, so test_every_package_the_dev_install_pulls_in_is_locked cannot see a
 # stale or missing pin among these.
 mujoco==4.1.0

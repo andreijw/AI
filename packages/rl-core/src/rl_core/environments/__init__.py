@@ -10,6 +10,7 @@ from .base_env import (
     SchedulableEnv,
     checked_randomization,
     checked_range,
+    missing_simulator,
     non_negative_setting,
     uses_box2d,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "checked_randomization",
     "checked_range",
     "env_from_config",
+    "missing_simulator",
     "non_negative_setting",
     "uses_box2d",
 ]

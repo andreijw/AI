@@ -33,6 +33,21 @@ Acrobot-v1) and
   the gate (2026-12-15); it moves to the new roadmap item "SLAM accuracy on the virtual robot", to be judged on fresh
   rooms. `merge_jobs` gives a merged run one Seeds line, and `render_report` leaves out its paragraph on the reference
   rows when the report has none of them.
+- **InvertedDoublePendulum-v5, the second MuJoCo challenge** (`feature/mujoco-inverted-double-pendulum`). The
+  challenge `inverteddoublependulum` joins InvertedPendulum in `rl_invertedpendulum`, with
+  `configs/inverteddoublependulum_{sac,td3,default}.yaml`: InvertedPendulum's settings with 300,000 steps and solve
+  threshold 9100 (a 100-episode training average). TD3 smooths its target actions with noise 0.1, not 0.2 (the
+  maintainer's decision): a `training-doctor` diagnosis found that with 0.2 its critic learns the value of a policy
+  that falls (Q 250 to 550 against a true value of about 933), and with 0.1 it tracks the true value (790 to 877).
+  - Seeds 1 to 5 (`docs/benchmarks/inverteddoublependulum_results.md`): SAC solves and holds on 5 of 5, at 122,606 to
+    140,905 steps; TD3 solves on 5 of 5, at 120,904 to 285,684, and holds on 4 of 5 (seed 1 falls back to 8482.8).
+    Greedy evaluation (10 episodes) scores 9350.5 to 9359.8 on all 10 runs; the random agent scores 50.3 +/- 5.5.
+  - Trained clips on the learn page (`docs/images/invertedpendulum_sac.gif` and `inverteddoublependulum_sac.gif`,
+    recipes in `scripts/doc_media.json`): SAC seed 1 of each committed config, retrained 2026-12-15, final 100-episode
+    training averages 1000 and 9350.28. Over 20 greedy episodes (reset seeds 0 to 19) the single pendulum scores 1000
+    on all 20 (clip: seed 0) and the double 9357.31 to 9358.74 (clip: seed 8, the middle one). `VID-14` and `VID-15`
+    played 3 episodes each at 1000 and 9358.3 on average. The checkpoints are not committed: each recipe names its
+    release asset, `seed1-invertedpendulum-sac.pt` and `seed1-inverteddoublependulum-sac.pt`, not yet uploaded.
 
 ## 2026-12-14
 
@@ -74,6 +89,17 @@ Acrobot-v1) and
   - Checked by hand-worked targets for plain and double DQN, a test that inflates illegal Q-values to 1e9 in all four
     variants and finds the targets and actions unchanged, and a 5,000-step CartPole smoke run (1 seed; not evidence
     of learning). Not verified: learning on a real masked environment, now the roadmap's Taxi-v4 item.
+- **InvertedPendulum-v5, the first MuJoCo challenge** (`feature/mujoco-inverted-pendulum`). A new challenge,
+  `rl_invertedpendulum` in `rl-challenges`, with `configs/invertedpendulum_{sac,td3,default}.yaml` (rl-zoo's MuJoCo
+  settings with Stable-Baselines3's defaults, 64x64 NumPy networks, 150,000 steps, solve threshold 950 over 100
+  episodes). MuJoCo comes from `rl-challenges`' new optional `mujoco` extra, which `./setup.sh` installs; without it
+  the challenge says which extra to install. `imageio` is pinned at 2.38.1 in `requirements-lock.txt`. CI installs no
+  MuJoCo for the unit tests, so those tests skip there.
+  - Seeds 1 to 5 (`docs/benchmarks/invertedpendulum_results.md`): SAC solves and holds on 5 of 5, at 120,859 to 128,026
+    steps; TD3 on 4 of 5, at 120,521 to 124,801. TD3 seed 5 peaks at a 915.6 training average and does not solve.
+    Greedy evaluation (10 episodes) scores 1000 on all 10 runs; the random agent scores 5.0 +/- 0.8. Solves cluster
+    late because the 100-episode rule needs about 95,000 steps of full episodes after the policy first balances
+    (about 27,000 to 31,000 steps). A recorded video of a trained policy (TESTING.md `VID-14`) came on 2026-12-15.
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

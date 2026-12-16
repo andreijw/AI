@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rl-challenges"
 dynamic = ["version"]
-description = "Benchmark challenges for rl-core: CartPole, Pendulum, Acrobot, MountainCar, LunarLander, BipedalWalker"
+description = "Benchmark challenges for rl-core: CartPole, Pendulum, Acrobot, MountainCar, LunarLander, BipedalWalker, InvertedPendulum, InvertedDoublePendulum"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -35,6 +35,13 @@ box2d = [
     "box2d-py>=2.3.8",
     "pygame-ce>=2.1.3",
 ]
+# InvertedPendulum and InvertedDoublePendulum (MuJoCo). Gymnasium's own mujoco extra brings imageio and packaging,
+# which every MuJoCo environment imports when it is made (its renderer); mujoco at the floor rl-hardware's virtual
+# extra declares, 4.1, the version probed on the Jetson Orin Nano (aarch64 wheel) and the oldest tested.
+mujoco = [
+    "gymnasium[mujoco]>=1.0.0",
+    "mujoco>=4.1",
+]
 
 # Challenge discovery (rl_core.challenges.discover_challenges): one entry per package, named after it.
 # A new challenge package adds its line here; tests/test_challenge_registry.py checks none is missing.
@@ -42,6 +49,7 @@ box2d = [
 rl_acrobot = "rl_acrobot.benchmark"
 rl_bipedalwalker = "rl_bipedalwalker.benchmark"
 rl_cartpole = "rl_cartpole.benchmark"
+rl_invertedpendulum = "rl_invertedpendulum.benchmark"
 rl_lunarlander = "rl_lunarlander.benchmark"
 rl_mountaincar = "rl_mountaincar.benchmark"
 rl_pendulum = "rl_pendulum.benchmark"
@@ -51,7 +59,7 @@ Homepage = "https://github.com/andreijw/AI"
 Repository = "https://github.com/andreijw/AI"
 Issues = "https://github.com/andreijw/AI/issues"
 
-# Six import packages share one version; it is defined in rl_cartpole, the first challenge.
+# Seven import packages share one version; it is defined in rl_cartpole, the first challenge.
 [tool.setuptools.dynamic]
 version = {attr = "rl_cartpole.__version__"}
 

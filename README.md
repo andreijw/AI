@@ -25,7 +25,7 @@ navigation track from sensors to the robot, with a glossary and a one-table over
 
 ## What's inside
 
-Eight Gymnasium environments and two navigation environments of this project's own, each with a committed config per
+Ten Gymnasium environments and two navigation environments of this project's own, each with a committed config per
 agent. Every agent is written in NumPy; only DDPG, TD3 and SAC have an optional PyTorch backend. The table lists
 the agents that solve each challenge, measured on seeds 1 to 5 (MountainCar-v0, LunarLander DQN and
 LunarLanderContinuous TD3 also on 11 to 15); the full table with every agent, how long each holds its score, and the
@@ -41,6 +41,8 @@ caveats is in [docs/results.md](docs/results.md).
 | LunarLander-v3 | DQN 5 of 5 | [results](docs/results.md) |
 | LunarLanderContinuous-v3 | SAC and TD3 5 of 5 | [report](docs/benchmarks/lunarlander_continuous_results.md) (TD3 only; SAC in [results](docs/results.md)) |
 | BipedalWalker-v3 | SAC 4 of 5 (holds 1); TD3 2 of 5 (holds 0) | [report](docs/benchmarks/bipedalwalker_results.md) |
+| InvertedPendulum-v5 | SAC 5 of 5 (holds 5); TD3 4 of 5 (holds 4; seed 5 peaks at 915.6); greedy evaluation 1000 on all 10 runs | [report](docs/benchmarks/invertedpendulum_results.md) |
+| InvertedDoublePendulum-v5 | SAC 5 of 5 (holds 5); TD3 5 of 5 (holds 4; seed 1 falls back to 8482.8); greedy evaluation 9350 to 9360 on all 10 runs | [report](docs/benchmarks/inverteddoublependulum_results.md) |
 | Navigation-v0 | DQN 5 of 5 (threshold: a reward of 7, not a success rate); PPO reaches the threshold on 5 of 5 but holds it on 1 | [report](docs/benchmarks/navigation_results.md) |
 | NavigationContinuous-v0 | TD3 5 of 5; PPO reaches it on 5 of 5 but holds it on 0 | [report](docs/benchmarks/navigation_continuous_results.md) |
 
@@ -134,6 +136,11 @@ LunarLander and BipedalWalker need Box2D, which `./setup.sh` builds (`box2d-py`,
 `setup.ps1` does not. By hand, and what happens without it, see
 [Installation in docs/usage.md](docs/usage.md#lunarlander-box2d).
 
+### InvertedPendulum and InvertedDoublePendulum (MuJoCo)
+
+InvertedPendulum and InvertedDoublePendulum need MuJoCo, `rl-challenges`' `mujoco` extra, which `./setup.sh` installs
+and `setup.ps1` does not. By hand, see [MuJoCo tasks in docs/usage.md](docs/usage.md#mujoco-tasks).
+
 ### First run
 
 Train PPO on CartPole (about 45 seconds on the project's Jetson, run alone) and watch the average reward
@@ -165,7 +172,7 @@ The code is five distributions, released on GitHub (not PyPI) from tags `<dist>-
 | `rl-navigation` | the robot's simulator, localization, mapping and SLAM | NumPy only (Gymnasium and `rl-core` as extras) |
 | `rl-hardware` | the robot's parts: a GPIO interface with a fake chip, the HC-SR04 sonar's model, driver and calibration, a motor interface with a fake board, a differential drive and the Pi-Plates MOTORplate's backend over SPI, and a virtual robot to run them on and record to MP4 | `rl-navigation` (NumPy; MuJoCo and imageio-ffmpeg as the extra `virtual`, libgpiod as `gpio`) |
 | `rl-ros` | the ROS 2 nodes' logic in plain Python, tested without ROS (message-shaped data and conversions, the navigator over SLAM with its watchdog, and the simulator as a robot), and the rclpy nodes over it in `rl_ros.nodes`: the navigator and the sim bridge, launched by the ament package `ros2/rl_ros_bringup` | `rl-navigation` (NumPy; rclpy from ROS 2's apt packages, never pip) |
-| `rl-challenges` | CartPole to BipedalWalker on `rl-core` | `rl-core` |
+| `rl-challenges` | CartPole to BipedalWalker and the inverted pendulums on `rl-core` | `rl-core` |
 
 A robot installs `rl-navigation` alone ([docs/navigation.md](docs/navigation.md#installing-on-the-robot)); another
 project, such as a game, trains agents on its own environment by depending on `rl-core` and declaring one entry point

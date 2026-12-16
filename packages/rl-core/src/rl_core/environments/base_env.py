@@ -42,6 +42,25 @@ BOX2D_INSTALL_HINT = (
     "requirements-lock.txt; docs/usage.md, LunarLander (Box2D))"
 )
 
+# How to install MuJoCo here: rl-challenges' mujoco extra, at the lock's versions. Gymnasium's own hint
+# (pip install "gymnasium[mujoco]") installs outside the lock, and a MuJoCo environment needs imageio
+# too (Gymnasium imports its renderer in every make), which rl-hardware's virtual extra does not bring.
+MUJOCO_INSTALL_HINT = (
+    "{env_name} needs MuJoCo: run ./setup.sh in a checkout, which installs rl-challenges' mujoco extra, "
+    "or by hand in the virtual environment, from the checkout's root: "
+    '`pip install -e "./packages/rl-challenges[mujoco]" -c requirements-lock.txt` (the versions are the '
+    "lock's, https://github.com/andreijw/AI/blob/develop/requirements-lock.txt; docs/usage.md, "
+    "MuJoCo tasks)"
+)
+
+# The simulators Gymnasium's environments run in, by the prefix of their registered entry point: the
+# modules each must be able to import, and how to install them here. A new simulator adds a row.
+_BOX2D_ENTRY_POINTS = "gymnasium.envs.box2d"
+_SIMULATORS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    (_BOX2D_ENTRY_POINTS, ("Box2D",), BOX2D_INSTALL_HINT),
+    ("gymnasium.envs.mujoco", ("mujoco", "imageio"), MUJOCO_INSTALL_HINT),
+)
+
 # Checkpoint keys of an environment's generators: the wrapper's noise stream and Gymnasium's
 # start-state generator.
 _GENERATOR_KEYS = ("env_wrapper_rng", "env_start_rng")
@@ -84,14 +103,33 @@ def uses_box2d(env_name: str) -> bool:
         spec = gym.spec(env_name)
     except gym.error.Error:
         return False
-    return str(spec.entry_point).startswith("gymnasium.envs.box2d")
+    return str(spec.entry_point).startswith(_BOX2D_ENTRY_POINTS)
 
 
-def _require_box2d_for(env_name: str) -> None:
-    """Raise :data:`BOX2D_INSTALL_HINT` for ``env_name`` if it needs Box2D (:func:`uses_box2d`)
-    and Box2D is not installed, before ``gym.make`` would fail with Gymnasium's own hint."""
-    if uses_box2d(env_name) and importlib.util.find_spec("Box2D") is None:
-        raise ImportError(BOX2D_INSTALL_HINT.format(env_name=env_name))
+def missing_simulator(env_name: str) -> str | None:
+    """How to install the simulator ``env_name`` runs in, if a module it needs cannot be imported
+    here (Box2D for Gymnasium's Box2D environments; mujoco and imageio for its MuJoCo ones), else
+    ``None``. Found by the registered entry point and ``importlib.util.find_spec``, importing
+    nothing. An id the registry does not know (``gym.make`` also takes "module:Env-vN") is left to
+    ``gym.make``."""
+    try:
+        entry_point = str(gym.spec(env_name).entry_point)
+    except gym.error.Error:
+        return None
+    for prefix, modules, hint in _SIMULATORS:
+        if entry_point.startswith(prefix) and any(
+            importlib.util.find_spec(module) is None for module in modules
+        ):
+            return hint.format(env_name=env_name)
+    return None
+
+
+def _require_simulator_for(env_name: str) -> None:
+    """Raise :func:`missing_simulator`'s install hint for ``env_name``, if it has one, before
+    ``gym.make`` would fail with Gymnasium's own."""
+    hint = missing_simulator(env_name)
+    if hint is not None:
+        raise ImportError(hint)
 
 
 class BaseEnvWrapper:
@@ -257,9 +295,9 @@ class BaseEnvWrapper:
                 constructor options beyond the render mode and the step limit.
 
         Raises:
-            ImportError: If the environment is one of Gymnasium's Box2D ones and Box2D is not
-                installed, naming how to install it here."""
-        _require_box2d_for(self.env_name)
+            ImportError: If the environment's simulator (Box2D, MuJoCo) is not installed, naming
+                how to install it here (:func:`missing_simulator`)."""
+        _require_simulator_for(self.env_name)
         self._scheduled = tuple(n for n in self.SCHEDULABLE_SETTINGS if getattr(self, n))
         self.env = gym.make(
             self.env_name,

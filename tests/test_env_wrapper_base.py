@@ -6,13 +6,15 @@ checks the contract a challenge wrapper builds on: the action hook, the order of
 observation noise and the defaults a subclass need not override.
 """
 
+import importlib.util
+import re
 import sys
 
 import gymnasium as gym
 import numpy as np
 import pytest
 
-from rl_core.environments import BaseEnvWrapper, checked_range, uses_box2d
+from rl_core.environments import BaseEnvWrapper, checked_range, missing_simulator, uses_box2d
 from rl_core.seeding import WRAPPER_STREAM, derive_rng
 
 
@@ -249,3 +251,97 @@ def test_the_box2d_install_hint_names_no_version_and_setup_builds_the_locked_one
     assert re.search(r"--no-binary box2d-py \\\n\s+box2d-py \"\$\{lock\[@\]\}\"", setup)
     assert not re.search(r"\d+\.\d+", BOX2D_INSTALL_HINT), "the hint names no version"
     assert "requirements-lock.txt" in BOX2D_INSTALL_HINT
+
+
+# ---------------------------------------------------------------------------
+# missing_simulator: the one table of what each simulator needs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("env_name", ["CartPole-v1", "Pendulum-v1", "NoSuchEnv-v0"])
+def test_an_environment_without_a_simulator_extra_misses_nothing(monkeypatch, env_name):
+    """Classic control needs no extra, and an unknown id is left to ``gym.make``, even with every
+    simulator module unavailable."""
+    for module in ("Box2D", "mujoco", "imageio"):
+        monkeypatch.setitem(sys.modules, module, None)
+    assert missing_simulator(env_name) is None
+
+
+@pytest.mark.parametrize(
+    ("env_name", "module", "pattern"),
+    [
+        ("LunarLander-v3", "Box2D", r"^LunarLander-v3 needs Box2D: run \./setup\.sh"),
+        ("InvertedPendulum-v5", "mujoco", r"^InvertedPendulum-v5 needs MuJoCo"),
+        ("InvertedPendulum-v5", "imageio", r"^InvertedPendulum-v5 needs MuJoCo"),
+        ("InvertedDoublePendulum-v5", "mujoco", r"^InvertedDoublePendulum-v5 needs MuJoCo"),
+        ("Hopper-v5", "imageio", r"^Hopper-v5 needs MuJoCo"),
+    ],
+)
+def test_a_missing_simulator_module_gives_this_projects_install_hint(
+    monkeypatch, env_name, module, pattern
+):
+    """Box2D's environments need Box2D; Gymnasium's MuJoCo ones need mujoco and imageio (every
+    MuJoCo make imports its renderer), by the registered entry point."""
+    monkeypatch.setitem(sys.modules, module, None)  # importing it now fails, installed or not
+    hint = missing_simulator(env_name)
+    assert hint is not None and re.search(pattern, hint), (
+        f"{module} missing should be named: {hint}"
+    )
+
+
+def _only_missing(monkeypatch, missing):
+    """Make ``importlib.util.find_spec`` report ``missing`` absent and every other module present,
+    whatever is installed here (CI has neither Box2D nor MuJoCo)."""
+    found = object()
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *args: None if name == missing else found
+    )
+
+
+def test_a_mujoco_environment_does_not_ask_for_box2d(monkeypatch):
+    _only_missing(monkeypatch, "Box2D")
+    assert missing_simulator("InvertedPendulum-v5") is None
+
+
+def test_a_box2d_environment_does_not_ask_for_imageio(monkeypatch):
+    _only_missing(monkeypatch, "imageio")
+    assert missing_simulator("LunarLander-v3") is None
+
+
+def test_the_mujoco_install_hint_names_the_extra_and_the_lock_and_no_version():
+    from rl_core.environments.base_env import MUJOCO_INSTALL_HINT
+
+    assert not re.search(r"\d+\.\d+", MUJOCO_INSTALL_HINT), "the hint names no version"
+    assert "rl-challenges[mujoco]" in MUJOCO_INSTALL_HINT
+    assert "requirements-lock.txt" in MUJOCO_INSTALL_HINT
+    assert "./setup.sh" in MUJOCO_INSTALL_HINT
+
+
+class _MujocoPlain(BaseEnvWrapper):
+    """A wrapper on one of Gymnasium's MuJoCo environments that overrides nothing else."""
+
+    def __init__(self, env_name):
+        super().__init__(env_name, None, 5, 0, 0.0)
+        self._make_env()
+
+
+@pytest.mark.parametrize("env_name", ["InvertedPendulum-v5", "Hopper-v5"])
+def test_without_mujoco_a_mujoco_environment_names_it_and_this_projects_install(
+    monkeypatch, env_name
+):
+    """Any wrapper on a MuJoCo environment, by its registered entry point, gets this project's
+    hint before ``gym.make`` runs, not Gymnasium's own."""
+    monkeypatch.setitem(sys.modules, "mujoco", None)
+    with pytest.raises(ImportError, match=rf"^{env_name} needs MuJoCo.*rl-challenges\[mujoco\]"):
+        _MujocoPlain(env_name)
+
+
+def test_env_marks_skip_with_the_install_hint_as_the_reason(monkeypatch):
+    """The tests' marks come from the same table: one skip, whose reason says how to install."""
+    from tests.helpers import env_marks
+
+    assert env_marks("CartPole-v1") == []
+    monkeypatch.setitem(sys.modules, "mujoco", None)
+    (mark,) = env_marks("InvertedPendulum-v5")
+    assert mark.name == "skipif" and mark.args == (True,)
+    assert mark.kwargs["reason"] == missing_simulator("InvertedPendulum-v5")

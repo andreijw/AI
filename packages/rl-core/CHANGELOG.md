@@ -17,6 +17,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   state's legal actions; `ReplayBuffer(mask_width=...)` stores each transition's `next_action_masks` and saves them
   as `replay_next_action_masks`. `InferencePolicy.act(obs, action_mask=None)` and the export's verification rollout pick
   the first largest legal output. Without a mask nothing changes.
+- `rl_core.environments.missing_simulator(env_name)`: how to install the simulator an environment runs in (Box2D;
+  MuJoCo with `imageio`), or `None` when it is installed or the id is not one of Gymnasium's. `BaseEnvWrapper` now
+  raises it as an `ImportError` before `gym.make` for Gymnasium's MuJoCo environments too, naming `rl-challenges`'
+  `mujoco` extra, as it already did for Box2D.
 
 - `rl_core.environments.JsonLineProcess`: a simulator run as a child process that answers one line of JSON with one
   line, with a deadline on every wait. It is ended on close, on an error and at a normal interpreter exit. Its errors

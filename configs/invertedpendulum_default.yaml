@@ -1,0 +1,33 @@
+# InvertedPendulum-v5 Random Baseline Configuration
+# InvertedPendulum-v5 (MuJoCo): 4 observations (cart position, pole angle, their velocities), one force on the cart in
+# [-3, 3], +1 for every step the pole stays within 0.2 rad of upright, 1,000-step limit, so the best return is 1000.
+# Solved at a 100-episode training average of 950 (Gymnasium's reward_threshold). Needs rl-challenges' mujoco extra:
+# ./setup.sh installs it (docs/usage.md, MuJoCo tasks). Measured 2026-12-14, seeds 1 to 5: greedy evaluation 5.0 +/- 0.8
+# (docs/benchmarks/invertedpendulum_results.md).
+
+# Environment settings
+environment:
+  name: "InvertedPendulum-v5"
+  render_mode: null  # Set to 'human' for visualization
+  max_episode_steps: 1000
+  seed: 42
+
+# Agent settings
+agent:
+  type: "random"  # Options: "random"
+  config:
+    seed: 42  # Makes the random forces reproducible; the bounds come from the environment
+
+# Training settings
+training:
+  total_steps: 50000  # Environment steps (random baseline: episodes of about 6 steps)
+  max_steps_per_episode: 1000  # Must match the environment's limit: the Trainer's default is 500
+  eval_frequency: 50  # Evaluate every N episodes
+  save_frequency: 100  # Save checkpoint every N episodes (train.py also after the last)
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+
+# Logging settings
+logging:
+  level: "INFO"
+  log_metrics: true

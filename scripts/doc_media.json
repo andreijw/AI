@@ -737,6 +737,78 @@
       }
     },
     {
+      "path": "docs/images/invertedpendulum_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/invertedpendulum_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/invertedpendulum_sac.yaml",
+        "seed": 0,
+        "fps": 25,
+        "frame_step": 1,
+        "colours": 32,
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-invertedpendulum-sac.pt",
+        "release_asset": "seed1-invertedpendulum-sac.pt"
+      },
+      "made_with": {
+        "config": "configs/invertedpendulum_sac.yaml",
+        "config_sha256": "f2bc8d65306f860128dd22350f8e1b20f4845a10fc606d62379d1b43be1d9cc5",
+        "checkpoint_sha256": "a01aae3f76d813a35856211416f6aa64b77dc1dc46b399a138b171b6413356f7",
+        "release_asset": "seed1-invertedpendulum-sac.pt",
+        "commit": "d791eed9d9c6ae27dabdce8e156ce0257b2905d7",
+        "tree": "clean",
+        "script_sha256": "f2fb7a480d9768b801992773f405f5d0d412d88f90abd5bd0f138be08a02f126",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 25,
+        "frames": 250,
+        "delay_ms": 40
+      }
+    },
+    {
+      "path": "docs/images/inverteddoublependulum_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/inverteddoublependulum_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/inverteddoublependulum_sac.yaml",
+        "seed": 8,
+        "fps": 20,
+        "frame_step": 1,
+        "colours": 32,
+        "crop": [
+          120,
+          110,
+          360,
+          350
+        ],
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-inverteddoublependulum-sac.pt",
+        "release_asset": "seed1-inverteddoublependulum-sac.pt"
+      },
+      "made_with": {
+        "config": "configs/inverteddoublependulum_sac.yaml",
+        "config_sha256": "17d68f81af3ede7c9a146760386d8410d7642151f644f61c4bcdf12a72ad376d",
+        "checkpoint_sha256": "fc619abab31caea62453ef794ef0c990fc5d770fc4122baa963c675ebb98d8fc",
+        "release_asset": "seed1-inverteddoublependulum-sac.pt",
+        "commit": "d791eed9d9c6ae27dabdce8e156ce0257b2905d7",
+        "tree": "clean",
+        "script_sha256": "f2fb7a480d9768b801992773f405f5d0d412d88f90abd5bd0f138be08a02f126",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 20,
+        "frames": 200,
+        "delay_ms": 50
+      }
+    },
+    {
       "path": "docs/images/lunarlander_dqn_still.png",
       "made_by": "python scripts/make_doc_media.py docs/images/lunarlander_dqn_still.png",
       "recipe": {

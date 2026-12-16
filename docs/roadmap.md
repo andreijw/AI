@@ -107,11 +107,15 @@ Gymnasium's `reward_threshold` unless the maintainer sets another, judged by the
 Tier 1 began with Acrobot-v1 (CHANGELOG.md, 2026-10-22). The items below are sketches to turn into full items
 when picked.
 
-- [ ] **MuJoCo Tasks (Tier 3)**
+- [~] **MuJoCo Tasks (Tier 3)** (picked 2026-12-14)
   - **Description**: Inverted pendulums, locomotion and robot arms, with the SAC and TD3 agents (BipedalWalker:
     CHANGELOG.md, 2026-11-05), in this order: InvertedPendulum and InvertedDoublePendulum first, then Hopper and
     HalfCheetah, then Reacher and Pusher. Needs the `mujoco` package: one new dependency, one decision of the
-    maintainer's for all three steps.
+    maintainer's for all three steps (taken 2026-12-14: `rl-challenges`' optional `mujoco` extra).
+  - **Progress**: the first step is done: InvertedPendulum-v5 (`feature/mujoco-inverted-pendulum`; CHANGELOG.md,
+    2026-12-14) and InvertedDoublePendulum-v5 (`feature/mujoco-inverted-double-pendulum`; CHANGELOG.md, 2026-12-15).
+    Hopper and HalfCheetah are next. TD3 held InvertedDoublePendulum's 9100 on 4 of 5 seeds only, with seed 2 solving
+    at 285,684 of 300,000 steps: its budget is tight, worth a look if TD3 is tuned again.
 
 - [ ] **Gymnasium-Robotics arms (proposed)**
   - **Description**: Fetch (reach, push, pick and place) and Franka Kitchen from the `gymnasium-robotics` package, as

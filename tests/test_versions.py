@@ -270,26 +270,30 @@ def _development_roots():
     return roots
 
 
-def test_every_package_the_dev_install_pulls_in_is_locked():
-    """Walk the installed metadata from requirements-dev.txt (as CI installs it): a dependency that is
-    installed but not pinned would float. Offline; packages of extras CI does not install (video,
-    box2d) and Windows-only ones are not reachable here, so stale entries are not detected."""
+def _unpinned_reached(roots, *, absent_too=False):
+    """Walk the installed metadata from ``roots`` ((distribution, extras) pairs) and return the
+    third-party names reached that the lock does not pin. A distribution that is not installed ends
+    its branch; with ``absent_too`` its name still counts, so an extra CI does not install is
+    checked as far as the installed metadata names it."""
     from importlib.metadata import PackageNotFoundError, distribution
 
     pins = _lock()
     seen, missing = set(), set()
-    todo = _development_roots()
+    todo = list(roots)
     while todo:
         name, extras = todo.pop()
         key = (canonicalize_name(name), frozenset(extras))
         if key in seen:
             continue
         seen.add(key)
+        unpinned = canonicalize_name(name) not in OURS | UNLOCKED | set(pins)
         try:
             dist = distribution(name)
         except PackageNotFoundError:
+            if absent_too and unpinned:
+                missing.add(canonicalize_name(name))
             continue
-        if canonicalize_name(name) not in OURS | UNLOCKED and canonicalize_name(name) not in pins:
+        if unpinned:
             missing.add(canonicalize_name(name))
         for spec in dist.requires or []:
             requirement = Requirement(spec)
@@ -298,4 +302,25 @@ def test_every_package_the_dev_install_pulls_in_is_locked():
                 requirement.marker.evaluate(env) for env in environments
             ):
                 todo.append((requirement.name, set(requirement.extras)))
+    return missing
+
+
+def test_every_package_the_dev_install_pulls_in_is_locked():
+    """Walk the installed metadata from requirements-dev.txt (as CI installs it): a dependency that is
+    installed but not pinned would float. Offline; packages of extras CI does not install (video,
+    box2d) and Windows-only ones are not reachable here, so stale entries are not detected."""
+    missing = _unpinned_reached(_development_roots())
     assert missing == set(), f"installed by the dev install but not pinned: {sorted(missing)}"
+
+
+def test_the_mujoco_extra_is_locked():
+    """rl-challenges' mujoco extra names gymnasium[mujoco], whose own extra brings imageio and
+    packaging: nothing above reaches them (the floors are read from the pyprojects, and the dev
+    install has no [mujoco]), so an unpinned one would float. Walk from the extra's lines through
+    the installed metadata, counting names that are not installed here (CI has no MuJoCo)."""
+    with open(REPO_ROOT / "packages" / "rl-challenges" / "pyproject.toml", "rb") as f:
+        extra = tomllib.load(f)["project"]["optional-dependencies"]["mujoco"]
+    roots = [(r.name, set(r.extras)) for r in map(Requirement, extra)]
+    assert ("gymnasium", {"mujoco"}) in roots, "the extra should take Gymnasium's own mujoco extra"
+    missing = _unpinned_reached(roots, absent_too=True)
+    assert missing == set(), f"the mujoco extra installs these without a pin: {sorted(missing)}"
