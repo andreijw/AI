@@ -41,6 +41,7 @@ from rl_navigation.slam.scan_evaluation import (
     summarize_scan_slam,
 )
 from rl_navigation.slam.scan_matching import REJECTION_REASONS, ScanMatchSettings, ScanMatchUpdate
+from tests.helpers import SCAN_MATCH_3A
 
 SENSOR = lidar(num_beams=360)
 
@@ -118,6 +119,31 @@ def test_scan1_perturbations_come_from_the_named_stream(scan1):
     np.testing.assert_allclose(offsets, draws, atol=1e-12)
     again = scan1_trials(1, SENSOR, steps=160)
     np.testing.assert_array_equal(again.errors, scan1.errors)
+
+
+@pytest.mark.parametrize("subdivision", [1, 2])
+def test_scan1_matches_against_the_field_the_front_end_would_build(subdivision, monkeypatch):
+    """SCAN-1 measures the matcher SLAM uses: under ``match_subdivision`` its true-pose map and
+    field are at the matching resolution, with the reach the front end gives that field."""
+    settings = ScanMatchSettings(match_subdivision=subdivision)
+    built = []
+    from_occupied = scan_evaluation.DistanceField.from_occupied
+
+    def spy(occupied, resolution, reach, origin):
+        built.append((occupied.shape, resolution, reach, origin))
+        return from_occupied(occupied, resolution, reach, origin)
+
+    monkeypatch.setattr(scan_evaluation.DistanceField, "from_occupied", spy)
+    scan1_trials(1, SENSOR, settings=settings, steps=101)
+    shape, origin = arena_frame(record_run(1, SENSOR, steps=1).arena, settings.resolution)
+    assert built == [
+        (
+            (shape[0] * subdivision, shape[1] * subdivision),
+            pytest.approx(settings.resolution / subdivision),
+            pytest.approx(settings.field_reach),
+            origin,
+        )
+    ], "SCAN-1 should match one scan against a field of the matching grid"
 
 
 def test_scan1_on_a_true_pose_map_is_centimetre_accurate(scan1):
@@ -348,7 +374,10 @@ def lockout_runs():
     """Seed 26 on the 64-beam lidar rejects every match from its first under 3a."""
     return {
         map_rejected: scan_slam_trial(
-            26, lidar(), settings=ScanMatchSettings(map_rejected=map_rejected), steps=40
+            26,
+            lidar(),
+            settings=ScanMatchSettings(map_rejected=map_rejected, **SCAN_MATCH_3A),
+            steps=40,
         )
         for map_rejected in (False, True)
     }
@@ -368,9 +397,9 @@ def test_the_filters_grid_is_every_mapped_scan_at_its_recorded_estimate(seed, lo
     run = (
         lockout_runs[True]
         if seed == 26
-        else scan_slam_trial(seed, lidar(), settings=ScanMatchSettings(), steps=40)
+        else scan_slam_trial(seed, lidar(), settings=ScanMatchSettings(**SCAN_MATCH_3A), steps=40)
     )
-    settings = ScanMatchSettings()
+    settings = ScanMatchSettings(**SCAN_MATCH_3A)
     shape, origin = arena_frame(run.arena, settings.resolution)
     replay = OccupancyGrid(run.sensor, shape, settings.resolution, settings.model, origin)
     for estimate, readings, update in zip(

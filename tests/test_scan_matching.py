@@ -23,11 +23,12 @@ from rl_navigation.slam.scan_matching import (
     scan_endpoints,
 )
 from rl_navigation.stats import chi2_quantile
-from tests.helpers import assert_gradients_match
+from tests.helpers import SCAN_MATCH_3A, assert_gradients_match
 
-SETTINGS = ScanMatchSettings()
-# The front-end tests fix their own floor, so they do not depend on the tuned default.
-SLAM_SETTINGS = ScanMatchSettings(pose_noise_floor=(0.01, 0.01, 0.01))
+# The matcher's tests pin 3a's matching settings and the front-end tests fix their own floor, so
+# neither depends on the tuned defaults.
+SETTINGS = ScanMatchSettings(**SCAN_MATCH_3A)
+SLAM_SETTINGS = ScanMatchSettings(pose_noise_floor=(0.01, 0.01, 0.01), **SCAN_MATCH_3A)
 # The room's walls and box edges lie on cell borders, so every surface is mapped half a cell
 # (2.5 cm) behind itself and the nearer surfaces pull the match by up to that much: the
 # correlated centre bias of a 5 cm grid. A match is right within half a cell here.
@@ -403,11 +404,27 @@ def test_match_scan_is_match_points_on_the_scans_end_points(room_field):
         {"map_rejected": 1},
         {"map_rejected": "yes"},
         {"map_rejected": None},
+        {"match_subdivision": 0},
+        {"match_subdivision": -1},
+        {"match_subdivision": 1.5},
+        {"match_subdivision": 2.0},
+        {"match_subdivision": True},
     ],
 )
 def test_bad_settings_are_refused(change):
     with pytest.raises(ValueError):
         ScanMatchSettings(**change)
+
+
+@pytest.mark.parametrize("subdivision", [1, 2, 3, np.int64(2)])
+def test_the_matching_resolution_divides_the_map_cell(subdivision):
+    """The matching grid's cell is the map's divided by ``match_subdivision``, and the field
+    reaches ``d_max`` plus that cell's diagonal: an inlier's four cell centres are never clamped."""
+    settings = ScanMatchSettings(resolution=0.04, match_subdivision=subdivision)
+    assert settings.matching_resolution == pytest.approx(0.04 / subdivision)
+    assert settings.field_reach == pytest.approx(
+        settings.max_distance + 0.04 / subdivision * math.sqrt(2.0)
+    )
 
 
 def test_rejected_scans_are_mapped_by_default_and_a_numpy_bool_is_accepted():
@@ -488,19 +505,180 @@ def test_a_moved_robot_is_matched_and_its_scan_mapped():
     assert result.used.sum() == np.count_nonzero(result.match.inliers)
 
 
-def test_each_match_reads_the_field_of_the_map_as_it_stands():
-    """The field is rebuilt whenever the occupied cells changed since the last match."""
+def _subdivided(subdivision, settings=SLAM_SETTINGS):
+    return dataclasses.replace(settings, match_subdivision=subdivision)
+
+
+def _fine_mapped_at(subdivision, *poses_and_scans):
+    """The matching grid a front end at ``subdivision`` should hold after mapping each
+    ``(pose, scan)`` in turn."""
+    shape = (SHAPE[0] * subdivision, SHAPE[1] * subdivision)
+    grid = OccupancyGrid(SENSOR, shape, SETTINGS.resolution / subdivision, LIDAR_LOG_ODDS, ORIGIN)
+    for pose, readings in poses_and_scans:
+        grid.update(pose, readings)
+    return grid.log_odds
+
+
+@pytest.mark.parametrize("subdivision", [2, 3])
+def test_the_matching_grid_nests_in_the_map(subdivision):
+    slam = _slam(_subdivided(subdivision))
+    fine = slam.matching_grid
+    assert fine is not slam.grid
+    assert fine.shape == (SHAPE[0] * subdivision, SHAPE[1] * subdivision)
+    assert fine.origin == slam.grid.origin
+    assert fine.resolution == pytest.approx(SETTINGS.resolution / subdivision)
+    assert fine.model == slam.grid.model and fine.sensor is slam.grid.sensor
+
+
+def test_without_subdivision_the_matching_grid_is_the_map():
+    """``match_subdivision`` 1 is the front end as before: one grid, matched and mapped."""
     slam = _slam()
+    assert slam.matching_grid is slam.grid
+
+
+@pytest.mark.parametrize("subdivision", [1, 2])
+def test_each_match_reads_the_field_of_the_matching_grid_as_it_stands(subdivision):
+    """The field is the matching grid's, at its resolution, rebuilt whenever its occupied cells
+    changed since the last match."""
+    settings = _subdivided(subdivision)
+    slam = _slam(settings)
     slam.update(_scan())
     for step in range(3):
         slam.predict(ODOMETRY.wheel_travel(0.3, 0.5, 0.1))
-        before = slam.grid.occupied().copy()
+        before = slam.matching_grid.occupied().copy()
         result = slam.update(_scan(slam.pose + np.array([0.002 * step, 0.0, 0.0])))
         assert result.mapped
-        expected = distance_field(before, SETTINGS.resolution, SETTINGS.field_reach)
+        expected = distance_field(before, settings.matching_resolution, settings.field_reach)
         assert slam.field is not None
-        np.testing.assert_array_equal(slam.field.values, expected)
-    assert not np.array_equal(slam.grid.occupied(), _first_scan_occupied())
+        np.testing.assert_array_equal(
+            slam.field.values, expected, err_msg="the match should read the matching grid's field"
+        )
+        assert slam.field.resolution == pytest.approx(settings.matching_resolution)
+
+
+@pytest.mark.parametrize("subdivision", [2, 3])
+def test_the_first_scan_is_mapped_on_both_grids_at_the_start(subdivision):
+    slam = _slam(_subdivided(subdivision))
+    slam.update(_scan())
+    np.testing.assert_array_equal(
+        slam.grid.log_odds,
+        _mapped_at((TRUE_POSE, _scan())),
+        err_msg="the map should be the one an undivided front end builds",
+    )
+    np.testing.assert_array_equal(
+        slam.matching_grid.log_odds, _fine_mapped_at(subdivision, (TRUE_POSE, _scan()))
+    )
+
+
+def test_an_accepted_scan_is_mapped_on_both_grids_at_the_match():
+    slam = _slam(_subdivided(2))
+    slam.update(_scan())
+    travel = ODOMETRY.wheel_travel(0.3, 0.0, 0.1)
+    moved = predict_pose(TRUE_POSE, travel, ODOMETRY).pose
+    slam.predict(travel + np.array([0.004, -0.004]))  # the encoders slip a little
+    prediction = slam.pose
+    readings = _scan(moved)
+    result = slam.update(readings)
+    assert result.match is not None and result.match.accepted
+    assert not np.array_equal(slam.pose, prediction), "the match should move the pose"
+    np.testing.assert_array_equal(
+        slam.grid.log_odds, _mapped_at((TRUE_POSE, _scan()), (slam.pose, readings))
+    )
+    np.testing.assert_array_equal(
+        slam.matching_grid.log_odds,
+        _fine_mapped_at(2, (TRUE_POSE, _scan()), (slam.pose, readings)),
+        err_msg="the matching grid should map the scan at the matched pose",
+    )
+
+
+@pytest.mark.parametrize("map_rejected", [False, True])
+def test_a_rejected_scan_is_mapped_on_both_grids_only_with_the_switch(map_rejected):
+    slam = _slam(
+        _subdivided(2, dataclasses.replace(SLAM_SETTINGS, map_rejected=map_rejected)),
+        covariance=TIGHT,
+    )
+    slam.update(_scan())
+    slam.predict(np.zeros(2))
+    pose = slam.pose
+    readings = _scan(TRUE_POSE + GATE_OFFSET)
+    result = slam.update(readings)
+    assert result.match is not None and result.match.reason == "gate"
+    assert _moved_more_than_a_cell(result.match, pose)
+    mapped = ((TRUE_POSE, _scan()), (pose, readings)) if map_rejected else ((TRUE_POSE, _scan()),)
+    np.testing.assert_array_equal(slam.grid.log_odds, _mapped_at(*mapped))
+    np.testing.assert_array_equal(
+        slam.matching_grid.log_odds,
+        _fine_mapped_at(2, *mapped),
+        err_msg="a rejected scan should reach the matching grid at the prediction, with the switch",
+    )
+
+
+# A 2 m room seen from a grid whose cells start 12.5 mm before each wall: every wall lies a
+# quarter of a map cell into its cell, so the map's occupied centres sit 12.5 mm on the +x and +y
+# side of every wall, and a match on that map lands 12.5 mm off on both axes. Half that cell
+# (k = 2) is centred on the walls themselves. No wall lies on a cell border at k = 1, 2 or 3,
+# and 1440 noiseless beams hit every wall cell at either size.
+QUARTER_ROOM = Arena(2.0, 2.0)
+QUARTER_ORIGIN = (-1.0125, -1.0125)
+QUARTER_SHAPE = (81, 81)
+QUARTER_SENSOR = lidar(num_beams=1440, noise_std=0.0)
+QUARTER_POSE = np.array([0.93, 1.07, 0.1])
+
+
+def _quarter_slam(subdivision):
+    return ScanMatchingSlam(
+        QUARTER_SENSOR,
+        ODOMETRY,
+        QUARTER_POSE,
+        0.05**2 * np.eye(3),
+        QUARTER_SHAPE,
+        QUARTER_ORIGIN,
+        _subdivided(subdivision),
+    )
+
+
+@pytest.mark.parametrize(
+    "subdivision, expected", [(1, (0.0125, 0.0125, 0.0)), (2, (0.0, 0.0, 0.0))]
+)
+@pytest.mark.parametrize("motion", [(0.3, 0.2), (-0.2, -0.3)])
+def test_a_finer_matching_grid_moves_the_match_onto_walls_at_its_cell_centres(
+    subdivision, expected, motion
+):
+    """The robot stands still while the encoders say it moved; the match from that prior lands
+    where the matching grid puts the walls: 12.5 mm off per axis on 5 cm cells, on them at 2.5 cm.
+    """
+    readings = QUARTER_SENSOR.true_ranges(QUARTER_ROOM, QUARTER_POSE[None])[0]
+    slam = _quarter_slam(subdivision)
+    slam.update(readings)
+    slam.predict(ODOMETRY.wheel_travel(*motion, 0.1))
+    prior_error = pose_difference(slam.pose, QUARTER_POSE)
+    assert math.hypot(prior_error[0], prior_error[1]) > 0.015, "the prior should be off the pose"
+    result = slam.update(readings)
+    assert result.match is not None and result.match.accepted
+    np.testing.assert_allclose(
+        pose_difference(slam.pose, QUARTER_POSE),
+        expected,
+        atol=0.001,
+        err_msg="the match should land where the matching grid's cell centres put the walls",
+    )
+
+
+@pytest.mark.parametrize("subdivision", [2, 3])
+def test_the_first_scan_marks_the_same_surfaces_on_both_grids(subdivision):
+    """With no end point on a cell border, a map cell is occupied after the first scan exactly
+    when one of its k x k matching cells is: the two grids share one frame."""
+    readings = QUARTER_SENSOR.true_ranges(QUARTER_ROOM, QUARTER_POSE[None])[0]
+    slam = _quarter_slam(subdivision)
+    slam.update(readings)
+    rows, cols = QUARTER_SHAPE
+    fine = slam.matching_grid.occupied()
+    blocks = fine.reshape(rows, subdivision, cols, subdivision).any(axis=(1, 3))
+    assert slam.grid.occupied().any()
+    np.testing.assert_array_equal(
+        slam.grid.occupied(),
+        blocks,
+        err_msg="each occupied map cell should hold an occupied matching cell, and only those",
+    )
 
 
 def _first_scan_occupied():

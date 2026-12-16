@@ -26,6 +26,7 @@ import pytest
 from rl_navigation.sim import lidar
 from rl_navigation.slam.scan_evaluation import scan_slam_trial
 from rl_navigation.slam.scan_matching import ScanMatchSettings
+from tests.helpers import SCAN_MATCH_3A
 
 GOLDEN = Path(__file__).parent / "data" / "scan_slam_3a.npz"
 RECORD = os.environ.get("RECORD_SCAN_SLAM_GOLDEN") == "1"
@@ -75,7 +76,7 @@ def assert_matches_recording(name: str, actual: dict[str, np.ndarray]) -> None:
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_map_rejected_off_reproduces_the_recorded_3a_front_end(name):
-    actual = outputs(name, ScanMatchSettings(map_rejected=False))
+    actual = outputs(name, ScanMatchSettings(map_rejected=False, **SCAN_MATCH_3A))
     if RECORD:
         recorded = dict(np.load(GOLDEN)) if GOLDEN.exists() else {}
         recorded.update({f"{name}/{k}": v for k, v in actual.items()})
