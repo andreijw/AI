@@ -171,6 +171,11 @@ fit the map closely and it did not move further from the prediction than a chi-s
 mapped at the matched pose. A rejected scan keeps the prediction and, by default, is mapped there (`map_rejected`,
 below).
 
+A 5 cm map holds each wall at the centre of its cell, up to 2.5 cm from where the wall is, and the match follows the
+map. `ScanMatchSettings.match_subdivision` (k, default 1) has the front end keep a second, finer grid for matching only,
+of cells `resolution / k` nested in the map's and mapped from the same scans at the same poses (`matching_grid`); the
+map the planner and the explorer read stays at `resolution` (CHANGELOG.md, 2026-12-16).
+
 **How well does it work?** On a map built from the true poses, the matcher alone lands within 8.4 mm of the true pose
 in the median, 1.7 cm at the 95th percentile, from priors 3 cm and 0.03 rad off, and its covariance is consistent (mean
 NEES 3.01, where 3 is consistent; TESTING.md `SCAN-1`). As a SLAM front end with the 360-beam lidar, judged once on

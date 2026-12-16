@@ -195,8 +195,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     NEES ratio (1.86, then 2.22) sits at its 2.0 gate. A better 64-beam map, or a measurement model that inflates its
     noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
-- [ ] **SLAM accuracy on the virtual robot** (added 2026-12-15; CHANGELOG.md, 2026-12-15;
-  `docs/benchmarks/virtual_exploration_results.md`). Not picked.
+- [~] **SLAM accuracy on the virtual robot** (added 2026-12-15; CHANGELOG.md, 2026-12-15;
+  `docs/benchmarks/virtual_exploration_results.md`). Picked 2026-12-15. PR 1 of 3 (a finer matching grid,
+  `ScanMatchSettings.match_subdivision`, off by default; CHANGELOG.md, 2026-12-16); next, PR 2 (the tuned default and
+  the desk SLAM reruns), then PR 3 (the judged runs).
   - **Description**: on the virtual robot (`rl_hardware.virtual`, `--explore`), scan-matching SLAM's pose drift draws
     the walls about a cell thicker, so the explorer's map leaves free cells beside the walls occupied. The judged run on
     layouts 90000 to 90099 (TESTING.md `VR-6`) reached coverage of 0.99 in 89 of 100 against the 95 registered, while

@@ -204,8 +204,11 @@ def scan1_trials(
     run = record_run(
         seed, sensor, steps=steps, dropout_prob=dropout_prob, layout_params=layout_params
     )
+    # The true-pose map at the matching resolution: SCAN-1 measures the matcher SLAM uses.
     shape, origin = arena_frame(run.arena, settings.resolution)
-    grid = OccupancyGrid(sensor, shape, settings.resolution, settings.model, origin)
+    grid = OccupancyGrid(
+        sensor, settings.matching_shape(shape), settings.matching_resolution, settings.model, origin
+    )
     rng = np.random.default_rng(np.random.SeedSequence([seed, SCAN1_STREAM]))
     spread = np.asarray(perturbation, dtype=np.float64)
     wide = SCAN1_PRIOR_VARIANCE * np.eye(3)
@@ -216,7 +219,7 @@ def scan1_trials(
             prior[2] = wrap_angle(prior[2])
             start = time.perf_counter()
             field = DistanceField.from_occupied(
-                grid.occupied(), settings.resolution, settings.field_reach, origin
+                grid.occupied(), settings.matching_resolution, settings.field_reach, origin
             )
             match = match_scan(field, sensor, scan, prior, wide, settings)
             seconds = time.perf_counter() - start
