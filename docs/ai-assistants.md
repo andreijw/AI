@@ -119,8 +119,8 @@ the project checks only.
    `brooks-lint:brooks-review`, `brooks-lint:brooks-audit` and `brooks-lint:brooks-test`.
 
 5. **Use it.** Ask in plain words ("what should we work on next?", "PPO stopped learning on Pendulum, find out
-   why") or name a skill (`/dev-loop`, `/training-doctor`). The assistant stages changes and prints the commit and
-   push commands; it never commits, pushes or merges.
+   why") or name a skill (`/dev-loop`, `/training-doctor`). The assistant commits (signed with the maintainer's key
+   through the shared ssh-agent), pushes and opens the pull request; the maintainer reviews and merges it.
 
 The same settings file pre-approves what the loop runs constantly, so it does not stop to ask each time: anything run
 with the project's own interpreter (`.venv/bin/python` or `.venv/Scripts/python`, which covers the quality gates,

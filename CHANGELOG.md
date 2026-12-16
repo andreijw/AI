@@ -51,6 +51,19 @@ Acrobot-v1) and
   (`docs/images/taxi_random.gif`). Clip recipes take `hold`, the clip frames each rendered frame is shown for, since
   Taxi renders 4 frames a second. The checkpoint's release asset, `seed1-taxi-dqn.pt`, is not yet uploaded.
 
+### Changed
+
+- **Stacked pull requests are linked as a GitHub stack** (`chore/dev-loop-gh-stack`). `dev-loop` now says to join a
+  PR opened on another PR's branch into a stack with `gh stack link <bottom PR> ... <top PR>` as soon as it is open
+  (the maintainer's decision); #346 and #347 were the first.
+- **Claude commits and pushes; the maintainer reviews and merges** (`chore/dev-loop-gh-stack`; the maintainer's
+  decision). Once a change passes every gate, the assistant commits it, signed with the maintainer's key through the
+  shared ssh-agent, pushes it and opens the PR; the maintainer's third touchpoint is the review and merge, not the
+  commit. `.claude/settings.json` no longer denies `git commit` (it allows `git add` and `git commit -m`), and
+  `CLAUDE.md`, `docs/ai-assistants.md` and the `dev-loop`, `pr-reviewer` and `release` skills say so. Merging, pushes
+  to `develop` and everything the maintainer decides (hyperparameters, thresholds, published numbers, dependencies,
+  `.github/`) stay theirs.
+
 ### Fixed
 
 - **`scripts/make_doc_media.py` clips respect an action mask** (`docs/taxi-results`). Where the environment reports

@@ -2,11 +2,11 @@
 name: dev-loop
 description: >
   Runs a feature or bug fix on the RL framework (rl_core and the rl_<challenge> packages) from proposal to hand-off
-  as the project's dev team: propose the work, plan it, get the plan reviewed, write tests first, implement,
-  pass every gate, sync the docs, and hand over for the maintainer's commit. Use this whenever the user asks
-  to build, add, change, tune or fix anything in the agents, environments, trainer, benchmark or scripts,
-  asks "what's next" or "what should we work on", picks a roadmap item, or reports a bug, a crash, a NaN or
-  an agent that stopped learning, even when they do not mention a workflow. It is the executable form of
+  as the project's dev team: propose the work, plan it, get the plan reviewed, write tests first, implement, pass
+  every gate, sync the docs, then commit, push and open the PR for the maintainer to review and merge. Use this
+  whenever the user asks to build, add, change, tune or fix anything in the agents, environments, trainer, benchmark
+  or scripts, asks "what's next" or "what should we work on", picks a roadmap item, or reports a bug, a crash, a NaN
+  or an agent that stopped learning, even when they do not mention a workflow. It is the executable form of
   CONTRIBUTING.md §4.
 ---
 
@@ -21,8 +21,9 @@ yours to decide, do and report.
 1. **Pick the work.** They choose what to build, usually from options you propose.
 2. **Approve the plan.** They see the roadmap item and the plan together, after the plan has been reviewed
    and refined, not before.
-3. **Commit.** They commit once the work has passed every gate. Commits are SSH-signed by them, so never run
-   `git commit`; you push once they say it is committed. They also merge; never run `gh pr merge`.
+3. **Review and merge.** Once the work has passed every gate, you commit it (signed with their key through the
+   shared ssh-agent), push it and open the PR; they review the PR and merge it. Never run `gh pr merge`
+   (the maintainer's decision, 2026-12-16; until then they made every commit).
 
 Between touchpoints, do not stop to ask about implementation, test or refactoring choices. Make the call,
 and say what you chose in the hand-off. Stop early only for something that is really theirs:
@@ -175,38 +176,41 @@ bullets are in the `pr-reviewer` skill's Report section), updated for the fixes 
 - the decisions you made on their behalf
 - what was verified and how, and what was not (see below)
 - which `TESTING.md` rows are worth running by hand, with the exact command and the number to look for
-- the exact commit command (conventional commit subject; no `Co-Authored-By` trailer, which
-  `.claude/settings.json` turns off), with the message in single quotes: in interactive bash a `!` inside double
-  quotes is history expansion, so `-m "chore!: ..."` fails with "unrecognized history modifier" and commits nothing
-  (2026-11-20). A subject with an apostrophe goes in double quotes, and one with both an apostrophe and a `!` is
-  reworded. After they say it is committed, check with `git log -1` that it landed, then push
+- the commit you made and the PR you opened. Commit with a conventional commit subject (no `Co-Authored-By`
+  trailer, which `.claude/settings.json` turns off) and the message in single quotes: a `!` inside double quotes is
+  history expansion in interactive bash, so `-m "chore!: ..."` fails with "unrecognized history modifier" and
+  commits nothing (2026-11-20). A subject with an apostrophe goes in double quotes, and one with both an apostrophe
+  and a `!` is reworded. Check with `git log -1` and `git cat-file -p HEAD` (a `gpgsig` line) that it landed signed
 
 Complete the roadmap item in the hand-off commit: remove it from `docs/roadmap.md` and add a condensed entry to
 `CHANGELOG.md` under today's date (`## <date>`, created if it is not already the newest section; `Added`, `Changed` or
 `Fixed`): what changed, the branch, and the numbers a reader would quote (config, seeds, result). A change to a
-distribution's code also adds a line in that distribution's `packages/<dist>/CHANGELOG.md` under the open section:
-`## [Unreleased]`, or the undated `## [<version>]` of a bumped but unreleased version. That section becomes its
-release notes (`docs/releasing.md`). The PR then merges complete, and nothing has to be dated after
-the merge. Stage it with the rest and say so in the hand-off, so the maintainer can unstage it if they do not agree. For
-work that spans several PRs, the item stays `[~]` with a progress note until the last one. Anything still live in the
-item (a follow-up, a deferred idea) moves to the open item it belongs to, or a new one, before the item is removed.
+distribution's code also adds a line in that distribution's `packages/<dist>/CHANGELOG.md` under the open section: `##
+[Unreleased]`, or the undated `## [<version>]` of a bumped but unreleased version. That section becomes its release
+notes (`docs/releasing.md`). The PR then merges complete, and nothing has to be dated after the merge. Commit it with
+the rest and say so in the hand-off, so the maintainer can ask for it to change before they merge. For work that spans
+several PRs, the item stays `[~]` with a progress note until the last one. Anything still live in the item (a follow-up,
+a deferred idea) moves to the open item it belongs to, or a new one, before the item is removed.
 
-After they have committed: push the branch, then open the PR against `develop` with `gh pr create`, following
+After committing: push the branch, then open the PR against `develop` with `gh pr create`, following
 `.github/pull_request_template.md`, with the quick summary as the first lines of its Description and every
 ticked box true. Watch `gh pr checks` until it finishes, and fix a red check without being asked.
 
-A PR stacked on another branch gets no unit tests: CI runs on pull requests into `develop` only. Before the
+A PR stacked on another branch (`gh pr create --base <lower-branch>`) is joined into a GitHub stack as soon as it is
+open: `gh stack link <bottom PR> ... <top PR>`, which creates the stack or adds to it and changes no history (the
+maintainer's decision, 2026-12-16; #346 and #347 were the first). The stack then shows the merge order and lets `gh
+stack rebase` keep it current. A stacked PR gets no unit tests: CI runs on pull requests into `develop` only. Before the
 maintainer merges a stacked PR, run CI on its branch (`gh workflow run CI --ref <branch>`) and wait for it; on
 2026-11-10 #205 merged untested and its x86 golden failure surfaced only in #206.
 
-Once the maintainer has committed a branch, keeping it current is yours (the maintainer's decision, 2026-11-29). When
+Once a branch is committed, keeping it current is yours (the maintainer's decision, 2026-11-29). When
 a PR below it merges, or `develop` moves under it, run `git rebase` (or `gh stack rebase` for a linked stack). Then
 push with `git push --force-with-lease` to that feature branch only, never to `develop`, and rerun its CI. A rebase
 re-signs the rewritten commits with the maintainer's key through the shared ssh-agent (`~/.ssh/agent.sock`, which
 `~/.bashrc` starts). If the agent holds no key (`ssh-add -l` exits 1), git cannot sign and the rebase stops. In that
-case run `git rebase --abort` and ask them to run `ssh-add ~/.ssh/id_ed25519`. A rebase carries over only content
-they committed; a conflict you resolve becomes content they have not seen, so stop and show it instead.
-`gh stack sync` and `git commit` stay theirs.
+case run `git rebase --abort` and ask them to run `ssh-add ~/.ssh/id_ed25519`. A conflict you resolve is
+new content they have not reviewed: commit the resolution as its own visible step, and name it in the PR. `gh stack
+sync` stays theirs.
 
 When several PRs are open at once they share `CHANGELOG.md` and `docs/roadmap.md`. After each one merges,
 merge `develop` into every other open branch yourself, resolve the conflicts keeping both sides' entries, and
