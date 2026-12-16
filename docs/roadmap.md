@@ -522,12 +522,12 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [~] **A masked challenge (Taxi-v4)**: a challenge whose environment reports `info["action_mask"]`
-  (Gymnasium's Taxi-v4 does, from `reset()` and `step()`), so masked learning is shown on a real environment and not
-  only at test scale: PPO and DQN with and without masks, seeds 1 to 5, and a `TESTING.md` row that trains with a mask
-  through `train.py`. Action masks themselves are done (CHANGELOG.md, 2026-12-14).
-  Progress: the challenge and its masked and unmasked configs are in (CHANGELOG.md, 2026-12-16); the seeds 1 to 5
-  results follow in PR 2.
+- [ ] **Taxi PPO's anneal**: `configs/taxi_ppo.yaml` solves Taxi-v4 on 3 of 5 seeds in 500,000 steps; seeds 1 and 2
+  ended at -113.19 and -7.05. Run for 1,000,000 steps with `anneal_steps` 1,000,000, those two seeds solved
+  at 235,573 and 233,524 steps and held (CHANGELOG.md, 2026-12-16): inside the old budget, so the slower decay of the
+  learning rate and clip range, not the extra steps, is the likely difference. Untested: 500,000 steps with
+  `anneal_steps` 1,000,000 on seeds 1 to 5. A config change is the maintainer's call; then the report and pages are
+  updated.
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
   room. The claim, the reward and the win-rate band are written down before the run. The environment
   is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics and on

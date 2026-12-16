@@ -31,6 +31,31 @@ Acrobot-v1) and
   `toy-text` extra of rl-challenges (pygame-ce) draws its frames. `rl_core.utils` exports `check_bool`. Learning is
   not yet measured: PPO and DQN, masked and unmasked, on seeds 1 to 5 follow in PR 2 (TESTING.md `TR-42`, `TR-43`,
   `BM-16`, `VID-16`).
+- **Taxi-v4 measured: the action mask is the difference** (`docs/taxi-results`, PR 2 of 2 of "A masked challenge
+  (Taxi-v4)", which it completes). Seeds 1 to 5 with the committed configs, a 100-episode training average of 7 to
+  solve. With the mask (`docs/benchmarks/taxi_results.md`): DQN (`taxi_dqn.yaml`, 200,000 steps) solves and holds on
+  5 of 5, at 20,985 to 52,673 steps (episodes 389 to 832), final averages 7.30 to 8.11 against the optimum's 7.93,
+  greedy evaluation 6.2 to 9.1 over 10 episodes; PPO (`taxi_ppo.yaml`, 500,000 steps) solves and holds on 3 of 5, at
+  241,433 to 322,976 steps, and seeds 1 and 2 end at -113.19 (delivering in 44% of episodes) and -7.05 (in all).
+  Without the mask (`docs/benchmarks/taxi_unmasked_results.md`): DQN solves on 0 of 5, final averages -205.85 to -62.10,
+  one seed never delivering; PPO on 0 of 5, every seed at -200.18 to -200.72 in training, no delivery and a few illegal
+  actions (2 to 8 per 100 episodes), and at -200.0 in greedy evaluation. Random: -187.7 in evaluation with the mask,
+  -764.9 without. Each agent and seed ran as its own `benchmark.py --seeds <seed>` run; the two reports gather them
+  through `benchmark.py`'s own summary and have no learning-curve plot. A diagnostic run of seeds 1 and 2 for 1,000,000
+  steps with `anneal_steps` 1,000,000 (scratch, not a committed config) solved both, at 235,573 and 233,524 steps, and
+  held: inside the committed budget, so the slower learning-rate and clip decay is the likely difference; the config is
+  unchanged (`docs/roadmap.md`).
+  Clips on the learn page: the trained DQN (`docs/images/taxi_dqn.gif`; `taxi_dqn.yaml` on seed 1, final 100-episode
+  average 8.11, whose final checkpoint delivers by the shortest route in each of 20 greedy episodes from reset seeds 0
+  to 19, returns 5 to 14; the clip is reset seed 4, return 8, nearest their median) and the masked random agent
+  (`docs/images/taxi_random.gif`). Clip recipes take `hold`, the clip frames each rendered frame is shown for, since
+  Taxi renders 4 frames a second. The checkpoint's release asset, `seed1-taxi-dqn.pt`, is not yet uploaded.
+
+### Fixed
+
+- **`scripts/make_doc_media.py` clips respect an action mask** (`docs/taxi-results`). Where the environment reports
+  `info["action_mask"]`, the played episode chooses among the legal actions, as `record.py` and the trainer do; it
+  called `select_action` without the mask, so a masked agent's clip could show actions it never takes.
 
 ## 2026-12-15
 

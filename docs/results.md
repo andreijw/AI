@@ -24,7 +24,9 @@ on 2026-11-07 in [`docs/benchmarks/navigation_results.md`](benchmarks/navigation
 [`docs/benchmarks/navigation_continuous_results.md`](benchmarks/navigation_continuous_results.md); InvertedPendulum SAC
 and TD3 on 2026-12-14 in [`docs/benchmarks/invertedpendulum_results.md`](benchmarks/invertedpendulum_results.md);
 InvertedDoublePendulum SAC and TD3 on 2026-12-15 in
-[`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md)).
+[`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md); Taxi DQN and PPO,
+with and without the action mask, on 2026-12-16 in [`docs/benchmarks/taxi_results.md`](benchmarks/taxi_results.md) and
+[`docs/benchmarks/taxi_unmasked_results.md`](benchmarks/taxi_unmasked_results.md)).
 `train.py` uses seed
 42, which the published benchmarks do not include (BipedalWalker's one seed-42 run is on [its
 page](learn/challenges/bipedalwalker.md); `benchmark.py` itself defaults to seeds 42 and 123 when `--seeds` is not
@@ -55,6 +57,8 @@ given), so a single `train.py` run may land on the unlucky side of these numbers
 | InvertedPendulum-v5 | TD3 | `invertedpendulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy); seed 5 peaks at 915.6 and does not solve, greedy evaluation 1000 on 5 of 5 | 150,000 | 4 of 5 | 121k to 125k | 4 of 5 |
 | InvertedDoublePendulum-v5 | SAC | `inverteddoublependulum_sac.yaml` (rl-zoo's MuJoCo defaults with SB3's SAC defaults, 64×64 networks, NumPy); greedy evaluation 9350.5 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 123k to 141k | 5 of 5 |
 | InvertedDoublePendulum-v5 | TD3 | `inverteddoublependulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy, target policy noise 0.1); seed 1 falls back to 8482.8, greedy evaluation 9353.9 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 121k to 286k | 4 of 5 |
+| Taxi-v4 | DQN | `taxi_dqn.yaml` (with the action mask; Acrobot's settings, one 128 layer, epsilon floor 0.01); without the mask (`taxi_dqn_unmasked.yaml`) 0 of 5 | 200,000 | 5 of 5 | 21k to 53k | 5 of 5 |
+| Taxi-v4 | PPO | `taxi_ppo.yaml` (with the action mask; SB3's defaults, entropy bonus 0.01); seeds 1 and 2 end at -113 and -7; without the mask (`taxi_ppo_unmasked.yaml`) 0 of 5, every seed at -200 | 500,000 | 3 of 5 | 241k to 323k | 3 of 5 |
 | Navigation-v0 | PPO | `navigation_ppo.yaml` (`docs/benchmarks/navigation_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 116k (mean) | 1 of 5 |
 | Navigation-v0 | DQN | `navigation_dqn.yaml` (`td_loss: huber`, decaying rate; same report) | 300,000 | 5 of 5 | 227k (mean) | 5 of 5 |
 | NavigationContinuous-v0 | PPO | `navigation_continuous_ppo.yaml` (`docs/benchmarks/navigation_continuous_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 82k (mean) | 0 of 5 |

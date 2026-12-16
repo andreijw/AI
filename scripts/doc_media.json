@@ -809,6 +809,70 @@
       }
     },
     {
+      "path": "docs/images/taxi_random.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/taxi_random.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/taxi_default.yaml",
+        "seed": 42,
+        "fps": 16,
+        "frame_step": 1,
+        "hold": 4,
+        "colours": 32,
+        "width": 300
+      },
+      "made_with": {
+        "config": "configs/taxi_default.yaml",
+        "config_sha256": "588645d49610dba4cb7dea56279d75725556d13afe664236e3707e80f006bc6a",
+        "commit": "10ca5012c3da1269611c861221fe208a5ae287da",
+        "tree": "modified",
+        "script_sha256": "96ce33dd399c496112879da65e057e0ca34393f4ec319fa9fd6aba63e0cc8490",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 4,
+        "frames": 164,
+        "delay_ms": 60
+      }
+    },
+    {
+      "path": "docs/images/taxi_dqn.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/taxi_dqn.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/taxi_dqn.yaml",
+        "seed": 4,
+        "fps": 16,
+        "frame_step": 1,
+        "hold": 4,
+        "colours": 32,
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-taxi-dqn.pt",
+        "release_asset": "seed1-taxi-dqn.pt"
+      },
+      "made_with": {
+        "config": "configs/taxi_dqn.yaml",
+        "config_sha256": "ab47b2a76eb4e06d5517014a74dfec85fdfb26a30cd983e35da8740342d7272c",
+        "checkpoint_sha256": "bd644278c083a677ee29b28c9af346032550e5184e5a15ba4e682b6072da5bd7",
+        "release_asset": "seed1-taxi-dqn.pt",
+        "commit": "10ca5012c3da1269611c861221fe208a5ae287da",
+        "tree": "modified",
+        "script_sha256": "96ce33dd399c496112879da65e057e0ca34393f4ec319fa9fd6aba63e0cc8490",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 4,
+        "frames": 56,
+        "delay_ms": 60
+      }
+    },
+    {
       "path": "docs/images/lunarlander_dqn_still.png",
       "made_by": "python scripts/make_doc_media.py docs/images/lunarlander_dqn_still.png",
       "recipe": {
