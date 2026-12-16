@@ -49,12 +49,12 @@ workflow's read-only token cannot see a draft.
 
 ### 2. Version bump (skip if the in-tree version is not yet released)
 
-Through the dev loop as a small PR on its own branch (`chore/release-<dist>-<version>`): bump `__version__` where it
-is defined, turn `## [Unreleased]` into `## [<version>] - <today>` with an empty `## [Unreleased]` above it, and for
-a breaking `rl-core` bump also the dependents' `rl-core~=0.x.0` requirements and minor versions. If the version
-is already bumped with an undated `## [<version>]` section (a breaking change bumps it in its first PR), only date
-the heading and add the empty `## [Unreleased]`: `release.py check` refuses an undated section. Run
-`python -m pytest tests/test_packages.py tests/test_versions.py`. The maintainer commits; the tag waits for the
+Through the dev loop as a small PR on its own branch (`chore/release-<dist>-<version>`): bump `__version__` where it is
+defined, turn `## [Unreleased]` into `## [<version>] - <today>` with an empty `## [Unreleased]` above it, and for a
+breaking `rl-core` bump also the dependents' `rl-core~=0.x.0` requirements and minor versions. If the version is already
+bumped with an undated `## [<version>]` section (a breaking change bumps it in its first PR), only date the heading and
+add the empty `## [Unreleased]`: `release.py check` refuses an undated section. Run `python -m pytest
+tests/test_packages.py tests/test_versions.py`. Commit and push it, and open the PR; the tag waits for the maintainer's
 merge.
 
 ### 3. Local check

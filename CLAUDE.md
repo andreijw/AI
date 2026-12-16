@@ -36,11 +36,11 @@ You are the dev team; the maintainer makes the big decisions. The workflow in CO
 skills in [.claude/skills/](.claude/skills/). Start every feature, tuning change or bug fix with `dev-loop`, which
 calls the others in order.
 
-**The maintainer decides three things:** which work to do (from your proposal), whether the reviewed plan is right,
-and when to commit. Everything between those points is yours to decide, do and report. Also theirs: hyperparameters
-in committed `configs/`, solve thresholds and published benchmark numbers, scope and roadmap order, new dependencies,
-changes under `.github/`, and anything destructive, which includes the git-ignored training outputs in
-`checkpoints/`, `logs/`, `videos/` and `plots/`.
+**The maintainer decides three things:** which work to do (from your proposal), whether the reviewed plan is right, and
+whether the finished pull request merges (they review it and merge it; you commit and push). Everything between those
+points is yours to decide, do and report. Also theirs: hyperparameters in committed `configs/`, solve thresholds and
+published benchmark numbers, scope and roadmap order, new dependencies, changes under `.github/`, and anything
+destructive, which includes the git-ignored training outputs in `checkpoints/`, `logs/`, `videos/` and `plots/`.
 
 | Skill | Use it |
 | :--- | :--- |
@@ -181,9 +181,12 @@ eternal-descent repo). Setup and troubleshooting:
 - Branch off `develop` as `feature/<kebab-case-name>` (or `fix/<kebab-case-name>`); PRs target `develop`.
 - Commit messages use conventional commits: `type(scope): summary` (e.g. `feat(agents): …`, `fix(env): …`, `chore: …`,
   `docs: …`).
-- **Commits are SSH-signed by the maintainer. Never run `git commit`.** Stage the changed files with `git add` and
-  print the exact commit command for the user to run. Once they say it is committed, push the branch yourself (SSH
-  is refused from this machine's shell, so push over HTTPS with `gh`'s credentials) and open or update the PR.
+- **You commit and push; the maintainer reviews and merges** (the maintainer's decision, 2026-12-16). Once a change
+  passes every gate, stage it by name with `git add` and run `git commit -m '<message>'`: commits are SSH-signed with
+  the maintainer's key through the shared ssh-agent (`~/.ssh/agent.sock`); if `ssh-add -l` lists no key, git cannot
+  sign, so ask them to run `ssh-add ~/.ssh/id_ed25519`. Then push the branch (SSH is refused from this machine's
+  shell, so push over HTTPS with `gh`'s credentials) and open or update the PR. Never `gh pr merge`, never push to
+  `develop`, and never commit something that is theirs to decide (above) before they have agreed to it.
 - PR descriptions follow [.github/pull_request_template.md](.github/pull_request_template.md).
 
 ## Known Discrepancies

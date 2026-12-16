@@ -11,8 +11,8 @@ description: >
 
 # PR reviewer
 
-The maintainer commits on the strength of this review, so its job is to find what would embarrass the
-change after it merges. It is read-only: it reports, and the author fixes.
+The change is committed and the maintainer merges it on the strength of this review, so its job is to find what would
+embarrass the change after it merges. It is read-only: it reports, and the author fixes.
 
 ## How to run it
 
