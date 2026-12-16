@@ -41,8 +41,13 @@ Acrobot-v1) and
   that falls (Q 250 to 550 against a true value of about 933), and with 0.1 it tracks the true value (790 to 877).
   - Seeds 1 to 5 (`docs/benchmarks/inverteddoublependulum_results.md`): SAC solves and holds on 5 of 5, at 122,606 to
     140,905 steps; TD3 solves on 5 of 5, at 120,904 to 285,684, and holds on 4 of 5 (seed 1 falls back to 8482.8).
-    Greedy evaluation (10 episodes) scores 9350.5 to 9359.8 on all 10 runs; the random agent scores 50.3 +/- 5.5. Not
-    verified: a recorded video of a trained policy (TESTING.md `VID-15`).
+    Greedy evaluation (10 episodes) scores 9350.5 to 9359.8 on all 10 runs; the random agent scores 50.3 +/- 5.5.
+  - Trained clips on the learn page (`docs/images/invertedpendulum_sac.gif` and `inverteddoublependulum_sac.gif`,
+    recipes in `scripts/doc_media.json`): SAC seed 1 of each committed config, retrained 2026-12-15, final 100-episode
+    training averages 1000 and 9350.28. Over 20 greedy episodes (reset seeds 0 to 19) the single pendulum scores 1000
+    on all 20 (clip: seed 0) and the double 9357.31 to 9358.74 (clip: seed 8, the middle one). `VID-14` and `VID-15`
+    played 3 episodes each at 1000 and 9358.3 on average. The checkpoints are not committed: each recipe names its
+    release asset, `seed1-invertedpendulum-sac.pt` and `seed1-inverteddoublependulum-sac.pt`, not yet uploaded.
 
 ## 2026-12-14
 
@@ -94,7 +99,7 @@ Acrobot-v1) and
     steps; TD3 on 4 of 5, at 120,521 to 124,801. TD3 seed 5 peaks at a 915.6 training average and does not solve.
     Greedy evaluation (10 episodes) scores 1000 on all 10 runs; the random agent scores 5.0 +/- 0.8. Solves cluster
     late because the 100-episode rule needs about 95,000 steps of full episodes after the policy first balances
-    (about 27,000 to 31,000 steps). Not verified: a recorded video of a trained policy (TESTING.md `VID-14`).
+    (about 27,000 to 31,000 steps). A recorded video of a trained policy (TESTING.md `VID-14`) came on 2026-12-15.
 - **A simulator run as a child process** (`feature/json-line-process`). `rl_core.environments.JsonLineProcess` starts
   a program and exchanges one line of JSON for one line, for an environment whose simulator is written in another
   language. Every wait has a deadline, also with a program that has stopped reading; a late answer is never taken for

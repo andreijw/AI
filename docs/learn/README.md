@@ -1,7 +1,7 @@
 # Learning reinforcement learning and robot navigation with this repository
 
 A learning track through the code, the measurements and the mistakes of this repository: from the loop between an agent
-and an environment, through ten challenges and the algorithms that solve them, to a robot that estimates where it is,
+and an environment, through twelve challenges and the algorithms that solve them, to a robot that estimates where it is,
 maps what it sees, plans a path and runs a trained policy on a Jetson. Every page points at the code that does the
 thing it teaches, and every number on it comes from a benchmark report or a dated entry of
 [CHANGELOG.md](../../CHANGELOG.md).

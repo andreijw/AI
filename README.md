@@ -25,7 +25,7 @@ navigation track from sensors to the robot, with a glossary and a one-table over
 
 ## What's inside
 
-Eight Gymnasium environments and two navigation environments of this project's own, each with a committed config per
+Ten Gymnasium environments and two navigation environments of this project's own, each with a committed config per
 agent. Every agent is written in NumPy; only DDPG, TD3 and SAC have an optional PyTorch backend. The table lists
 the agents that solve each challenge, measured on seeds 1 to 5 (MountainCar-v0, LunarLander DQN and
 LunarLanderContinuous TD3 also on 11 to 15); the full table with every agent, how long each holds its score, and the

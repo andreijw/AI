@@ -78,6 +78,21 @@ report](../../benchmarks/inverteddoublependulum_results.md).
   value of a policy that falls, since the pair cannot stay up under actions perturbed that much: it held 9100 on 0 of
   3 seeds, against 2 of 3 with 0.1, which the committed config uses (TESTING.md `TR-41`).
 
+## See it
+
+![InvertedPendulum-v5, trained SAC: the cart keeps the pole upright](../../images/invertedpendulum_sac.gif)
+
+The single pendulum: SAC of `configs/invertedpendulum_sac.yaml`, seed 1, trained 2026-12-15, not a reported run (final
+100-episode training average 1000). Its final checkpoint scored 1000 in each of 20 greedy episodes (reset seeds 0 to
+19); the clip is the first 10 s of the one from reset seed 0 (CHANGELOG.md, 2026-12-15).
+
+![InvertedDoublePendulum-v5, trained SAC: both poles kept upright](../../images/inverteddoublependulum_sac.gif)
+
+The double pendulum: SAC of `configs/inverteddoublependulum_sac.yaml`, seed 1, trained 2026-12-15, not a reported run
+(final 100-episode training average 9350.28). Its final checkpoint plays one greedy episode from reset seed 8, the
+middle of 20 such episodes (reset seeds 0 to 19, returns 9357.31 to 9358.74, every one 1000 steps): the clip is its
+first 10 s, cropped to the cart and poles (CHANGELOG.md, 2026-12-15).
+
 ## Try it
 
 ```bash
