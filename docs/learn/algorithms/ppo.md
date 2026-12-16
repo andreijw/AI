@@ -81,6 +81,7 @@ counter, so a resumed run continues where it stopped.
 
 Current values, each with its comment: [`cartpole_ppo.yaml`](../../../configs/cartpole_ppo.yaml),
 [`pendulum_ppo.yaml`](../../../configs/pendulum_ppo.yaml), [`acrobot_ppo.yaml`](../../../configs/acrobot_ppo.yaml),
+[`taxi_ppo.yaml`](../../../configs/taxi_ppo.yaml) (with an action mask; [Taxi](../challenges/taxi.md)),
 [`navigation_ppo.yaml`](../../../configs/navigation_ppo.yaml) and
 [`navigation_continuous_ppo.yaml`](../../../configs/navigation_continuous_ppo.yaml). How each does is in
 [results.md](../../results.md).

@@ -1,0 +1,33 @@
+# Taxi-v4 Random Baseline Configuration, without the action mask
+# Taxi-v4: a one-hot of 500 states, 6 actions (S, N, E, W, pickup, drop-off), -1 per step, +20 for the
+# delivery, -10 for an illegal pickup or drop-off, 200-step limit. Solved at a 100-episode training average
+# of 7, not Gymnasium's 8: the optimal policy averages 7.93 (docs/learn/challenges/taxi.md). A random agent
+# averages about -190 with the mask and about -765 without (this file with action_mask: false).
+
+# Environment settings
+environment:
+  name: "Taxi-v4"
+  render_mode: null  # Set to 'human' for visualization
+  max_episode_steps: 200
+  action_mask: false  # No info["action_mask"]: the agent may choose any action, illegal ones cost -10
+  seed: 42
+
+# Agent settings
+agent:
+  type: "random"  # Options: "random", "dqn", "ppo"
+  config:
+    seed: 42  # Makes RandomAgent action selection reproducible
+
+# Training settings
+training:
+  total_steps: 40000  # Environment steps (random baseline: sets only its length, about 200 episodes)
+  max_steps_per_episode: 200
+  eval_frequency: 50  # Evaluate every N episodes
+  save_frequency: 100  # Save checkpoint every N episodes (train.py also after the last)
+  checkpoint_dir: "./checkpoints/unmasked"  # Apart from the masked run's files
+  log_dir: "./logs/unmasked"
+
+# Logging settings
+logging:
+  level: "INFO"
+  log_metrics: true

@@ -127,6 +127,7 @@ PUBLIC_API = {
     "rl_core.seeding": {"derive_rng", "env_seed", "eval_seed_for"},
     "rl_core.utils": {
         *RELEASED_0_1_0["rl_core.utils"],
+        "check_bool",
         "check_positive_int",
         "non_negative_int",
         "plot_benchmark_comparison",

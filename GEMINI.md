@@ -93,6 +93,11 @@ To optimize token usage and context window limits:
   * `rl_invertedpendulum/environments/`: inverted pendulum wrapper, single and double (observation noise only), and
     their factories.
   * `rl_invertedpendulum/benchmark.py`: both inverted pendulum benchmark challenge implementations.
+* **`packages/rl-challenges/src/rl_taxi/`**: Taxi-v4 pickup-and-delivery challenge (random, PPO and DQN), whose
+  environment reports `info["action_mask"]`; each config has a twin without the mask (`configs/taxi_*_unmasked.yaml`).
+  * `rl_taxi/environments/`: taxi wrapper (the state as a one-hot, observation noise, the `action_mask` switch) and
+    its factories.
+  * `rl_taxi/benchmark.py`: Taxi benchmark challenge implementation.
 * **`packages/rl-navigation/src/rl_navigation/`**: Navigation-v0 (discrete) and NavigationContinuous-v0 range-sensor
   navigation challenges (Phase 8); `__init__.py` imports nothing, so each layer below can be imported without the ones
   above it.

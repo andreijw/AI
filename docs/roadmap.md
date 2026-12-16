@@ -522,10 +522,12 @@ The game-side work (navigation fixes, the policy seam, seeded combat dice, the h
 protocol and the C# helper) is tracked in the game's roadmap and runs in its own sessions. The items here start
 as each one unblocks, alongside the other phases.
 
-- [ ] **A masked challenge (Taxi-v4)**: a challenge whose environment reports `info["action_mask"]`
+- [~] **A masked challenge (Taxi-v4)**: a challenge whose environment reports `info["action_mask"]`
   (Gymnasium's Taxi-v4 does, from `reset()` and `step()`), so masked learning is shown on a real environment and not
   only at test scale: PPO and DQN with and without masks, seeds 1 to 5, and a `TESTING.md` row that trains with a mask
   through `train.py`. Action masks themselves are done (CHANGELOG.md, 2026-12-14).
+  Progress: the challenge and its masked and unmasked configs are in (CHANGELOG.md, 2026-12-16); the seeds 1 to 5
+  results follow in PR 2.
 - [ ] **A learned flanking enemy**: PPO on the discrete tactical actions against the game's scripted player bot, one
   room. The claim, the reward and the win-rate band are written down before the run. The environment
   is done (CHANGELOG.md, 2026-12-14). Blocked on the game carrying out more than two tactics and on

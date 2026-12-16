@@ -123,14 +123,14 @@ def test_record_plays_back_a_challenge_it_does_not_name(fake_challenge, tmp_path
 @pytest.mark.parametrize("module", ["train", "record", "export"])
 def test_unknown_environment_name_is_an_error(tmp_path, monkeypatch, module):
     """The bug fixed then: an unknown id (Acrobot-v1 at the time) silently trained CartPole."""
-    args = ["--config", _config(tmp_path, name="Taxi-v3")]
+    args = ["--config", _config(tmp_path, name="FrozenLake-v1")]
     if module == "record":
         if not VIDEO_INSTALLED:
             pytest.skip("the video extra is not installed")
         args += ["--checkpoint", str(tmp_path / "missing.pt")]
     if module == "export":
         args += ["--checkpoint", str(tmp_path / "missing.pt"), "--output", str(tmp_path / "p.h")]
-    with pytest.raises(ValueError, match="Unknown environment 'Taxi-v3'.*CartPole-v1"):
+    with pytest.raises(ValueError, match="Unknown environment 'FrozenLake-v1'.*CartPole-v1"):
         run_main(args, monkeypatch, module=module)
 
 

@@ -22,8 +22,8 @@ Terms used throughout:
 | :--- | :--- | :--- | :--- |
 | REINFORCE | discrete | policy, from whole-episode returns | CartPole |
 | Actor-Critic | discrete, continuous | policy and state value | CartPole, Pendulum |
-| PPO | discrete, continuous | policy and state value, clipped reuse of rollouts | CartPole, Pendulum, Acrobot, Navigation (both) |
-| DQN | discrete | action value, from replay | CartPole, Acrobot, MountainCar, LunarLander, Navigation |
+| PPO | discrete, continuous | policy and state value, clipped reuse of rollouts | CartPole, Pendulum, Acrobot, Taxi (with and without the action mask), Navigation (both) |
+| DQN | discrete | action value, from replay | CartPole, Acrobot, MountainCar, LunarLander, Taxi (with and without the action mask), Navigation |
 | DDPG | continuous | deterministic policy and action value, from replay | Pendulum, MountainCarContinuous |
 | TD3 | continuous | as DDPG, twin critics and delayed actor | Pendulum, MountainCarContinuous, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, NavigationContinuous |
 | SAC | continuous | stochastic policy, twin action values and an entropy temperature, from replay | Pendulum, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum |
@@ -130,6 +130,9 @@ agree.
 - **Exported policies** are unchanged: the caller picks the first largest output among the legal actions, the rule
   [the JSON weights format](json-weights.md) gives, and `InferencePolicy.act(obs, action_mask)` follows. The export's
   check plays greedy episodes with the environment's masks.
+- **On a real environment**: the Taxi-v4 challenge (`rl_taxi`) reports Gymnasium's mask, and its
+  `environment.action_mask: false` hides it, so masked and unmasked runs differ in that one setting
+  (`configs/taxi_*_unmasked.yaml`; [the Taxi page](learn/challenges/taxi.md)).
 
 ## Random agents (`RandomAgent`, `ContinuousRandomAgent`)
 

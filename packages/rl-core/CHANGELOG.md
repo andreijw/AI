@@ -17,6 +17,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   state's legal actions; `ReplayBuffer(mask_width=...)` stores each transition's `next_action_masks` and saves them
   as `replay_next_action_masks`. `InferencePolicy.act(obs, action_mask=None)` and the export's verification rollout pick
   the first largest legal output. Without a mask nothing changes.
+- `rl_core.utils.check_bool(name, value)`, the boolean check `BaseEnvWrapper` gives `mask_velocity`, for a
+  challenge's own switch (`rl-challenges`' Taxi checks `action_mask` with it).
 - `rl_core.environments.missing_simulator(env_name)`: how to install the simulator an environment runs in (Box2D;
   MuJoCo with `imageio`), or `None` when it is installed or the id is not one of Gymnasium's. `BaseEnvWrapper` now
   raises it as an `ImportError` before `gym.make` for Gymnasium's MuJoCo environments too, naming `rl-challenges`'

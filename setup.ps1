@@ -3,7 +3,7 @@
 # This script automates environment verification and installation from scratch.
 # It checks/installs Git and Python (the version in .python-version, as CI), creates the
 # .venv virtual environment, installs requirements-dev.txt (the five distributions
-# under packages/, editable, with the dev tools) and the video extras, and
+# under packages/, editable, with the dev tools), the video extras and rl-challenges' toy-text extra, and
 # runs the same checks as CI (ruff, mypy, pytest).
 #
 # Usage:
@@ -215,7 +215,8 @@ function Initialize-Venv([string]$Python) {
 
     Write-Host "[*] Installing the distributions under packages/ in editable mode, with the dev tools..." -ForegroundColor Cyan
     $pipArgs = @("-m", "pip", "install", "-r", "requirements-dev.txt") + $LockArgs + @(
-        "-e", "./packages/rl-core[video,onnx,plot]", "-e", "./packages/rl-navigation[gym,challenge,video]")
+        "-e", "./packages/rl-core[video,onnx,plot]", "-e", "./packages/rl-navigation[gym,challenge,video]",
+        "-e", "./packages/rl-challenges[toy-text]")
     if ($Update) {
         $pipArgs += "--upgrade"
     }

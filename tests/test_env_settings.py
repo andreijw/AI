@@ -13,6 +13,7 @@ from rl_core.environments import BaseEnvWrapper, SchedulableEnv
 from rl_mountaincar.environments.mountaincar_env import MountainCarEnv
 from rl_navigation.environments.navigation_env import NavigationEnv
 from rl_pendulum.environments.pendulum_env import PendulumEnv
+from rl_taxi.environments.taxi_env import TaxiEnv
 
 # The module, not the make_env function its package re-exports under the same name.
 factories = importlib.import_module("rl_cartpole.environments.make_env")
@@ -25,7 +26,7 @@ def _wrapper_classes():
     """Every challenge's wrapper, the Box2D ones (LunarLander, BipedalWalker) and the MuJoCo one
     (InvertedPendulum) included where their simulator is not installed: their classes import
     without it."""
-    classes = [CartPoleEnv, PendulumEnv, AcrobotEnv, MountainCarEnv, NavigationEnv]
+    classes = [CartPoleEnv, PendulumEnv, AcrobotEnv, MountainCarEnv, NavigationEnv, TaxiEnv]
     box2d = [
         importlib.import_module("rl_lunarlander.environments.lunarlander_env").LunarLanderEnv,
         importlib.import_module("rl_bipedalwalker.environments.bipedalwalker_env").BipedalWalkerEnv,

@@ -218,14 +218,20 @@ def test_domain_randomization_resamples_each_episode(env_cls):
 
 @pytest.mark.parametrize("make_env", ENV_FACTORIES)
 def test_unseeded_env_still_gives_different_start_states(make_env):
-    """Without a seed, consecutive resets differ, as they always have."""
+    """Without a seed, consecutive resets are not stuck on one start state, as they never were.
+
+    Not all three need differ: Taxi-v4 has 300 start states, so two of three unseeded resets share
+    one about 1% of the time; all three do about once in 90,000 runs.
+    """
     env = make_env(seed=None)
     try:
         observations = _reset_observations(env)
     finally:
         env.close()
 
-    assert _all_differ(observations)
+    assert not all(np.array_equal(observations[0], other) for other in observations[1:]), (
+        f"Three unseeded resets of {type(env).__name__} gave the same start state."
+    )
 
 
 class _ConstantActionAgent(BaseAgent):

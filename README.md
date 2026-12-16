@@ -25,7 +25,7 @@ navigation track from sensors to the robot, with a glossary and a one-table over
 
 ## What's inside
 
-Ten Gymnasium environments and two navigation environments of this project's own, each with a committed config per
+Eleven Gymnasium environments and two navigation environments of this project's own, each with a committed config per
 agent. Every agent is written in NumPy; only DDPG, TD3 and SAC have an optional PyTorch backend. The table lists
 the agents that solve each challenge, measured on seeds 1 to 5 (MountainCar-v0, LunarLander DQN and
 LunarLanderContinuous TD3 also on 11 to 15); the full table with every agent, how long each holds its score, and the
@@ -43,6 +43,7 @@ caveats is in [docs/results.md](docs/results.md).
 | BipedalWalker-v3 | SAC 4 of 5 (holds 1); TD3 2 of 5 (holds 0) | [report](docs/benchmarks/bipedalwalker_results.md) |
 | InvertedPendulum-v5 | SAC 5 of 5 (holds 5); TD3 4 of 5 (holds 4; seed 5 peaks at 915.6); greedy evaluation 1000 on all 10 runs | [report](docs/benchmarks/invertedpendulum_results.md) |
 | InvertedDoublePendulum-v5 | SAC 5 of 5 (holds 5); TD3 5 of 5 (holds 4; seed 1 falls back to 8482.8); greedy evaluation 9350 to 9360 on all 10 runs | [report](docs/benchmarks/inverteddoublependulum_results.md) |
+| Taxi-v4 | PPO and DQN, with and without action masks: not yet measured (threshold 7, not Gymnasium's 8; see [the page](docs/learn/challenges/taxi.md)) | none yet |
 | Navigation-v0 | DQN 5 of 5 (threshold: a reward of 7, not a success rate); PPO reaches the threshold on 5 of 5 but holds it on 1 | [report](docs/benchmarks/navigation_results.md) |
 | NavigationContinuous-v0 | TD3 5 of 5; PPO reaches it on 5 of 5 but holds it on 0 | [report](docs/benchmarks/navigation_continuous_results.md) |
 

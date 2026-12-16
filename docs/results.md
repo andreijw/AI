@@ -10,8 +10,8 @@ are in [`benchmarks/`](benchmarks/).
 A run solves the challenge when its average training reward over 100 episodes reaches the threshold: 475 for
 CartPole-v1, -200 for Pendulum-v1, -100 for Acrobot-v1, -110 for MountainCar-v0, 90 for MountainCarContinuous-v0, 200
 for LunarLander-v3 and LunarLanderContinuous-v3, 300 for BipedalWalker-v3, 950 for InvertedPendulum-v5, 9100 for
-InvertedDoublePendulum-v5, 7 for Navigation-v0 and NavigationContinuous-v0. It **holds** when the average over its
-last 100 episodes is still at or above the threshold.
+InvertedDoublePendulum-v5, 7 for Taxi-v4, Navigation-v0 and NavigationContinuous-v0. It **holds** when the average
+over its last 100 episodes is still at or above the threshold.
 Each agent trains for a budget of environment steps set against its rl-baselines3-zoo reference (see the config
 comments). Measured with the committed configs on seeds 1 to 5 (MountainCar-v0 DQN also on seeds 11 to 15) on 2026-10-18
 (CartPole on 2026-11-12, after time-limit cuts were bootstrapped in PPO and Actor-Critic; the Pendulum report on
@@ -65,5 +65,5 @@ measurements that have no published report, is on each challenge's page:
 [CartPole](learn/challenges/cartpole.md), [Acrobot](learn/challenges/acrobot.md),
 [MountainCar](learn/challenges/mountaincar.md), [Pendulum](learn/challenges/pendulum.md),
 [LunarLander](learn/challenges/lunarlander.md), [BipedalWalker](learn/challenges/bipedalwalker.md),
-[InvertedPendulum and InvertedDoublePendulum](learn/challenges/invertedpendulum.md) and
-[Navigation](learn/challenges/navigation.md).
+[InvertedPendulum and InvertedDoublePendulum](learn/challenges/invertedpendulum.md),
+[Taxi](learn/challenges/taxi.md) and [Navigation](learn/challenges/navigation.md).

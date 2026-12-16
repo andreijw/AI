@@ -1,0 +1,52 @@
+# Taxi-v4 Deep Q-Network (DQN) Training Configuration, without the action mask
+# rl-baselines3-zoo has no Taxi entry. Starts from acrobot_dqn.yaml (rl-zoo's Acrobot-v1 DQN, another
+# -1-per-step discrete task) with three changes: one hidden layer of 128 for the 500-wide one-hot, which
+# dominates the cost; epsilon falling to 0.01 over the first 20,000 steps, because at 0.02 even an optimal
+# unmasked policy averages 7.15 in training against the 7.0 threshold (0.01: 7.54 unmasked, 7.83 masked);
+# and SB3's train_freq 4 with gradient_steps 1, done across episodes by training.update_every 4 with 0.25
+# gradient steps per transition (one step per 4 environment steps; acrobot's 1.0 costs 3.6x the time here).
+# The twin of taxi_dqn.yaml: the same with environment.action_mask: false and its own output
+# directories. Proposed values, not yet measured on seeds 1 to 5 (the maintainer's decisions, 2026-12-16).
+
+# Environment settings
+environment:
+  name: "Taxi-v4"
+  render_mode: null  # Set to 'human' for visualization
+  max_episode_steps: 200
+  action_mask: false  # No info["action_mask"]: the agent may choose any action, illegal ones cost -10
+  seed: 42
+
+# Agent settings
+agent:
+  type: "dqn"
+  config:
+    optimizer: adam                # rl-zoo / SB3 optimizer
+    learning_rate: 0.00063         # acrobot_dqn (rl-zoo Acrobot)
+    max_grad_norm: 10.0            # Adam global gradient-norm clip (SB3 default)
+    gamma: 0.99                    # Discount factor; the optimal path is about 13 steps
+    hidden_dim: 128                # One hidden layer: a learned 128-entry embedding per state
+    buffer_capacity: 50000         # acrobot_dqn; 50,000 x 2 x 500 float64 = 400 MB, saved with each checkpoint
+    batch_size: 128                # acrobot_dqn
+    min_buffer_size: 128           # One batch, the least we can sample
+    epsilon_start: 1.0             # Initial exploration probability
+    epsilon_end: 0.01              # Exploration floor after exploration_steps (see the header)
+    exploration_steps: 20000       # Training actions over which epsilon falls linearly (10% of the budget)
+    target_update_frequency: 250   # Gradient steps between target syncs: every 1,000 environment steps
+    updates_per_step: 0.25         # Gradient steps per transition: SB3's train_freq 4, gradient_steps 1
+    max_updates_per_call: 1        # update_every hands over 4 transitions: one step a call, never capped
+    seed: 42                       # Weight initialisation and sampling seed
+
+# Training settings
+training:
+  total_steps: 200000  # Environment steps: about 50,000 gradient steps and 200 target syncs
+  max_steps_per_episode: 200
+  update_every: 4                # Hand the agent 4 transitions at a time, across episodes (SB3's train_freq 4)
+  eval_frequency: 250            # Evaluate every N episodes (episodes shrink from 200 steps to about 13)
+  save_frequency: 2000           # Save checkpoint every N episodes (each holds the replay buffer)
+  checkpoint_dir: "./checkpoints/unmasked"  # Apart from the masked run's files
+  log_dir: "./logs/unmasked"
+
+# Logging settings
+logging:
+  level: "INFO"
+  log_metrics: true
