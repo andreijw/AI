@@ -101,7 +101,7 @@ def test_discovering_twice_imports_each_package_once(isolated_registry):
 
 def test_default_discovery_finds_the_repository_challenges():
     found = discover_challenges()
-    expected = {"acrobot", "cartpole", "mountaincar", "mountaincar_continuous", "pendulum"}
+    expected = {"acrobot", "cartpole", "mountaincar", "mountaincar_continuous", "pendulum", "taxi"}
     assert expected <= set(found)
     assert found["cartpole"].__module__ == "rl_cartpole.benchmark"
 

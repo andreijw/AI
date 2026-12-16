@@ -12,6 +12,26 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-16
+
+### Added
+
+- **Taxi-v4, a challenge with action masks** (`feature/taxi-masked-challenge`, PR 1 of 2 of "A masked challenge
+  (Taxi-v4)"). The challenge `taxi` (package `rl_taxi`) wraps Gymnasium's Taxi-v4, whose environment reports
+  `info["action_mask"]`, and observes it as a 500-entry one-hot of its state. `environment.action_mask: false` hides the
+  mask, so `configs/taxi_{default,dqn,ppo}.yaml` each have an `_unmasked` twin that differs in that setting and its
+  output directories only (a test keeps them in step). The solve threshold is 7 (a 100-episode training average; the
+  maintainer's decision), not Gymnasium's registered 8: on today's map the best possible average over the 300 start
+  states is 7.93, so a perfect agent's 100-episode average falls below 8 in 60% of windows and never below 7.
+  Gymnasium's comment "optimum = 8.46" is left over from gym's Taxi-v2 map: recomputed with that map patched in, the
+  optimum is 8.46; the wall added in 2019 makes the gap. An optimal policy that takes a random action 1% of the time
+  averages 7.83 with the mask and 7.54 without it, so DQN's exploration ends at 1%. The mask leaves 2.78 legal actions
+  per state on average, of 6. A random agent (300 episodes) averages -188 +/- 37 with the mask and -765 +/- 101
+  without it. Taxi needs Gymnasium 1.3 or later, and an older one gets an error naming the upgrade; the new
+  `toy-text` extra of rl-challenges (pygame-ce) draws its frames. `rl_core.utils` exports `check_bool`. Learning is
+  not yet measured: PPO and DQN, masked and unmasked, on seeds 1 to 5 follow in PR 2 (TESTING.md `TR-42`, `TR-43`,
+  `BM-16`, `VID-16`).
+
 ## 2026-12-15
 
 ### Added

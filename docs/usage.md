@@ -93,6 +93,20 @@ offscreen through MuJoCo's GL backend (`MUJOCO_GL`: `egl` on a headless Linux ma
 CI's test job does not install the extra, so the tests that build the environment skip there; the config and install
 tests run.
 
+### Taxi (rendering)
+
+Taxi-v4 trains with Gymnasium alone, from 1.3.0, which registers it; an older Gymnasium is told so when the environment
+is built. Its frames (`render_mode: rgb_array` or `human`, `record.py`'s videos) are drawn with pygame-ce, which
+`rl-challenges`' `toy-text` extra names, as Gymnasium's own `toy-text` extra does. `./setup.sh` and `setup.ps1`
+install it; by hand, inside the virtual environment, from the checkout's root:
+
+```bash
+pip install -e "./packages/rl-challenges[toy-text]" -c requirements-lock.txt
+```
+
+`render_mode: ansi` draws the grid as text and needs nothing. CI's test job does not install the extra, so the
+rendering tests skip there.
+
 ### Manual Setup (any OS)
 
 1. Clone the repository:
@@ -1214,6 +1228,11 @@ python train.py --config configs/acrobot_ppo.yaml
 # MountainCar DQN (learns, does not reliably solve)
 python train.py --config configs/mountaincar_dqn.yaml
 
+# Taxi DQN and PPO with the environment's action mask, and their twins without it (not yet measured)
+python train.py --config configs/taxi_dqn.yaml
+python train.py --config configs/taxi_ppo.yaml
+python train.py --config configs/taxi_dqn_unmasked.yaml   # writes under checkpoints/unmasked and logs/unmasked
+
 # MountainCarContinuous DDPG with Ornstein-Uhlenbeck exploration noise
 python train.py --config configs/mountaincar_continuous_ddpg.yaml
 
@@ -1291,10 +1310,10 @@ python train.py --config configs/cartpole_default.yaml --agent-type dqn --num-ep
 The challenge comes from the config's `environment.name`, which must be a registered challenge's environment id
 exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `InvertedDoublePendulum-v5`, `InvertedPendulum-v5`,
 `LunarLander-v3`, `LunarLanderContinuous-v3`, `MountainCar-v0`, `MountainCarContinuous-v0`, `Navigation-v0`,
-`NavigationContinuous-v0` or `Pendulum-v1`); any other name is an error that lists the options. `--challenge acrobot`,
-`bipedalwalker`, `cartpole`, `inverteddoublependulum`, `invertedpendulum`, `lunarlander`, `lunarlander_continuous`,
-`mountaincar`, `mountaincar_continuous`, `navigation`, `navigation_continuous` or `pendulum`
-must agree with that name, and is required for a config that has no `environment.name`.
+`NavigationContinuous-v0`, `Pendulum-v1` or `Taxi-v4`); any other name is an error that lists the options.
+`--challenge acrobot`, `bipedalwalker`, `cartpole`, `inverteddoublependulum`, `invertedpendulum`, `lunarlander`,
+`lunarlander_continuous`, `mountaincar`, `mountaincar_continuous`, `navigation`, `navigation_continuous`, `pendulum` or
+`taxi` must agree with that name, and is required for a config that has no `environment.name`.
 An agent the challenge does not support (for example `--agent-type dqn` on Pendulum) is rejected before training.
 
 ### Visualization and video recording
@@ -1717,17 +1736,20 @@ from the PyTorch backend loads into the NumPy agent, so no PyTorch is needed.
 The `CartPoleEnv` class wraps Gymnasium's CartPole-v1 environment, `PendulumEnv` wraps Pendulum-v1, `AcrobotEnv`
 wraps Acrobot-v1, `MountainCarEnv` wraps MountainCar-v0 and MountainCarContinuous-v0, `LunarLanderEnv` wraps
 LunarLander-v3 and LunarLanderContinuous-v3, `BipedalWalkerEnv` wraps BipedalWalker-v3 and `InvertedPendulumEnv` wraps
-InvertedPendulum-v5 and InvertedDoublePendulum-v5 (observation noise only for those five), and `NavigationEnv` wraps
+InvertedPendulum-v5 and InvertedDoublePendulum-v5 (observation noise only for those five), `TaxiEnv` wraps Taxi-v4
+(its state as a 500-entry one-hot, observation noise, and `action_mask: false` to hide the environment's
+`info["action_mask"]`; [the challenge page](learn/challenges/taxi.md)), and `NavigationEnv` wraps
 this project's Navigation-v0 and NavigationContinuous-v0 ([the challenge page](learn/challenges/navigation.md)). All
-eight subclass
+nine subclass
 `rl_core.environments.BaseEnvWrapper`, which owns seeding, observation noise and episode statistics. They provide:
 
 - Episode tracking and statistics
 - Standardized interface for training pipeline
 - Easy monitoring and logging integration
 
-Every challenge's `environment` section also takes `frame_stack`, `mask_velocity` and `frame_deltas`, applied by the
-base after the observation noise; Navigation refuses `mask_velocity: true`, as its observation holds no velocity of
+Every challenge's `environment` section but Taxi's also takes `frame_stack`, `mask_velocity` and `frame_deltas`,
+applied by the base after the observation noise (Taxi's state is fully observed); Navigation refuses
+`mask_velocity: true`, as its observation holds no velocity of
 the robot's state. `mask_velocity: true` zeroes the velocity entries and keeps the observation's length,
 as rl-zoo's `MaskVelocityWrapper` does. `frame_stack: K` joins the last K observations, oldest first, into one vector;
 at a reset the first observation fills every slot. `frame_deltas: true` gives that stack as its newest frame followed by

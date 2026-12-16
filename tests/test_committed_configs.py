@@ -15,6 +15,7 @@ from rl_cartpole.benchmark import CartPoleChallenge
 from rl_core.agents import TD3Agent
 from rl_core.agents.optim import Adam
 from rl_core.challenges import discover_challenges
+from rl_core.environments import ACTION_MASK_KEY
 from rl_core.utils.config import load_config
 from tests.agent_internals import optimizer, weights
 from tests.helpers import env_marks, needs_torch
@@ -61,6 +62,9 @@ STEP_BUDGETS = {
     ("pendulum", "sac"): 40_000,
     ("pendulum", "actor_critic"): 1_000_000,
     ("pendulum", "random"): 40_000,
+    ("taxi", "dqn"): 200_000,
+    ("taxi", "ppo"): 500_000,
+    ("taxi", "random"): 40_000,
 }
 
 
@@ -658,3 +662,80 @@ def test_the_pendulums_td3_uses_rl_zoos_mujoco_defaults_at_64x64(key, target_pol
         (target_policy_noise, 0.5)
     )
     assert config["training"]["total_steps"] == budget
+
+
+# --- Taxi-v4 (the maintainer's decisions, 2026-12-16; docs/learn/challenges/taxi.md) -------------------
+
+
+def test_taxi_dqn_uses_acrobots_dqn_at_sb3s_train_frequency():
+    """Acrobot's DQN (rl-zoo) with a 128 layer for the 500-wide one-hot, epsilon falling to 0.01 over
+    20,000 steps (0.02 would cost an unmasked optimal policy 7.15 of its 7.93 in training) and SB3's
+    train_freq 4: one gradient step per 4 environment steps, across episodes."""
+    env, agent, train_cfg = discover_challenges()["taxi"]().setup_run("dqn", seed=1, episodes=None)
+    env.close()
+    assert isinstance(optimizer(agent), Adam)
+    assert (agent.learning_rate, agent.gamma) == pytest.approx((6.3e-4, 0.99))
+    assert (agent.hidden_dim, agent.batch_size, agent.buffer_capacity) == (128, 128, 50_000)
+    assert agent.target_update_frequency == 250
+    assert (agent.exploration_steps, agent.epsilon_end) == (20_000, pytest.approx(0.01))
+    assert (agent.updates_per_step, agent.max_updates_per_call) == (0.25, 1)
+    assert train_cfg["update_every"] == 4, "0.25 x 4 transitions: one step per call, never capped"
+    assert _taxi_frequencies("dqn") == (250, 2000)
+
+
+def test_taxi_ppo_uses_sb3_defaults_with_an_entropy_bonus():
+    """SB3's PPO defaults with entropy 0.01, as navigation_ppo.yaml, annealed over 500,000 steps."""
+    env, agent, train_cfg = discover_challenges()["taxi"]().setup_run("ppo", seed=1, episodes=None)
+    env.close()
+    assert isinstance(optimizer(agent), Adam)
+    assert (agent.learning_rate, optimizer(agent).max_grad_norm) == pytest.approx((3e-4, 0.5))
+    assert (agent.rollout_steps, agent.minibatch_size, agent.ppo_epochs) == (2048, 64, 10)
+    assert (agent.gamma, agent.gae_lambda, agent.entropy_coef) == pytest.approx((0.99, 0.95, 0.01))
+    assert (agent.clip_epsilon, agent.value_coef, agent.hidden_dim) == (0.2, 0.5, 128)
+    assert agent.anneal_steps == train_cfg["total_steps"] == 500_000
+    assert _taxi_frequencies("ppo") == (250, 2000)
+
+
+def _taxi_frequencies(agent_type: str) -> tuple[int, int]:
+    """(eval_frequency, save_frequency) as the file sets them: a benchmark run pushes saving past
+    its end. Episode counts, walked in the plan: about 13,000 masked DQN episodes give about 50
+    evaluations; a save holds DQN's 400 MB replay buffer, so saves are rare."""
+    training = load_config(os.path.join(CONFIGS_DIR, f"taxi_{agent_type}.yaml"))["training"]
+    return training["eval_frequency"], training["save_frequency"]
+
+
+TAXI_TWINS = ["taxi_default", "taxi_dqn", "taxi_ppo"]
+
+
+@pytest.mark.parametrize("name", TAXI_TWINS)
+def test_each_unmasked_taxi_config_differs_from_its_masked_twin_only_in_the_mask(name):
+    """The with-and-without-masks comparison changes one thing: environment.action_mask. The
+    unmasked twin also writes under its own checkpoint and log directories, so a train.py run of
+    one never overwrites the other's files."""
+    masked = load_config(os.path.join(CONFIGS_DIR, f"{name}.yaml"))
+    unmasked = load_config(os.path.join(CONFIGS_DIR, f"{name}_unmasked.yaml"))
+    assert masked["environment"].get("action_mask", True) is True
+    assert unmasked["environment"].pop("action_mask") is False
+    masked["environment"].pop("action_mask", None)
+    for key in ("checkpoint_dir", "log_dir"):
+        assert unmasked["training"].pop(key) != masked["training"].pop(key), key
+    assert unmasked == masked, f"{name}_unmasked.yaml should differ only in the mask switch"
+
+
+@pytest.mark.parametrize("name", TAXI_TWINS)
+@pytest.mark.parametrize("unmasked", [False, True])
+def test_each_committed_taxi_config_builds_the_environment_it_names(name, unmasked):
+    """Built, not read: a misspelt switch (``action_masks: false``) would load silently, since the
+    config reader accepts unknown settings left off, and would train masked."""
+    path = os.path.join(CONFIGS_DIR, f"{name}_unmasked.yaml" if unmasked else f"{name}.yaml")
+    challenge = discover_challenges()["taxi"]()
+    env = challenge.make_env(load_config(path)["environment"], render_mode=None)
+    try:
+        _, info = env.reset()
+        *_, step_info = env.step(0)
+        for reported in (info, step_info):
+            assert (ACTION_MASK_KEY in reported) is not unmasked, (
+                f"{os.path.basename(path)} should {'not ' if unmasked else ''}report the mask"
+            )
+    finally:
+        env.close()

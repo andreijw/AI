@@ -84,7 +84,8 @@ they are then, so no stored input goes stale.
 Current values, each with its comment: [`cartpole_dqn.yaml`](../../../configs/cartpole_dqn.yaml),
 [`acrobot_dqn.yaml`](../../../configs/acrobot_dqn.yaml),
 [`mountaincar_dqn.yaml`](../../../configs/mountaincar_dqn.yaml),
-[`lunarlander_dqn.yaml`](../../../configs/lunarlander_dqn.yaml) and
+[`lunarlander_dqn.yaml`](../../../configs/lunarlander_dqn.yaml),
+[`taxi_dqn.yaml`](../../../configs/taxi_dqn.yaml) (with an action mask; [Taxi](../challenges/taxi.md)) and
 [`navigation_dqn.yaml`](../../../configs/navigation_dqn.yaml). How each does is in [results.md](../../results.md).
 
 - `exploration_steps` and `epsilon_end`: how long the agent explores, and how much exploration stays. The floor mattered

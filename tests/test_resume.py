@@ -14,6 +14,7 @@ from rl_core.environments import ResumableEnv
 from rl_core.training import Trainer
 from rl_mountaincar.environments import MountainCarEnv
 from rl_pendulum.environments import PendulumEnv
+from rl_taxi.environments import TaxiEnv
 from tests.helpers import needs_video
 from tests.test_agent_harness import ALL_AGENTS, CONTINUOUS_AGENTS, agent_id
 
@@ -482,9 +483,10 @@ def _episodes(env, n, action):
         (_pendulum, np.array([0.5])),
         (lambda: AcrobotEnv(seed=3, max_episode_steps=EPISODE_STEPS, obs_noise_std=0.01), 2),
         (lambda: MountainCarEnv(seed=3, max_episode_steps=EPISODE_STEPS, obs_noise_std=0.01), 2),
+        (lambda: TaxiEnv(seed=3, max_episode_steps=EPISODE_STEPS, obs_noise_std=0.01), 0),
         (lambda: _cartpole(seed=None), 1),
     ],
-    ids=["cartpole", "pendulum", "acrobot", "mountaincar", "unseeded"],
+    ids=["cartpole", "pendulum", "acrobot", "mountaincar", "taxi", "unseeded"],
 )
 def test_an_environment_continues_from_its_saved_generators(make_env, action):
     """Start states, observation and action noise and domain randomization all continue."""

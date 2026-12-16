@@ -339,11 +339,21 @@ def test_mask_velocity_zeroes_exactly_the_velocity_entries(from_config, env_id, 
         masked.close()
 
 
+# Challenges that leave frame stacking out, by environment id: Taxi's state is fully observed, and
+# its one-hot replaces Gymnasium's Discrete space after the base would build the stacked space.
+REFUSES_FRAME_STACK = {"Taxi-v4"}
+
+
 @pytest.mark.parametrize("make_env", challenge_env_factories())
 def test_frame_stack_stacks_the_observations_of_every_challenge(make_env):
     plain = make_env(seed=4)
-    stacked = make_env(seed=4, frame_stack=3)
     env_id = plain.env_name
+    if env_id in REFUSES_FRAME_STACK:
+        plain.close()
+        with pytest.raises(ValueError, match="does not support environment setting.*frame_stack"):
+            make_env(seed=4, frame_stack=3)
+        return
+    stacked = make_env(seed=4, frame_stack=3)
     try:
         d = plain.observation_space.shape[0]
         assert gym.spaces.flatdim(stacked.observation_space) == 3 * d, (

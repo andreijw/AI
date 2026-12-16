@@ -2,7 +2,8 @@
 
 The benchmark challenges of [andreijw/AI](https://github.com/andreijw/AI) on `rl-core`: CartPole-v1,
 Pendulum-v1, Acrobot-v1, MountainCar-v0 and MountainCarContinuous-v0, LunarLander-v3 and its continuous version,
-BipedalWalker-v3, InvertedPendulum-v5 and InvertedDoublePendulum-v5. Each registers through the `rl_core.challenges`
+BipedalWalker-v3, InvertedPendulum-v5 and InvertedDoublePendulum-v5, and Taxi-v4 (which needs Gymnasium 1.3 or
+later). Each registers through the `rl_core.challenges`
 entry-point group. The committed configs live in the repository's `configs/`, so training runs from a checkout.
 
 It requires `rl-core`, which is not on PyPI: install both release wheels in one command, so pip never looks for
@@ -22,5 +23,6 @@ pip install "rl-core[plot] @ $R/rl-core-v0.3.0/rl_core-0.3.0-py3-none-any.whl" \
 ```
 
 Extras: `box2d` (LunarLander and BipedalWalker; build Box2D first as the repository's `./setup.sh` does) and
-`mujoco` (both inverted pendulums: MuJoCo, and Gymnasium's own `mujoco` extra for what its environments import).
+`mujoco` (both inverted pendulums: MuJoCo, and Gymnasium's own `mujoco` extra for what its environments import) and
+`toy-text` (pygame-ce, for Taxi's frames and videos; Taxi trains without it).
 Changes: [CHANGELOG.md](CHANGELOG.md).

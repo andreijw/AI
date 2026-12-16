@@ -14,6 +14,7 @@ import rl_lunarlander.environments.lunarlander_env as lunarlander_env_module
 import rl_mountaincar.environments.mountaincar_env as mountaincar_env_module
 import rl_navigation.environments.navigation_env as navigation_env_module
 import rl_pendulum.environments.pendulum_env as pendulum_env_module
+import rl_taxi.environments.taxi_env as taxi_env_module
 from rl_core.agents import (
     ActorCriticAgent,
     ContinuousActorCriticAgent,
@@ -70,6 +71,7 @@ EXPECTED_AGENTS = {
     "bipedalwalker": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "invertedpendulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "inverteddoublependulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
+    "taxi": {"random": RandomAgent, "dqn": DQNAgent, "ppo": PPOAgent},
 }
 
 ENV_CLASSES = {
@@ -85,6 +87,7 @@ ENV_CLASSES = {
     "bipedalwalker": bipedalwalker_env_module.BipedalWalkerEnv,
     "invertedpendulum": invertedpendulum_env_module.InvertedPendulumEnv,
     "inverteddoublependulum": invertedpendulum_env_module.InvertedPendulumEnv,
+    "taxi": taxi_env_module.TaxiEnv,
 }
 
 
@@ -120,6 +123,7 @@ def _building(key: str, *values: str) -> Any:
         ("Navigation-v0", "navigation"),
         ("NavigationContinuous-v0", "navigation_continuous"),
         ("Pendulum-v1", "pendulum"),
+        ("Taxi-v4", "taxi"),
     ],
 )
 def test_environment_name_selects_its_challenge(env_name, key):
@@ -131,7 +135,9 @@ def test_challenge_key_alone_selects_that_challenge():
     assert select_challenge(None, "pendulum") is CHALLENGES["pendulum"]
 
 
-@pytest.mark.parametrize("env_name", ["Taxi-v3", "cartpole-v1", "CartPole-v0", "MyPendulum-v1"])
+@pytest.mark.parametrize(
+    "env_name", ["FrozenLake-v1", "cartpole-v1", "CartPole-v0", "MyPendulum-v1"]
+)
 def test_unknown_environment_name_is_an_error_naming_the_options(env_name):
     """Ids match exactly: no lower-casing and no substring match picks a challenge."""
     with pytest.raises(ValueError, match=f"Unknown environment '{env_name}'") as error:
@@ -243,6 +249,13 @@ def _capture_env_kwargs(monkeypatch, key):
              "sensor": "hc_sr04", "lidar_beams": 64, "num_obstacles": 6,
              "frame_stack": 1, "mask_velocity": False, "frame_deltas": False,
              "render_mode": "rgb_array"},
+        ),
+        (
+            "taxi",
+            {"name": "Taxi-v4", "max_episode_steps": 70, "seed": 2, "obs_noise_std": 0.02,
+             "action_mask": False},
+            {"env_name": "Taxi-v4", "max_episode_steps": 70, "seed": 2, "obs_noise_std": 0.02,
+             "action_mask": False, "render_mode": "rgb_array"},
         ),
     ],
 )  # fmt: skip

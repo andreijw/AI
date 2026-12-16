@@ -432,11 +432,11 @@ needs_video = pytest.mark.skipif(
 )
 
 
-# Gymnasium's classic-control and Box2D renderers need pygame-ce (rl-challenges' box2d extra, or the video extra);
-# CI installs neither, so a test that renders one of them skips there.
+# Gymnasium's classic-control, Box2D and toy-text (Taxi) renderers need pygame-ce (rl-challenges' box2d or toy-text
+# extra, or the video extra); CI installs none of them, so a test that renders one of them skips there.
 needs_pygame = pytest.mark.skipif(
     importlib.util.find_spec("pygame") is None,
-    reason="pygame-ce is not installed (the box2d or video extra)",
+    reason="pygame-ce is not installed (the box2d, toy-text or video extra)",
 )
 
 
