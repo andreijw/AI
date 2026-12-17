@@ -2,9 +2,10 @@
 
 Comparative benchmark evaluation across reinforcement learning algorithms.
 
-With the action mask: `configs/taxi_dqn.yaml`, `taxi_ppo.yaml` and `taxi_default.yaml`. Each agent and seed ran as its
-own `benchmark.py --seeds <seed>` run, three at once; this report gathers them through benchmark.py's own summary, so it
-holds no learning-curve plot and **Mean Time** is of those separate runs. One run should give the same results:
+With the action mask: `configs/taxi_dqn.yaml`, `taxi_ppo.yaml` and `taxi_default.yaml`. PPO with `anneal_steps`
+1,000,000 (2026-12-16). Each agent and seed ran as its own `benchmark.py --seeds <seed>` run, three at once; this report
+gathers them through benchmark.py's own summary, so it holds no learning-curve plot and **Mean Time** is of those
+separate runs. One run should give the same results:
 
 ```bash
 python benchmark.py --challenge taxi --agents dqn ppo random --seeds 1 2 3 4 5 --no-plot
@@ -37,5 +38,5 @@ A step budget finishes the episode that crosses it, so a run can overshoot its b
 | Algorithm | Budget | Episodes | Mean Eval Reward | Reward Std | Solve Rate | Avg Solve Episode | Avg Steps to Solve | Held | Eval ≥ Threshold | Mean Time (s) | Eval Success |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **dqn** | 200000 steps | 12456 | 8.0 | ±1.1 | 100% | 589.8 | 37,174 | 100% | 80% | 713.61s | 100% |
-| **ppo** | 500000 steps | 15938 | -33.8 | ±57.0 | 60% | 6051.0 | 277,902 | 60% | 40% | 683.65s | 80% |
+| **ppo** | 500000 steps | 25618 | 8.0 | ±1.1 | 100% | 4373.8 | 217,030 | 100% | 80% | 705.04s | 100% |
 | **random** | 40000 steps | 211 | -187.7 | ±8.3 | 0% | N/A | N/A | 0% | 0% | 8.89s | 16% |

@@ -64,7 +64,7 @@ given), so a single `train.py` run may land on the unlucky side of these numbers
 | HalfCheetah-v5 | SAC | `halfcheetah_sac.yaml` (Hopper's settings, rl-zoo's HalfCheetah entry, with SB3's SAC defaults, 256×256 networks, PyTorch backend); greedy evaluation 8889 to 11100 | 1,000,000 | 5 of 5 | 142k to 171k | 5 of 5 |
 | HalfCheetah-v5 | TD3 | `halfcheetah_td3.yaml` (Hopper's settings, rl-zoo's HalfCheetah entry, 400×300 networks, PyTorch backend); greedy evaluation 7023 to 10961 | 1,000,000 | 5 of 5 | 135k to 174k | 5 of 5 |
 | Taxi-v4 | DQN | `taxi_dqn.yaml` (with the action mask; Acrobot's settings, one 128 layer, epsilon floor 0.01); without the mask (`taxi_dqn_unmasked.yaml`) 0 of 5 | 200,000 | 5 of 5 | 21k to 53k | 5 of 5 |
-| Taxi-v4 | PPO | `taxi_ppo.yaml` (with the action mask; SB3's defaults, entropy bonus 0.01); seeds 1 and 2 end at -113 and -7; without the mask (`taxi_ppo_unmasked.yaml`) 0 of 5, every seed at -200 | 500,000 | 3 of 5 | 241k to 323k | 3 of 5 |
+| Taxi-v4 | PPO | `taxi_ppo.yaml` (with the action mask; SB3's defaults, entropy bonus 0.01, learning rate and clip decaying over 1,000,000 steps; CHANGELOG.md, 2026-12-16); without the mask (`taxi_ppo_unmasked.yaml`) 0 of 5, every seed at -200 in greedy evaluation | 500,000 | 5 of 5 | 200k to 236k | 5 of 5 |
 | Navigation-v0 | PPO | `navigation_ppo.yaml` (`docs/benchmarks/navigation_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 116k (mean) | 1 of 5 |
 | Navigation-v0 | DQN | `navigation_dqn.yaml` (`td_loss: huber`, decaying rate; same report) | 300,000 | 5 of 5 | 227k (mean) | 5 of 5 |
 | NavigationContinuous-v0 | PPO | `navigation_continuous_ppo.yaml` (`docs/benchmarks/navigation_continuous_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 82k (mean) | 0 of 5 |

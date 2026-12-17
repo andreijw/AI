@@ -1234,7 +1234,7 @@ python train.py --config configs/acrobot_ppo.yaml
 # MountainCar DQN (learns, does not reliably solve)
 python train.py --config configs/mountaincar_dqn.yaml
 
-# Taxi DQN and PPO with the environment's action mask (DQN solves 5 of 5, PPO 3 of 5), and their twins without it
+# Taxi DQN and PPO with the environment's action mask (both solve 5 of 5), and their twins without it
 # (solve none)
 python train.py --config configs/taxi_dqn.yaml
 python train.py --config configs/taxi_ppo.yaml
