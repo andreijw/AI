@@ -54,6 +54,7 @@ toy-text = [
 rl_acrobot = "rl_acrobot.benchmark"
 rl_bipedalwalker = "rl_bipedalwalker.benchmark"
 rl_cartpole = "rl_cartpole.benchmark"
+rl_halfcheetah = "rl_halfcheetah.benchmark"
 rl_hopper = "rl_hopper.benchmark"
 rl_invertedpendulum = "rl_invertedpendulum.benchmark"
 rl_lunarlander = "rl_lunarlander.benchmark"
