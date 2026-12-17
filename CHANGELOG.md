@@ -44,6 +44,9 @@ Acrobot-v1) and
     `SCAN-1` (priors 10 cm off), a report only, converges less often: 0.908 against 0.922.
 
   `tests/test_scan_matching.py`'s remaining matcher tests now name the 3a settings, as PR 1's pinned tests do.
+  `PLAN-7` is not rerun: `docs/benchmarks/planning_results.md` and `TESTING.md` mark its figures as the 5 cm grid's
+  (the maintainer's decision). The explorer's unseen pockets, most of what keeps the true pose at 91 of 100, are a new
+  roadmap item.
 
 ## 2026-12-16
 
