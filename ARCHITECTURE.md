@@ -25,6 +25,7 @@ principles, module boundaries, continuous and discrete agent abstractions, chall
 │  rl_bipedalwalker BipedalWalkerEnv BipedalWalkerChallenge continuous; Box2D │
 │  rl_invertedpendulum InvertedPendulumEnv InvertedPendulumChallenge  MuJoCo  │
 │                      InvertedDoublePendulumChallenge  continuous; MuJoCo    │
+│  rl_hopper       HopperEnv       HopperChallenge       continuous; MuJoCo   │
 │  rl_taxi         TaxiEnv         TaxiChallenge         one-hot; action mask │
 │                                                                             │
 │  rl_navigation   NavigationEnv   NavigationChallenge   discrete; noise, DR  │
@@ -89,7 +90,7 @@ flowchart LR
     end
     Bringup["ros2/rl_ros_bringup: ament package, entry points, sim.launch.py, configs"]
     subgraph Challenges ["rl-challenges (packages/rl-challenges)"]
-        Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar,<br/>rl_lunarlander, rl_bipedalwalker, rl_invertedpendulum, rl_taxi"]
+        Classic["rl_cartpole, rl_pendulum, rl_acrobot, rl_mountaincar,<br/>rl_lunarlander, rl_bipedalwalker, rl_invertedpendulum, rl_hopper, rl_taxi"]
     end
     Game["another project (a game)"]
     Scripts["train.py, record.py, export.py, robustness.py, benchmark.py"]
@@ -133,9 +134,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
 1. **Core Decoupling**: Algorithms and trainers in `rl_core` have zero coupling to specific Gymnasium environments.
 2. **Challenge Isolation**: Challenge-specific environments, physics domain randomizations, and configs reside in
    independent packages (`rl_cartpole`, `rl_pendulum`, `rl_acrobot`, `rl_mountaincar`, `rl_lunarlander`,
-   `rl_bipedalwalker`, `rl_invertedpendulum`, `rl_taxi`, `rl_navigation`). `rl_navigation` (Phase 8) is a library
-   first, in layers, each importing only the ones below it, so a robot's or another project's code can stop at any layer
-   (`tests/test_import_footprint.py`):
+   `rl_bipedalwalker`, `rl_invertedpendulum`, `rl_hopper`, `rl_taxi`, `rl_navigation`). `rl_navigation` (Phase 8) is a
+   library first, in layers, each importing only the ones below it, so a robot's or another project's code can stop at
+   any layer (`tests/test_import_footprint.py`):
    - `rl_navigation.sim` (`geometry`: `Arena`, batched `cast_rays`, swept-disc `segment_hits`, `clearance`,
      `occupancy_grid`; `kinematics`; `sensors`: `RangeSensor` with its `mount_origins` and `ray_angles`, the one
      place a mount's position and its rays' directions are worked out, `hc_sr04`, `hc_sr04_physical` (an opt-in
@@ -678,6 +679,7 @@ flowchart TD
         LunarLander["rl_lunarlander: LunarLanderEnv (Discrete and Continuous, Box2D)"]
         BipedalWalker["rl_bipedalwalker: BipedalWalkerEnv (Continuous, Box2D)"]
         InvertedPendulum["rl_invertedpendulum: InvertedPendulumEnv (Single and Double, MuJoCo)"]
+        Hopper["rl_hopper: HopperEnv (Continuous, MuJoCo)"]
         Taxi["rl_taxi: TaxiEnv (Discrete, one-hot state, action mask)"]
         Navigation["rl_navigation: NavigationEnv (Discrete and Continuous)"]
     end
@@ -757,6 +759,7 @@ flowchart TD
     LunarLander --> EnvBase
     BipedalWalker --> EnvBase
     InvertedPendulum --> EnvBase
+    Hopper --> EnvBase
     Taxi --> EnvBase
     Navigation --> EnvBase
     Navigation --> NavGym
@@ -1234,7 +1237,7 @@ plots/
      `make_env_from_config`, which reads them with `rl_core.utils.read_env_settings`: null takes the
      default, and any other setting given a value is rejected rather than ignored. A wrapper with observation
      settings only builds through `rl_core.environments.env_from_config(wrapper, config, ENV_DEFAULTS)` (Acrobot,
-     MountainCar, LunarLander, BipedalWalker, both inverted pendulums, Taxi). Taxi's `ENV_DEFAULTS` leaves the
+     MountainCar, LunarLander, BipedalWalker, both inverted pendulums, Hopper, Taxi). Taxi's `ENV_DEFAULTS` leaves the
      observation settings out (its state is fully observed) and adds `action_mask`, which hides the environment's
      `info["action_mask"]` when false. No vectorized factory: `training.num_envs`
      builds several environments (CartPole's and Pendulum's `make_env`, `make_vec_env` and `make_vec_env_from_config`

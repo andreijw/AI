@@ -10,8 +10,8 @@ are in [`benchmarks/`](benchmarks/).
 A run solves the challenge when its average training reward over 100 episodes reaches the threshold: 475 for
 CartPole-v1, -200 for Pendulum-v1, -100 for Acrobot-v1, -110 for MountainCar-v0, 90 for MountainCarContinuous-v0, 200
 for LunarLander-v3 and LunarLanderContinuous-v3, 300 for BipedalWalker-v3, 950 for InvertedPendulum-v5, 9100 for
-InvertedDoublePendulum-v5, 7 for Taxi-v4, Navigation-v0 and NavigationContinuous-v0. It **holds** when the average
-over its last 100 episodes is still at or above the threshold.
+InvertedDoublePendulum-v5, 3800 for Hopper-v5, 7 for Taxi-v4, Navigation-v0 and NavigationContinuous-v0. It **holds**
+when the average over its last 100 episodes is still at or above the threshold.
 Each agent trains for a budget of environment steps set against its rl-baselines3-zoo reference (see the config
 comments). Measured with the committed configs on seeds 1 to 5 (MountainCar-v0 DQN also on seeds 11 to 15) on 2026-10-18
 (CartPole on 2026-11-12, after time-limit cuts were bootstrapped in PPO and Actor-Critic; the Pendulum report on
@@ -24,7 +24,8 @@ on 2026-11-07 in [`docs/benchmarks/navigation_results.md`](benchmarks/navigation
 [`docs/benchmarks/navigation_continuous_results.md`](benchmarks/navigation_continuous_results.md); InvertedPendulum SAC
 and TD3 on 2026-12-14 in [`docs/benchmarks/invertedpendulum_results.md`](benchmarks/invertedpendulum_results.md);
 InvertedDoublePendulum SAC and TD3 on 2026-12-15 in
-[`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md); Taxi DQN and PPO,
+[`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md); Hopper SAC and
+TD3 on RESULTS-PENDING in [`docs/benchmarks/hopper_results.md`](benchmarks/hopper_results.md); Taxi DQN and PPO,
 with and without the action mask, on 2026-12-16 in [`docs/benchmarks/taxi_results.md`](benchmarks/taxi_results.md) and
 [`docs/benchmarks/taxi_unmasked_results.md`](benchmarks/taxi_unmasked_results.md)).
 `train.py` uses seed
@@ -57,6 +58,8 @@ given), so a single `train.py` run may land on the unlucky side of these numbers
 | InvertedPendulum-v5 | TD3 | `invertedpendulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy); seed 5 peaks at 915.6 and does not solve, greedy evaluation 1000 on 5 of 5 | 150,000 | 4 of 5 | 121k to 125k | 4 of 5 |
 | InvertedDoublePendulum-v5 | SAC | `inverteddoublependulum_sac.yaml` (rl-zoo's MuJoCo defaults with SB3's SAC defaults, 64×64 networks, NumPy); greedy evaluation 9350.5 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 123k to 141k | 5 of 5 |
 | InvertedDoublePendulum-v5 | TD3 | `inverteddoublependulum_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy, target policy noise 0.1); seed 1 falls back to 8482.8, greedy evaluation 9353.9 to 9359.8 on 5 of 5 | 300,000 | 5 of 5 | 121k to 286k | 4 of 5 |
+| Hopper-v5 | SAC | `hopper_sac.yaml` (rl-zoo's Hopper settings with SB3's SAC defaults, 256×256 networks, PyTorch backend); RESULTS-PENDING | 1,000,000 | RESULTS-PENDING | RESULTS-PENDING | RESULTS-PENDING |
+| Hopper-v5 | TD3 | `hopper_td3.yaml` (rl-zoo's Hopper settings, 400×300 networks, PyTorch backend); RESULTS-PENDING | 1,000,000 | RESULTS-PENDING | RESULTS-PENDING | RESULTS-PENDING |
 | Taxi-v4 | DQN | `taxi_dqn.yaml` (with the action mask; Acrobot's settings, one 128 layer, epsilon floor 0.01); without the mask (`taxi_dqn_unmasked.yaml`) 0 of 5 | 200,000 | 5 of 5 | 21k to 53k | 5 of 5 |
 | Taxi-v4 | PPO | `taxi_ppo.yaml` (with the action mask; SB3's defaults, entropy bonus 0.01); seeds 1 and 2 end at -113 and -7; without the mask (`taxi_ppo_unmasked.yaml`) 0 of 5, every seed at -200 | 500,000 | 3 of 5 | 241k to 323k | 3 of 5 |
 | Navigation-v0 | PPO | `navigation_ppo.yaml` (`docs/benchmarks/navigation_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 116k (mean) | 1 of 5 |
@@ -70,4 +73,4 @@ measurements that have no published report, is on each challenge's page:
 [MountainCar](learn/challenges/mountaincar.md), [Pendulum](learn/challenges/pendulum.md),
 [LunarLander](learn/challenges/lunarlander.md), [BipedalWalker](learn/challenges/bipedalwalker.md),
 [InvertedPendulum and InvertedDoublePendulum](learn/challenges/invertedpendulum.md),
-[Taxi](learn/challenges/taxi.md) and [Navigation](learn/challenges/navigation.md).
+[Hopper](learn/challenges/hopper.md), [Taxi](learn/challenges/taxi.md) and [Navigation](learn/challenges/navigation.md).
