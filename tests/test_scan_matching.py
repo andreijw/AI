@@ -145,7 +145,7 @@ def test_an_inlier_near_the_truncation_keeps_its_exact_gradient():
     """The field reaches ``max_distance + resolution sqrt 2``, so an inlier's four cell centres
     are never clamped: 0.12 m from a straight wall with the truncation at 0.13 m, the gradient
     across the wall is exactly 1 (a field clamped at 0.13 would give 0.6)."""
-    settings = ScanMatchSettings(max_distance=0.13)
+    settings = dataclasses.replace(SETTINGS, max_distance=0.13)
     occupied = np.zeros((30, 30), dtype=bool)
     occupied[:, 10] = True
     field = DistanceField.from_occupied(occupied, 0.05, settings.field_reach, (0.0, 0.0))
@@ -233,7 +233,7 @@ def test_two_gauss_newton_steps_by_hand(room_field):
     """Two full steps under a tight prior, worked in the test from ``match_residuals``: the
     second step's gradient carries the prior's pull ``Pbar^-1 (xi - xibar)``, which the first,
     taken at the prior itself, does not."""
-    settings = ScanMatchSettings(max_iterations=2, max_halvings=0)
+    settings = dataclasses.replace(SETTINGS, max_iterations=2, max_halvings=0)
     points = _points()
     prior = TRUE_POSE + np.array([0.012, -0.009, 0.008])
     covariance = np.diag([0.004, 0.004, 0.004]) ** 2
@@ -268,8 +268,12 @@ def test_a_step_that_raises_the_cost_is_taken_at_half_length():
     field = DistanceField.from_occupied(occupied, 0.05, SETTINGS.field_reach, (0.0, 0.0))
     points = rng.uniform(-0.6, 0.6, (40, 2))
     prior = np.array([1.0, 1.0, 0.0])
-    before = match_points(field, points, prior, WIDE, ScanMatchSettings(max_iterations=3))
-    after = match_points(field, points, prior, WIDE, ScanMatchSettings(max_iterations=4))
+    before = match_points(
+        field, points, prior, WIDE, dataclasses.replace(SETTINGS, max_iterations=3)
+    )
+    after = match_points(
+        field, points, prior, WIDE, dataclasses.replace(SETTINGS, max_iterations=4)
+    )
     assert (before.halvings, after.halvings) == (0, 1)
     inside = field.sample(points @ rotation(prior[2]).T + prior[:2]).inside
     information = np.linalg.inv(WIDE)
@@ -291,7 +295,7 @@ def test_a_step_that_raises_the_cost_is_taken_at_half_length():
 
 
 def test_a_scan_mostly_off_the_map_fails_the_inlier_share(room_field):
-    settings = ScanMatchSettings(min_inlier_share=0.95)
+    settings = dataclasses.replace(SETTINGS, min_inlier_share=0.95)
     points = np.concatenate([_points(), _phantoms(count=60)])
     match = match_points(room_field, points, TRUE_POSE, WIDE, settings)
     assert not match.accepted
@@ -302,7 +306,7 @@ def test_a_scan_mostly_off_the_map_fails_the_inlier_share(room_field):
 def test_inliers_that_fit_loosely_fail_the_residual_rms(room_field):
     """The noise-free scan's inliers sit about 2 cm from the cell centres (the centre bias):
     under a 5 mm limit the match is rejected for its RMS, and passes under the default."""
-    tight = ScanMatchSettings(max_residual_rms=0.005)
+    tight = dataclasses.replace(SETTINGS, max_residual_rms=0.005)
     match = match_points(room_field, _points(), TRUE_POSE, WIDE, tight)
     assert not match.accepted
     assert match.reason == "residual_rms"
@@ -374,7 +378,7 @@ def test_a_scan_that_does_not_fit_the_map_is_rejected(room_field):
 
 
 def test_a_match_that_runs_out_of_iterations_says_so(room_field):
-    settings = ScanMatchSettings(max_iterations=1)
+    settings = dataclasses.replace(SETTINGS, max_iterations=1)
     prior = TRUE_POSE + np.array([0.06, -0.05, 0.05])
     match = match_points(room_field, _points(), prior, WIDE, settings)
     assert match.termination == "capped"
@@ -427,6 +431,18 @@ def test_the_matching_resolution_divides_the_map_cell(subdivision):
     )
 
 
+def test_the_default_front_end_is_the_tuned_2_5_cm_matcher():
+    """The defaults tuned on 2026-12-17 (CHANGELOG.md): k = 2 and a point noise that keeps SCAN-1's
+    NEES in its band on that grid, with the inlier cap unchanged."""
+    settings = ScanMatchSettings()
+    assert (settings.match_subdivision, settings.point_std, settings.max_distance) == (
+        2,
+        0.021,
+        0.15,
+    ), "the default front end should be the tuned 2.5 cm matcher"
+    assert settings.matching_resolution == pytest.approx(0.025)
+
+
 def test_rejected_scans_are_mapped_by_default_and_a_numpy_bool_is_accepted():
     assert ScanMatchSettings().map_rejected is True
     assert not ScanMatchSettings(map_rejected=np.False_).map_rejected
@@ -441,7 +457,7 @@ def _slam(settings=SLAM_SETTINGS, start=TRUE_POSE, covariance=None, sensor=SENSO
 
 
 def test_predict_is_the_shared_pose_predict_plus_the_noise_floor():
-    settings = ScanMatchSettings(pose_noise_floor=(0.001, 0.002, 0.003))
+    settings = dataclasses.replace(SETTINGS, pose_noise_floor=(0.001, 0.002, 0.003))
     slam = _slam(settings)
     covariance = slam.covariance
     travel = np.array([0.031, 0.027])
@@ -660,6 +676,26 @@ def test_a_finer_matching_grid_moves_the_match_onto_walls_at_its_cell_centres(
         expected,
         atol=0.001,
         err_msg="the match should land where the matching grid's cell centres put the walls",
+    )
+
+
+@pytest.mark.parametrize("motion", [(0.3, 0.2), (-0.2, -0.3)])
+def test_the_default_front_end_matches_on_the_walls_not_the_map_cell_centres(motion):
+    """The default settings match on the finer grid: the quarter room's walls, 12.5 mm into their
+    5 cm cells, pull the match onto themselves rather than onto the map's cell centres."""
+    readings = QUARTER_SENSOR.true_ranges(QUARTER_ROOM, QUARTER_POSE[None])[0]
+    slam = ScanMatchingSlam(
+        QUARTER_SENSOR, ODOMETRY, QUARTER_POSE, 0.05**2 * np.eye(3), QUARTER_SHAPE, QUARTER_ORIGIN
+    )
+    slam.update(readings)
+    slam.predict(ODOMETRY.wheel_travel(*motion, 0.1))
+    result = slam.update(readings)
+    assert result.match is not None and result.match.accepted
+    np.testing.assert_allclose(
+        pose_difference(slam.pose, QUARTER_POSE),
+        (0.0, 0.0, 0.0),
+        atol=0.001,
+        err_msg="with the default settings the match should land on the walls themselves",
     )
 
 
