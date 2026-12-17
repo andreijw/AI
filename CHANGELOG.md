@@ -12,6 +12,39 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-17
+
+### Changed
+
+- **SLAM accuracy on the virtual robot, PR 2 of 3: the scan matcher works on a 2.5 cm grid by default**
+  (`feature/virtual-slam-accuracy-default`). `ScanMatchSettings` now defaults to `match_subdivision` 2 and `point_std`
+  0.021 m (was 1 and 0.033 m); `max_distance` stays 0.15 m. Tuned on tuning layouts and seeds only, one run each:
+  - **Explorer, 2D layouts 12000 to 12099:** coverage 0.99 on 85 layouts against 77 (the true pose: 91), pose RMSE
+    14.7 mm median and 35.5 mm p95 against 28.9 and 42.3, no lost run.
+  - **Explorer, virtual robot, layouts 10000 to 10047:** coverage 0.99 on 45 of 48 against 37 (the true pose: 47),
+    pose RMSE p95 30.8 mm against 44.4. The registered share is 95 of 100, so the judged run (PR 3) may still miss it.
+  - **EXPL-2's guards on the 2D layouts, computed as its gates are:** coverage median 0.9948 (gate 0.9932), mean
+    coverage 0.0022 below the true pose (at most 0.0037) and least clearance 0.171 m pass. Coverage p5 is 0.9780 against
+    the gate's 0.9808 (the 5 cm grid: 0.9815), and the occupied precision mean 0.99682 is under 0.9970, as the 5 cm
+    grid's 0.99684 is; the lowest occupied precision fell from 0.777 to 0.724. So the judged EXPL-2 rerun (PR 3) is at
+    risk on those two gates. On `E-big` (10 layouts) and `E-edge` (12 arenas) 17 of 22 reach coverage 0.99, as with the
+    5 cm grid, at pose RMSE p95 83.3 mm against 106.4.
+  - **The arms not taken:** k = 3 reached 80 to 83 at twice the step time. `max_distance` 0.10 lowered the 2D p95 to
+    30.2 mm against 36.0, but on `SLAM-4`'s 64-beam 10 m arena (seeds 1 to 50) it raised the failures from 2 to 4 and
+    lowered the occupied precision from 0.977 to 0.967. `point_std`
+    is set by `SCAN-1`'s NEES band (2.5 to 3.5): 3.04 at 2.1 cm, 3.35 at 2 cm and about 1.2 at the old 3.3 cm.
+  - **Reruns on the registered seeds** (reports, not new judgments; `TESTING.md`): `SCAN-1` row (a) passes every gate,
+    error median 3.7 mm and p95 7.8 mm against 8.4 and 16.8, NEES 2.96. `SLAM-4` row (a) ATE 8.6 mm mean against
+    10.0; big64 on seeds 251 to 300 has 7 failures and precision 0.941, outside its gates, as is the 5 cm grid on the
+    same seeds (9 and 0.932). `FMAP-1` passes on every row but big64, which fails its excess and ratio gates as it did
+    when judged (+15.0 mm and 8.11 against +20.6 mm and 9.98).
+  - **Cost:** `SLAM-5`'s update takes 27.2 ms median and 32.9 ms p99 alone on the Jetson against 9.6 and 13.0 (judged
+    2026-11-22). Its
+    bounds were re-registered by the maintainer for the finer grid (2026-12-16) at 30 and 40 ms. The basin row of
+    `SCAN-1` (priors 10 cm off), a report only, converges less often: 0.908 against 0.922.
+
+  `tests/test_scan_matching.py`'s remaining matcher tests now name the 3a settings, as PR 1's pinned tests do.
+
 ## 2026-12-16
 
 ### Added

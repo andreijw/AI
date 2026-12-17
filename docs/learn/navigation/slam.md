@@ -172,9 +172,9 @@ mapped at the matched pose. A rejected scan keeps the prediction and, by default
 below).
 
 A 5 cm map holds each wall at the centre of its cell, up to 2.5 cm from where the wall is, and the match follows the
-map. `ScanMatchSettings.match_subdivision` (k, default 1) has the front end keep a second, finer grid for matching only,
+map. `ScanMatchSettings.match_subdivision` (k, default 2) has the front end keep a second, finer grid for matching only,
 of cells `resolution / k` nested in the map's and mapped from the same scans at the same poses (`matching_grid`); the
-map the planner and the explorer read stays at `resolution` (CHANGELOG.md, 2026-12-16).
+map the planner and the explorer read stays at `resolution` (CHANGELOG.md, 2026-12-16 and 2026-12-17).
 
 **How well does it work?** On a map built from the true poses, the matcher alone lands within 8.4 mm of the true pose
 in the median, 1.7 cm at the 95th percentile, from priors 3 cm and 0.03 rad off, and its covariance is consistent (mean
@@ -182,12 +182,16 @@ NEES 3.01, where 3 is consistent; TESTING.md `SCAN-1`). As a SLAM front end with
 fresh seeds 251 to 300, its aligned trajectory error is 1.0 cm mean, against 36 cm for dead reckoning over the same
 encoders, with no run above 10 cm, maps whose occupied cells are 99.97 % right, and 0.9 cm at 30 % dropout
 (TESTING.md `SLAM-4`). An update (field, match and mapping) takes 9.5 to 9.7 ms in the median on one Jetson core
-(TESTING.md `SLAM-5`) (CHANGELOG.md, 2026-11-22).
+(TESTING.md `SLAM-5`) (CHANGELOG.md, 2026-11-22). Those figures are for the 5 cm matching grid. With the 2.5 cm grid,
+the default since 2026-12-17, the same seeds give 3.7 mm in the median and 7.8 mm at the 95th percentile for the
+matcher alone (NEES 2.96), and 8.6 mm mean for the front end (0.8 cm at 30 % dropout), at 27 ms an update
+(CHANGELOG.md, 2026-12-17).
 
 **Known limits.** The front end has no loop closure and no map uncertainty: its covariance is the pose's relative to a
 map that drifts unseen, so it is overconfident against the truth (aligned NEES 168 where 3 is consistent). A surface on
-a cell border is mapped half a cell (2.5 cm) behind itself, the same way along the whole surface, which is why each end
-point's noise is set to 3.3 cm against the lidar's 1 cm (CHANGELOG.md, 2026-11-22).
+a cell border is mapped half a matching cell (1.25 cm at k = 2) behind itself, the same way along the whole surface,
+which is why each end point's noise is set to 2.1 cm against the lidar's 1 cm, and was 3.3 cm on the 5 cm grid
+(CHANGELOG.md, 2026-11-22 and 2026-12-17).
 
 **Mapping rejected scans.** With the 64-beam lidar, the first map is one sparse scan. In some runs it could not explain
 the next scans: every later match was rejected and the map never grew (a lockout; 4 of the 50 judged runs failed,

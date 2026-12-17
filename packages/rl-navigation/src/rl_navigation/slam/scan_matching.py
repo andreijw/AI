@@ -110,19 +110,26 @@ class ScanMatchSettings:
     """
 
     resolution: float = 0.05
+    # Kept at 0.15 with the finer matching grid: 0.10 lowered the explorer's pose-RMSE p95 on its
+    # tuning layouts (36.0 to 30.2 mm at k = 2), but on SLAM-4's 64-beam 10 m arena (tuning seeds
+    # 1 to 50) it raised the failures from 2 to 4 and lowered the occupied precision from 0.977
+    # to 0.967 (CHANGELOG.md, 2026-12-17).
     max_distance: float = 0.15
-    # SCAN-1's mean NEES is 3 at 3.3 cm on tuning seeds 1 to 50 (3.67 at 3 cm; it scales as
-    # sigma^-2 under the wide prior).
-    point_std: float = 0.033
+    # SCAN-1's mean NEES on tuning seeds 1 to 50 at k = 2 and d_max 0.15: 3.04 at 2.1 cm and 3.35
+    # at 2 cm; 3.3 cm, which suited the 5 cm matching grid (3.03 there), gives about 1.2 (1.18
+    # measured at d_max 0.10; it scales as sigma^-2 under the wide prior). The registered band
+    # is 2.5 to 3.5.
+    point_std: float = 0.021
     max_iterations: int = 10
     step_tolerance: float = 1e-4
     max_halvings: int = 4
     min_inliers: int = 30
-    # On true-pose maps (SCAN-1, seeds 1 to 50) the inlier share is at least 0.971 and the RMS
-    # at most 14.4 mm. The front end's own first map is one scan: at 30 % dropout it has gaps,
-    # and the next scans' RMS is 30 to 38 mm (seed 1). A 30 mm limit rejected them all and 16 of
-    # 50 runs were lost (SLAM-4 row b, seeds 1 to 50); 50 mm stays well under the RMS of a scan
-    # that does not fit (about d_max / sqrt 3, 87 mm, for points spread over the band).
+    # Measured with the 5 cm matching grid: on true-pose maps (SCAN-1, seeds 1 to
+    # 50) the inlier share is at least 0.971 and the RMS at most 14.4 mm. The front end's own
+    # first map is one scan: at 30 % dropout it has gaps, and the next scans' RMS is 30 to 38 mm
+    # (seed 1). A 30 mm limit rejected them all and 16 of 50 runs were lost (SLAM-4 row b, seeds
+    # 1 to 50). 50 mm stays well under the RMS of a scan that does not fit (about d_max / sqrt 3 for
+    # points spread over the band: 87 mm at the default d_max 0.15).
     min_inlier_share: float = 0.8
     max_residual_rms: float = 0.05
     gate_quantile: float = 0.999
@@ -132,7 +139,10 @@ class ScanMatchSettings:
     pose_noise_floor: tuple[float, float, float] = (0.0, 0.0, 0.0)
     model: LogOddsModel = field(default=LIDAR_LOG_ODDS)
     map_rejected: bool = True
-    match_subdivision: int = 1
+    # 2.5 cm matching cells: on the tuning layouts the layouts reaching coverage 0.99 went from 77
+    # to 85 of 100 (k = 3: 80 to 83, at twice the step time); SLAM-5's update median from about
+    # 10 to 27 ms (CHANGELOG.md, 2026-12-17).
+    match_subdivision: int = 2
 
     def __post_init__(self) -> None:
         subdivision = self.match_subdivision
