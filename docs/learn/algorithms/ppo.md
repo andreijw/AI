@@ -92,6 +92,8 @@ Current values, each with its comment: [`cartpole_ppo.yaml`](../../../configs/ca
 - `clip_epsilon` (the continuous agent also reads its older name `clip_ratio`): the trust region.
 - `gamma` and `gae_lambda`: the horizon, and how far GAE leans on the critic.
 - `anneal_steps`: the learning rate and the clip range decay together, linearly, to zero over that many transitions.
+  Every committed config sets it to its budget but `taxi_ppo.yaml`, which decays over twice its budget and ends at half
+  ([Taxi](../challenges/taxi.md)).
 - `value_coef` and `entropy_coef`: the critic and entropy weights; how `value_coef` relates to SB3's `vf_coef` is in
   [Policy gradients](policy-gradient.md#settings-that-matter).
 - `reward_scale`, `mean_init_scale`, `init_log_std` (continuous): the critic's scale and where the policy starts.

@@ -1,12 +1,12 @@
 # Taxi-v4 PPO Training Configuration, without the action mask
-# rl-baselines3-zoo has no Taxi entry. SB3's PPO defaults (2048-step rollouts, 10 epochs of 64-transition
-# minibatches, gamma 0.99, GAE lambda 0.95, clip 0.2, Adam 3e-4) with an entropy bonus of 0.01, as
-# navigation_ppo.yaml, annealed over the whole 500,000-step budget. The masked policy's entropy is at most
-# the log of the number of legal actions (2.78 on average), so a masked run logs a lower entropy_bonus.
-# The twin of taxi_ppo.yaml: the same with environment.action_mask: false and its own output
-# directories. Seeds 1 to 5 (2026-12-16, docs/benchmarks/taxi_unmasked_results.md): solves on 0 of 5, every
-# seed ending at -200 (no delivery, a few illegal actions); taxi_ppo.yaml solves on 3 of 5. Values chosen by the
-# maintainer, 2026-12-16.
+# rl-baselines3-zoo has no Taxi entry. SB3's PPO defaults (2048-step rollouts, 10 epochs of 64-transition minibatches,
+# gamma 0.99, GAE lambda 0.95, clip 0.2, Adam 3e-4) with an entropy bonus of 0.01, as navigation_ppo.yaml, trained for
+# 500,000 steps with the learning rate and clip decaying over 1,000,000. The masked policy's entropy is at most the
+# log of the number of legal actions (2.78 on average), so a masked run logs a lower entropy_bonus. The twin of
+# taxi_ppo.yaml: the same with environment.action_mask: false and its own output directories. Seeds 1 to 5
+# (2026-12-16, docs/benchmarks/taxi_unmasked_results.md): solves on 0 of 5: no delivery in the last 100 episodes or in
+# greedy evaluation (-200 on every seed), final training averages -243 to -200; taxi_ppo.yaml solves on 5 of 5. Values
+# chosen by the maintainer, 2026-12-16.
 
 # Environment settings
 environment:
@@ -23,7 +23,7 @@ agent:
     learning_rate: 0.0003  # Adam step size at the start (SB3 default); decays linearly to 0 over anneal_steps
     optimizer: "adam"
     max_grad_norm: 0.5     # Global gradient-norm clip for Adam (SB3 default)
-    anneal_steps: 500000   # Trained transitions over which learning rate and clip decay to 0
+    anneal_steps: 1000000  # Trained transitions over which learning rate and clip decay to 0; twice the budget
     rollout_steps: 2048    # Transitions (whole episodes) collected before each update (SB3 n_steps)
     minibatch_size: 64     # Transitions per optimizer step (SB3 default)
     ppo_epochs: 10         # Passes over each rollout (SB3 default)
@@ -37,7 +37,7 @@ agent:
 
 # Training settings
 training:
-  total_steps: 500000  # Environment steps: about 240 rollouts; equals anneal_steps
+  total_steps: 500000  # Environment steps: about 240 rollouts; half of anneal_steps
   max_steps_per_episode: 200
   eval_frequency: 250   # Evaluate every N episodes (episodes shrink from 200 steps to about 13)
   save_frequency: 2000  # Save checkpoint every N episodes (train.py also after the last)

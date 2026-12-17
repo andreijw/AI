@@ -67,6 +67,11 @@ STEP_BUDGETS = {
     ("taxi", "random"): 40_000,
 }
 
+# Agents whose learning rate and clip decay over more steps than they train for, so the run ends with them
+# still above zero. Taxi PPO: over 1,000,000 steps it solved and held on 5 of 5 seeds within its 500,000,
+# against 3 of 5 when the decay ended with the budget (the maintainer's decision, 2026-12-16).
+ANNEAL_BEYOND_BUDGET = {("taxi", "ppo"): 1_000_000}
+
 
 CONFIGS_DIR = os.path.join(os.path.dirname(__file__), "..", "configs")
 
@@ -91,7 +96,8 @@ def test_every_agent_trains_for_its_step_budget(challenge, agent_type):
     env.close()
     assert train_cfg["total_steps"] == STEP_BUDGETS[(challenge, agent_type)]
     anneal = getattr(agent, "anneal_steps", None)
-    assert anneal is None or anneal == train_cfg["total_steps"], "Anneal over the whole budget."
+    expected = ANNEAL_BEYOND_BUDGET.get((challenge, agent_type), train_cfg["total_steps"])
+    assert anneal is None or anneal == expected, "Anneal over the whole budget, unless listed."
 
 
 @pytest.mark.parametrize("challenge", sorted(discover_challenges()))
@@ -684,7 +690,8 @@ def test_taxi_dqn_uses_acrobots_dqn_at_sb3s_train_frequency():
 
 
 def test_taxi_ppo_uses_sb3_defaults_with_an_entropy_bonus():
-    """SB3's PPO defaults with entropy 0.01, as navigation_ppo.yaml, annealed over 500,000 steps."""
+    """SB3's PPO defaults with entropy 0.01, as navigation_ppo.yaml, trained for 500,000 steps with the
+    learning rate and clip decaying over 1,000,000: at 500,000 they are still half their start."""
     env, agent, train_cfg = discover_challenges()["taxi"]().setup_run("ppo", seed=1, episodes=None)
     env.close()
     assert isinstance(optimizer(agent), Adam)
@@ -692,7 +699,7 @@ def test_taxi_ppo_uses_sb3_defaults_with_an_entropy_bonus():
     assert (agent.rollout_steps, agent.minibatch_size, agent.ppo_epochs) == (2048, 64, 10)
     assert (agent.gamma, agent.gae_lambda, agent.entropy_coef) == pytest.approx((0.99, 0.95, 0.01))
     assert (agent.clip_epsilon, agent.value_coef, agent.hidden_dim) == (0.2, 0.5, 128)
-    assert agent.anneal_steps == train_cfg["total_steps"] == 500_000
+    assert (agent.anneal_steps, train_cfg["total_steps"]) == (1_000_000, 500_000)
     assert _taxi_frequencies("ppo") == (250, 2000)
 
 

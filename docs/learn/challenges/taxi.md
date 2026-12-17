@@ -47,7 +47,7 @@ action is never a `-10` (CHANGELOG.md, 2026-12-16). DQN's exploration ends at 1%
 
 ## Who solves it
 
-With the mask, DQN solves and holds Taxi on every seed and PPO on most; without it, neither solves it on any seed.
+With the mask, DQN and PPO solve and hold Taxi on every seed; without it, neither solves it on any seed.
 The table is in [results.md](../../results.md#which-agents-solve-which-challenge), and the runs, with the random
 floor, in [the Taxi report](../../benchmarks/taxi_results.md) and [the report without the
 mask](../../benchmarks/taxi_unmasked_results.md). The committed configs are `configs/taxi_dqn.yaml` and
@@ -67,17 +67,19 @@ mask](../../benchmarks/taxi_unmasked_results.md). The committed configs are `con
   to -62.10, and one seed never delivered the passenger at all ([the report without the
   mask](../../benchmarks/taxi_unmasked_results.md)). The random agent shows the size of the gap: about -188 with the
   mask, about -765 without ([the Taxi report](../../benchmarks/taxi_results.md)).
-- **PPO without the mask learns to do almost nothing wrong, and nothing else.** All 5 seeds ended at -200.18 to
-  -200.72 in training: 200 steps of `-1` and no delivery, with a few illegal pickups or drop-offs left (2 to 8 per 100
-  episodes); greedy evaluation scored exactly -200 on every seed ([the report without the
+- **PPO without the mask learns to do almost nothing wrong, and nothing else.** No seed delivered in its last 100
+  training episodes. Greedy evaluation scored exactly -200 on every seed, 200 steps of `-1` with no illegal pickup or
+  drop-off; the training averages, -243.47 to -200.18, still held some, each costing 9 more than a step: about 5 an
+  episode on the worst seed ([the report without the
   mask](../../benchmarks/taxi_unmasked_results.md)). A likely reading: the pickup that costs `-10` almost everywhere is
   also the only way to the `+20`, and a policy that learns to stop trying it never finds the delivery.
-- **PPO with the mask is slow.** It solved and held on 3 of 5 seeds, at 241,433 to 322,976 of its 500,000 steps; seed 2
-  ended at -7.05 delivering in every episode, and seed 1 at -113.19 delivering in 44% of them, when the budget ran out;
-  the runs kept no learning curve, so whether they were still improving is not known. DQN's solved seeds needed 37,174
-  steps on average and PPO's 277,902 ([the Taxi report](../../benchmarks/taxi_results.md)): a likely reason is that
-  DQN's replay buffer reuses each transition for many updates, where PPO learns from a rollout for 10 epochs and
-  discards it.
+- **PPO with the mask needed its learning rate for longer.** With the learning rate and clip decaying to 0 over its
+  500,000 steps, as in every other committed PPO config, it solved and held on 3 of 5 seeds; seeds 1 and 2 ended at
+  -113.19 and -7.05 (CHANGELOG.md, 2026-12-16). Decaying over 1,000,000 steps instead, so the run ends with them at
+  half their start, it solves and holds on all 5, at 200,129 to 235,573 steps, its final averages 7.58 to 8.36 ([the
+  Taxi report](../../benchmarks/taxi_results.md)). It is still slower than DQN, whose seeds needed 37,174 steps on
+  average against PPO's 217,030: a likely reason is that DQN's replay buffer reuses each transition for many updates,
+  where PPO learns from a rollout for 10 epochs and discards it.
 
 ## See it
 
