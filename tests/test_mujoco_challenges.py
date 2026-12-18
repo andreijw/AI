@@ -223,6 +223,29 @@ def test_the_hopper_left_alone_tips_over_and_terminates_with_no_healthy_reward()
         env.close()
 
 
+# The challenges whose robot moves away from where it starts: their pictures must follow it.
+LOCOMOTION = ["hopper"]
+
+
+@needs_mujoco_env
+@pytest.mark.parametrize("key", LOCOMOTION)
+def test_a_rendered_runner_is_filmed_by_the_camera_that_follows_it(key):
+    """Gymnasium 1.4 renders ``rgb_array`` through a free camera that ignores its default
+    ``trackbodyid``, so a robot that moves forward leaves the picture within a few hundred steps
+    (record.py's videos and the learn page's clip). The model's own ``track`` camera follows the
+    robot's centre of mass."""
+    import mujoco
+
+    env = FACTORIES[key]({"render_mode": "rgb_array"})
+    try:
+        unwrapped = env.env.unwrapped
+        track = mujoco.mj_name2id(unwrapped.model, mujoco.mjtObj.mjOBJ_CAMERA, "track")
+        assert track != -1, "the model defines a camera named track"
+        assert unwrapped.mujoco_renderer.camera_id == track
+    finally:
+        env.close()
+
+
 @needs_mujoco_env
 @pytest.mark.parametrize("key", sorted(FACTORIES))
 def test_the_step_limit_truncates_the_episode(key):

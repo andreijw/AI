@@ -60,4 +60,6 @@ class HopperEnv(BaseEnvWrapper):
         super().__init__(
             env_name, render_mode, max_episode_steps, seed, obs_noise_std, **observation
         )
-        self._make_env()
+        # Film through the model's camera that follows the hopper: Gymnasium 1.4 renders
+        # rgb_array through a free camera that ignores its trackbodyid, and the hopper leaves it.
+        self._make_env(camera_name="track")
