@@ -43,7 +43,7 @@ caveats is in [docs/results.md](docs/results.md).
 | BipedalWalker-v3 | SAC 4 of 5 (holds 1); TD3 2 of 5 (holds 0) | [report](docs/benchmarks/bipedalwalker_results.md) |
 | InvertedPendulum-v5 | SAC 5 of 5 (holds 5); TD3 4 of 5 (holds 4; seed 5 peaks at 915.6); greedy evaluation 1000 on all 10 runs | [report](docs/benchmarks/invertedpendulum_results.md) |
 | InvertedDoublePendulum-v5 | SAC 5 of 5 (holds 5); TD3 5 of 5 (holds 4; seed 1 falls back to 8482.8); greedy evaluation 9350 to 9360 on all 10 runs | [report](docs/benchmarks/inverteddoublependulum_results.md) |
-| Hopper-v5 | RESULTS-PENDING (SAC and TD3, seeds 1 to 5: solved, held, greedy evaluation) | [report](docs/benchmarks/hopper_results.md) |
+| Hopper-v5 | SAC 0 of 5, TD3 0 of 5 within 1,000,000 steps (final 100-episode averages 2443 to 3487); greedy evaluation 826 to 3621, random 15 to 28 | [report](docs/benchmarks/hopper_results.md) |
 | Taxi-v4 | With the action mask: DQN 5 of 5 (holds 5), PPO 3 of 5 (holds 3); without it, neither on any seed (threshold 7, not Gymnasium's 8; see [the page](docs/learn/challenges/taxi.md)) | [report](docs/benchmarks/taxi_results.md), [without the mask](docs/benchmarks/taxi_unmasked_results.md) |
 | Navigation-v0 | DQN 5 of 5 (threshold: a reward of 7, not a success rate); PPO reaches the threshold on 5 of 5 but holds it on 1 | [report](docs/benchmarks/navigation_results.md) |
 | NavigationContinuous-v0 | TD3 5 of 5; PPO reaches it on 5 of 5 but holds it on 0 | [report](docs/benchmarks/navigation_continuous_results.md) |

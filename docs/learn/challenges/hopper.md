@@ -38,7 +38,8 @@ other 2800 or so must come from moving forward, with the exploration of training
 
 ## Who solves it
 
-RESULTS-PENDING: who solves and holds 3800, in one or two sentences. The table is in
+Neither SAC nor TD3 reaches 3800 within the 1,000,000 steps of rl-zoo's budget, on any of 5 seeds; both learn to hop
+forward, ending at 100-episode training averages of 2443 to 3487. The table is in
 [results.md](../../results.md#which-agents-solve-which-challenge), and the runs, with the random floor, in [the Hopper
 report](../../benchmarks/hopper_results.md).
 
@@ -52,8 +53,14 @@ report](../../benchmarks/hopper_results.md).
 - **Checkpoints that hold the buffer.** The replay buffer keeps the whole run, 1,000,000 transitions, and every
   checkpoint saves it: about 209 MB once full. The configs save every 500 episodes instead of 100 so a run does not
   fill the disk, as the maintainer decided on 2026-12-17 (TESTING.md `TR-44`).
-- RESULTS-PENDING: what the runs showed (steps to solve, falls, seeds that did not hold, greedy evaluation against the
-  random agent's, time a seed), cited to [the Hopper report](../../benchmarks/hopper_results.md).
+- **Speed is the hard part.** Staying up is learned: the random agent averages about 18 a run, and every SAC and TD3
+  seed ends far above it (final 100-episode training averages 2443 to 3313 for SAC, 2501 to 3487 for TD3). None reaches
+  3800, which asks for about 2.8 a step of forward reward on top of 1000 healthy steps. TD3's best seed comes within
+  about 313 of it. Each seed took about 3 hours on the GPU with three runs at once ([the Hopper
+  report](../../benchmarks/hopper_results.md)).
+- **One greedy evaluation is a noisy reading.** The final evaluation plays 10 episodes from fixed start states, and on
+  two seeds it lands far below the run's own training average: SAC seed 2 at 1180.9 against 2847.3, TD3 seed 5 at
+  826.3 against 2794.0. On the other eight it scores 2277 to 3621.
 
 ## See it
 

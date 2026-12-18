@@ -11,8 +11,9 @@
 #   included, where rl-zoo reports a greedy evaluation.
 # A fall (unhealthy: height below 0.7, torso tilted beyond 0.2 rad) is stored as terminal; the cut at the 1,000-step
 # limit as non-terminal.
-# Measured RESULTS-PENDING on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/hopper_results.md): RESULTS-PENDING
-# (seeds reaching 3800, steps to solve, held, final averages, greedy evaluation, time a seed).
+# Measured 2026-12-17 to 18 on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/hopper_results.md): none reaches a
+# 100-episode training average of 3800 in 1,000,000 steps (final averages 2443 to 3313); greedy evaluation (10 episodes)
+# 1180.9 to 3408.9. About 2.6 to 3.3 hours a seed with three runs at once.
 
 environment:
   name: "Hopper-v5"

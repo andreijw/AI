@@ -1279,7 +1279,7 @@ python train.py --config configs/inverteddoublependulum_td3.yaml
 python train.py --config configs/hopper_default.yaml
 
 # Hopper SAC (256x256) and TD3 (400x300) on the PyTorch backend, 1,000,000 steps each (needs ./setup.sh --profile gpu;
-# RESULTS-PENDING hours a seed; RESULTS-PENDING seeds reach 3800). Each checkpoint holds the replay buffer, up to about
+# about 3 hours a seed; no seed of 5 reached 3800). Each checkpoint holds the replay buffer, up to about
 # 209 MB, so they save every 500 episodes
 .venv-gpu/bin/python train.py --config configs/hopper_sac.yaml
 .venv-gpu/bin/python train.py --config configs/hopper_td3.yaml

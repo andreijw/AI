@@ -3,8 +3,8 @@
 # then six velocities), three hinge torques in [-1, 1]. Every healthy step earns 1 plus the torso's forward speed less
 # a small control cost, until it falls (height below 0.7 or torso tilted beyond 0.2 rad); 1,000-step limit, and no cap
 # on the return. Solved at a 100-episode training average of 3800 (Gymnasium's reward_threshold). Needs rl-challenges'
-# mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks). Measured RESULTS-PENDING, seeds 1 to 5: greedy
-# evaluation RESULTS-PENDING (docs/benchmarks/hopper_results.md).
+# mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks). Measured 2026-12-17, seeds 1 to 5: greedy
+# evaluation 14.9 to 27.7 (docs/benchmarks/hopper_results.md).
 
 # Environment settings
 environment:
