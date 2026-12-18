@@ -1,6 +1,6 @@
-"""Unit tests for the MuJoCo challenges (InvertedPendulum-v5, InvertedDoublePendulum-v5, Hopper-v5
-and HalfCheetah-v5) and their factories: each test runs on every challenge its table lists, so the next
-MuJoCo challenge adds rows, not tests.
+"""Unit tests for the MuJoCo challenges (InvertedPendulum-v5, InvertedDoublePendulum-v5,
+Hopper-v5 and HalfCheetah-v5) and their factories: each test runs on every challenge its table
+lists, so the next MuJoCo challenge adds rows, not tests.
 
 Discovery, selection and config reading need no MuJoCo, so they run everywhere (CI included).
 Building an environment needs rl-challenges' mujoco extra (./setup.sh): those tests skip without it
@@ -276,16 +276,18 @@ def test_the_cheetah_never_terminates_even_flipped_and_is_cut_at_1000_steps():
     env = make_halfcheetah_env_from_config({"seed": 0})
     try:
         env.reset()
-        rewards, flags, step = [], [], 0
+        rewards, flags, pitches, step = [], [], [], 0
         terminated = truncated = False
         while not (terminated or truncated):
             torque = np.full(6, 1.0 if (step // 10) % 2 == 0 else -1.0, dtype=np.float32)
-            _, reward, terminated, truncated, info = env.step(torque)
+            obs, reward, terminated, truncated, info = env.step(torque)
+            pitches.append(abs(obs[1]))
             assert reward == pytest.approx(info["reward_forward"] + info["reward_ctrl"])
             rewards.append(reward)
             flags.append((terminated, truncated))
             step += 1
         assert len(rewards) == 1000
+        assert max(pitches) > np.pi / 2, "the torques should flip the cheetah past upright"
         assert flags[-1] == (False, True), "the limit cuts the episode; nothing terminates it"
         assert not any(any(flag) for flag in flags[:-1])
         assert min(rewards) < 0.0, "a step backwards, or the control cost, gives a negative reward"

@@ -139,11 +139,11 @@ LunarLander and BipedalWalker need Box2D, which `./setup.sh` builds (`box2d-py`,
 `setup.ps1` does not. By hand, and what happens without it, see
 [Installation in docs/usage.md](docs/usage.md#lunarlander-box2d).
 
-### InvertedPendulum, InvertedDoublePendulum and Hopper (MuJoCo)
+### InvertedPendulum, InvertedDoublePendulum, Hopper and HalfCheetah (MuJoCo)
 
-InvertedPendulum, InvertedDoublePendulum and Hopper need MuJoCo, `rl-challenges`' `mujoco` extra, which `./setup.sh`
-installs and `setup.ps1` does not; Hopper's SAC and TD3 also need the PyTorch backend (`./setup.sh --profile gpu`).
-By hand, see [MuJoCo tasks in docs/usage.md](docs/usage.md#mujoco-tasks).
+InvertedPendulum, InvertedDoublePendulum, Hopper and HalfCheetah need MuJoCo, `rl-challenges`' `mujoco` extra, which
+`./setup.sh` installs and `setup.ps1` does not; Hopper's and HalfCheetah's SAC and TD3 also need the PyTorch backend
+(`./setup.sh --profile gpu`). By hand, see [MuJoCo tasks in docs/usage.md](docs/usage.md#mujoco-tasks).
 
 ### First run
 

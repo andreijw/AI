@@ -848,6 +848,24 @@
       }
     },
     {
+      "path": "docs/images/halfcheetah_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/halfcheetah_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/halfcheetah_sac.yaml",
+        "seed": 0,
+        "fps": 20,
+        "frame_step": 1,
+        "colours": 32,
+        "width": 300,
+        "checkpoint": "checkpoints/release/RESULTS-PENDING",
+        "release_asset": "seed1-halfcheetah-sac.pt"
+      },
+      "made_with": {
+        "commit": "RESULTS-PENDING"
+      }
+    },
+    {
       "path": "docs/images/taxi_random.gif",
       "made_by": "python scripts/make_doc_media.py docs/images/taxi_random.gif",
       "recipe": {

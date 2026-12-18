@@ -25,8 +25,8 @@ Terms used throughout:
 | PPO | discrete, continuous | policy and state value, clipped reuse of rollouts | CartPole, Pendulum, Acrobot, Taxi (with and without the action mask), Navigation (both) |
 | DQN | discrete | action value, from replay | CartPole, Acrobot, MountainCar, LunarLander, Taxi (with and without the action mask), Navigation |
 | DDPG | continuous | deterministic policy and action value, from replay | Pendulum, MountainCarContinuous |
-| TD3 | continuous | as DDPG, twin critics and delayed actor | Pendulum, MountainCarContinuous, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, NavigationContinuous |
-| SAC | continuous | stochastic policy, twin action values and an entropy temperature, from replay | Pendulum, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper |
+| TD3 | continuous | as DDPG, twin critics and delayed actor | Pendulum, MountainCarContinuous, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah, NavigationContinuous |
+| SAC | continuous | stochastic policy, twin action values and an entropy temperature, from replay | Pendulum, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah |
 
 ## The agent classes (`BaseAgent` and the implemented agents)
 
@@ -65,7 +65,8 @@ each one works and what it needed):
     and target updates (`configs/pendulum_td3.yaml`)
   - `SACAgent`: Soft Actor-Critic: a squashed Gaussian actor, twin critics with Polyak targets and a learned
     entropy temperature (`ent_coef`, `target_entropy`; `configs/pendulum_sac.yaml`, and on the PyTorch backend
-    `configs/lunarlander_continuous_sac.yaml`, `configs/bipedalwalker_sac.yaml` and `configs/hopper_sac.yaml`)
+    `configs/lunarlander_continuous_sac.yaml`, `configs/bipedalwalker_sac.yaml`, `configs/hopper_sac.yaml` and
+    `configs/halfcheetah_sac.yaml`)
 
 ## Where each agent is explained
 
