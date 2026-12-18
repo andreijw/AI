@@ -12,6 +12,28 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-18
+
+### Changed
+
+- SLAM accuracy on the virtual robot, PR 3 of 3: the judged runs of the 2.5 cm matching grid (PR 2, 2026-12-17),
+  registered by the maintainer on 2026-12-17 and played once from a frozen copy of 2cfde9e, gates unchanged
+  (`feature/virtual-slam-accuracy-judged`). Neither passes in full; the roadmap item stays open.
+  - `VR-6`, rooms 91000 to 91099 (`docs/benchmarks/virtual_exploration_results.md`): 3 of 4 gates pass. No contact, 100
+    of 100 complete, pose RMSE p95 28.4 mm (47.2 mm on 90000 to 90099 with the 5 cm grid); coverage of 0.99 in 94 of 100
+    against the 95 registered (89 before): FAIL by one room. Mean position RMSE 16.8 mm against 31.2; the median
+    evaluation step 52.6 ms against 33.1.
+  - `EXPL-2`, layouts 83000 to 83499 (`docs/benchmarks/exploration_results.md`): 9 of 10 gates pass. `E-slam` 500 of 500
+    complete, no collision, no premature stop, coverage median 0.9953 and 5th percentile 0.9855, occupied precision mean
+    0.9991, distance ratio to `E-oracle` 1.4521 (bound 1.461); the time ratio fails at 1.4847 against 1.472. The
+    explorer on the true pose is at 1.5178 and `E-slam` against it at 1.000, so the miss is the explorer's tour, not
+    SLAM.
+  - `E-big` (10 x 10 m, reported only): 496 of 500 against 500 of 500 before; one collision outside a squeeze (83499,
+    least clearance 0.132 m), three lost (83065, 83233, 83433) and one premature stop with SLAM drifting (83298,
+    position RMSE 0.61 m). The mean position RMSE fell from 50.2 to 40.9 mm.
+  - `EXPL-2`'s step time on one core (`E-slam`, layouts 83000 to 83099, alone on the machine) is not yet played; it
+    follows in this PR.
+
 ## 2026-12-17
 
 ### Changed
