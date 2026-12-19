@@ -567,7 +567,7 @@ scanning the 2D room as the sonars hear it; the encoders read the physics' wheel
 model's footprint and drives at most at `sqrt(2 max_accel 0.15)` m/s, so that it can stop within 0.15 m, and at
 2 rad/s. The keys only halt (Enter), resume (Home) and blink (End); while halted the exploration waits, its budgets
 included. `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
-`--seconds`) and print how it ended (seed 1: `exploration complete at 38.1 s (379 steps)`); the viewer stays open on the
+`--seconds`) and print how it ended (seed 1: `exploration complete at 37.0 s (368 steps)`); the viewer stays open on the
 stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms.
 SLAM starts from the robot's start pose, in the room's frame; after that the explorer sees only the lidar, the
 encoders and the drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
@@ -585,10 +585,11 @@ Each room is `exploration_comparison.layout_case(seed)` with the packaged robot,
 robot's noise seeded by the room's seed. A run ends when the exploration does, or at the first touch of the room
 (`VirtualRobot.room_contacts()`, checked every 10 ms) as `collision`, and is scored as `compare_explorer.py` scores
 its rows: coverage of SLAM's map and the position RMSE of SLAM's estimate against the true pose. The report adds the
-gates registered for the judged run on rooms 90000 to 90099 (TESTING.md `VR-6`): no contact, at least 97 of 100
-complete, coverage of at least 0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. That run
-passed all but coverage, 89 of 100 (docs/benchmarks/virtual_exploration_results.md): SLAM's drift draws walls about a
-cell thicker. Rooms 10000 to 10047 are the tuning rooms; never play the judged ones again.
+gates registered for the judged runs (TESTING.md `VR-6`): no contact, at least 97 of 100 complete, coverage of at least
+0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. The run on rooms 90000 to 90099 passed all but
+coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on rooms 91000 to 91099, with SLAM's
+2.5 cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). Rooms
+10000 to 10047 are the tuning rooms; never play the judged ones again.
 
 #### Recording the virtual robot
 

@@ -12,6 +12,21 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-19
+
+### Changed
+
+- **"SLAM accuracy on the virtual robot" is closed with two gates missed** (`docs/slam-media-refresh`; the maintainer's
+  decision). The 2.5 cm matching grid (2026-12-16 to 2026-12-18) brought the pose RMSE p95 from 47.2 to 28.4 mm and
+  coverage of 0.99 from 89 to 94 of 100 rooms, without meeting the item's criterion. The misses, accepted and not moved:
+  `VR-6`'s coverage, 94 of 100 against the 95 registered, and `EXPL-2`'s time ratio to `E-oracle`, 1.4847 against 1.472
+  (1.5178 on the true pose). What is left moves to the roadmap item "The explorer leaves small pockets never seen".
+- **The exploration images and pages show SLAM's 2.5 cm matching grid** (`docs/slam-media-refresh`). The clip of the
+  virtual robot exploring room 1 (`docs/images/virtual_explore.gif`) and the three figures of layout 12000
+  (`docs/images/exploration_{frontiers,map,coverage}.png`) are made again with the default of 2026-12-17: room 1 now
+  ends at 37.0 s (368 steps; 38.1 s and 379 before). `README.md`, `docs/usage.md` and
+  `docs/learn/navigation/exploration.md` now give the judged runs of 2026-12-18 (`EXPL-2` 9 of 10 gates, `VR-6` 3 of 4).
+
 ## 2026-12-18
 
 ### Added

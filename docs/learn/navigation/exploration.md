@@ -235,7 +235,7 @@ the signature of frontiers that keep reopening. A failed gate is kept as a failu
 goes into how the next ratio gate is set (TESTING.md `EXPL-2`).
 
 After the fix for those reopening frontiers (CHANGELOG.md, 2026-12-11), the same gates were judged again on fresh
-layouts 81000 to 81499 ([the judged results](../../benchmarks/exploration_results.md)). All ten pass: every layout
+layouts 81000 to 81499 (CHANGELOG.md, 2026-12-12). All ten pass: every layout
 explored, no collision and no timeout, distance and time 1.429 and 1.4706 times `E-oracle`'s. The time gate passed by
 0.0014, and the true-pose run was above it at 1.486, so the explorer's longer tour is still there; the two runs played
 different layouts, so the pass does not measure what the fix changed. Two layouts stopped early on both the SLAM and
@@ -245,5 +245,12 @@ That cause was a gap the map drew too narrow, and [the last resort](#the-last-re
 same 500 layouts, the explorer stops early on none, with no collision. Its time ratio rises from 1.4706 to 1.4781, over
 the 1.472 bound: a few robots now drive to a gap that shows them nothing new. These layouts had been read before, so
 this is a check, not a third judgement, and the miss is recorded as one (CHANGELOG.md, 2026-12-13).
+
+The third judgement came with SLAM's [2.5 cm matching grid](slam.md), on fresh layouts 83000 to 83499
+([the judged results](../../benchmarks/exploration_results.md)). Nine of the ten gates pass: every layout explored, no
+collision and no premature stop, a coverage median of 0.9953, and a distance 1.452 times `E-oracle`'s. The time ratio
+fails at 1.4847 against 1.472. SLAM is not what costs the time: the same explorer on the true pose is at 1.5178, and
+`E-slam`'s median time against it is 1.000 times. Surface recall, reported only, averaged 0.803 (CHANGELOG.md,
+2026-12-18).
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.
