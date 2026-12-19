@@ -198,7 +198,11 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
 - [~] **SLAM accuracy on the virtual robot** (added 2026-12-15; CHANGELOG.md, 2026-12-15;
   `docs/benchmarks/virtual_exploration_results.md`). Picked 2026-12-15. PR 1 of 3 (a finer matching grid,
   `ScanMatchSettings.match_subdivision`, off by default; CHANGELOG.md, 2026-12-16) and PR 2 (the tuned default, k = 2
-  with `point_std` 0.021, and the desk SLAM reruns; CHANGELOG.md, 2026-12-17); next, PR 3 (the judged runs).
+  with `point_std` 0.021, and the desk SLAM reruns; CHANGELOG.md, 2026-12-17) and PR 3 (the judged runs, 2026-12-17
+  to 2026-12-18; CHANGELOG.md, 2026-12-18): `VR-6` on rooms 91000 to 91099 passes 3 of 4 gates, coverage of 0.99 in 94
+  of 100 against 95 (89 before, pose RMSE p95 28.4 mm against 47.2); `EXPL-2` on layouts 83000 to 83499 passes 9 of
+  10, the time ratio to `E-oracle` failing at 1.4847 against 1.472 (on the true pose, 1.5178). The acceptance criteria
+  are not met; the next step is the maintainer's. 91000 to 91099 are not run again.
   - **Description**: on the virtual robot (`rl_hardware.virtual`, `--explore`), scan-matching SLAM's pose drift draws
     the walls about a cell thicker, so the explorer's map leaves free cells beside the walls occupied. The judged run on
     layouts 90000 to 90099 (TESTING.md `VR-6`) reached coverage of 0.99 in 89 of 100 against the 95 registered, while
