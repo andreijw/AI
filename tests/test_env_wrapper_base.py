@@ -275,6 +275,7 @@ def test_an_environment_without_a_simulator_extra_misses_nothing(monkeypatch, en
         ("InvertedPendulum-v5", "imageio", r"^InvertedPendulum-v5 needs MuJoCo"),
         ("InvertedDoublePendulum-v5", "mujoco", r"^InvertedDoublePendulum-v5 needs MuJoCo"),
         ("Hopper-v5", "imageio", r"^Hopper-v5 needs MuJoCo"),
+        ("HalfCheetah-v5", "mujoco", r"^HalfCheetah-v5 needs MuJoCo"),
     ],
 )
 def test_a_missing_simulator_module_gives_this_projects_install_hint(

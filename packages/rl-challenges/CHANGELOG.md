@@ -33,6 +33,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   the random agent's 15 to 28 (the repository's `docs/benchmarks/hopper_results.md`). Its pictures come through the
   model's `track` camera, which follows the hopper: Gymnasium 1.4 renders `rgb_array` through a free camera that
   ignores its `trackbodyid`, and the hopper would leave the picture.
+- The HalfCheetah-v5 challenge (`halfcheetah`, package `rl_halfcheetah`): Gymnasium's MuJoCo two-legged cheetah, 17
+  observations, six torques in [-1, 1], 1000-step episodes that nothing ends early, solved at a 100-episode average of
+  4800 (Gymnasium's `reward_threshold`). Random, SAC and TD3 configs in the repository's `configs/`; SAC and TD3 take
+  Hopper's settings, which are rl-zoo's for HalfCheetah (1,000,000 steps), and train on `rl-core`'s PyTorch backend.
+  It needs the `mujoco` extra, which already covered it: no new dependency. On seeds 1 to 5 both solve and hold on 5,
+  at 135,000 to 174,000 steps, with greedy evaluation 7023 to 11100 against the random agent's -309 to -242 (the
+  repository's `docs/benchmarks/halfcheetah_results.md`). It renders through the model's `track` camera, as Hopper
+  does.
 
 ## [0.3.0] - 2026-12-14
 

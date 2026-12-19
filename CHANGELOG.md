@@ -37,6 +37,23 @@ Acrobot-v1) and
     20 greedy episodes (reset seeds 0 to 19) it scores 3390.68 to 3428.92, every one 1000 steps (clip: seed 4, the
     middle one). `VID-17` played 3 episodes at 3415.0 on average. The checkpoint is not committed: the recipe names
     its release asset, `seed1-hopper-sac.pt`, not yet uploaded.
+- **HalfCheetah-v5, the fourth MuJoCo challenge** (`feature/mujoco-halfcheetah`, stacked on `feature/mujoco-hopper`).
+  The challenge `halfcheetah` (package `rl_halfcheetah`) wraps Gymnasium's two-legged cheetah (17 observations, six
+  torques in [-1, 1], 1000-step episodes that nothing ends early), with `configs/halfcheetah_{sac,td3,default}.yaml`.
+  SAC and TD3 take Hopper's settings, which are rl-zoo's own for HalfCheetah, on the PyTorch backend; the solve
+  threshold is 4800, Gymnasium's `reward_threshold`, the random baseline runs 100,000 steps (one 100-episode window),
+  and the configs save every 500 episodes, as each checkpoint holds about 330 MB of replay buffer (the maintainer's
+  decisions). It renders through the model's `track` camera, as Hopper does.
+  - Seeds 1 to 5 (`docs/benchmarks/halfcheetah_results.md`): SAC and TD3 solve and hold on 5 of 5, reaching 4800 at
+    142,000 to 171,000 steps (SAC) and 135,000 to 174,000 (TD3). Final 100-episode training averages: SAC 8281.7 to
+    11282.5, TD3 6571.4 to 10013.0; greedy evaluation (10 episodes) SAC 8888.9 to 11099.6, TD3 7022.5 to 10960.8; the
+    random agent -308.9 to -242.3. The prediction written before the runs, both well above the random agent on every
+    seed, held on all 10. About 3.2 to 3.3 hours a seed on the GPU, three runs at once.
+  - Trained clip on the learn page (`docs/images/halfcheetah_sac.gif`, recipe in `scripts/doc_media.json`): SAC seed
+    1, retrained 2026-12-18 with `train.py` (final 100-episode training average 9628.26, as the benchmark's seed 1).
+    Over 20 greedy episodes (reset seeds 0 to 19) it scores 10038.58 to 10413.93, every one 1000 steps (clip: seed 3,
+    the middle one, its first 10 s). `VID-18` played 3 episodes at 10261.8 on average. The checkpoint is not
+    committed: the recipe names its release asset, `seed1-halfcheetah-sac.pt`, not yet uploaded.
 
 ### Changed
 
