@@ -60,14 +60,18 @@ report](../../benchmarks/hopper_results.md).
   report](../../benchmarks/hopper_results.md)).
 - **One greedy evaluation is a noisy reading.** The final evaluation plays 10 episodes from fixed start states, and on
   two seeds it lands far below the run's own training average: SAC seed 2 at 1180.9 against 2847.3, TD3 seed 5 at
-  826.3 against 2794.0. On the other eight it scores 2277 to 3621.
+  826.3 against 2794.0. On the other eight it scores 2277 to 3621 ([the Hopper
+  report](../../benchmarks/hopper_results.md)).
 
 ## See it
 
-![Hopper-v5, SAC seed 1 after training: RESULTS-PENDING](../../images/hopper_sac.gif)
+![Hopper-v5, trained SAC: the hopper hops forward for the whole 1000 steps](../../images/hopper_sac.gif)
 
-RESULTS-PENDING: SAC of `configs/hopper_sac.yaml`, seed 1, its training date and final 100-episode training average,
-the reset seed and return of the greedy episode the clip shows.
+SAC of `configs/hopper_sac.yaml`, seed 1, retrained 2026-12-18 with `train.py`; it repeats the benchmark's seed 1 run
+(final 100-episode training average 3313.09). Its final checkpoint plays one greedy episode from reset seed 4, the
+middle of 20 such episodes (reset seeds 0 to 19, returns 3390.68 to 3428.92, every one 1000 steps). The clip shows the
+whole episode at every 16th step, about twice real speed, through the model's `track` camera, which follows the hopper
+(CHANGELOG.md, 2026-12-18).
 
 ## Try it
 

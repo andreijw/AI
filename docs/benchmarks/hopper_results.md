@@ -36,7 +36,7 @@ Measured 2026-12-17 and 2026-12-18 on the Jetson's GPU (PyTorch backend) with `c
 `configs/hopper_td3.yaml` and `configs/hopper_default.yaml` (random, on the CPU). Each SAC and TD3 seed ran as its own
 `benchmark.py --challenge hopper --agents <agent> --seeds <seed>` process, three at a time, and the random agent's five
 seeds as one; the per-seed metrics were merged into this table with `benchmark.summarise_runs`. **Mean Time** is
-therefore the time per seed with three runs sharing the GPU: 2.6 to 3.3 hours.
+therefore the time per seed with three runs sharing the GPU: 2.5 to 3.3 hours.
 
 Per seed (final 100-episode training average; greedy evaluation over 10 episodes):
 

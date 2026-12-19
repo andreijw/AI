@@ -30,7 +30,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   rl-zoo's Hopper settings (1,000,000 steps) and train on `rl-core`'s PyTorch backend. It needs the `mujoco` extra,
   which already covered it: no new dependency. On seeds 1 to 5 neither reaches 3800 within 1,000,000 steps:
   final 100-episode training averages 2443 to 3313 (SAC) and 2501 to 3487 (TD3), greedy evaluation 826 to 3621 against
-  the random agent's 15 to 28 (the repository's `docs/benchmarks/hopper_results.md`).
+  the random agent's 15 to 28 (the repository's `docs/benchmarks/hopper_results.md`). Its pictures come through the
+  model's `track` camera, which follows the hopper: Gymnasium 1.4 renders `rgb_array` through a free camera that
+  ignores its `trackbodyid`, and the hopper would leave the picture.
 
 ## [0.3.0] - 2026-12-14
 

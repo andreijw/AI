@@ -13,7 +13,7 @@
 # limit as non-terminal.
 # Measured 2026-12-17 to 18 on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/hopper_results.md): none reaches a
 # 100-episode training average of 3800 in 1,000,000 steps (final averages 2443 to 3313); greedy evaluation (10 episodes)
-# 1180.9 to 3408.9. About 2.6 to 3.3 hours a seed with three runs at once.
+# 1180.9 to 3408.9. About 2.5 to 3.3 hours a seed with three runs at once.
 
 environment:
   name: "Hopper-v5"
