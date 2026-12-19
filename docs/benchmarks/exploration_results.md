@@ -129,6 +129,10 @@ Reported only: surface recall, step time, `E-edge` and `E-big`.
 
 ## Step time on one core (reported only)
 
-Not played yet: `E-slam` on layouts 83000 to 83099 alone on the machine, pinned to one core (`taskset -c 3`), waits for
-the machine to be quiet and will be added here. The rows above share the machine with two other runs, so their step
-times are not the one-core figures.
+`E-slam` on layouts 83000 to 83099, played alone on the machine and pinned to one core (`taskset -c 3`; load average
+1.11 at the start): every layout complete, no premature stop, the 99th percentile of the 10-step sliding mean 48.82 ms,
+the worst step 106.4 ms, the median evaluation step 47.74 ms. The run after the ghost fix, with the 5 cm matching grid,
+had 29.52 ms, 91.3 ms and 29.41 ms on layouts 81000 to 81099, and the first judged run 22.61 ms, 69.3 ms and 22.67 ms on
+layouts 80000 to 80099. The layouts differ, so the rise is not measured here; it is in line with the 2.5 cm grid's rise
+in `VR-6`'s evaluation step (33.1 to 52.6 ms). The rows above share the machine with two other runs, and their step
+times are higher.

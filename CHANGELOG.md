@@ -31,8 +31,9 @@ Acrobot-v1) and
   - `E-big` (10 x 10 m, reported only): 496 of 500 against 500 of 500 before; one collision outside a squeeze (83499,
     least clearance 0.132 m), three lost (83065, 83233, 83433) and one premature stop with SLAM drifting (83298,
     position RMSE 0.61 m). The mean position RMSE fell from 50.2 to 40.9 mm.
-  - `EXPL-2`'s step time on one core (`E-slam`, layouts 83000 to 83099, alone on the machine) is not yet played; it
-    follows in this PR.
+  - `EXPL-2`'s step time on one core (`E-slam`, layouts 83000 to 83099, alone on the machine): 100 of 100 complete, no
+    premature stop, sliding 10-step p99 48.82 ms, worst step 106.4 ms, median evaluation step 47.74 ms, against 29.52,
+    91.3 and 29.41 ms on layouts 81000 to 81099 with the 5 cm grid.
 
 ## 2026-12-17
 
