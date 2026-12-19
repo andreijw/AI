@@ -71,10 +71,14 @@ HalfCheetah report](../../benchmarks/halfcheetah_results.md).
 
 ## See it
 
-![HalfCheetah-v5, SAC seed 1 after training: RESULTS-PENDING](../../images/halfcheetah_sac.gif)
+![HalfCheetah-v5, trained SAC: the cheetah runs forward on its feet](../../images/halfcheetah_sac.gif)
 
-RESULTS-PENDING: SAC of `configs/halfcheetah_sac.yaml`, seed 1, its training date and final 100-episode training
-average, the reset seed and return of the greedy episode the clip shows.
+SAC of `configs/halfcheetah_sac.yaml`, seed 1, retrained 2026-12-18 with `train.py`; it repeats the benchmark's seed 1
+run (final 100-episode training average 9628.26). Its final checkpoint plays one greedy episode from reset seed 3, the
+middle of 20 such episodes (reset seeds 0 to 19, returns 10038.58 to 10413.93, every one 1000 steps). The clip is the
+episode's first 10 s at real speed, every other step shown twice, through the model's `track` camera. The
+checkerboard ends where MuJoCo stops drawing the floor, 40 m out; the ground goes on, as a plane does for collisions
+(CHANGELOG.md, 2026-12-18).
 
 ## Try it
 

@@ -853,16 +853,38 @@
       "recipe": {
         "kind": "clip",
         "config": "configs/halfcheetah_sac.yaml",
-        "seed": 0,
+        "seed": 3,
         "fps": 20,
-        "frame_step": 1,
+        "frame_step": 2,
+        "hold": 2,
         "colours": 32,
+        "crop": [
+          0,
+          200,
+          480,
+          460
+        ],
         "width": 300,
-        "checkpoint": "checkpoints/release/RESULTS-PENDING",
+        "checkpoint": "checkpoints/release/seed1-halfcheetah-sac.pt",
         "release_asset": "seed1-halfcheetah-sac.pt"
       },
       "made_with": {
-        "commit": "RESULTS-PENDING"
+        "config": "configs/halfcheetah_sac.yaml",
+        "config_sha256": "b39b8b795ea7d5944cecccb58564fa336ed0bdac6e27eff37475cd9c22ea7ed3",
+        "checkpoint_sha256": "36897bd897354a626ca6ea4176143264765aa0c517cd76f367986d70154b225d",
+        "release_asset": "seed1-halfcheetah-sac.pt",
+        "commit": "b10a224757a5c3fec06ce655db6821c67bd2e704",
+        "tree": "clean",
+        "script_sha256": "96ce33dd399c496112879da65e057e0ca34393f4ec319fa9fd6aba63e0cc8490",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 20,
+        "frames": 200,
+        "delay_ms": 50
       }
     },
     {
