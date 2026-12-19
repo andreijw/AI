@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
 ### Added
 
 - The Taxi-v4 challenge (`taxi`, package `rl_taxi`): Gymnasium's Taxi, whose environment reports which actions are
@@ -13,7 +15,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   the mask, so a run with and without it differs in that one setting. Solved at a 100-episode average of 7, not
   Gymnasium's 8, which is above the optimal policy's 7.93 from Taxi-v4's start states. Random, PPO and DQN configs in
   the repository's `configs/`, each with an `_unmasked` twin. It needs Gymnasium 1.3 or later (an older one gets an
-  error naming the upgrade); the new `toy-text` extra (pygame-ce) draws its frames. Learning is not yet measured.
+  error naming the upgrade); the new `toy-text` extra (pygame-ce) draws its frames. On
+  seeds 1 to 5 with the mask, DQN and PPO solve and hold on 5; without it neither solves on any seed (the repository's
+  `docs/benchmarks/taxi_results.md` and `taxi_unmasked_results.md`).
 - The InvertedPendulum-v5 challenge (`invertedpendulum`, package `rl_invertedpendulum`): Gymnasium's MuJoCo
   inverted pendulum, 1000-step episodes, solved at a 100-episode average of 950, with random, SAC and TD3 configs
   in the repository's `configs/`. It needs the new `mujoco` extra (`gymnasium[mujoco]`, `mujoco>=4.1`). On seeds 1 to
