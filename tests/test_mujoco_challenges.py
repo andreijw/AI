@@ -1,6 +1,6 @@
-"""Unit tests for the MuJoCo challenges (InvertedPendulum-v5, InvertedDoublePendulum-v5 and
-Hopper-v5) and their factories: each test runs on every challenge its table lists, so the next
-MuJoCo challenge adds rows, not tests.
+"""Unit tests for the MuJoCo challenges (InvertedPendulum-v5, InvertedDoublePendulum-v5,
+Hopper-v5 and HalfCheetah-v5) and their factories: each test runs on every challenge its table
+lists, so the next MuJoCo challenge adds rows, not tests.
 
 Discovery, selection and config reading need no MuJoCo, so they run everywhere (CI included).
 Building an environment needs rl-challenges' mujoco extra (./setup.sh): those tests skip without it
@@ -20,6 +20,9 @@ import pytest
 from benchmark import BenchmarkSettings, run_benchmark
 from rl_core.agents import ContinuousRandomAgent, SACAgent, TD3Agent
 from rl_core.challenges import discover_challenges, select_challenge
+from rl_halfcheetah.benchmark import HalfCheetahChallenge
+from rl_halfcheetah.environments import HalfCheetahEnv
+from rl_halfcheetah.environments import make_env_from_config as make_halfcheetah_env_from_config
 from rl_hopper.benchmark import HopperChallenge
 from rl_hopper.environments import HopperEnv
 from rl_hopper.environments import make_env_from_config as make_hopper_env_from_config
@@ -45,6 +48,7 @@ from tests.helpers import (
 ENV_ID = "InvertedPendulum-v5"
 DOUBLE_ENV_ID = "InvertedDoublePendulum-v5"
 HOPPER_ENV_ID = "Hopper-v5"
+HALFCHEETAH_ENV_ID = "HalfCheetah-v5"
 # All run in MuJoCo, so all need the same install: one mark for every test that builds one.
 needs_mujoco_env = needs_simulator(ENV_ID)
 ZERO_FORCE = np.zeros(1, dtype=np.float32)
@@ -56,21 +60,37 @@ CHALLENGES = {
     "invertedpendulum": (InvertedPendulumChallenge, ENV_ID),
     "inverteddoublependulum": (InvertedDoublePendulumChallenge, DOUBLE_ENV_ID),
     "hopper": (HopperChallenge, HOPPER_ENV_ID),
+    "halfcheetah": (HalfCheetahChallenge, HALFCHEETAH_ENV_ID),
 }
 FACTORIES = {
     "invertedpendulum": make_env_from_config,
     "inverteddoublependulum": make_double_env_from_config,
     "hopper": make_hopper_env_from_config,
+    "halfcheetah": make_halfcheetah_env_from_config,
 }
 # Each challenge's observation size, action size and action bound (Gymnasium 1.4, v5).
 SPACES = {
     "invertedpendulum": (4, 1, 3.0),
     "inverteddoublependulum": (9, 1, 1.0),
     "hopper": (11, 3, 1.0),
+    "halfcheetah": (17, 6, 1.0),
 }
 # Each challenge's solve threshold: Gymnasium's reward_threshold (the maintainer's decisions,
-# 2026-12-14 and, for Hopper, 2026-12-17).
-THRESHOLDS = {"invertedpendulum": 950.0, "inverteddoublependulum": 9100.0, "hopper": 3800.0}
+# 2026-12-14 and, for Hopper and HalfCheetah, 2026-12-17).
+THRESHOLDS = {
+    "invertedpendulum": 950.0,
+    "inverteddoublependulum": 9100.0,
+    "hopper": 3800.0,
+    "halfcheetah": 4800.0,
+}
+# Each challenge's episode count when no budget is given: HalfCheetah's 1e6 steps are exactly
+# 1000 episodes of 1000 steps (the step budget overrides it in every committed config).
+DEFAULT_EPISODES = {
+    "invertedpendulum": 500,
+    "inverteddoublependulum": 500,
+    "hopper": 500,
+    "halfcheetah": 1000,
+}
 
 
 def zero_action(key: str) -> np.ndarray:
@@ -92,7 +112,7 @@ def test_each_challenge_is_discovered_and_selected_by_its_environment(key):
     challenge = challenge_cls()
     assert (challenge.key, challenge.name) == (key, environment_id)
     assert challenge.solve_threshold == threshold, "Gymnasium's reward_threshold"
-    assert challenge.default_episodes == 500
+    assert challenge.default_episodes == DEFAULT_EPISODES[key]
     assert challenge.supported_agents == ["random", "sac", "td3"]
 
 
@@ -138,7 +158,9 @@ def test_without_mujoco_building_the_environment_names_this_projects_install(
 def test_each_challenge_observes_its_values_and_takes_bounded_actions(key):
     """InvertedPendulum: [x, θ, ẋ, θ̇], force in [-3, 3]. InvertedDoublePendulum: [x, sin θ1,
     sin θ2, cos θ1, cos θ2, ẋ, ω1, ω2, constraint force], force in [-1, 1]. Hopper: [height,
-    torso, thigh, leg and foot angles, then the six velocities], three torques in [-1, 1]."""
+    torso, thigh, leg and foot angles, then the six velocities], three torques in [-1, 1].
+    HalfCheetah: [height, pitch, six joint angles, then the nine velocities], six torques in
+    [-1, 1]."""
     observed, acted, bound = SPACES[key]
     env = FACTORIES[key]({"seed": 1})
     try:
@@ -153,7 +175,7 @@ def test_each_challenge_observes_its_values_and_takes_bounded_actions(key):
 
 
 @needs_mujoco_env
-@pytest.mark.parametrize("wrapper", [InvertedPendulumEnv, HopperEnv])
+@pytest.mark.parametrize("wrapper", [InvertedPendulumEnv, HopperEnv, HalfCheetahEnv])
 def test_the_wrapper_built_directly_also_defaults_to_gymnasiums_1000_steps(wrapper):
     env = wrapper()
     try:
@@ -224,7 +246,7 @@ def test_the_hopper_left_alone_tips_over_and_terminates_with_no_healthy_reward()
 
 
 # The challenges whose robot moves away from where it starts: their pictures must follow it.
-LOCOMOTION = ["hopper"]
+LOCOMOTION = ["halfcheetah", "hopper"]
 
 
 @needs_mujoco_env
@@ -247,9 +269,37 @@ def test_a_rendered_runner_is_filmed_by_the_camera_that_follows_it(key):
 
 
 @needs_mujoco_env
+def test_the_cheetah_never_terminates_even_flipped_and_is_cut_at_1000_steps():
+    """HalfCheetah-v5 has no unhealthy state: full bang-bang torques flip it, and it still runs to
+    the 1000-step limit, cut there as a truncation. Every step earns its forward speed less 0.1
+    times the squared torques, so a step can be negative."""
+    env = make_halfcheetah_env_from_config({"seed": 0})
+    try:
+        env.reset()
+        rewards, flags, pitches, step = [], [], [], 0
+        terminated = truncated = False
+        while not (terminated or truncated):
+            torque = np.full(6, 1.0 if (step // 10) % 2 == 0 else -1.0, dtype=np.float32)
+            obs, reward, terminated, truncated, info = env.step(torque)
+            pitches.append(abs(obs[1]))
+            assert reward == pytest.approx(info["reward_forward"] + info["reward_ctrl"])
+            rewards.append(reward)
+            flags.append((terminated, truncated))
+            step += 1
+        assert len(rewards) == 1000
+        assert max(pitches) > np.pi / 2, "the torques should flip the cheetah past upright"
+        assert flags[-1] == (False, True), "the limit cuts the episode; nothing terminates it"
+        assert not any(any(flag) for flag in flags[:-1])
+        assert min(rewards) < 0.0, "a step backwards, or the control cost, gives a negative reward"
+    finally:
+        env.close()
+
+
+@needs_mujoco_env
 @pytest.mark.parametrize("key", sorted(FACTORIES))
 def test_the_step_limit_truncates_the_episode(key):
-    """Left alone, the pendulums and the hopper all stay up for the first five steps."""
+    """Left alone, the pendulums and the hopper all stay up for the first five steps, and the
+    cheetah never falls."""
     env = FACTORIES[key]({"seed": 3, "max_episode_steps": 5})
     try:
         env.reset()
@@ -297,14 +347,16 @@ def test_observation_noise_is_applied(key):
         ("invertedpendulum", [2, 3], 0.1),
         ("inverteddoublependulum", [5, 6, 7], 0.1),
         ("hopper", [5, 6, 7, 8, 9, 10], 0.01),
+        ("halfcheetah", [8, 9, 10, 11, 12, 13, 14, 15, 16], 0.1),
     ],
 )
 def test_mask_velocity_hides_the_speeds_only(key, speeds, floor):
     """InvertedPendulum [x, θ, ẋ, θ̇]: the speeds are entries 2 and 3. InvertedDoublePendulum
     [x, sin θ1, sin θ2, cos θ1, cos θ2, ẋ, ω1, ω2, constraint force]: 5, 6 and 7. Hopper [height,
-    4 angles, ẋ, ż, 4 angular speeds]: 5 to 10. After a push they are away from zero: the
-    pendulums' beyond 0.1, the hopper's beyond 0.01 (its slowest, the leg's angular speed, at
-    about 0.03)."""
+    4 angles, ẋ, ż, 4 angular speeds]: 5 to 10. HalfCheetah [height, pitch, 6 joint angles,
+    ẋ, ż, pitch rate, 6 joint speeds]: 8 to 16. After a push they are away from zero: the
+    pendulums' and the cheetah's beyond 0.1 (the cheetah's slowest at about 1.0), the hopper's
+    beyond 0.01 (its slowest, the leg's angular speed, at about 0.03)."""
     clean = FACTORIES[key]({"seed": 2})
     masked = FACTORIES[key]({"seed": 2, "mask_velocity": True})
     try:
@@ -341,6 +393,11 @@ def test_mask_velocity_hides_the_speeds_only(key, speeds, floor):
         # Hopper trains on the PyTorch backend (the maintainer's decision, 2026-12-17).
         pytest.param("hopper", "sac", torch_sac_agent, 1_000_000, marks=needs_torch),
         pytest.param("hopper", "td3", torch_td3_agent, 1_000_000, marks=needs_torch),
+        # HalfCheetah's random baseline covers one 100-episode window (the maintainer's decision,
+        # 2026-12-17); SAC and TD3 train on the PyTorch backend, as Hopper's.
+        ("halfcheetah", "random", lambda: ContinuousRandomAgent, 100_000),
+        pytest.param("halfcheetah", "sac", torch_sac_agent, 1_000_000, marks=needs_torch),
+        pytest.param("halfcheetah", "td3", torch_td3_agent, 1_000_000, marks=needs_torch),
     ],
 )
 def test_setup_run_builds_each_agent_from_its_committed_config(

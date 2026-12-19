@@ -55,6 +55,9 @@ STEP_BUDGETS = {
     ("hopper", "random"): 50_000,
     ("hopper", "sac"): 1_000_000,
     ("hopper", "td3"): 1_000_000,
+    ("halfcheetah", "random"): 100_000,
+    ("halfcheetah", "sac"): 1_000_000,
+    ("halfcheetah", "td3"): 1_000_000,
     ("cartpole", "reinforce"): 500_000,
     ("cartpole", "actor_critic"): 500_000,
     ("cartpole", "ppo"): 200_000,
@@ -597,6 +600,8 @@ class MujocoRun(NamedTuple):
 # The pendulums: 64x64 in NumPy at 150,000 or 300,000 steps instead of rl-zoo's networks and 1e6
 # (the maintainer's decisions, 2026-12-14). Hopper: rl-zoo's networks and 1e6 on the PyTorch
 # backend (the maintainer's decision, 2026-12-17): in NumPy they would take about 26 h a seed.
+# HalfCheetah: Hopper's settings (the maintainer's decision, 2026-12-17); rl-zoo's HalfCheetah-v4
+# entry is the &mujoco-defaults anchor Hopper-v4 takes.
 MUJOCO_RUNS = {
     ("invertedpendulum", "sac"): MujocoRun("InvertedPendulum-v5", 150_000, [64, 64], None),
     ("invertedpendulum", "td3"): MujocoRun("InvertedPendulum-v5", 150_000, [64, 64], None),
@@ -608,6 +613,8 @@ MUJOCO_RUNS = {
     ),
     ("hopper", "sac"): MujocoRun("Hopper-v5", 1_000_000, [256, 256], "torch"),
     ("hopper", "td3"): MujocoRun("Hopper-v5", 1_000_000, [400, 300], "torch"),
+    ("halfcheetah", "sac"): MujocoRun("HalfCheetah-v5", 1_000_000, [256, 256], "torch"),
+    ("halfcheetah", "td3"): MujocoRun("HalfCheetah-v5", 1_000_000, [400, 300], "torch"),
 }
 
 
@@ -654,7 +661,12 @@ def test_the_mujoco_sac_configs_use_rl_zoos_mujoco_defaults(key):
 
 @pytest.mark.parametrize(
     ("key", "target_policy_noise"),
-    [("invertedpendulum", 0.2), ("inverteddoublependulum", 0.1), ("hopper", 0.2)],
+    [
+        ("invertedpendulum", 0.2),
+        ("inverteddoublependulum", 0.1),
+        ("hopper", 0.2),
+        ("halfcheetah", 0.2),
+    ],
 )
 def test_the_mujoco_td3_configs_use_rl_zoos_mujoco_defaults(key, target_policy_noise):
     """rl-zoo's MuJoCo defaults for TD3 (hyperparams/td3.yml at 61956d9, HalfCheetah-v4
@@ -674,12 +686,15 @@ def test_the_mujoco_td3_configs_use_rl_zoos_mujoco_defaults(key, target_policy_n
     )
 
 
+@pytest.mark.parametrize("key", ["hopper", "halfcheetah"])
 @pytest.mark.parametrize("agent_type", ["sac", "td3"])
-def test_hopper_saves_a_checkpoint_every_500_episodes(agent_type):
-    """Each checkpoint holds the filled replay buffer (about 209 MB at 1e6 transitions), and early
-    Hopper episodes fall within a few dozen steps: saving every 100 episodes would write many
-    GB in a train.py run (the maintainer's decision, 2026-12-17)."""
-    assert _mujoco_config("hopper", agent_type)["training"]["save_frequency"] == 500
+def test_the_locomotion_configs_save_a_checkpoint_every_500_episodes(key, agent_type):
+    """Each checkpoint holds the filled replay buffer, about 209 MB at 1e6 Hopper transitions and
+    about 330 MB at 1e6 HalfCheetah ones. Early Hopper episodes fall within a few dozen steps, so
+    saving every 100 episodes would write many GB in a train.py run; every HalfCheetah episode is
+    1000 steps, so 500 gives two checkpoints a run, not ten (the maintainer's decisions,
+    2026-12-17)."""
+    assert _mujoco_config(key, agent_type)["training"]["save_frequency"] == 500
 
 
 # --- Taxi-v4 (the maintainer's decisions, 2026-12-16; docs/learn/challenges/taxi.md) -------------------

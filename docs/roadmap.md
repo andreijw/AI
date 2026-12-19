@@ -115,8 +115,10 @@ when picked.
   - **Progress**: the first step is done: InvertedPendulum-v5 (`feature/mujoco-inverted-pendulum`; CHANGELOG.md,
     2026-12-14) and InvertedDoublePendulum-v5 (`feature/mujoco-inverted-double-pendulum`; CHANGELOG.md, 2026-12-15).
     Hopper-v5 is done (`feature/mujoco-hopper`; CHANGELOG.md, 2026-12-18): neither SAC nor TD3 reaches its 3800 within
-    rl-zoo's 1,000,000 steps. HalfCheetah is next. TD3 held InvertedDoublePendulum's 9100 on 4 of 5 seeds only, with
-    seed 2 solving at 285,684 of 300,000 steps: its budget is tight, worth a look if TD3 is tuned again.
+    rl-zoo's 1,000,000 steps. HalfCheetah-v5 is done (`feature/mujoco-halfcheetah`; CHANGELOG.md, 2026-12-18): both
+    solve and hold 4800 on 5 of 5 seeds. Reacher and Pusher are next. TD3 held InvertedDoublePendulum's 9100 on 4 of 5
+    seeds only, with seed 2 solving at 285,684 of 300,000 steps: its budget is tight, worth a look if TD3 is tuned
+    again.
 
 - [ ] **Gymnasium-Robotics arms (proposed)**
   - **Description**: Fetch (reach, push, pick and place) and Franka Kitchen from the `gymnasium-robotics` package, as
