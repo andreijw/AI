@@ -8,11 +8,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `ScanMatchSettings.match_subdivision` (an integer k, default 1) and `matching_resolution`: `ScanMatchingSlam` matches
+  against a second grid of cells `resolution / k` on the map's origin (`ScanMatchingSlam.matching_grid`), mapped from
+  the same scans at the same poses; `grid` stays the map. At k = 1 the front end is unchanged.
 - `WheelOdometry.noisy(wheel_travel, rng)`: a given travel as the encoders read it. `read` is `noisy` on the exact
   travel, with the same draws as before.
 
 ### Changed
 
+- `ScanMatchSettings.field_reach` is `max_distance + matching_resolution sqrt 2`, and `scan1_trials` builds its
+  true-pose map and field at `matching_resolution`. Both equal what they were at the default `match_subdivision` 1.
+- `ScanMatchSettings` defaults: `match_subdivision` 2 (a 2.5 cm matching grid under the 5 cm map) and `point_std`
+  0.021 m (was 1 and 0.033 m), so `ScanMatchingSlam`, `SlamNavigator` and every caller of the defaults match against the
+  finer grid. `max_distance` stays 0.15 m. An update takes about three times as long (`SLAM-5`: 27 ms against 9.6 ms
+  in the median).
 - `exploration_comparison.render_report` leaves out its paragraph on the reference rows when none of the report's rows
   is one of `ROWS`.
 

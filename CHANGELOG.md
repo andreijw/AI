@@ -38,6 +38,63 @@ Acrobot-v1) and
     middle one). `VID-17` played 3 episodes at 3415.0 on average. The checkpoint is not committed: the recipe names
     its release asset, `seed1-hopper-sac.pt`, not yet uploaded.
 
+### Changed
+
+- SLAM accuracy on the virtual robot, PR 3 of 3: the judged runs of the 2.5 cm matching grid (PR 2, 2026-12-17),
+  registered by the maintainer on 2026-12-17 and played once from a frozen copy of 2cfde9e, gates unchanged
+  (`feature/virtual-slam-accuracy-judged`). Neither passes in full; the roadmap item stays open.
+  - `VR-6`, rooms 91000 to 91099 (`docs/benchmarks/virtual_exploration_results.md`): 3 of 4 gates pass. No contact, 100
+    of 100 complete, pose RMSE p95 28.4 mm (47.2 mm on 90000 to 90099 with the 5 cm grid); coverage of 0.99 in 94 of 100
+    against the 95 registered (89 before): FAIL by one room. Mean position RMSE 16.8 mm against 31.2; the median
+    evaluation step 52.6 ms against 33.1.
+  - `EXPL-2`, layouts 83000 to 83499 (`docs/benchmarks/exploration_results.md`): 9 of 10 gates pass. `E-slam` 500 of 500
+    complete, no collision, no premature stop, coverage median 0.9953 and 5th percentile 0.9855, occupied precision mean
+    0.9991, distance ratio to `E-oracle` 1.4521 (bound 1.461); the time ratio fails at 1.4847 against 1.472. The
+    explorer on the true pose is at 1.5178 and `E-slam` against it at 1.000, so the miss is the explorer's tour, not
+    SLAM.
+  - `E-big` (10 x 10 m, reported only): 496 of 500 against 500 of 500 before; one collision outside a squeeze (83499,
+    least clearance 0.132 m), three lost (83065, 83233, 83433) and one premature stop with SLAM drifting (83298,
+    position RMSE 0.61 m). The mean position RMSE fell from 50.2 to 40.9 mm.
+  - `EXPL-2`'s step time on one core (`E-slam`, layouts 83000 to 83099, alone on the machine): 100 of 100 complete, no
+    premature stop, sliding 10-step p99 48.82 ms, worst step 106.4 ms, median evaluation step 47.74 ms, against 29.52,
+    91.3 and 29.41 ms on layouts 81000 to 81099 with the 5 cm grid.
+
+## 2026-12-17
+
+### Changed
+
+- **SLAM accuracy on the virtual robot, PR 2 of 3: the scan matcher works on a 2.5 cm grid by default**
+  (`feature/virtual-slam-accuracy-default`). `ScanMatchSettings` now defaults to `match_subdivision` 2 and `point_std`
+  0.021 m (was 1 and 0.033 m); `max_distance` stays 0.15 m. Tuned on tuning layouts and seeds only, one run each:
+  - **Explorer, 2D layouts 12000 to 12099:** coverage 0.99 on 85 layouts against 77 (the true pose: 91), pose RMSE
+    14.7 mm median and 35.5 mm p95 against 28.9 and 42.3, no lost run.
+  - **Explorer, virtual robot, layouts 10000 to 10047:** coverage 0.99 on 45 of 48 against 37 (the true pose: 47),
+    pose RMSE p95 30.8 mm against 44.4. The registered share is 95 of 100, so the judged run (PR 3) may still miss it.
+  - **EXPL-2's guards on the 2D layouts, computed as its gates are:** coverage median 0.9948 (gate 0.9932), mean
+    coverage 0.0022 below the true pose (at most 0.0037) and least clearance 0.171 m pass. Coverage p5 is 0.9780 against
+    the gate's 0.9808 (the 5 cm grid: 0.9815), and the occupied precision mean 0.99682 is under 0.9970, as the 5 cm
+    grid's 0.99684 is; the lowest occupied precision fell from 0.777 to 0.724. So the judged EXPL-2 rerun (PR 3) is at
+    risk on those two gates. On `E-big` (10 layouts) and `E-edge` (12 arenas) 17 of 22 reach coverage 0.99, as with the
+    5 cm grid, at pose RMSE p95 83.3 mm against 106.4.
+  - **The arms not taken:** k = 3 reached 80 to 83 at twice the step time. `max_distance` 0.10 lowered the 2D p95 to
+    30.2 mm against 36.0, but on `SLAM-4`'s 64-beam 10 m arena (seeds 1 to 50) it raised the failures from 2 to 4 and
+    lowered the occupied precision from 0.977 to 0.967. `point_std`
+    is set by `SCAN-1`'s NEES band (2.5 to 3.5): 3.04 at 2.1 cm, 3.35 at 2 cm and about 1.2 at the old 3.3 cm.
+  - **Reruns on the registered seeds** (reports, not new judgments; `TESTING.md`): `SCAN-1` row (a) passes every gate,
+    error median 3.7 mm and p95 7.8 mm against 8.4 and 16.8, NEES 2.96. `SLAM-4` row (a) ATE 8.6 mm mean against
+    10.0; big64 on seeds 251 to 300 has 7 failures and precision 0.941, outside its gates, as is the 5 cm grid on the
+    same seeds (9 and 0.932). `FMAP-1` passes on every row but big64, which fails its excess and ratio gates as it did
+    when judged (+15.0 mm and 8.11 against +20.6 mm and 9.98).
+  - **Cost:** `SLAM-5`'s update takes 27.2 ms median and 32.9 ms p99 alone on the Jetson against 9.6 and 13.0 (judged
+    2026-11-22). Its
+    bounds were re-registered by the maintainer for the finer grid (2026-12-16) at 30 and 40 ms. The basin row of
+    `SCAN-1` (priors 10 cm off), a report only, converges less often: 0.908 against 0.922.
+
+  `tests/test_scan_matching.py`'s remaining matcher tests now name the 3a settings, as PR 1's pinned tests do.
+  `PLAN-7` is not rerun: `docs/benchmarks/planning_results.md` and `TESTING.md` mark its figures as the 5 cm grid's
+  (the maintainer's decision). The explorer's unseen pockets, most of what keeps the true pose at 91 of 100, are a new
+  roadmap item.
+
 ## 2026-12-16
 
 ### Added
@@ -76,6 +133,25 @@ Acrobot-v1) and
   to 19, returns 5 to 14; the clip is reset seed 4, return 8, nearest their median) and the masked random agent
   (`docs/images/taxi_random.gif`). Clip recipes take `hold`, the clip frames each rendered frame is shown for, since
   Taxi renders 4 frames a second. The checkpoint's release asset, `seed1-taxi-dqn.pt`, is not yet uploaded.
+
+- **SLAM accuracy on the virtual robot, PR 1 of 3: a finer matching grid, off by default**
+  (`feature/virtual-slam-accuracy`). `ScanMatchSettings.match_subdivision` (an integer k, default 1) has
+  `ScanMatchingSlam` match each scan against a second grid of cells `resolution / k` (`matching_resolution`), mapped
+  from the same scans at the same poses, whose cells nest k x k in the map's (`ScanMatchingSlam.matching_grid`). The map
+  that the planner, the explorer and the coverage read stays the 5 cm grid. The cause it addresses, from probes on 2D
+  tuning layouts 12000 to 12099 (100 layouts per arm): a 5 cm map puts each wall at its cell's centre, up to 2.5 cm off,
+  and the pose follows. Matching on the true walls removed the drift (RMSE p95 21 mm against 42 mm; at 1 cm, 4.4 mm),
+  and a 2.5 cm grid SLAM builds itself halved the median error (14.8 mm against 28.9 mm) and raised the layouts reaching
+  coverage 0.99 from 77 to 85 (the true pose: 91), at a cost: the lowest occupied precision fell from 0.777 to 0.717
+  and the median step took 34.4 ms against 14.8. Thinning the walls (a field from cells held above a log-odds
+  threshold) or clearing cells faster (miss probability 0.40), alone or together, made the pose tail worse (p95 52 to
+  94 mm over those five arms). `field_reach`
+  is now `max_distance + matching_resolution sqrt 2`, and `SCAN-1` builds its true-pose map at the matching resolution,
+  so it measures the matcher SLAM uses (the maintainer's choice, 2026-12-16). At k = 1 nothing changes: the recorded 3a
+  front end still matches bit for bit. The recorded and seeded tests (`tests/test_scan_slam_golden.py`, the seed-26
+  lockout in `tests/test_scan_evaluation.py`, `tests/test_scan_matching.py`'s settings) now name 3a's matching
+  settings (`tests.helpers.SCAN_MATCH_3A`), so the tuned default of PR 2 does not change what they pin. A closed-form
+  test: walls a quarter cell into their cells pull the match 12.5 mm per axis on 5 cm cells and 0 at k = 2.
 
 ### Changed
 
