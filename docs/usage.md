@@ -76,7 +76,7 @@ message.
 
 ### MuJoCo tasks
 
-InvertedPendulum-v5 and InvertedDoublePendulum-v5 run in MuJoCo, through `rl-challenges`' `mujoco` extra:
+InvertedPendulum-v5, InvertedDoublePendulum-v5 and Hopper-v5 run in MuJoCo, through `rl-challenges`' `mujoco` extra:
 Gymnasium's own `mujoco` extra (MuJoCo, and `imageio`, which every Gymnasium MuJoCo environment imports when it is
 made) and `mujoco` at the floor `rl-hardware`'s `virtual` extra declares. MuJoCo ships prebuilt wheels, the Jetson's
 aarch64 included. `./setup.sh` installs it; by hand, inside the virtual environment, from the checkout's root:
@@ -91,7 +91,8 @@ once with that command: `BaseEnvWrapper` checks every Gymnasium MuJoCo environme
 with the released 0.3.0 the build fails inside `gym.make` with Gymnasium's own message instead. Recording renders
 offscreen through MuJoCo's GL backend (`MUJOCO_GL`: `egl` on a headless Linux machine, `osmesa` for software rendering).
 CI's test job does not install the extra, so the tests that build the environment skip there; the config and install
-tests run.
+tests run. Hopper's SAC and TD3 configs train on the PyTorch backend, so they run from
+`.venv-gpu`: `./setup.sh --profile gpu` installs the `mujoco` extra there too.
 
 ### Taxi (rendering)
 
@@ -1274,6 +1275,15 @@ python train.py --config configs/inverteddoublependulum_default.yaml
 python train.py --config configs/inverteddoublependulum_sac.yaml
 python train.py --config configs/inverteddoublependulum_td3.yaml
 
+# Hopper random baseline (needs MuJoCo)
+python train.py --config configs/hopper_default.yaml
+
+# Hopper SAC (256x256) and TD3 (400x300) on the PyTorch backend, 1,000,000 steps each (needs ./setup.sh --profile gpu;
+# about 3 hours a seed; no seed of 5 reached 3800). Each checkpoint holds the replay buffer, up to about
+# 209 MB, so they save every 500 episodes
+.venv-gpu/bin/python train.py --config configs/hopper_sac.yaml
+.venv-gpu/bin/python train.py --config configs/hopper_td3.yaml
+
 # Navigation random baselines, discrete and continuous (threshold 7.0, far above random; see docs/learn/challenges/navigation.md)
 python train.py --config configs/navigation_default.yaml
 python train.py --config configs/navigation_continuous_default.yaml
@@ -1309,12 +1319,12 @@ python train.py --config configs/cartpole_default.yaml --agent-type dqn --num-ep
 ```
 
 The challenge comes from the config's `environment.name`, which must be a registered challenge's environment id
-exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `InvertedDoublePendulum-v5`, `InvertedPendulum-v5`,
-`LunarLander-v3`, `LunarLanderContinuous-v3`, `MountainCar-v0`, `MountainCarContinuous-v0`, `Navigation-v0`,
-`NavigationContinuous-v0`, `Pendulum-v1` or `Taxi-v4`); any other name is an error that lists the options.
-`--challenge acrobot`, `bipedalwalker`, `cartpole`, `inverteddoublependulum`, `invertedpendulum`, `lunarlander`,
-`lunarlander_continuous`, `mountaincar`, `mountaincar_continuous`, `navigation`, `navigation_continuous`, `pendulum` or
-`taxi` must agree with that name, and is required for a config that has no `environment.name`.
+exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `Hopper-v5`, `InvertedDoublePendulum-v5`,
+`InvertedPendulum-v5`, `LunarLander-v3`, `LunarLanderContinuous-v3`, `MountainCar-v0`, `MountainCarContinuous-v0`,
+`Navigation-v0`, `NavigationContinuous-v0`, `Pendulum-v1` or `Taxi-v4`); any other name is an error that lists the
+options. `--challenge acrobot`, `bipedalwalker`, `cartpole`, `hopper`, `inverteddoublependulum`, `invertedpendulum`,
+`lunarlander`, `lunarlander_continuous`, `mountaincar`, `mountaincar_continuous`, `navigation`, `navigation_continuous`,
+`pendulum` or `taxi` must agree with that name, and is required for a config that has no `environment.name`.
 An agent the challenge does not support (for example `--agent-type dqn` on Pendulum) is rejected before training.
 
 ### Visualization and video recording
@@ -1737,12 +1747,12 @@ from the PyTorch backend loads into the NumPy agent, so no PyTorch is needed.
 The `CartPoleEnv` class wraps Gymnasium's CartPole-v1 environment, `PendulumEnv` wraps Pendulum-v1, `AcrobotEnv`
 wraps Acrobot-v1, `MountainCarEnv` wraps MountainCar-v0 and MountainCarContinuous-v0, `LunarLanderEnv` wraps
 LunarLander-v3 and LunarLanderContinuous-v3, `BipedalWalkerEnv` wraps BipedalWalker-v3 and `InvertedPendulumEnv` wraps
-InvertedPendulum-v5 and InvertedDoublePendulum-v5 (observation noise only for those five), `TaxiEnv` wraps Taxi-v4
-(its state as a 500-entry one-hot, observation noise, and `action_mask: false` to hide the environment's
-`info["action_mask"]`; [the challenge page](learn/challenges/taxi.md)), and `NavigationEnv` wraps
+InvertedPendulum-v5 and InvertedDoublePendulum-v5, `HopperEnv` wraps Hopper-v5 (observation noise only for those
+six), `TaxiEnv` wraps Taxi-v4 (its state as a 500-entry one-hot, observation noise, and `action_mask: false` to hide
+the environment's `info["action_mask"]`; [the challenge page](learn/challenges/taxi.md)), and `NavigationEnv` wraps
 this project's Navigation-v0 and NavigationContinuous-v0 ([the challenge page](learn/challenges/navigation.md)). All
-nine subclass
-`rl_core.environments.BaseEnvWrapper`, which owns seeding, observation noise and episode statistics. They provide:
+ten subclass `rl_core.environments.BaseEnvWrapper`, which owns seeding, observation noise and episode statistics. They
+provide:
 
 - Episode tracking and statistics
 - Standardized interface for training pipeline

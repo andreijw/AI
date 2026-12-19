@@ -16,6 +16,7 @@ README_NAMES = {
     "acrobot": "Acrobot-v1",
     "bipedalwalker": "BipedalWalker-v3",
     "cartpole": "CartPole-v1",
+    "hopper": "Hopper-v5",
     "invertedpendulum": "InvertedPendulum-v5",
     "inverteddoublependulum": "InvertedDoublePendulum-v5",
     "lunarlander": "LunarLander-v3",

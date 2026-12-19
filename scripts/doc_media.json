@@ -809,6 +809,45 @@
       }
     },
     {
+      "path": "docs/images/hopper_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/hopper_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/hopper_sac.yaml",
+        "seed": 4,
+        "fps": 16,
+        "frame_step": 16,
+        "colours": 32,
+        "crop": [
+          0,
+          150,
+          480,
+          460
+        ],
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-hopper-sac.pt",
+        "release_asset": "seed1-hopper-sac.pt"
+      },
+      "made_with": {
+        "config": "configs/hopper_sac.yaml",
+        "config_sha256": "31f90b1307a22c6ac48c313dacfde43a8a8b9b89cf8f0ebcf78e68916fee3475",
+        "checkpoint_sha256": "49bfa30752060e0daaba4b55a4a897c9a946ab1a5380e04b756a63fc74a716b0",
+        "release_asset": "seed1-hopper-sac.pt",
+        "commit": "c170c33243ae61d8f385aaea5b604619b61ee13f",
+        "tree": "clean",
+        "script_sha256": "96ce33dd399c496112879da65e057e0ca34393f4ec319fa9fd6aba63e0cc8490",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 125,
+        "frames": 63,
+        "delay_ms": 60
+      }
+    },
+    {
       "path": "docs/images/taxi_random.gif",
       "made_by": "python scripts/make_doc_media.py docs/images/taxi_random.gif",
       "recipe": {
