@@ -45,7 +45,8 @@ running forward, with the exploration of training included.
 
 ## Who solves it
 
-RESULTS-PENDING: who solves and holds 4800, in one or two sentences. The table is in
+SAC and TD3 both solve it and hold it on all 5 seeds, within the first fifth of rl-zoo's 1,000,000 steps, and keep
+improving after: their final 100-episode training averages lie between 6571 and 11283, well above 4800. The table is in
 [results.md](../../results.md#which-agents-solve-which-challenge), and the runs, with the random floor, in [the
 HalfCheetah report](../../benchmarks/halfcheetah_results.md).
 
@@ -62,9 +63,11 @@ HalfCheetah report](../../benchmarks/halfcheetah_results.md).
 - **Running on its back.** With nothing to end a flipped episode, a policy can learn to run upside down, and a seed can
   settle there, below the threshold, rather than turn over (TESTING.md `TR-45`). Watch the clip of any seed that stops
   improving.
-- RESULTS-PENDING: what the runs showed (steps to solve, seeds that did not hold or ran on their back, greedy
-  evaluation against the random agent's, time a seed), cited to [the HalfCheetah
-  report](../../benchmarks/halfcheetah_results.md).
+- **In the runs it was not hard to solve.** Every seed of both agents reached 4800 between 135,000 and 174,000 steps and
+  held it; none stalled below the threshold. The spread is at the top instead: TD3's seeds 1 and 5 end at training
+  averages of 7279 and 6571, its seeds 3 and 4 near 10000. The random agent scores -309 to -242 in greedy evaluation.
+  Each seed took about 3.2 hours on the GPU with three runs at once ([the HalfCheetah
+  report](../../benchmarks/halfcheetah_results.md)).
 
 ## See it
 

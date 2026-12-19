@@ -3,8 +3,8 @@
 # angles, then nine velocities), six joint torques in [-1, 1]. Every step earns the torso's forward speed less 0.1 times
 # the squared torques; nothing ends an episode early, every one runs to the 1,000-step limit, and the return has no cap
 # (and can be negative). Solved at a 100-episode training average of 4800 (Gymnasium's reward_threshold). Needs
-# rl-challenges' mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks). Measured RESULTS-PENDING, seeds 1
-# to 5: greedy evaluation RESULTS-PENDING (docs/benchmarks/halfcheetah_results.md).
+# rl-challenges' mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks). Measured 2026-12-18, seeds 1
+# to 5: greedy evaluation -308.9 to -242.3 (docs/benchmarks/halfcheetah_results.md).
 
 # Environment settings
 environment:

@@ -1293,7 +1293,7 @@ python train.py --config configs/hopper_default.yaml
 python train.py --config configs/halfcheetah_default.yaml
 
 # HalfCheetah SAC (256x256) and TD3 (400x300) on the PyTorch backend, Hopper's settings, 1,000,000 steps (1,000
-# episodes) each (needs ./setup.sh --profile gpu; RESULTS-PENDING hours a seed; RESULTS-PENDING seeds reach 4800). Each
+# episodes) each (needs ./setup.sh --profile gpu; about 3 hours a seed; 5 of 5 seeds reach 4800). Each
 # checkpoint holds the replay buffer, up to about 330 MB, so they save every 500 episodes: two checkpoints a run
 .venv-gpu/bin/python train.py --config configs/halfcheetah_sac.yaml
 .venv-gpu/bin/python train.py --config configs/halfcheetah_td3.yaml

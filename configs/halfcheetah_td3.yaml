@@ -12,8 +12,9 @@
 #   noise included, where rl-zoo reports a greedy evaluation.
 # Nothing ends an episode early: HalfCheetah has no unhealthy state, so every transition is stored as non-terminal and
 # the cut at the 1,000-step limit is a truncation.
-# Measured RESULTS-PENDING on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/halfcheetah_results.md): RESULTS-PENDING
-# (seeds reaching 4800, steps to solve, held, final averages, greedy evaluation, time a seed).
+# Measured 2026-12-18 on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/halfcheetah_results.md): all 5 reach a
+# 100-episode training average of 4800 at 135,000 to 174,000 steps and hold it (final averages 6571 to 10013); greedy
+# evaluation (10 episodes) 7022.5 to 10960.8. About 3.2 to 3.3 hours a seed with three runs at once.
 
 environment:
   name: "HalfCheetah-v5"
