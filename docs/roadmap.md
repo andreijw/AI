@@ -197,8 +197,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
 
 - [~] **SLAM accuracy on the virtual robot** (added 2026-12-15; CHANGELOG.md, 2026-12-15;
   `docs/benchmarks/virtual_exploration_results.md`). Picked 2026-12-15. PR 1 of 3 (a finer matching grid,
-  `ScanMatchSettings.match_subdivision`, off by default; CHANGELOG.md, 2026-12-16); next, PR 2 (the tuned default and
-  the desk SLAM reruns), then PR 3 (the judged runs).
+  `ScanMatchSettings.match_subdivision`, off by default; CHANGELOG.md, 2026-12-16) and PR 2 (the tuned default, k = 2
+  with `point_std` 0.021, and the desk SLAM reruns; CHANGELOG.md, 2026-12-17); next, PR 3 (the judged runs).
   - **Description**: on the virtual robot (`rl_hardware.virtual`, `--explore`), scan-matching SLAM's pose drift draws
     the walls about a cell thicker, so the explorer's map leaves free cells beside the walls occupied. The judged run on
     layouts 90000 to 90099 (TESTING.md `VR-6`) reached coverage of 0.99 in 89 of 100 against the 95 registered, while
@@ -215,6 +215,21 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Edge cases**: layout 10008 misses with the true pose too (65 cells never seen): an explorer or region case, not
     drift; a fix to the map that thins walls must keep the occupied precision and the surface recall.
   - **Out of scope**: changing how coverage is measured (the maintainer's choice, 2026-12-15); the desk harness's rows.
+
+- [ ] **The explorer leaves small pockets never seen** (added 2026-12-17; found by "SLAM accuracy on the virtual
+  robot", CHANGELOG.md, 2026-12-17).
+  - **Description**: with the true pose, the frontier explorer still ends 9 of the 2D tuning layouts 12000 to 12099
+    below coverage 0.99, and 85 % of the cells it leaves uncovered on them were never seen: small pockets behind
+    obstacles or in corners that no frontier it chose looked into. On SLAM, 85 of those 100 layouts reach 0.99 against
+    91 on the true pose; this is most of the rest of the gap to the registered share of 95 (`VR-6`, `EXPL-2`). Find why
+    those pockets yield no frontier the explorer takes (frontier size and gain thresholds, the stop rule, the
+    last-resort area) and fix it.
+  - **Acceptance criteria**: on the tuning layouts, more layouts reach 0.99 on the true pose and on SLAM, with no lost
+    run, collision or timeout added and the distance and time ratios to `E-oracle` within `EXPL-2`'s gates; judged on
+    layouts never read before, registered before the run.
+  - **Edge cases**: a pocket smaller than the robot or out of the lidar's reach from every free pose cannot be seen and
+    should not hold the explorer.
+  - **Out of scope**: changing how coverage is measured; SLAM itself.
 
 - [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; builds on the opt-in physical
   preset `hc_sr04_physical()`, CHANGELOG.md, 2026-12-01; not picked)

@@ -463,6 +463,11 @@ empty "Policies against planners" table is left out. As above, scratch directori
 is wrapped to 120 columns; every number is as generated. SPL, clearance and Reduced Margin are as defined above; Time to
 Goal is the median over a row's successes.
 
+**Measured with the 5 cm matching grid.** These rows ran with `ScanMatchSettings` of 2026-12-03 (the settings lines
+below: `point_std` 0.033, no `match_subdivision`). Since 2026-12-17 the front end matches on a 2.5 cm grid by default
+(`match_subdivision` 2, `point_std` 0.021; CHANGELOG.md, 2026-12-17); this section was not rerun with it, and its
+numbers stay those of the 5 cm grid.
+
 - **Seeds**: 70000 to 70499 (500 layouts)
 - **Commit**: 052090d7613db0d552827ff60eee306d128639a6
 - **Working tree**: clean
