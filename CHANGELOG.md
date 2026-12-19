@@ -51,6 +51,25 @@ Acrobot-v1) and
   (`docs/images/taxi_random.gif`). Clip recipes take `hold`, the clip frames each rendered frame is shown for, since
   Taxi renders 4 frames a second. The checkpoint's release asset, `seed1-taxi-dqn.pt`, is not yet uploaded.
 
+- **SLAM accuracy on the virtual robot, PR 1 of 3: a finer matching grid, off by default**
+  (`feature/virtual-slam-accuracy`). `ScanMatchSettings.match_subdivision` (an integer k, default 1) has
+  `ScanMatchingSlam` match each scan against a second grid of cells `resolution / k` (`matching_resolution`), mapped
+  from the same scans at the same poses, whose cells nest k x k in the map's (`ScanMatchingSlam.matching_grid`). The map
+  that the planner, the explorer and the coverage read stays the 5 cm grid. The cause it addresses, from probes on 2D
+  tuning layouts 12000 to 12099 (100 layouts per arm): a 5 cm map puts each wall at its cell's centre, up to 2.5 cm off,
+  and the pose follows. Matching on the true walls removed the drift (RMSE p95 21 mm against 42 mm; at 1 cm, 4.4 mm),
+  and a 2.5 cm grid SLAM builds itself halved the median error (14.8 mm against 28.9 mm) and raised the layouts reaching
+  coverage 0.99 from 77 to 85 (the true pose: 91), at a cost: the lowest occupied precision fell from 0.777 to 0.717
+  and the median step took 34.4 ms against 14.8. Thinning the walls (a field from cells held above a log-odds
+  threshold) or clearing cells faster (miss probability 0.40), alone or together, made the pose tail worse (p95 52 to
+  94 mm over those five arms). `field_reach`
+  is now `max_distance + matching_resolution sqrt 2`, and `SCAN-1` builds its true-pose map at the matching resolution,
+  so it measures the matcher SLAM uses (the maintainer's choice, 2026-12-16). At k = 1 nothing changes: the recorded 3a
+  front end still matches bit for bit. The recorded and seeded tests (`tests/test_scan_slam_golden.py`, the seed-26
+  lockout in `tests/test_scan_evaluation.py`, `tests/test_scan_matching.py`'s settings) now name 3a's matching
+  settings (`tests.helpers.SCAN_MATCH_3A`), so the tuned default of PR 2 does not change what they pin. A closed-form
+  test: walls a quarter cell into their cells pull the match 12.5 mm per axis on 5 cm cells and 0 at k = 2.
+
 ### Changed
 
 - **Stacked pull requests are linked as a GitHub stack** (`chore/dev-loop-gh-stack`). `dev-loop` now says to join a

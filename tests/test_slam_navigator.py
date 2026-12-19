@@ -14,7 +14,7 @@ from rl_navigation.autonomy import (
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning import Command, FollowerParams, Navigator, NavigatorParams
 from rl_navigation.sim import Arena, WheelOdometry, World, lidar
-from rl_navigation.slam import ScanMatch, ScanMatchingSlam, ScanMatchUpdate
+from rl_navigation.slam import ScanMatch, ScanMatchingSlam, ScanMatchSettings, ScanMatchUpdate
 from rl_navigation.slam.frames import BOUNDS_MARGIN
 
 V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
@@ -284,6 +284,27 @@ def test_build_makes_a_scan_matching_front_end_on_the_arena_grown_by_the_slam_ma
     np.testing.assert_array_equal(loop.pose, START)
     np.testing.assert_allclose(np.diag(loop.covariance), [0.05**2] * 3)
     assert loop.world_map.grid(0.15).shape == (100, 100)
+
+
+def test_build_subdivides_the_matching_grid_of_a_ten_metre_arena():
+    """The largest arena the evaluations build (E-big): its matching grid at k = 2 nests in the
+    map, which stays the 5 cm grid the planner and the explorer read."""
+    settings = ScanMatchSettings(match_subdivision=2)
+    loop = SlamNavigator.build(
+        lidar(num_beams=360),
+        WheelOdometry(),
+        START,
+        GOAL,
+        PARAMS,
+        FOLLOWER,
+        (10.0, 10.0),
+        settings=settings,
+    )
+    assert isinstance(loop.slam, ScanMatchingSlam)
+    assert loop.slam.grid.shape == (240, 240)
+    assert loop.slam.grid.resolution == pytest.approx(0.05)
+    assert loop.slam.matching_grid.shape == (480, 480)
+    assert loop.slam.matching_grid.origin == loop.slam.grid.origin
 
 
 def test_the_loop_drives_a_simulated_robot_round_a_box_on_its_own_estimate():

@@ -25,9 +25,10 @@ near-singular when the scan dominates.
 
 **The front end** (:class:`ScanMatchingSlam`) is one pose and a grid: predict with the encoders
 (:func:`~rl_navigation.estimation.ekf.predict_pose`, plus a pose-noise floor), match the scan
-against the grid's field, and map the scan at the matched pose when the match is accepted (and,
-with ``ScanMatchSettings.map_rejected``, the default, at the predicted pose when it is not). It has
-no loop closure and no map uncertainty: its covariance is the pose's relative to the map, which
+against the grid's field (a finer grid's, with ``ScanMatchSettings.match_subdivision``), and map
+the scan at the matched pose when the match is accepted (and, with
+``ScanMatchSettings.map_rejected``, the default, at the predicted pose when it is not). It has no
+loop closure and no map uncertainty: its covariance is the pose's relative to the map, which
 drifts unseen. The optional pose-noise floor keeps ``Pbar`` wide enough for the gate and the
 prior after many scans of one map, whose information is not independent; it models no physical
 process, and the tuned default is none (no scan was rejected without one).
@@ -78,7 +79,9 @@ class ScanMatchSettings:
         resolution: Grid cell side in metres.
         max_distance: ``d_max``, the inlier truncation in metres.
         point_std: ``sigma_p``, one end point's distance noise in metres: the range noise, the
-            cell's quantisation and the correlated half-cell bias of the map together.
+            matching cell's quantisation and the correlated half-cell bias of the matching grid
+            (:attr:`matching_resolution`) together, so its value depends on
+            ``match_subdivision``.
         max_iterations: Gauss-Newton iterations at most.
         step_tolerance: A step below this in metres and radians on every axis has converged.
         max_halvings: Step halvings tried while the cost rises.
@@ -96,6 +99,11 @@ class ScanMatchSettings:
             a gross odometry error (a slip, a kidnap) the scan is written at a wrong pose and
             corrupts the map, where False stays lost with a clean map. False is the front end
             judged in 2026-11 before the switch existed.
+        match_subdivision: ``k``, an integer of at least 1: the front end matches against a grid
+            of cells ``resolution / k`` (:attr:`matching_resolution`), mapped from the same scans
+            at the same poses as the map, whose cells nest ``k x k`` in the map's. A 5 cm map's
+            occupied cell centres lie up to half a cell from the surface; the finer grid's lie
+            closer. 1 matches against the map itself.
 
     Raises:
         ValueError: A setting out of range.
@@ -124,8 +132,19 @@ class ScanMatchSettings:
     pose_noise_floor: tuple[float, float, float] = (0.0, 0.0, 0.0)
     model: LogOddsModel = field(default=LIDAR_LOG_ODDS)
     map_rejected: bool = True
+    match_subdivision: int = 1
 
     def __post_init__(self) -> None:
+        subdivision = self.match_subdivision
+        if (
+            isinstance(subdivision, bool | np.bool_)
+            or not isinstance(subdivision, int | np.integer)
+            or subdivision < 1
+        ):
+            raise ValueError(
+                f"ScanMatchSettings match_subdivision must be an integer of at least 1, got "
+                f"{subdivision!r}."
+            )
         if not isinstance(self.map_rejected, bool | np.bool_):
             raise ValueError(
                 f"ScanMatchSettings map_rejected must be a bool, got {self.map_rejected!r}."
@@ -170,9 +189,20 @@ class ScanMatchSettings:
             )
 
     @property
+    def matching_resolution(self) -> float:
+        """The matching grid's cell side in metres: ``resolution / match_subdivision``."""
+        return self.resolution / int(self.match_subdivision)
+
+    def matching_shape(self, shape: tuple[int, int]) -> tuple[int, int]:
+        """``(rows k, cols k)``: the matching grid's shape for a map of ``shape``."""
+        k = int(self.match_subdivision)
+        return (int(shape[0]) * k, int(shape[1]) * k)
+
+    @property
     def field_reach(self) -> float:
-        """How far the distance field is computed: ``max_distance + resolution sqrt 2``."""
-        return self.max_distance + self.resolution * math.sqrt(2.0)
+        """How far the matching grid's distance field is computed: ``max_distance +
+        matching_resolution sqrt 2``, so an inlier's four cell centres are never clamped."""
+        return self.max_distance + self.matching_resolution * math.sqrt(2.0)
 
 
 class MatchTerms(NamedTuple):
@@ -397,6 +427,10 @@ class ScanMatchUpdate:
 class ScanMatchingSlam:
     """One pose and a log-odds grid, kept by scan matching (see the module docstring).
 
+    With ``settings.match_subdivision`` k above 1 it keeps a second grid, :attr:`matching_grid`,
+    of cells ``resolution / k`` on the same origin, mapped from the same scans at the same poses:
+    the match reads its field, and :attr:`grid` stays the map at ``resolution``.
+
     It keeps the ``Localizer`` protocol (``pose``, ``covariance``, ``predict``, ``update``), so
     ``run_trial`` drives it like the localizers.
 
@@ -434,9 +468,20 @@ class ScanMatchingSlam:
         self._grid = OccupancyGrid(
             sensor, shape, self.settings.resolution, self.settings.model, origin
         )
+        self._matching_grid = (
+            self._grid
+            if self.settings.match_subdivision == 1
+            else OccupancyGrid(
+                sensor,
+                self.settings.matching_shape(self._grid.shape),
+                self.settings.matching_resolution,
+                self.settings.model,
+                self._grid.origin,
+            )
+        )
         self._floor = np.diag(np.square(np.asarray(self.settings.pose_noise_floor, dtype=float)))
         self._field: DistanceField | None = None
-        self._field_of = np.zeros(self._grid.shape, dtype=bool)
+        self._field_of = np.zeros(self._matching_grid.shape, dtype=bool)
         self._mapped_any = False
 
     @property
@@ -455,8 +500,15 @@ class ScanMatchingSlam:
         return self._grid
 
     @property
+    def matching_grid(self) -> OccupancyGrid:
+        """The grid the match reads, at ``settings.matching_resolution`` (read its arrays;
+        :meth:`update` is the only writer). It is :attr:`grid` when ``match_subdivision`` is 1."""
+        return self._matching_grid
+
+    @property
     def field(self) -> DistanceField | None:
-        """The distance field of the map as last matched against, or None before any match."""
+        """The distance field of :attr:`matching_grid` as last matched against, or None before
+        any match."""
         return self._field
 
     def predict(self, wheel_travel: ArrayLike) -> None:
@@ -472,13 +524,21 @@ class ScanMatchingSlam:
         self._covariance = symmetrized(F @ self._covariance @ F.T + prediction.noise) + self._floor
 
     def _current_field(self) -> DistanceField:
-        occupied = self._grid.occupied()
+        occupied = self._matching_grid.occupied()
         if self._field is None or not np.array_equal(occupied, self._field_of):
             self._field = DistanceField.from_occupied(
-                occupied, self.settings.resolution, self.settings.field_reach, self._grid.origin
+                occupied,
+                self.settings.matching_resolution,
+                self.settings.field_reach,
+                self._matching_grid.origin,
             )
             self._field_of = occupied
         return self._field
+
+    def _map_scan(self, pose: FloatArray, readings: ArrayLike) -> None:
+        self._grid.update(pose, readings)
+        if self._matching_grid is not self._grid:
+            self._matching_grid.update(pose, readings)
 
     def _inside(self, pose: FloatArray) -> bool:
         if self.bounds is None:
@@ -502,7 +562,7 @@ class ScanMatchingSlam:
         if len(points) == 0:
             return ScanMatchUpdate(used, None, False)
         if not self._mapped_any:
-            self._grid.update(self._pose, readings)
+            self._map_scan(self._pose, readings)
             self._mapped_any = True
             return ScanMatchUpdate(used, None, True)
         match = match_points(
@@ -512,9 +572,9 @@ class ScanMatchingSlam:
             match = replace(match, accepted=False, reason="off_bounds")
         if not match.accepted:
             if self.settings.map_rejected:
-                self._grid.update(self._pose, readings)
+                self._map_scan(self._pose, readings)
             return ScanMatchUpdate(used, match, bool(self.settings.map_rejected))
         self._pose, self._covariance = match.pose.copy(), match.covariance.copy()
-        self._grid.update(self._pose, readings)
+        self._map_scan(self._pose, readings)
         used[beams[match.inliers]] = True
         return ScanMatchUpdate(used, match, True)

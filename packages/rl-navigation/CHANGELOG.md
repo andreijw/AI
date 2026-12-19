@@ -8,11 +8,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `ScanMatchSettings.match_subdivision` (an integer k, default 1) and `matching_resolution`: `ScanMatchingSlam` matches
+  against a second grid of cells `resolution / k` on the map's origin (`ScanMatchingSlam.matching_grid`), mapped from
+  the same scans at the same poses; `grid` stays the map. At k = 1 the front end is unchanged.
 - `WheelOdometry.noisy(wheel_travel, rng)`: a given travel as the encoders read it. `read` is `noisy` on the exact
   travel, with the same draws as before.
 
 ### Changed
 
+- `ScanMatchSettings.field_reach` is `max_distance + matching_resolution sqrt 2`, and `scan1_trials` builds its
+  true-pose map and field at `matching_resolution`. Both equal what they were at the default `match_subdivision` 1.
 - `exploration_comparison.render_report` leaves out its paragraph on the reference rows when none of the report's rows
   is one of `ROWS`.
 
