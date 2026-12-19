@@ -9,6 +9,7 @@ import pytest
 import rl_acrobot.environments.acrobot_env as acrobot_env_module
 import rl_bipedalwalker.environments.bipedalwalker_env as bipedalwalker_env_module
 import rl_cartpole.environments.cartpole_env as cartpole_env_module
+import rl_hopper.environments.hopper_env as hopper_env_module
 import rl_invertedpendulum.environments.invertedpendulum_env as invertedpendulum_env_module
 import rl_lunarlander.environments.lunarlander_env as lunarlander_env_module
 import rl_mountaincar.environments.mountaincar_env as mountaincar_env_module
@@ -71,6 +72,7 @@ EXPECTED_AGENTS = {
     "bipedalwalker": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "invertedpendulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "inverteddoublependulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
+    "hopper": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "taxi": {"random": RandomAgent, "dqn": DQNAgent, "ppo": PPOAgent},
 }
 
@@ -87,6 +89,7 @@ ENV_CLASSES = {
     "bipedalwalker": bipedalwalker_env_module.BipedalWalkerEnv,
     "invertedpendulum": invertedpendulum_env_module.InvertedPendulumEnv,
     "inverteddoublependulum": invertedpendulum_env_module.InvertedPendulumEnv,
+    "hopper": hopper_env_module.HopperEnv,
     "taxi": taxi_env_module.TaxiEnv,
 }
 

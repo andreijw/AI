@@ -1,0 +1,52 @@
+# Hopper-v5 SAC Training Configuration
+# rl-baselines3-zoo's SAC settings for Hopper (hyperparams/sac.yml at commit 61956d9: Hopper-v4 takes the MuJoCo
+# defaults of HalfCheetah-v4, 1,000,000 steps and 10,000 warm-up steps) and SB3's SAC defaults for the rest, at SB3's
+# 256x256 networks, on the PyTorch backend (backend: torch), as configs/bipedalwalker_sac.yaml (the maintainer's
+# decision, 2026-12-17). It needs PyTorch and MuJoCo (./setup.sh --profile gpu, then .venv-gpu/bin/python train.py
+# ...); CI and .venv do not build it. In NumPy the same networks take about 92 ms a gradient step on the Jetson's CPU
+# (measured single-threaded, 2026-12-17), about 26 h a seed. Its checkpoints are SACAgent's NumPy format.
+# - The replay buffer holds the whole run, as SB3's 1,000,000 does. Every checkpoint holds it too, about 209 MB when
+#   full, so train.py saves every 500 episodes, not 100 (the maintainer's decision, 2026-12-17).
+# - The solve rule is the repo's: a 100-episode training average of 3800 (Gymnasium's reward_threshold), exploration
+#   included, where rl-zoo reports a greedy evaluation.
+# A fall (unhealthy: height below 0.7, torso tilted beyond 0.2 rad) is stored as terminal; the cut at the 1,000-step
+# limit as non-terminal.
+# Measured 2026-12-17 to 18 on the Jetson's GPU, seeds 1 to 5 (docs/benchmarks/hopper_results.md): none reaches a
+# 100-episode training average of 3800 in 1,000,000 steps (final averages 2443 to 3313); greedy evaluation (10 episodes)
+# 1180.9 to 3408.9. About 2.5 to 3.3 hours a seed with three runs at once.
+
+environment:
+  name: "Hopper-v5"
+  render_mode: null
+  max_episode_steps: 1000
+  seed: 42
+
+agent:
+  type: "sac"
+  config:
+    backend: torch             # Gradient steps in PyTorch, as CUDA graphs on the GPU (device: auto)
+    hidden_sizes: [256, 256]   # Actor and both critics' hidden layers, units (SB3 default)
+    learning_rate: 0.0003      # Adam step size for actor, critics and log temperature (SB3 default)
+    gamma: 0.99                # Discount factor per step: horizon ~100 steps (SB3 default)
+    tau: 0.005                 # Polyak rate of the target critics per gradient step: half-life ~139 steps (SB3)
+    batch_size: 256            # Mini-batch size, transitions (SB3 default)
+    buffer_capacity: 1000000   # Replay buffer size, transitions: the whole run (SB3 default)
+    learning_starts: 10000     # Uniform random actions in the bounds before learning (rl-zoo)
+    updates_per_step: 1.0      # Gradient steps per transition (rl-zoo gradient_steps 1); no cap
+    ent_coef: auto             # Temperature alpha: learned from 1.0 (auto), from x (auto_<x>), or fixed (a number)
+    target_entropy: auto       # Entropy alpha steers towards, nats of the [-1, 1] action: auto = -3 here
+    optimizer: adam
+    seed: 42
+
+training:
+  total_steps: 1000000  # Environment steps (rl-zoo n_timesteps 1e6)
+  max_steps_per_episode: 1000  # Must match the environment's limit: the Trainer's default is 500
+  update_every: 1  # Update after every environment step, as rl-zoo (train_freq 1)
+  eval_frequency: 100
+  save_frequency: 500  # Each checkpoint holds the replay buffer, up to about 209 MB (see the header)
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+
+logging:
+  level: "INFO"
+  log_metrics: true

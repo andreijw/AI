@@ -14,6 +14,30 @@ Acrobot-v1) and
 
 ## 2026-12-18
 
+### Added
+
+- **Hopper-v5, the third MuJoCo challenge** (`feature/mujoco-hopper`). The challenge `hopper` (package `rl_hopper`)
+  wraps Gymnasium's one-legged hopper (11 observations, three torques in [-1, 1], 1000-step episodes ended early by a
+  fall), with `configs/hopper_{sac,td3,default}.yaml`. SAC and TD3 take rl-zoo's Hopper settings (1,000,000 steps,
+  10,000 warm-up steps; SAC 256×256, TD3 400×300) and train on the PyTorch backend: in NumPy one SAC gradient step at
+  that size takes about 92 ms on the Jetson's CPU, about 26 h a seed (the maintainer's decision). The solve threshold
+  is 3800, Gymnasium's `reward_threshold`, as a 100-episode training average, and the configs save every 500 episodes,
+  since each checkpoint holds the replay buffer, about 209 MB once full (both the maintainer's decisions). The mujoco
+  extra already covered it: no new dependency. `tests/test_invertedpendulum.py` became
+  `tests/test_mujoco_challenges.py`, whose tests run on every MuJoCo challenge its tables list. Hopper renders through
+  the model's `track` camera, which follows it: Gymnasium 1.4 renders `rgb_array` through a free camera that ignores
+  its `trackbodyid`, and the hopper left the picture.
+  - Seeds 1 to 5 (`docs/benchmarks/hopper_results.md`): neither SAC nor TD3 reaches 3800 within 1,000,000 steps on any
+    seed. Final 100-episode training averages: SAC 2443.2 to 3313.1, TD3 2501.4 to 3487.0; greedy evaluation (10
+    episodes) SAC 1180.9 to 3408.9, TD3 826.3 to 3620.8; the random agent 14.9 to 27.7. The prediction written before
+    the runs, a greedy evaluation above 1000 on every seed, held on 9 of 10 (TD3 seed 5: 826.3, against a training
+    average of 2794.0). 2.5 to 3.3 hours a seed on the GPU, three runs at once.
+  - Trained clip on the learn page (`docs/images/hopper_sac.gif`, recipe in `scripts/doc_media.json`): SAC seed 1,
+    retrained 2026-12-18 with `train.py` (final 100-episode training average 3313.09, as the benchmark's seed 1). Over
+    20 greedy episodes (reset seeds 0 to 19) it scores 3390.68 to 3428.92, every one 1000 steps (clip: seed 4, the
+    middle one). `VID-17` played 3 episodes at 3415.0 on average. The checkpoint is not committed: the recipe names
+    its release asset, `seed1-hopper-sac.pt`, not yet uploaded.
+
 ### Changed
 
 - SLAM accuracy on the virtual robot, PR 3 of 3: the judged runs of the 2.5 cm matching grid (PR 2, 2026-12-17),
