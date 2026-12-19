@@ -246,7 +246,7 @@ def test_the_hopper_left_alone_tips_over_and_terminates_with_no_healthy_reward()
 
 
 # The challenges whose robot moves away from where it starts: their pictures must follow it.
-LOCOMOTION = ["hopper"]
+LOCOMOTION = ["halfcheetah", "hopper"]
 
 
 @needs_mujoco_env
