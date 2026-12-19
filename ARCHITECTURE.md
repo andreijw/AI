@@ -203,8 +203,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      update per scan, a 15 mm model-error floor per feature, EKF2's second-order term with the unobservable frame taken
      out (`second_order_covariance`, so that one update after a long unseen stretch does not collapse the heading), and
      guards so that it never raises on a scan's content. `scan_matching` matches a lidar scan against the log-odds grid
-     (`match_points`: Gauss-Newton on the grid's distance field with the odometry prediction as a prior, as Hector SLAM
-     does; a truncated quadratic over the beams in the grid, steps halved while the cost rises, and checks on inliers,
+     (by default a 2.5 cm matching grid kept beside the 5 cm map, `match_subdivision`; `match_points`: Gauss-Newton
+     on the grid's distance field with the odometry prediction as a prior, as Hector SLAM does; a truncated quadratic
+     over the beams in the grid, steps halved while the cost rises, and checks on inliers,
      residual RMS and a chi-square gate before a match is accepted) and `ScanMatchingSlam` keeps one pose and the grid
      by it: predict with `predict_pose`, match, map the scan at the matched pose when the match is accepted (no loop
      closure, no map uncertainty). `EkfSlam` and `ScanMatchingSlam` keep the `Localizer` protocol, so `run_trial` drives
