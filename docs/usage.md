@@ -87,8 +87,8 @@ pip install -e "./packages/rl-challenges[mujoco]" -c requirements-lock.txt
 
 `setup.ps1` does not install it. Without it the challenges are still listed, and building their environment fails at
 once with that command: `BaseEnvWrapper` checks every Gymnasium MuJoCo environment
-(`rl_core.environments.missing_simulator`) before `gym.make`, as for Box2D. That check is new after `rl-core` 0.3.0;
-with the released 0.3.0 the build fails inside `gym.make` with Gymnasium's own message instead. Recording renders
+(`rl_core.environments.missing_simulator`) before `gym.make`, as for Box2D. That check is new in `rl-core` 0.3.1;
+with 0.3.0 the build fails inside `gym.make` with Gymnasium's own message instead. Recording renders
 offscreen through MuJoCo's GL backend (`MUJOCO_GL`: `egl` on a headless Linux machine, `osmesa` for software rendering).
 CI's test job does not install the extra, so the tests that build the environment skip there; the config and install
 tests run. Hopper's and HalfCheetah's SAC and TD3 configs train on the PyTorch backend, so they run from `.venv-gpu`:

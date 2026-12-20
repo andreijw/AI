@@ -16,6 +16,11 @@ Acrobot-v1) and
 
 ### Changed
 
+- **`rl-core` and `rl-challenges` 0.3.1: versions, notes and install URLs** (`chore/release-0.3.1`). Both only add to
+  0.3.0 (the maintainer's choice of version). `rl-challenges` now requires `rl-core~=0.3.1`, since its Taxi needs
+  `rl-core`'s action masks, so `rl-core` is released first. The seed-1 checkpoints of the InvertedPendulum,
+  InvertedDoublePendulum, Taxi, Hopper and HalfCheetah clips go up with the `rl-challenges` release (`TESTING.md`
+  `CI-13`). `rl-navigation`, `rl-hardware` and `rl-ros` are not released.
 - **"SLAM accuracy on the virtual robot" is closed with two gates missed** (`docs/slam-media-refresh`; the maintainer's
   decision). The 2.5 cm matching grid (2026-12-16 to 2026-12-18) brought the pose RMSE p95 from 47.2 to 28.4 mm and
   coverage of 0.99 from 89 to 94 of 100 rooms, without meeting the item's criterion. The misses, accepted and not moved:

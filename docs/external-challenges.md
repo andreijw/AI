@@ -27,7 +27,7 @@ build-backend = "setuptools.build_meta"
 name = "my-game"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["rl-core~=0.3.0", "gymnasium>=1.0.0", "numpy>=1.26"]
+dependencies = ["rl-core~=0.3.1", "gymnasium>=1.0.0", "numpy>=1.26"]
 
 # The one line that makes the challenge visible to rl-core: the entry's name is the import package,
 # its value the module that registers the challenge.
@@ -38,7 +38,7 @@ my_game = "my_game.benchmark"
 where = ["src"]
 ```
 
-`rl-core~=0.3.0` accepts 0.3.x and stops before the next minor version, which may change the API
+`rl-core~=0.3.1` accepts 0.3.x from 0.3.1 and stops before the next minor version, which may change the API
 ([releasing.md](releasing.md)).
 
 ## 2. The game as a Gymnasium environment
@@ -237,7 +237,7 @@ logging:
 ## 5. A simulator in its own process
 
 A game written in another language runs as a program of its own, and the environment talks to it.
-`rl_core.environments.JsonLineProcess` (in an `rl-core` newer than 0.3.0) is that conversation: it starts the
+`rl_core.environments.JsonLineProcess` (since `rl-core` 0.3.1) is that conversation: it starts the
 program, sends one JSON object per line, waits for one line back with a deadline, and ends the program afterwards. What
 the lines say is the game's own protocol. Here the corridor of section 2 is a separate program:
 
@@ -342,7 +342,7 @@ cd my-game
 python3.12 -m venv .venv
 .venv/bin/pip install -e "/path/to/AI/packages/rl-core[plot]" -e .
 # or, from the 0.3.0 release: .venv/bin/pip install -e . \
-#   "rl-core[plot] @ https://github.com/andreijw/AI/releases/download/rl-core-v0.3.0/rl_core-0.3.0-py3-none-any.whl"
+#   "rl-core[plot] @ https://github.com/andreijw/AI/releases/download/rl-core-v0.3.1/rl_core-0.3.1-py3-none-any.whl"
 
 .venv/bin/python /path/to/AI/train.py --config configs/corridor_ppo.yaml --num-episodes 20
 .venv/bin/python /path/to/AI/benchmark.py --challenge corridor --agents ppo --episodes 50 --seeds 1 \
