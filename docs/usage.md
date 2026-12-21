@@ -76,10 +76,11 @@ message.
 
 ### MuJoCo tasks
 
-InvertedPendulum-v5, InvertedDoublePendulum-v5, Hopper-v5 and HalfCheetah-v5 run in MuJoCo, through `rl-challenges`'
-`mujoco` extra: Gymnasium's own `mujoco` extra (MuJoCo, and `imageio`, which every Gymnasium MuJoCo environment imports
-when it is made) and `mujoco` at the floor `rl-hardware`'s `virtual` extra declares. MuJoCo ships prebuilt wheels, the
-Jetson's aarch64 included. `./setup.sh` installs it; by hand, inside the virtual environment, from the checkout's root:
+InvertedPendulum-v5, InvertedDoublePendulum-v5, Hopper-v5, HalfCheetah-v5 and Reacher-v5 run in MuJoCo, through
+`rl-challenges`' `mujoco` extra: Gymnasium's own `mujoco` extra (MuJoCo, and `imageio`, which every Gymnasium MuJoCo
+environment imports when it is made) and `mujoco` at the floor `rl-hardware`'s `virtual` extra declares. MuJoCo ships
+prebuilt wheels, the Jetson's aarch64 included. `./setup.sh` installs it; by hand, inside the virtual environment, from
+the checkout's root:
 
 ```bash
 pip install -e "./packages/rl-challenges[mujoco]" -c requirements-lock.txt
@@ -98,6 +99,11 @@ Every time HalfCheetah-v5 is built, MuJoCo 4.x prints `WARNING: compiler attribu
 will be removed in a future release: ...` to the terminal: Gymnasium's `half_cheetah.xml` sets that attribute. It is
 harmless, and it comes from MuJoCo's C compiler, not Python's `warnings`, so it cannot be filtered there; the other
 MuJoCo tasks do not print it.
+
+Reacher-v5 solves at a 100-episode training average of -5, not Gymnasium's `reward_threshold` of -3.75, as the
+maintainer decided on 2026-12-20: every step charges the squared torques, and the training average includes the
+exploration noise, which wastes torque and moves the fingertip off the target. Its SAC and TD3 configs run in NumPy
+from `.venv`, as the pendulums' do ([the challenge page](learn/challenges/reacher.md)).
 
 ### Taxi (rendering)
 
@@ -1299,6 +1305,14 @@ python train.py --config configs/halfcheetah_default.yaml
 .venv-gpu/bin/python train.py --config configs/halfcheetah_sac.yaml
 .venv-gpu/bin/python train.py --config configs/halfcheetah_td3.yaml
 
+# Reacher random baseline, 5,000 steps: 100 episodes of 50 (needs MuJoCo)
+python train.py --config configs/reacher_default.yaml
+
+# Reacher SAC and TD3 at 64x64 in NumPy, 150,000 steps (3,000 episodes) each (needs MuJoCo; about 28 and 20 minutes
+# a seed with two or three runs at once; no seed of 5 reached -5 in training, all 10 did in greedy evaluation)
+python train.py --config configs/reacher_sac.yaml
+python train.py --config configs/reacher_td3.yaml
+
 # Navigation random baselines, discrete and continuous (threshold 7.0, far above random; see docs/learn/challenges/navigation.md)
 python train.py --config configs/navigation_default.yaml
 python train.py --config configs/navigation_continuous_default.yaml
@@ -1336,11 +1350,11 @@ python train.py --config configs/cartpole_default.yaml --agent-type dqn --num-ep
 The challenge comes from the config's `environment.name`, which must be a registered challenge's environment id
 exactly (`Acrobot-v1`, `BipedalWalker-v3`, `CartPole-v1`, `HalfCheetah-v5`, `Hopper-v5`,
 `InvertedDoublePendulum-v5`, `InvertedPendulum-v5`, `LunarLander-v3`, `LunarLanderContinuous-v3`, `MountainCar-v0`,
-`MountainCarContinuous-v0`, `Navigation-v0`, `NavigationContinuous-v0`, `Pendulum-v1` or `Taxi-v4`); any other name is
-an error that lists the options. `--challenge acrobot`, `bipedalwalker`, `cartpole`, `halfcheetah`, `hopper`,
-`inverteddoublependulum`, `invertedpendulum`, `lunarlander`, `lunarlander_continuous`, `mountaincar`,
-`mountaincar_continuous`, `navigation`, `navigation_continuous`, `pendulum` or `taxi` must agree with that name, and is
-required for a config that has no `environment.name`.
+`MountainCarContinuous-v0`, `Navigation-v0`, `NavigationContinuous-v0`, `Pendulum-v1`, `Reacher-v5` or `Taxi-v4`); any
+other name is an error that lists the options. `--challenge acrobot`, `bipedalwalker`, `cartpole`, `halfcheetah`,
+`hopper`, `inverteddoublependulum`, `invertedpendulum`, `lunarlander`, `lunarlander_continuous`, `mountaincar`,
+`mountaincar_continuous`, `navigation`, `navigation_continuous`, `pendulum`, `reacher` or `taxi` must agree with that
+name, and is required for a config that has no `environment.name`.
 An agent the challenge does not support (for example `--agent-type dqn` on Pendulum) is rejected before training.
 
 ### Visualization and video recording
@@ -1764,11 +1778,11 @@ The `CartPoleEnv` class wraps Gymnasium's CartPole-v1 environment, `PendulumEnv`
 wraps Acrobot-v1, `MountainCarEnv` wraps MountainCar-v0 and MountainCarContinuous-v0, `LunarLanderEnv` wraps
 LunarLander-v3 and LunarLanderContinuous-v3, `BipedalWalkerEnv` wraps BipedalWalker-v3 and `InvertedPendulumEnv` wraps
 InvertedPendulum-v5 and InvertedDoublePendulum-v5, `HopperEnv` wraps Hopper-v5, `HalfCheetahEnv` wraps
-HalfCheetah-v5 (observation noise only for those seven), `TaxiEnv` wraps Taxi-v4 (its state as a 500-entry one-hot,
-observation noise, and `action_mask: false` to hide the environment's `info["action_mask"]`; [the challenge
-page](learn/challenges/taxi.md)), and `NavigationEnv` wraps this project's Navigation-v0 and NavigationContinuous-v0
-([the challenge page](learn/challenges/navigation.md)). All eleven subclass `rl_core.environments.BaseEnvWrapper`, which
-owns seeding, observation noise and episode statistics. They provide:
+HalfCheetah-v5, `ReacherEnv` wraps Reacher-v5 (observation noise only for those eight), `TaxiEnv` wraps Taxi-v4 (its
+state as a 500-entry one-hot, observation noise, and `action_mask: false` to hide the environment's
+`info["action_mask"]`; [the challenge page](learn/challenges/taxi.md)), and `NavigationEnv` wraps this project's
+Navigation-v0 and NavigationContinuous-v0 ([the challenge page](learn/challenges/navigation.md)). All twelve subclass
+`rl_core.environments.BaseEnvWrapper`, which owns seeding, observation noise and episode statistics. They provide:
 
 - Episode tracking and statistics
 - Standardized interface for training pipeline

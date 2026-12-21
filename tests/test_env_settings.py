@@ -24,8 +24,8 @@ PENDULUM_DR = {"l": [0.8, 1.2], "g": [9.0, 10.5]}
 
 def _wrapper_classes():
     """Every challenge's wrapper, the Box2D ones (LunarLander, BipedalWalker) and the MuJoCo ones
-    (InvertedPendulum, Hopper, HalfCheetah) included where their simulator is not installed: their
-    classes import without it."""
+    (InvertedPendulum, Hopper, HalfCheetah, Reacher) included where their simulator is not
+    installed: their classes import without it."""
     classes = [CartPoleEnv, PendulumEnv, AcrobotEnv, MountainCarEnv, NavigationEnv, TaxiEnv]
     box2d = [
         importlib.import_module("rl_lunarlander.environments.lunarlander_env").LunarLanderEnv,
@@ -37,6 +37,7 @@ def _wrapper_classes():
         ).InvertedPendulumEnv,
         importlib.import_module("rl_hopper.environments.hopper_env").HopperEnv,
         importlib.import_module("rl_halfcheetah.environments.halfcheetah_env").HalfCheetahEnv,
+        importlib.import_module("rl_reacher.environments.reacher_env").ReacherEnv,
     ]
     return classes + box2d + mujoco
 

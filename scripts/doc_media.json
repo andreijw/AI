@@ -888,6 +888,45 @@
       }
     },
     {
+      "path": "docs/images/reacher_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/reacher_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/reacher_sac.yaml",
+        "seed": 0,
+        "fps": 20,
+        "frame_step": 1,
+        "colours": 32,
+        "crop": [
+          110,
+          150,
+          370,
+          340
+        ],
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-reacher-sac.pt",
+        "release_asset": "seed1-reacher-sac.pt"
+      },
+      "made_with": {
+        "config": "configs/reacher_sac.yaml",
+        "config_sha256": "ca23a1968eefd2233b3653500f04559e5d81be69518e9ddaf91704f18c7fd2fd",
+        "checkpoint_sha256": "83ffda1ea5f5460726291dd2a205d243f0de420eb3d03f8b048bc19e3636d220",
+        "release_asset": "seed1-reacher-sac.pt",
+        "commit": "75b29951c795e0d147f2a6eeccd825167b387eeb",
+        "tree": "clean",
+        "script_sha256": "96ce33dd399c496112879da65e057e0ca34393f4ec319fa9fd6aba63e0cc8490",
+        "platform": "Linux aarch64",
+        "python": "3.12.3",
+        "numpy": "2.5.4",
+        "gymnasium": "1.4.0",
+        "pillow": "11.3.0",
+        "pygame_ce": "2.5.8",
+        "render_fps": 50,
+        "frames": 51,
+        "delay_ms": 50
+      }
+    },
+    {
       "path": "docs/images/taxi_random.gif",
       "made_by": "python scripts/make_doc_media.py docs/images/taxi_random.gif",
       "recipe": {

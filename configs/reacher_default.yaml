@@ -1,0 +1,35 @@
+# Reacher-v5 Random Baseline Configuration
+# Reacher-v5 (MuJoCo): a two-joint arm on a table, 10 observations (cosines and sines of the joint angles, the target's
+# position, the joint speeds, the fingertip's offset from the target), two joint torques in [-1, 1]. Every step costs
+# the fingertip's distance to the target and the squared torques, so every return is negative; nothing ends an episode
+# early, every one runs to the 50-step limit. Random torques score about -43, worse than the -11.5 of an arm left still:
+# compare an agent with both. Solved at a 100-episode training average of -5 (the maintainer's decision, 2026-12-20),
+# not Gymnasium's -3.75. Needs rl-challenges' mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks).
+# Measured 2026-12-20, seeds 3 to 7: greedy evaluation -44.74 to -41.37 (docs/benchmarks/reacher_results.md).
+
+# Environment settings
+environment:
+  name: "Reacher-v5"
+  render_mode: null  # Set to 'human' for visualization
+  max_episode_steps: 50
+  seed: 42
+
+# Agent settings
+agent:
+  type: "random"  # Options: "random"
+  config:
+    seed: 42  # Makes the random torques reproducible; the bounds come from the environment
+
+# Training settings
+training:
+  total_steps: 5000  # Environment steps: 100 episodes of 50, one solve window
+  max_steps_per_episode: 50  # Must match the environment's limit: the Trainer's default is 500
+  eval_frequency: 50  # Evaluate every N episodes
+  save_frequency: 100  # Save checkpoint every N episodes (train.py also after the last)
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+
+# Logging settings
+logging:
+  level: "INFO"
+  log_metrics: true

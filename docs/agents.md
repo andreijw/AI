@@ -25,8 +25,8 @@ Terms used throughout:
 | PPO | discrete, continuous | policy and state value, clipped reuse of rollouts | CartPole, Pendulum, Acrobot, Taxi (with and without the action mask), Navigation (both) |
 | DQN | discrete | action value, from replay | CartPole, Acrobot, MountainCar, LunarLander, Taxi (with and without the action mask), Navigation |
 | DDPG | continuous | deterministic policy and action value, from replay | Pendulum, MountainCarContinuous |
-| TD3 | continuous | as DDPG, twin critics and delayed actor | Pendulum, MountainCarContinuous, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah, NavigationContinuous |
-| SAC | continuous | stochastic policy, twin action values and an entropy temperature, from replay | Pendulum, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah |
+| TD3 | continuous | as DDPG, twin critics and delayed actor | Pendulum, MountainCarContinuous, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah, Reacher, NavigationContinuous |
+| SAC | continuous | stochastic policy, twin action values and an entropy temperature, from replay | Pendulum, LunarLanderContinuous, BipedalWalker, InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah, Reacher |
 
 ## The agent classes (`BaseAgent` and the implemented agents)
 

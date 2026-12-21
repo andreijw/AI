@@ -37,6 +37,20 @@ Acrobot-v1) and
 
 ## 2026-12-20
 
+### Added
+
+- **The Reacher-v5 challenge** (`feature/mujoco-reacher`; roadmap "MuJoCo Tasks (Tier 3)", its first arm). Gymnasium's
+  MuJoCo two-joint arm brings its fingertip to a target drawn anew each episode: 10 observations, two torques in
+  [-1, 1], 50-step episodes that nothing ends early, a reward that charges the distance and the squared torques. New
+  package `rl_reacher` in `rl-challenges` (the `mujoco` extra; no new dependency), with random, SAC and TD3 configs:
+  NumPy 64x64, rl-zoo's MuJoCo defaults, 150,000 steps. Solved at a 100-episode training average of -5, not
+  Gymnasium's -3.75 (the maintainer's decision, fixed before any run): the training average includes exploration,
+  which a scripted arm shows costs about 1.4 (-3.58 to -5.00). On seeds 3 to 7 (1 and 2 were a pilot) neither agent
+  solves: final training averages -6.08 to -5.40 (SAC) and -6.08 to -5.41 (TD3); greedy evaluation -4.85 to -3.94 and
+  -4.96 to -3.79, all at -5 or better, against -11.5 for an arm left still and -42.6 for random torques
+  (`docs/benchmarks/reacher_results.md`). `tests/test_mujoco_challenges.py` gains a step-limit table, since Reacher's
+  episodes are 50 steps and not 1000.
+
 ### Fixed
 
 - **Scan-matching SLAM no longer refuses right matches on long runs** (`fix/slam-match-gate`). The default

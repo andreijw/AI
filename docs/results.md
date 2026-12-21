@@ -10,8 +10,9 @@ are in [`benchmarks/`](benchmarks/).
 A run solves the challenge when its average training reward over 100 episodes reaches the threshold: 475 for
 CartPole-v1, -200 for Pendulum-v1, -100 for Acrobot-v1, -110 for MountainCar-v0, 90 for MountainCarContinuous-v0, 200
 for LunarLander-v3 and LunarLanderContinuous-v3, 300 for BipedalWalker-v3, 950 for InvertedPendulum-v5, 9100 for
-InvertedDoublePendulum-v5, 3800 for Hopper-v5, 4800 for HalfCheetah-v5, 7 for Taxi-v4, Navigation-v0 and
-NavigationContinuous-v0. It **holds** when the average over its last 100 episodes is still at or above the threshold.
+InvertedDoublePendulum-v5, 3800 for Hopper-v5, 4800 for HalfCheetah-v5, -5 for Reacher-v5 (not Gymnasium's -3.75: the
+maintainer's decision, 2026-12-20), 7 for Taxi-v4, Navigation-v0 and NavigationContinuous-v0. It **holds** when the
+average over its last 100 episodes is still at or above the threshold.
 Each agent trains for a budget of environment steps set against its rl-baselines3-zoo reference (see the config
 comments). Measured with the committed configs on seeds 1 to 5 (MountainCar-v0 DQN also on seeds 11 to 15) on 2026-10-18
 (CartPole on 2026-11-12, after time-limit cuts were bootstrapped in PPO and Actor-Critic; the Pendulum report on
@@ -26,7 +27,8 @@ and TD3 on 2026-12-14 in [`docs/benchmarks/invertedpendulum_results.md`](benchma
 InvertedDoublePendulum SAC and TD3 on 2026-12-15 in
 [`docs/benchmarks/inverteddoublependulum_results.md`](benchmarks/inverteddoublependulum_results.md); Hopper SAC and
 TD3 on 2026-12-18 in [`docs/benchmarks/hopper_results.md`](benchmarks/hopper_results.md); HalfCheetah SAC and
-TD3 on 2026-12-18 in [`docs/benchmarks/halfcheetah_results.md`](benchmarks/halfcheetah_results.md); Taxi DQN and
+TD3 on 2026-12-18 in [`docs/benchmarks/halfcheetah_results.md`](benchmarks/halfcheetah_results.md); Reacher SAC and
+TD3 on seeds 3 to 7 on 2026-12-20 in [`docs/benchmarks/reacher_results.md`](benchmarks/reacher_results.md); Taxi DQN and
 PPO, with and without the action mask, on 2026-12-16 in [`docs/benchmarks/taxi_results.md`](benchmarks/taxi_results.md)
 and [`docs/benchmarks/taxi_unmasked_results.md`](benchmarks/taxi_unmasked_results.md)).
 `train.py` uses seed
@@ -63,6 +65,8 @@ given), so a single `train.py` run may land on the unlucky side of these numbers
 | Hopper-v5 | TD3 | `hopper_td3.yaml` (rl-zoo's Hopper settings, 400×300 networks, PyTorch backend); final 100-episode averages 2501 to 3487, greedy evaluation 826 to 3621 | 1,000,000 | 0 of 5 | – | 0 of 5 |
 | HalfCheetah-v5 | SAC | `halfcheetah_sac.yaml` (Hopper's settings, rl-zoo's HalfCheetah entry, with SB3's SAC defaults, 256×256 networks, PyTorch backend); greedy evaluation 8889 to 11100 | 1,000,000 | 5 of 5 | 142k to 171k | 5 of 5 |
 | HalfCheetah-v5 | TD3 | `halfcheetah_td3.yaml` (Hopper's settings, rl-zoo's HalfCheetah entry, 400×300 networks, PyTorch backend); greedy evaluation 7023 to 10961 | 1,000,000 | 5 of 5 | 135k to 174k | 5 of 5 |
+| Reacher-v5 | SAC | `reacher_sac.yaml` (rl-zoo's MuJoCo defaults with SB3's SAC defaults, 64×64 networks, NumPy); seeds 3 to 7; final 100-episode averages -6.08 to -5.40, greedy evaluation -4.85 to -3.94 | 150,000 | 0 of 5 | – | 0 of 5 |
+| Reacher-v5 | TD3 | `reacher_td3.yaml` (rl-zoo's MuJoCo defaults, 64×64 networks, NumPy); seeds 3 to 7; final 100-episode averages -6.08 to -5.41, greedy evaluation -4.96 to -3.79 | 150,000 | 0 of 5 | – | 0 of 5 |
 | Taxi-v4 | DQN | `taxi_dqn.yaml` (with the action mask; Acrobot's settings, one 128 layer, epsilon floor 0.01); without the mask (`taxi_dqn_unmasked.yaml`) 0 of 5 | 200,000 | 5 of 5 | 21k to 53k | 5 of 5 |
 | Taxi-v4 | PPO | `taxi_ppo.yaml` (with the action mask; SB3's defaults, entropy bonus 0.01, learning rate and clip decaying over 1,000,000 steps; CHANGELOG.md, 2026-12-16); without the mask (`taxi_ppo_unmasked.yaml`) 0 of 5, every seed at -200 in greedy evaluation | 500,000 | 5 of 5 | 200k to 236k | 5 of 5 |
 | Navigation-v0 | PPO | `navigation_ppo.yaml` (`docs/benchmarks/navigation_results.md`, 2026-11-07) | 200,000 | 5 of 5 | 116k (mean) | 1 of 5 |
@@ -76,5 +80,6 @@ measurements that have no published report, is on each challenge's page:
 [MountainCar](learn/challenges/mountaincar.md), [Pendulum](learn/challenges/pendulum.md),
 [LunarLander](learn/challenges/lunarlander.md), [BipedalWalker](learn/challenges/bipedalwalker.md),
 [InvertedPendulum and InvertedDoublePendulum](learn/challenges/invertedpendulum.md),
-[Hopper](learn/challenges/hopper.md), [HalfCheetah](learn/challenges/halfcheetah.md), [Taxi](learn/challenges/taxi.md)
-and [Navigation](learn/challenges/navigation.md).
+[Hopper](learn/challenges/hopper.md), [HalfCheetah](learn/challenges/halfcheetah.md),
+[Reacher](learn/challenges/reacher.md), [Taxi](learn/challenges/taxi.md) and
+[Navigation](learn/challenges/navigation.md).
