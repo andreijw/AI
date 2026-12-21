@@ -152,6 +152,12 @@ discrete row's pose error had a heavier tail than tuning predicted, its 95th per
 start pose with a random error (standard deviation 5 cm and 0.05 rad) and the goal in that start's frame, the
 continuous row did as well, with half the pose error (reported only, not yet explained).
 
+Those rows were rerun on the same layouts once SLAM had its 2.5 cm matching grid and a looser match gate
+(CHANGELOG.md, 2026-12-21; TESTING.md `PLAN-7`). The pose error fell to about 1.3 cm on average and the discrete row's
+tail passes its gate; the continuous row is still 3.1 % slower than on the true pose. The step got slower: one control
+step on one Jetson core now takes about 36 ms at the 99th percentile against a 22 ms gate, nearly twice what it took
+before. The gate adds no work, so the finer grid is the likely cause, though no run has changed the grid alone.
+
 What the comparison suggests (the author's reading, not a measured claim):
 
 - The planner on the true map shows what a perfect map and pose allow; the online-map rows add the effect of building
