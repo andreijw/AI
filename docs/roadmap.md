@@ -20,6 +20,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | GPU-parallel simulation | Phase 8 "GPU-parallel navigation simulation" (proposed): the simulator as PyTorch tensors on the Orin's GPU; builds on `training.num_envs` (CHANGELOG.md, 2026-11-10) |
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
+| Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out, maps across sessions, step times on the Orin |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
 | Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
@@ -36,7 +37,8 @@ Navigation) leads. Its first item, the range-sensor navigation environment (done
 parallel with Phase 7's SAC and BipedalWalker item (done; CHANGELOG.md, 2026-11-05), and Phase 8 continues in order. The
 Training and Code Health items are picked as they become useful. Phase 9 (game AI) runs alongside, each item as it
 unblocks (the maintainer's decision, 2026-11-19). Robot Components (added 2026-11-29) runs alongside Phase 8's
-simulation work, in its own order, and feeds its "Hardware and ROS 2" item.
+simulation work, in its own order, and feeds its "Hardware and ROS 2" item. Robot Platform (added 2026-12-21) is
+proposed, and its items wait for the maintainer to order and pick them.
 
 ### Workflow Tooling
 
@@ -183,7 +185,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
   - **Relocalisation after a lost SLAM run** (from "Navigation without ground truth", CHANGELOG.md, 2026-12-03):
     `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
-    the SLAM grid with the frozen-map tooling), judged on layouts where SLAM is made to lose track: no judged episode
+    the SLAM grid with the frozen-map tooling; the localize mode of "Maps and named places across sessions" builds
+    the same pieces), judged on layouts where SLAM is made to lose track: no judged episode
     of `PLAN-7` ever halted, so that run does not exercise it.
   - **Slow heading drift on 10 m layouts** (from the match gate fix, CHANGELOG.md, 2026-12-20): a few `E-big` runs
     end with a pose RMSE over 0.1 m (10 of 500 on layouts 84000 to 84499; in 2 of them the new gate accepted a match
@@ -316,15 +319,24 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
 - [ ] **Behaviour layer (proposed)**
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
-    and stop. Named places are saved poses on the map. Commands come from a plain interface, so the voice module, a
-    keyboard or ROS 2 can drive it.
+    and stop. Named places are saved poses on the map (the "Maps and named places across sessions" item). Commands come
+    from a plain interface, so the voice module, a keyboard or ROS 2 can drive it.
+  - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
+    language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and
+    only the arbiter commands the drive. Today two sources command it: `VoiceDispatcher` on a move intent and its
+    lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check) and `Explorer.feed` on every frame
+    (`rl_hardware.virtual.explore`). It runs in the "Robot runtime"'s step, on its clock.
   - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
     reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
-    localization) ends in a defined safe state, not a crash.
-  - **Edge cases**: a new command while a task runs (it replaces the task, except that stop always wins); a named
-    place outside the current map; a task that never ends (a timeout).
+    localization) ends in a defined safe state, not a crash; each task has a timeout; a command refused for its
+    priority is recorded with the reason.
+  - **Edge cases**: a new command while a task runs (it replaces the task when of equal or higher priority, so a
+    stop always wins); a named
+    place outside the current map; a task that never ends (a timeout); a voice move during exploring; two commands
+    of the same priority in one step.
   - **Techniques**: behaviour trees, task-level control, safety priorities.
-  - **Out of scope**: speech (the "Voice commands" item), learning behaviours.
+  - **Out of scope**: speech (the "Voice commands" item), learning behaviours, and a robot's own routines (what it
+    does when idle, its light and sound moods): they belong to the robot's repository, built on this layer.
 
 - [ ] **Camera perception (proposed)**
   - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow
@@ -363,6 +375,16 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     ROS 2 nodes (sensor publisher, estimator, mapper, planner, policy) over the plain-Python core. Ends with the
     simulated policy and planner run on the robot, and a report of what transferred and what did not. New
     dependencies (ROS 2, a lidar driver) are the maintainer's decision when the item is planned.
+  - **Follow-ups for a real base (proposed, 2026-12-21)**:
+    - Wheel encoders: the MOTORplate's tachometer inputs ("Motor driving", Needs) or GPIO quadrature. There is no
+      real encoder driver yet; the virtual robot's `VirtualEncoders` is the only one.
+    - A 2D lidar driver. SLAM and localization need one: `FrozenGridMap` refuses a sensor with cones, and sonar-only
+      SLAM is the open "Sonar SLAM" item. The lidar is a part to buy and likely a new dependency (the maintainer's).
+    - SLAM without a known arena size (out of scope of the first step, above): today `SlamNavigator.build` sizes
+      its grid from the arena.
+    - A sonar proximity reflex (the arbiter's "safety reflex" priority, so after the "Behaviour layer"'s
+      arbitration) and a GPIO e-stop input that halts the drive as a stop command does.
+    - Camera work stays the "Camera perception" item.
 
 - [ ] **GPU-parallel navigation simulation (proposed)**
   - **Description**: The navigation simulator's ray casting and motion as PyTorch tensors on the Orin's GPU, stepping
@@ -516,7 +538,117 @@ them:
   - **Techniques**: audio capture, on-device speech models, intent parsing, human-robot interaction, keeping a
     safety path independent of a model.
   - **Needs**: a USB microphone, and the maintainer's choice of speech model (a new dependency).
-  - **Out of scope**: speaking back; sounds through a speaker would be a small follow-up.
+  - **Follow-ups (proposed, 2026-12-21)**:
+    - An extensible grammar, so a robot registers its own phrases and intents without editing `voice.intents`
+      (`_PHRASES`, `COMMAND_WORDS`); it reaches the stop-word check in `voice.dispatcher` (`_stop_words`), the
+      recogniser's word list (`grammar_words`, which `voice.vosk_recognizer` reads) and `voice.cli`.
+    - After the "Behaviour layer"'s arbitration: the dispatcher hands intents to the arbiter instead of driving,
+      and records an intent it has no handler for (`VoiceDispatcher.handle` matches `Stop`, `Move`, `Lights` and
+      `Resume` only). The stop path stays independent of the model; a later language-model intent source goes
+      through the arbiter, never on the stop path.
+    - An injected clock, so a live wall-clock microphone can drive a paced simulation (`listen` refuses a frame timed
+      on another clock).
+    - A cross-platform microphone behind `audio.microphone.Microphone` (sounddevice: a new dependency, the
+      maintainer's decision), and the `voice` extra on Windows: vosk 0.3.45 has a `win_amd64` wheel but no macOS one
+      (PyPI, 2026-12-21). The extra is Linux-only by the maintainer's decision of 2026-12-11; widening it reopens
+      that decision, which stays theirs.
+  - **Out of scope**: speaking back (the "Audio out" item); a robot's own phrases and intents, which it registers
+    from its own repository.
+
+### Robot Platform (added 2026-12-21)
+
+What a robot built on the `rl-*` wheels needs between the drivers and its own code, so that the same robot code runs
+on the virtual robot and on the real one. Proposed, not ordered: the maintainer orders and picks them. Shared by all of
+them:
+
+- **The split**: the general parts live here (interfaces, the runtime, the virtual robot's side, drivers, players);
+  what makes a robot that robot lives in its own repository and builds on them: its model, pin map and calibration,
+  the assembly of its real hardware, its routines, its phrases, sounds and place names, and the timing of its whole
+  loop.
+- **Related items elsewhere**: command arbitration and tasks ("Behaviour layer"), an extensible voice grammar
+  ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS 2",
+  follow-ups for a real base).
+
+- [ ] **Robot runtime (proposed)**
+  - **Description**: the thin interface between a simulator and a real robot. A `RobotHardware` protocol bundles the
+    drive (`DriveLike`), the range finders, a scan reader, an encoder reader, lights, later a speaker and a
+    microphone, and a hook for extra actuators (a pan head or a turret). `SimHardware` implements it over
+    `VirtualRobot`; a robot assembles its own real hardware from the drivers in its repository. A clock-free
+    `step(now_ns, sensors) -> outputs` contract, on `rl_navigation.autonomy`'s clock-free loops, and
+    two runners: the simulator's, single-threaded on the virtual clock and optionally held to the wall clock with
+    `PacedClock`, and the robot's, on the wall clock. LED patterns advance each tick without blocking: `Led.play`
+    blocks the loop until the pattern ends and `Led.start` starts a thread, which the single-threaded virtual robot
+    does not allow. Exploring goes through `SlamExplorer` built from a configured start and arena, as
+    `rl_ros.navigator_core`'s `ExploreMode` does, not through `explorer_for`, which reads the simulator's true pose
+    and arena size and the viewer's key codes. "Motor driving" notes a real-time runner for a ROS 2 node as a
+    follow-up: this item's robot runner is that runner, planned once.
+  - **Placement, open for the plan's review**: `rl-hardware` and `rl-ros` each require `rl-navigation` and not each
+    other, and the runtime needs the navigator's modes and the virtual robot. Options: build on `SlamExplorer` and
+    `SlamNavigator` directly (`ExploreMode` is a thin wrapper over the first), or move `navigator_core`'s modes to
+    `rl-navigation` (they wrap `rl_navigation.autonomy` and need only `NavigatorCoreParams`, which uses
+    `rl_ros.convert`).
+  - **Acceptance criteria**: one robot step function runs unchanged on `SimHardware` under both runners and on a
+    hardware bundle of fakes; `SimHardware` passes the robot's `DriveParams` to `VirtualRobot`, so the drive ramps at
+    the robot's `max_accel`, not `DEFAULT_PARAMS`' 1.0 m/s^2; the virtual robot explores to `complete` on a
+    seeded layout from a configured start pose and arena size, not the simulator's truth; a step's
+    outputs are a pure function of its time and sensors.
+  - **Edge cases**: a step that overruns its period on the wall clock (it is reported, and the next step is not run
+    twice); a sensor with no new reading this tick; an actuator the bundle does not have; the robot runner stopped by
+    a signal, which leaves the drive halted.
+  - **Out of scope**: a real robot's hardware assembly (its repository's), behaviours and arbitration ("Behaviour
+    layer"), multiple processes.
+  - **Techniques**: hardware abstraction, clock-free control loops, simulation-to-robot parity.
+
+- [ ] **Audio out (proposed)**
+  - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a
+    real backend, and a clip and tone player that advances each tick like the LED patterns. On Linux an `aplay`
+    backend mirrors the `arecord` microphone with no new dependency; a cross-platform sounddevice backend is a new
+    dependency and the maintainer's decision. The virtual robot plays to a file or a fake.
+  - **Acceptance criteria**: the fake records each clip and tone with its time on the robot's clock; a clip in another
+    sample rate is resampled or refused with a clear error; a stop or a new clip cuts the one playing; `TESTING.md`
+    gains a row for the real speaker.
+  - **Edge cases**: no audio device; the device busy; the microphone hearing the speaker (the voice dispatcher must
+    not act on the robot's own sounds).
+  - **Techniques**: audio output, non-blocking playback, acoustic echo on a robot.
+  - **Needs**: a speaker on the robot, and the maintainer's choice of the cross-platform backend.
+  - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
+
+- [ ] **Maps and named places across sessions (proposed)**
+  - **Description**: save and load a SLAM map as `.npz` (no pickle); a localize mode, `MclLocalizer` on a
+    `FrozenGridMap` of the loaded map, with a lost check; and named places stored as poses in the map frame. Today
+    `SlamNavigator.build` always starts an empty map, and going to a place works only in the session that explored.
+    `MclLocalizer` does not fit the `Slam` protocol (it has no `grid`, and its `update` returns an `MclUpdate`), so
+    the plan decides between adapting it and a separate localizer protocol for the navigator.
+  - **Acceptance criteria**: a map saved and loaded is equal cell for cell, with its frame and resolution; a file
+    that is not a map, or from another format version, is refused; on the virtual robot, a second session on the
+    loaded map localizes from a known start and reaches a named place saved in the first; a lost localizer halts the
+    drive as `LostDetector` does.
+  - **Edge cases**: a start pose far from the true one; a room changed since the map was made; a named place in
+    unobserved or occupied cells; the 10 m arena's coverage problem ("Loop closure and SLAM follow-ups", map
+    coverage).
+  - **Out of scope**: global relocalisation from an unknown start (with "Relocalisation after a lost SLAM run"),
+    map merging, a robot's place names.
+  - **Techniques**: map persistence, Monte Carlo localization on a prior map, map frames.
+
+- [ ] **Step times on the Orin, and C++ only where measured (proposed)**
+  - **Description**: each module's step time on the Jetson Orin Nano, pinned to one core: SLAM and exploring, voice
+    recognition, audio in and out, later the camera; reported per module as the exploration report's "Step time on one
+    core" is, so a robot can add up its own budget. One SLAM-and-explore step is measured on one core already, on
+    a machine the report does not name: median 45.38 ms, worst 102.0 ms, on layouts 85000 to 85099 after the match
+    gate fix (`docs/benchmarks/exploration_results.md`), so its worst step overruns a 10 Hz period. A kernel that a
+    robot's measured loop shows over budget is ported to C++ (nanobind or pybind11, a new dependency and a build
+    change for the wheels: the maintainer's decision), keeping the NumPy version as the reference with a parity
+    test.
+  - **Acceptance criteria**: a report of median, 99th percentile and worst step per module, with the layouts or
+    clips, the core and the load; any port matches its NumPy reference within a stated tolerance and is measured
+    faster on the Orin.
+  - **Edge cases**: thermal throttling over a long run; other load on the core; a first call's warm-up (imports,
+    allocation) counted as a step; a module whose cost depends on the map's size or the scan's beam count.
+  - **Techniques**: profiling on an embedded board, real-time budgets, Python-to-C++ bindings.
+  - **Needs**: the maintainer's choice of binding library and of the build change for the wheels, when a port is
+    planned.
+  - **Out of scope**: a robot's whole loop and how it splits into processes and cores (its repository's); porting
+    anything not measured over budget.
 
 ### Phase 9 — Game AI: learned enemies for a game
 
