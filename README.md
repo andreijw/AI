@@ -93,15 +93,15 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   failing the same layouts as before the edge-cell fix), and on about 95 % at heavy range noise, where it collides about
   as often as TD3 (CHANGELOG.md, 2026-11-29). On the robot's 360-beam lidar it reaches 99.8 % at nominal sensors with no
   collision, but stalls under range noise more than on the sonars, the discrete planner most (TESTING.md `PLAN-6`).
-  Driving on the scan-matching SLAM's own pose and map instead of the truth, it reaches 99.8 % of fresh layouts with no
-  collision and no divergence, about 2 cm from the true pose, but misses two of its registered gates: a little slower
-  than on the true pose (continuous) and a heavier pose-error tail (discrete) (TESTING.md `PLAN-7`). With no goal, the
-  frontier explorer maps an unknown arena on its own SLAM: 500 of 500 fresh layouts explored with no collision and a
-  coverage median of 99.5 %, passing nine of ten registered gates; it misses the one on time against exploring on the
-  true map, as the same explorer does on the true pose
-  ([exploration report](docs/benchmarks/exploration_results.md)). The same explorer and SLAM drive a virtual robot in
-  MuJoCo on its own lidar and wheel encoders: 100 of 100 fresh rooms explored with no contact, but coverage reaches 99 %
-  in 94 against the 95 registered
+  Driving on the scan-matching SLAM's own pose and map instead of the truth, it reaches 99.8 % (continuous) and 100 %
+  (discrete) of the layouts with no collision and no divergence, about 1.3 cm from the true pose, but misses two of its
+  registered gates: a little slower than on the true pose (continuous), and over its step-time bound on one Jetson core
+  since SLAM's finer matching grid (TESTING.md `PLAN-7`). With no goal, the frontier explorer maps an unknown arena on
+  its own SLAM: 500 of 500 fresh layouts explored with no collision and a coverage median of 99.5 %, passing nine of ten
+  registered gates; it misses the one on time against exploring on the true map, as the same explorer does on the true
+  pose ([exploration report](docs/benchmarks/exploration_results.md)). The same explorer and SLAM drive a virtual robot
+  in MuJoCo on its own lidar and wheel encoders: 100 of 100 fresh rooms explored with no contact, but coverage reaches
+  99 % in 94 against the 95 registered
   ([virtual robot report](docs/benchmarks/virtual_exploration_results.md)). Next, proposed: a behaviour layer for
   tasks, and camera perception.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
