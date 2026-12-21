@@ -71,10 +71,10 @@ report](../../benchmarks/reacher_results.md).
 ![Reacher-v5, trained SAC: the arm brings its fingertip to the target](../../images/reacher_sac.gif)
 
 SAC of `configs/reacher_sac.yaml`, seed 1, retrained 2026-12-20 with `train.py`; it repeats the pilot's seed 1 run
-(greedy evaluation -4.19 in both). Its final checkpoint plays one greedy episode from reset seed 0, return -4.56, the
-fingertip 0.06 from the target at the end. The clip is the whole 50-step episode at 20 frames a second, two and a half
-times slower than the simulation's 50 steps a second, cropped to the arm; the command that made it is in
-`scripts/doc_media.json`.
+(greedy evaluation -4.19 in both; [the Reacher report](../../benchmarks/reacher_results.md)). Its final checkpoint plays
+one greedy episode from reset seed 0, return -4.56, the fingertip 0.06 from the target at the end. The clip is the whole
+50-step episode at 20 frames a second, two and a half times slower than the simulation's 50 steps a second, cropped to
+the arm; the command that made it is in `scripts/doc_media.json`.
 
 ## Try it
 
