@@ -27,6 +27,7 @@ README_NAMES = {
     "navigation": "Navigation-v0",
     "navigation_continuous": "NavigationContinuous-v0",
     "pendulum": "Pendulum-v1",
+    "reacher": "Reacher-v5",
     "taxi": "Taxi-v4",
 }
 

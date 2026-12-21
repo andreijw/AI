@@ -45,6 +45,7 @@ caveats is in [docs/results.md](docs/results.md).
 | InvertedDoublePendulum-v5 | SAC 5 of 5 (holds 5); TD3 5 of 5 (holds 4; seed 1 falls back to 8482.8); greedy evaluation 9350 to 9360 on all 10 runs | [report](docs/benchmarks/inverteddoublependulum_results.md) |
 | Hopper-v5 | SAC 0 of 5, TD3 0 of 5 within 1,000,000 steps (final 100-episode averages 2443 to 3487); greedy evaluation 826 to 3621, random 15 to 28 | [report](docs/benchmarks/hopper_results.md) |
 | HalfCheetah-v5 | SAC 5 of 5 (holds 5); TD3 5 of 5 (holds 5), each within 174,000 of its 1,000,000 steps; greedy evaluation 7023 to 11100 | [report](docs/benchmarks/halfcheetah_results.md) |
+| Reacher-v5 | SAC 0 of 5, TD3 0 of 5 on seeds 3 to 7 (threshold -5, not Gymnasium's -3.75; final 100-episode averages -6.08 to -5.40); greedy evaluation -4.96 to -3.79, an arm left still -11.5 | [report](docs/benchmarks/reacher_results.md) |
 | Taxi-v4 | With the action mask: DQN and PPO 5 of 5 (both hold 5); without it, neither on any seed (threshold 7, not Gymnasium's 8; see [the page](docs/learn/challenges/taxi.md)) | [report](docs/benchmarks/taxi_results.md), [without the mask](docs/benchmarks/taxi_unmasked_results.md) |
 | Navigation-v0 | DQN 5 of 5 (threshold: a reward of 7, not a success rate); PPO reaches the threshold on 5 of 5 but holds it on 1 | [report](docs/benchmarks/navigation_results.md) |
 | NavigationContinuous-v0 | TD3 5 of 5; PPO reaches it on 5 of 5 but holds it on 0 | [report](docs/benchmarks/navigation_continuous_results.md) |

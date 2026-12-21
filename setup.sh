@@ -3,7 +3,8 @@
 #
 # Both install requirements-dev.txt (the five distributions under packages/, editable, and the dev tools) plus:
 #   cpu (default)  .venv      rl-core[video,onnx,plot], rl-challenges[box2d,mujoco,toy-text] (MuJoCo, for
-#                             the inverted pendulums, Hopper and HalfCheetah; pygame-ce, for Taxi's frames),
+#                             the inverted pendulums, Hopper, HalfCheetah and Reacher; pygame-ce, for Taxi's
+#                             frames),
 #                             rl-navigation[video], rl-hardware[virtual] (MuJoCo, for the virtual robot), and on Linux
 #                             rl-hardware[voice] (Vosk, for speech; its model is a separate download)
 #                             No PyTorch: the default environment for every tool.

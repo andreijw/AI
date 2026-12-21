@@ -888,6 +888,21 @@
       }
     },
     {
+      "path": "docs/images/reacher_sac.gif",
+      "made_by": "python scripts/make_doc_media.py docs/images/reacher_sac.gif",
+      "recipe": {
+        "kind": "clip",
+        "config": "configs/reacher_sac.yaml",
+        "seed": 0,
+        "fps": 20,
+        "frame_step": 1,
+        "colours": 32,
+        "width": 300,
+        "checkpoint": "checkpoints/release/seed1-reacher-sac.pt",
+        "release_asset": "seed1-reacher-sac.pt"
+      }
+    },
+    {
       "path": "docs/images/taxi_random.gif",
       "made_by": "python scripts/make_doc_media.py docs/images/taxi_random.gif",
       "recipe": {

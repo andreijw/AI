@@ -16,6 +16,7 @@ import rl_lunarlander.environments.lunarlander_env as lunarlander_env_module
 import rl_mountaincar.environments.mountaincar_env as mountaincar_env_module
 import rl_navigation.environments.navigation_env as navigation_env_module
 import rl_pendulum.environments.pendulum_env as pendulum_env_module
+import rl_reacher.environments.reacher_env as reacher_env_module
 import rl_taxi.environments.taxi_env as taxi_env_module
 from rl_core.agents import (
     ActorCriticAgent,
@@ -75,6 +76,7 @@ EXPECTED_AGENTS = {
     "inverteddoublependulum": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "hopper": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "halfcheetah": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
+    "reacher": {"random": ContinuousRandomAgent, "sac": SACAgent, "td3": TD3Agent},
     "taxi": {"random": RandomAgent, "dqn": DQNAgent, "ppo": PPOAgent},
 }
 
@@ -93,6 +95,7 @@ ENV_CLASSES = {
     "inverteddoublependulum": invertedpendulum_env_module.InvertedPendulumEnv,
     "hopper": hopper_env_module.HopperEnv,
     "halfcheetah": halfcheetah_env_module.HalfCheetahEnv,
+    "reacher": reacher_env_module.ReacherEnv,
     "taxi": taxi_env_module.TaxiEnv,
 }
 

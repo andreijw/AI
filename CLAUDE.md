@@ -15,9 +15,9 @@ Stack: **Python** distributions `rl-core`, `rl-navigation`, `rl-hardware`, `rl-r
 (`packages/<dist>/src/`) · CI on **Python 3.12** · **Gymnasium ≥1.0**
 · **NumPy** agents, with an optional **PyTorch** backend for DDPG, TD3 and SAC only (`backend: torch`; see
 CONTRIBUTING.md "Framework Independence") · optional **Box2D** for LunarLander and BipedalWalker (`box2d` extra) ·
-optional **MuJoCo** for InvertedPendulum, InvertedDoublePendulum, Hopper and HalfCheetah (`rl-challenges`' `mujoco`
-extra) · optional **onnx** and **onnxruntime** for the ONNX export (`onnx` extra) · optional **Matplotlib** for plots
-(`plot` extra) · **pytest** · **Ruff** (line length 100) · **mypy**.
+optional **MuJoCo** for InvertedPendulum, InvertedDoublePendulum, Hopper, HalfCheetah and Reacher (`rl-challenges`'
+`mujoco` extra) · optional **onnx** and **onnxruntime** for the ONNX export (`onnx` extra) · optional **Matplotlib** for
+plots (`plot` extra) · **pytest** · **Ruff** (line length 100) · **mypy**.
 
 - **Coding standards** → **[CONTRIBUTING.md](CONTRIBUTING.md)** §1–3.
 - **Feature/bug workflow** → **[CONTRIBUTING.md §4](CONTRIBUTING.md#4-feature--bug-workflow)**. Follow it in order for
@@ -109,7 +109,7 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
   `packages/*/pyproject.toml`, one per package; Python in `.python-version`; markdownlint-cli in `ci.yml`'s
   `MARKDOWNLINT_CLI_VERSION`. PyTorch alone comes from its CUDA index, outside the lock.
 - Linux and macOS: `./setup.sh --profile cpu|gpu`. **`cpu`** (the default) builds `.venv` with `requirements-dev.txt`
-  plus the `video`, `box2d` and `mujoco` extras (the last for both pendulums, Hopper and HalfCheetah),
+  plus the `video`, `box2d` and `mujoco` extras (the last for both pendulums, Hopper, HalfCheetah and Reacher),
   `rl-hardware[virtual]` (MuJoCo, for the virtual robot) and on Linux `rl-hardware[voice]` (Vosk): no PyTorch, and the
   interpreter for every tool. **`gpu`** builds `.venv-gpu` with the same and `rl-core[torch]` from PyTorch's CUDA index:
   use `.venv-gpu/bin/python` for the PyTorch backend's tests (`tests/test_torch_backends.py`, skipped elsewhere) and for

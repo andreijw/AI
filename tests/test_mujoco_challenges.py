@@ -1,5 +1,5 @@
 """Unit tests for the MuJoCo challenges (InvertedPendulum-v5, InvertedDoublePendulum-v5,
-Hopper-v5 and HalfCheetah-v5) and their factories: each test runs on every challenge its table
+Hopper-v5, HalfCheetah-v5 and Reacher-v5) and their factories: each test runs on every challenge its table
 lists, so the next MuJoCo challenge adds rows, not tests.
 
 Discovery, selection and config reading need no MuJoCo, so they run everywhere (CI included).
@@ -35,6 +35,9 @@ from rl_invertedpendulum.environments import (
     make_double_env_from_config,
     make_env_from_config,
 )
+from rl_reacher.benchmark import ReacherChallenge
+from rl_reacher.environments import ReacherEnv
+from rl_reacher.environments import make_env_from_config as make_reacher_env_from_config
 from tests.helpers import (
     minimal_config,
     needs_simulator,
@@ -49,6 +52,7 @@ ENV_ID = "InvertedPendulum-v5"
 DOUBLE_ENV_ID = "InvertedDoublePendulum-v5"
 HOPPER_ENV_ID = "Hopper-v5"
 HALFCHEETAH_ENV_ID = "HalfCheetah-v5"
+REACHER_ENV_ID = "Reacher-v5"
 # All run in MuJoCo, so all need the same install: one mark for every test that builds one.
 needs_mujoco_env = needs_simulator(ENV_ID)
 ZERO_FORCE = np.zeros(1, dtype=np.float32)
@@ -61,12 +65,14 @@ CHALLENGES = {
     "inverteddoublependulum": (InvertedDoublePendulumChallenge, DOUBLE_ENV_ID),
     "hopper": (HopperChallenge, HOPPER_ENV_ID),
     "halfcheetah": (HalfCheetahChallenge, HALFCHEETAH_ENV_ID),
+    "reacher": (ReacherChallenge, REACHER_ENV_ID),
 }
 FACTORIES = {
     "invertedpendulum": make_env_from_config,
     "inverteddoublependulum": make_double_env_from_config,
     "hopper": make_hopper_env_from_config,
     "halfcheetah": make_halfcheetah_env_from_config,
+    "reacher": make_reacher_env_from_config,
 }
 # Each challenge's observation size, action size and action bound (Gymnasium 1.4, v5).
 SPACES = {
@@ -74,22 +80,36 @@ SPACES = {
     "inverteddoublependulum": (9, 1, 1.0),
     "hopper": (11, 3, 1.0),
     "halfcheetah": (17, 6, 1.0),
+    "reacher": (10, 2, 1.0),
+}
+# Each challenge's step limit: Gymnasium's max_episode_steps.
+STEP_LIMITS = {
+    "invertedpendulum": 1000,
+    "inverteddoublependulum": 1000,
+    "hopper": 1000,
+    "halfcheetah": 1000,
+    "reacher": 50,
 }
 # Each challenge's solve threshold: Gymnasium's reward_threshold (the maintainer's decisions,
-# 2026-12-14 and, for Hopper and HalfCheetah, 2026-12-17).
+# 2026-12-14 and, for Hopper and HalfCheetah, 2026-12-17), but for Reacher's. Its reward charges
+# for exploration, which the 100-episode training average includes, so -5 and not Gymnasium's
+# -3.75 (the maintainer's decision, 2026-12-20).
 THRESHOLDS = {
     "invertedpendulum": 950.0,
     "inverteddoublependulum": 9100.0,
     "hopper": 3800.0,
     "halfcheetah": 4800.0,
+    "reacher": -5.0,
 }
 # Each challenge's episode count when no budget is given: HalfCheetah's 1e6 steps are exactly
-# 1000 episodes of 1000 steps (the step budget overrides it in every committed config).
+# 1000 episodes of 1000 steps and Reacher's 150,000 exactly 3000 of 50 (the step budget overrides
+# it in every committed config).
 DEFAULT_EPISODES = {
     "invertedpendulum": 500,
     "inverteddoublependulum": 500,
     "hopper": 500,
     "halfcheetah": 1000,
+    "reacher": 3000,
 }
 
 
@@ -111,7 +131,7 @@ def test_each_challenge_is_discovered_and_selected_by_its_environment(key):
     assert select_challenge(environment_id, None) is challenge_cls
     challenge = challenge_cls()
     assert (challenge.key, challenge.name) == (key, environment_id)
-    assert challenge.solve_threshold == threshold, "Gymnasium's reward_threshold"
+    assert challenge.solve_threshold == threshold
     assert challenge.default_episodes == DEFAULT_EPISODES[key]
     assert challenge.supported_agents == ["random", "sac", "td3"]
 
@@ -160,7 +180,8 @@ def test_each_challenge_observes_its_values_and_takes_bounded_actions(key):
     sin θ2, cos θ1, cos θ2, ẋ, ω1, ω2, constraint force], force in [-1, 1]. Hopper: [height,
     torso, thigh, leg and foot angles, then the six velocities], three torques in [-1, 1].
     HalfCheetah: [height, pitch, six joint angles, then the nine velocities], six torques in
-    [-1, 1]."""
+    [-1, 1]. Reacher: [cos and sin of the two joint angles, the target's x and y, the two joint
+    speeds, the fingertip's x and y from the target], two torques in [-1, 1]."""
     observed, acted, bound = SPACES[key]
     env = FACTORIES[key]({"seed": 1})
     try:
@@ -169,17 +190,27 @@ def test_each_challenge_observes_its_values_and_takes_bounded_actions(key):
         assert env.action_space == gym.spaces.Box(-bound, bound, (acted,), np.float32)
         obs, _ = env.reset()
         assert obs.shape == (observed,) and obs.dtype == np.float64 and np.isfinite(obs).all()
-        assert env.max_episode_steps == 1000, "Gymnasium's limit is the default"
+        assert env.max_episode_steps == STEP_LIMITS[key], "Gymnasium's limit is the default"
     finally:
         env.close()
 
 
 @needs_mujoco_env
-@pytest.mark.parametrize("wrapper", [InvertedPendulumEnv, HopperEnv, HalfCheetahEnv])
-def test_the_wrapper_built_directly_also_defaults_to_gymnasiums_1000_steps(wrapper):
+@pytest.mark.parametrize(
+    ("wrapper", "key"),
+    [
+        (InvertedPendulumEnv, "invertedpendulum"),
+        (HopperEnv, "hopper"),
+        (HalfCheetahEnv, "halfcheetah"),
+        (ReacherEnv, "reacher"),
+    ],
+)
+def test_the_wrapper_built_directly_also_defaults_to_gymnasiums_step_limit(wrapper, key):
     env = wrapper()
     try:
-        assert env.max_episode_steps == 1000
+        assert env.env_name == CHALLENGES[key][1]
+        assert env.max_episode_steps == STEP_LIMITS[key]
+        assert gym.spec(env.env_name).max_episode_steps == STEP_LIMITS[key]
     finally:
         env.close()
 
@@ -296,10 +327,55 @@ def test_the_cheetah_never_terminates_even_flipped_and_is_cut_at_1000_steps():
 
 
 @needs_mujoco_env
+def test_the_reacher_pays_for_distance_and_torque_and_is_cut_at_50_steps():
+    """Reacher-v5 never terminates: every episode is 50 steps, cut as a truncation. Each step costs
+    the fingertip's distance to the target, read after the step, and the squared torques, so no
+    step earns anything and 0 cannot be reached. Positions are the ones the step left behind:
+    recomputing the kinematics first would move them (MuJoCo's body positions lag qpos)."""
+    env = make_reacher_env_from_config({"seed": 0})
+    try:
+        env.reset()
+        simulator = env.env.unwrapped
+        torques = np.random.default_rng(0).uniform(-1.0, 1.0, size=(STEP_LIMITS["reacher"], 2))
+        flags = []
+        for torque in torques.astype(np.float32):
+            _, reward, terminated, truncated, info = env.step(torque)
+            offset = simulator.get_body_com("fingertip") - simulator.get_body_com("target")
+            distance, effort = np.linalg.norm(offset), np.square(torque).sum()
+            assert info["reward_dist"] == pytest.approx(-distance, abs=1e-6)
+            assert info["reward_ctrl"] == pytest.approx(-effort, abs=1e-6)
+            assert reward == pytest.approx(-distance - effort, abs=1e-6)
+            assert reward < 0.0
+            flags.append((terminated, truncated))
+        assert flags[-1] == (False, True), "the limit cuts the episode; nothing terminates it"
+        assert not any(any(flag) for flag in flags[:-1])
+    finally:
+        env.close()
+
+
+@needs_mujoco_env
+def test_the_reachers_target_moves_between_episodes_and_stays_put_within_one():
+    """Entries 4 and 5 are the target's x and y: drawn within 0.2 of the arm's base at every reset,
+    so the agent must learn to reach any point and not one, and fixed until the next."""
+    env = make_reacher_env_from_config({"seed": 0})
+    push = np.ones(2, dtype=np.float32)
+    try:
+        targets = []
+        for _ in range(20):
+            target = env.reset()[0][4:6]
+            np.testing.assert_array_equal(env.step(push)[0][4:6], target)
+            targets.append(target)
+        assert len({tuple(target) for target in targets}) == 20, "a new target every episode"
+        assert np.linalg.norm(targets, axis=1).max() < 0.2
+    finally:
+        env.close()
+
+
+@needs_mujoco_env
 @pytest.mark.parametrize("key", sorted(FACTORIES))
 def test_the_step_limit_truncates_the_episode(key):
     """Left alone, the pendulums and the hopper all stay up for the first five steps, and the
-    cheetah never falls."""
+    cheetah and the reacher never terminate."""
     env = FACTORIES[key]({"seed": 3, "max_episode_steps": 5})
     try:
         env.reset()
@@ -348,15 +424,17 @@ def test_observation_noise_is_applied(key):
         ("inverteddoublependulum", [5, 6, 7], 0.1),
         ("hopper", [5, 6, 7, 8, 9, 10], 0.01),
         ("halfcheetah", [8, 9, 10, 11, 12, 13, 14, 15, 16], 0.1),
+        ("reacher", [6, 7], 0.1),
     ],
 )
 def test_mask_velocity_hides_the_speeds_only(key, speeds, floor):
     """InvertedPendulum [x, θ, ẋ, θ̇]: the speeds are entries 2 and 3. InvertedDoublePendulum
     [x, sin θ1, sin θ2, cos θ1, cos θ2, ẋ, ω1, ω2, constraint force]: 5, 6 and 7. Hopper [height,
     4 angles, ẋ, ż, 4 angular speeds]: 5 to 10. HalfCheetah [height, pitch, 6 joint angles,
-    ẋ, ż, pitch rate, 6 joint speeds]: 8 to 16. After a push they are away from zero: the
-    pendulums' and the cheetah's beyond 0.1 (the cheetah's slowest at about 1.0), the hopper's
-    beyond 0.01 (its slowest, the leg's angular speed, at about 0.03)."""
+    ẋ, ż, pitch rate, 6 joint speeds]: 8 to 16. Reacher [cos q1, cos q2, sin q1, sin q2, target
+    x, y, 2 joint speeds, fingertip from target x, y]: 6 and 7. After a push they are away from
+    zero: the pendulums', the cheetah's and the reacher's beyond 0.1 (the cheetah's slowest at
+    about 1.0), the hopper's beyond 0.01 (its slowest, the leg's angular speed, at about 0.03)."""
     clean = FACTORIES[key]({"seed": 2})
     masked = FACTORIES[key]({"seed": 2, "mask_velocity": True})
     try:
@@ -398,6 +476,10 @@ def test_mask_velocity_hides_the_speeds_only(key, speeds, floor):
         ("halfcheetah", "random", lambda: ContinuousRandomAgent, 100_000),
         pytest.param("halfcheetah", "sac", torch_sac_agent, 1_000_000, marks=needs_torch),
         pytest.param("halfcheetah", "td3", torch_td3_agent, 1_000_000, marks=needs_torch),
+        # Reacher's random baseline is one 100-episode window; SAC and TD3 train in NumPy.
+        ("reacher", "random", lambda: ContinuousRandomAgent, 5_000),
+        ("reacher", "sac", lambda: SACAgent, 150_000),
+        ("reacher", "td3", lambda: TD3Agent, 150_000),
     ],
 )
 def test_setup_run_builds_each_agent_from_its_committed_config(
@@ -411,8 +493,8 @@ def test_setup_run_builds_each_agent_from_its_committed_config(
         assert type(agent) is expected_class(), f"{agent_type} should build its committed class"
         assert (agent.observation_dim, agent.action_dim) == (observed, acted)
         assert training["total_steps"] == budget
-        assert training["max_steps_per_episode"] == 1000, "the trainer must not cut at 500"
-        assert env.max_episode_steps == 1000
+        assert training["max_steps_per_episode"] == STEP_LIMITS[key], "not the trainer's 500"
+        assert env.max_episode_steps == STEP_LIMITS[key]
         action = agent.select_action(env.reset()[0], training=True)
         assert env.action_space.contains(np.asarray(action, dtype=env.action_space.dtype))
     finally:
@@ -423,8 +505,8 @@ def test_setup_run_builds_each_agent_from_its_committed_config(
 @pytest.mark.parametrize("key", sorted(SPACES))
 def test_the_agent_gets_the_environments_bounds_without_changing_the_callers_dict(key):
     """InvertedPendulum's force is bounded by ±3, not the agents' default ±1: an agent that kept
-    its default could push with a third of the force the task allows. The double pendulum's and
-    the hopper's are ±1, read from their environments all the same: checked on agent_config's
+    its default could push with a third of the force the task allows. The others'
+    are ±1, read from their environments all the same: checked on agent_config's
     output too, since ±1 equals every agent's default and the built agent could not show a
     challenge that drops them."""
     _, acted, bound = SPACES[key]

@@ -101,6 +101,10 @@ To optimize token usage and context window limits:
   and TD3, the learners on the PyTorch backend), which needs the `mujoco` extra.
   * `rl_halfcheetah/environments/`: half cheetah wrapper (observation noise only) and its factory.
   * `rl_halfcheetah/benchmark.py`: HalfCheetah benchmark challenge implementation.
+* **`packages/rl-challenges/src/rl_reacher/`**: Reacher-v5 two-joint arm reaching challenge in MuJoCo (random, SAC and
+  TD3, the learners in NumPy), which needs the `mujoco` extra.
+  * `rl_reacher/environments/`: reacher wrapper (observation noise only) and its factory.
+  * `rl_reacher/benchmark.py`: Reacher benchmark challenge implementation.
 * **`packages/rl-challenges/src/rl_taxi/`**: Taxi-v4 pickup-and-delivery challenge (random, PPO and DQN), whose
   environment reports `info["action_mask"]`; each config has a twin without the mask (`configs/taxi_*_unmasked.yaml`).
   * `rl_taxi/environments/`: taxi wrapper (the state as a one-hot, observation noise, the `action_mask` switch) and

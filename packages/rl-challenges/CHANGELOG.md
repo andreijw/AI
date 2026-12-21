@@ -6,6 +6,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- The Reacher-v5 challenge (`reacher`, package `rl_reacher`): Gymnasium's MuJoCo two-joint arm, which brings its
+  fingertip to a target drawn anew each episode; 10 observations, two torques in [-1, 1], 50-step episodes that nothing
+  ends early. Solved at a 100-episode average of -5, not Gymnasium's -3.75: the reward charges for torque and the
+  training average includes exploration. Random, SAC and TD3 configs in the repository's `configs/`. It needs the
+  `mujoco` extra, which already covered it: no new dependency. On seeds 3 to 7 neither SAC nor TD3 solves: final
+  training averages -6.08 to -5.40, greedy evaluation -4.96 to -3.79 against -11.5 for an arm left still (the
+  repository's `docs/benchmarks/reacher_results.md`).
+
 ## [0.3.1] - 2026-12-19
 
 ### Added

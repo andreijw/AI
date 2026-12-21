@@ -58,6 +58,9 @@ STEP_BUDGETS = {
     ("halfcheetah", "random"): 100_000,
     ("halfcheetah", "sac"): 1_000_000,
     ("halfcheetah", "td3"): 1_000_000,
+    ("reacher", "random"): 5_000,
+    ("reacher", "sac"): 150_000,
+    ("reacher", "td3"): 150_000,
     ("cartpole", "reinforce"): 500_000,
     ("cartpole", "actor_critic"): 500_000,
     ("cartpole", "ppo"): 200_000,
@@ -601,13 +604,15 @@ class MujocoRun(NamedTuple):
     budget: int  # environment steps; the replay buffer holds the whole run, as SB3's 1e6 does
     hidden_sizes: list[int]
     backend: str | None  # None: NumPy, runs in .venv; "torch": .venv-gpu
+    step_limit: int = 1000  # the environment's, and the trainer's cut
 
 
 # The pendulums: 64x64 in NumPy at 150,000 or 300,000 steps instead of rl-zoo's networks and 1e6
 # (the maintainer's decisions, 2026-12-14). Hopper: rl-zoo's networks and 1e6 on the PyTorch
 # backend (the maintainer's decision, 2026-12-17): in NumPy they would take about 26 h a seed.
 # HalfCheetah: Hopper's settings (the maintainer's decision, 2026-12-17); rl-zoo's HalfCheetah-v4
-# entry is the &mujoco-defaults anchor Hopper-v4 takes.
+# entry is the &mujoco-defaults anchor Hopper-v4 takes. Reacher: the pendulums' 64x64 in NumPy at
+# 150,000 steps, 3000 of its 50-step episodes (the maintainer's decision, 2026-12-20).
 MUJOCO_RUNS = {
     ("invertedpendulum", "sac"): MujocoRun("InvertedPendulum-v5", 150_000, [64, 64], None),
     ("invertedpendulum", "td3"): MujocoRun("InvertedPendulum-v5", 150_000, [64, 64], None),
@@ -621,6 +626,8 @@ MUJOCO_RUNS = {
     ("hopper", "td3"): MujocoRun("Hopper-v5", 1_000_000, [400, 300], "torch"),
     ("halfcheetah", "sac"): MujocoRun("HalfCheetah-v5", 1_000_000, [256, 256], "torch"),
     ("halfcheetah", "td3"): MujocoRun("HalfCheetah-v5", 1_000_000, [400, 300], "torch"),
+    ("reacher", "sac"): MujocoRun("Reacher-v5", 150_000, [64, 64], None, step_limit=50),
+    ("reacher", "td3"): MujocoRun("Reacher-v5", 150_000, [64, 64], None, step_limit=50),
 }
 
 
@@ -637,10 +644,7 @@ def _mujoco_config(key: str, agent_type: str) -> dict:
     assert (
         config["training"]["max_steps_per_episode"],
         config["environment"]["max_episode_steps"],
-    ) == (
-        1000,
-        1000,
-    )
+    ) == (run.step_limit, run.step_limit)
     assert config["training"].get("update_every") == 1, "rl-zoo trains after every step"
     assert config["training"]["total_steps"] == run.budget
     assert (agent["batch_size"], agent["learning_starts"], agent["buffer_capacity"]) == (
@@ -672,6 +676,7 @@ def test_the_mujoco_sac_configs_use_rl_zoos_mujoco_defaults(key):
         ("inverteddoublependulum", 0.1),
         ("hopper", 0.2),
         ("halfcheetah", 0.2),
+        ("reacher", 0.2),
     ],
 )
 def test_the_mujoco_td3_configs_use_rl_zoos_mujoco_defaults(key, target_policy_noise):
@@ -779,3 +784,10 @@ def test_each_committed_taxi_config_builds_the_environment_it_names(name, unmask
             )
     finally:
         env.close()
+
+
+@pytest.mark.parametrize("agent_type", ["sac", "td3"])
+def test_the_reacher_configs_save_a_checkpoint_every_1000_episodes(agent_type):
+    """Each checkpoint holds the replay buffer, and a run is 3000 episodes of 50 steps: saving every
+    100, as the pendulums do, would write 30 of them."""
+    assert _mujoco_config("reacher", agent_type)["training"]["save_frequency"] == 1000
