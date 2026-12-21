@@ -7,7 +7,7 @@ frontier exploration (`rl_navigation.planning`), and the loops that drive or exp
 (`rl_navigation.autonomy`). These need NumPy only. Part of [andreijw/AI](https://github.com/andreijw/AI).
 
 ```bash
-pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.0#subdirectory=packages/rl-navigation"
+pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.1#subdirectory=packages/rl-navigation"
 ```
 
 (The newest release's tag; `@develop` for unreleased work.) The `challenge` extra requires
