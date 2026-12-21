@@ -167,6 +167,17 @@ Use the `doc-sync` skill on every PR, code or docs: it updates every document th
 updates or adds the Mermaid diagrams the change calls for (its "Diagrams" step). If `.github/workflows/`
 changed, it runs `python scripts/sync_workflow_docs.py`. The `pr-reviewer` checks both.
 
+A new challenge, or a change to a challenge's environment, committed config or result, also needs its media and its
+learner's page in the same PR (Hopper, HalfCheetah and Reacher each came with both).
+
+- **Media.** A clip of the trained agent, made with `python scripts/make_doc_media.py <path>` from a seeded greedy
+  episode of a scratch-trained checkpoint (never one from `checkpoints/`). Its entry in `scripts/doc_media.json` gives
+  the recipe, the hashes and the release asset that holds the checkpoint. On Linux, set `MUJOCO_GL=egl` for MuJoCo.
+- **Pages.** `docs/learn/challenges/<challenge>.md`, which shows the clip and gives one train command and one
+  `record.py` command, and `docs/benchmarks/<challenge>_results.md`.
+- **Report.** The hand-off lists both. If the clip could not be made, it says why and gives the command for the
+  maintainer.
+
 ### 9. Hand-off, then touchpoint 3
 
 Stage the changed files by name with `git add`. Then report, starting with the PR's **quick summary** (its
