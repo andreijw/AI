@@ -12,6 +12,24 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-20
+
+### Fixed
+
+- **Scan-matching SLAM no longer refuses right matches on long runs** (`fix/slam-match-gate`). The default
+  `ScanMatchSettings.gate_quantile` is 0.999999 (was 0.999). The gate is tested at every update, about 1,200 times on a
+  10 m layout, so 0.999 refused right matches now and then: after an unusually large odometry heading step the match
+  corrected the heading and the gate refused it, the scan was mapped at odometry's heading, and later matches failed
+  against the smeared map until `LostDetector` halted the robot. On layouts 81000 to 81499 (`E-big`, read before) 80 of
+  500 runs had a refused match, the first one had the better heading than odometry in 76, and 6 runs were lost.
+  Confirmed on layouts 84000 to 84499, never read before, criteria written before the runs, old and new gate on the same
+  layouts: lost 12 to 0, runs over 0.2 m pose RMSE 4 to 0, coverage under 0.93 7 to 0, coverage of 0.99 342 to 354, RMSE
+  p95 81.3 to 77.5 mm, one collision with both (84347, which no gate decision touched). On `E-slam`'s tuning layouts
+  12000 to 12199 lost 1 to 0 and RMSE p95 38.4 to 34.5 mm; `SLAM-4` rows c and big64 (tuning seeds 1 to 50) unchanged in
+  failures (0 and 1) and lockouts (0). Reported: a heading slip of 0.2 rad that odometry does not see fails 23 of 30
+  runs against 28 (0.1 rad: 1 and 1; 0.4 rad: 30 and 30). Tests that pin the 2026-11 recordings keep 0.999
+  (`tests.helpers.SCAN_MATCH_3A`). `docs/benchmarks/exploration_results.md` was not rerun.
+
 ## 2026-12-19
 
 ### Changed

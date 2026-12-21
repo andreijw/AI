@@ -184,6 +184,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
     the SLAM grid with the frozen-map tooling), judged on layouts where SLAM is made to lose track: no judged episode
     of `PLAN-7` ever halted, so that run does not exercise it.
+  - **Slow heading drift on 10 m layouts** (from the match gate fix, CHANGELOG.md, 2026-12-20): a few `E-big` runs
+    end with a pose RMSE over 0.1 m (10 of 500 on layouts 84000 to 84499; in 2 of them the new gate accepted a match
+    worse than odometry, in the rest no gate decision differs from the old gate's) and one collided (84347, about 6 cm
+    off when it hit, its position covariance about 2 mm). The front end's covariance stays at millimetres while the
+    drift grows, so a return to an early part of the map cannot correct it (81153 was lost that way). Loop closure,
+    above, is the candidate fix.
   - **Grid alignment and the pose error**: the noisy-start row `S-slam-c-noisy`, whose map frame is rotated against the
     arena, scores about half the true-start rows' position error (11 against 22 mm, in tuning and judged; TESTING.md
     `PLAN-7`). Hypothesis, not tested: walls aligned with the 5 cm grid's axes quantise worse. Test it by rotating the

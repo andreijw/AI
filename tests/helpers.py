@@ -19,9 +19,14 @@ import numpy as np
 import pytest
 
 # The scan matcher as recorded and tuned in 2026-11 (3a): one map cell per matching cell, and the
-# point noise and inlier band SCAN-1 calibrated for it. Tests that pin a recording or a seeded
+# point noise, inlier band and gate it was judged with. Tests that pin a recording or a seeded
 # lockout name these values, so a change of the defaults does not silently change what they pin.
-SCAN_MATCH_3A = {"match_subdivision": 1, "point_std": 0.033, "max_distance": 0.15}
+SCAN_MATCH_3A = {
+    "match_subdivision": 1,
+    "point_std": 0.033,
+    "max_distance": 0.15,
+    "gate_quantile": 0.999,
+}
 
 
 def run_main(args, monkeypatch, module="train"):

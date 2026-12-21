@@ -779,6 +779,48 @@ def test_a_rejected_match_maps_the_scan_at_the_prediction():
     np.testing.assert_array_equal(slam.covariance, covariance)
 
 
+def _after_a_heading_miss(miss, heading_std=0.02):
+    """The default front end, one scan mapped, then a turn of ``miss`` the odometry did not see.
+
+    Returns the front end, its update on the next scan and the robot's true pose."""
+    slam = _slam(ScanMatchSettings(), covariance=np.diag([0.02, 0.02, heading_std]) ** 2)
+    slam.update(_scan())
+    slam.predict(np.zeros(2))
+    turned = TRUE_POSE + np.array([0.0, 0.0, miss])
+    return slam, slam.update(_scan(turned)), turned
+
+
+@pytest.mark.parametrize("miss", [0.1, -0.1])
+def test_the_default_gate_accepts_a_right_match_after_an_unusual_odometry_step(miss):
+    """Odometry misses a turn by 5 of its standard deviations, so the right match lies 23 to 27
+    from the prior: past chi-square's 0.999 point (16.5), the old default, which rejected such a
+    match in about one 1,200-step run in six and mapped the scan at the wrong heading (6 of 500
+    lost). The check against 0.999 names the old default on purpose: the test is only meaningful
+    while the match lies past it."""
+    slam, result, turned = _after_a_heading_miss(miss)
+    assert result.match is not None
+    assert result.match.gate_distance > chi2_quantile(0.999, 3), (
+        "the match should lie past the old gate, or the test shows nothing"
+    )
+    assert result.match.accepted, f"a right match was rejected ({result.match.reason})"
+    assert abs(pose_difference(slam.pose, turned)[2]) < 0.01, "the heading should be corrected"
+
+
+def test_the_default_gate_still_rejects_a_move_odometry_cannot_explain():
+    """A miss of 8 standard deviations (about 61 in the gate's metric) fits the map, and only the
+    gate refuses it; it lies past the default's point (32.8) and well short of a gate so wide it
+    is nearly off."""
+    slam, result, _ = _after_a_heading_miss(0.16)
+    assert result.match is not None
+    assert (
+        chi2_quantile(ScanMatchSettings().gate_quantile, 3)
+        < result.match.gate_distance
+        < chi2_quantile(1.0 - 1e-12, 3)
+    ), "the miss should lie between the default gate and a nearly open one"
+    assert result.match.reason == "gate", "the default gate should refuse this move"
+    np.testing.assert_allclose(slam.pose, TRUE_POSE, atol=1e-12)
+
+
 def test_mapping_rejected_scans_ends_a_lockout():
     """A first map of 12 beams explains no full scan, so every match fails the inlier share.
     3a never grows that map; with ``map_rejected`` the rejected scan fills it and the next

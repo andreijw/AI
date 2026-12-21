@@ -22,6 +22,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   0.021 m (was 1 and 0.033 m), so `ScanMatchingSlam`, `SlamNavigator` and every caller of the defaults match against the
   finer grid. `max_distance` stays 0.15 m. An update takes about three times as long (`SLAM-5`: 27 ms against 9.6 ms
   in the median).
+- `ScanMatchSettings.gate_quantile` defaults to 0.999999 (was 0.999). Tested at every update, 0.999 refused right
+  matches on long runs, and mapping their scans at the predicted heading lost 12 of 500 runs on 10 m layouts (0 with
+  the new default).
 - `exploration_comparison.render_report` leaves out its paragraph on the reference rows when none of the report's rows
   is one of `ROWS`.
 
