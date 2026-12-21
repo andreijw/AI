@@ -9,7 +9,7 @@
 # - The replay buffer holds the whole run, as SB3's 1,000,000 does, with less memory.
 # The solve rule is a 100-episode training average of -5, exploration included, not Gymnasium's -3.75 (docs/usage.md,
 # MuJoCo tasks). Nothing ends an episode early, so every transition is stored as non-terminal and the cut at the
-# 50-step limit is a truncation. An arm left still scores about -11, a random one about -43.
+# 50-step limit is a truncation. An arm left still scores about -11.5, a random one -42.6.
 # Measured 2026-12-20 on the Jetson's CPU, seeds 3 to 7 (docs/benchmarks/reacher_results.md): none reaches a 100-episode
 # training average of -5 (final averages -6.08 to -5.40); greedy evaluation (10 episodes) -4.85 to -3.94, all at -5 or
 # better. About 28 minutes a seed with two or three runs at once.

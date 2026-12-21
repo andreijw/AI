@@ -60,8 +60,12 @@ Per seed (final 100-episode training average; greedy evaluation over 10 episodes
 No run reached a 100-episode training average of -5 within 150,000 steps, so none solved or held. Final training
 averages lie between -6.08 and -5.40 for SAC and between -6.08 and -5.41 for TD3; the random agent's lie between
 -44.01 and -42.76. Greedy evaluation ranges from -4.85 to -3.94 for SAC and from -4.96 to -3.79 for TD3, every one at
--5 or better and far above the arm given no torque, against -44.74 to -41.37 for random. Exploration costs each agent
-1.2 to 1.9 a training episode against its greedy score: the noise wastes torque and moves the fingertip off the target.
-The prediction written before the runs, greedy evaluation of -3.5 to -5 for both agents with the training average
-uncertain to reach -5, held: all 10 greedy scores lie in that range. Whether a longer budget would lift the training
-average to -5 was not measured: the runs keep no learning curve.
+-5 or better, against -44.74 to -41.37 for random. An arm given no torque scores -11.71, -11.76, -9.73, -13.39 and
+-10.18 on seeds 3 to 7's ten evaluation start states (`eval_seed_for(seed) + i`, the start states the greedy scores
+were measured on), so every greedy score beats it by more than 5. Each run's final training average lies 0.9 to 1.9
+below its greedy score. Most of that gap is likely exploration, whose noise wastes torque and moves the fingertip off
+the target (the scripted arm loses 1.4 to the same noise), but the two are measured on different episodes, 100 in
+training against 10 greedy, so the gap is not exploration's cost alone. The prediction written before the runs held
+in part: all 10 greedy scores lie in its range of -3.5 to -5, but it put the training average between -4.5 and -6, and
+three runs end just below it (SAC seeds 4 and 6 at -6.02 and -6.08, TD3 seed 6 at -6.08). Whether a longer budget
+would lift the training average to -5 was not measured: the runs keep no learning curve.

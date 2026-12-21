@@ -2,7 +2,7 @@
 # Reacher-v5 (MuJoCo): a two-joint arm on a table, 10 observations (cosines and sines of the joint angles, the target's
 # position, the joint speeds, the fingertip's offset from the target), two joint torques in [-1, 1]. Every step costs
 # the fingertip's distance to the target and the squared torques, so every return is negative; nothing ends an episode
-# early, every one runs to the 50-step limit. Random torques score about -43, worse than the -11 of an arm left still:
+# early, every one runs to the 50-step limit. Random torques score about -43, worse than the -11.5 of an arm left still:
 # compare an agent with both. Solved at a 100-episode training average of -5 (the maintainer's decision, 2026-12-20),
 # not Gymnasium's -3.75. Needs rl-challenges' mujoco extra: ./setup.sh installs it (docs/usage.md, MuJoCo tasks).
 # Measured 2026-12-20, seeds 3 to 7: greedy evaluation -44.74 to -41.37 (docs/benchmarks/reacher_results.md).

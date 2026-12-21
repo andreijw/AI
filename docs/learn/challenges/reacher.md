@@ -51,11 +51,11 @@ report](../../benchmarks/reacher_results.md).
 
 ## What was hard
 
-- **The training average pays for exploring.** Each agent's training episodes score 1.2 to 1.9 below its greedy
-  episodes, and that gap is what keeps the runs from solving: every greedy score is at -5 or better, every final
-  training average below it ([the Reacher report](../../benchmarks/reacher_results.md)). Read the greedy evaluation
-  beside the solve rate here.
-- **Doing nothing beats acting at random.** Random torques score about -43 and a still arm about -12, so the random
+- **The training average pays for exploring.** Each run's final training average lies 0.9 to 1.9 below its greedy score,
+  and that gap, most likely exploration's noise, is the difference between solving and not: every greedy score is at -5
+  or better, every final training average below it ([the Reacher report](../../benchmarks/reacher_results.md)). Read the
+  greedy evaluation beside the solve rate here.
+- **Doing nothing beats acting at random.** Random torques score about -43 and a still arm about -11.5, so the random
   baseline is no floor for a learner to clear: compare a run with both ([the Reacher
   report](../../benchmarks/reacher_results.md)).
 - **A small budget in NumPy.** rl-zoo has no Reacher entry for SAC or TD3, so the configs take its MuJoCo defaults
