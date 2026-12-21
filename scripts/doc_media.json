@@ -897,6 +897,12 @@
         "fps": 20,
         "frame_step": 1,
         "colours": 32,
+        "crop": [
+          110,
+          150,
+          370,
+          340
+        ],
         "width": 300,
         "checkpoint": "checkpoints/release/seed1-reacher-sac.pt",
         "release_asset": "seed1-reacher-sac.pt"
