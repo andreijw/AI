@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
 ### Added
 
 - `ScanMatchSettings.match_subdivision` (an integer k, default 1) and `matching_resolution`: `ScanMatchingSlam` matches

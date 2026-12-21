@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - `python -m rl_hardware.virtual --explore`: SLAM and the frontier explorer drive the virtual robot from its lidar
@@ -23,6 +25,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   default (`start_thread`), as before; a test may tick it on a virtual clock instead.
 - `python -m rl_hardware.virtual --check-model` prints a note when a wheel joint of the model has no `armature` (the
   exit status stays 0), and the robot model contract recommends one.
+
+### Changed
+
+- Requires `rl-navigation~=0.3.1` (was `~=0.3.0`): `VirtualEncoders` reads its travel through
+  `WheelOdometry.noisy`, new in `rl-navigation` 0.3.1.
 
 ### Fixed
 

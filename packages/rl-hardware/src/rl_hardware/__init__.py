@@ -56,4 +56,4 @@ the drive and the calibration build on
 rl-navigation imports this package: rl-hardware depends on rl-navigation, never the reverse.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

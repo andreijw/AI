@@ -16,6 +16,11 @@ Acrobot-v1) and
 
 ### Changed
 
+- **`rl-navigation` 0.3.1 and `rl-hardware` 0.2.0: versions, notes and install URLs**
+  (`chore/release-rl-navigation-0.3.1`; the maintainer's choice of versions). `rl-navigation` 0.3.1 makes the 2.5 cm
+  matching grid and the 0.999999 match gate the defaults; `rl-hardware` 0.2.0 adds `--explore` on the virtual robot and
+  fixes its wheel slip. `rl-hardware` now requires `rl-navigation~=0.3.1` (its encoders call `WheelOdometry.noisy`), so
+  `rl-navigation` is released first. `rl-ros` is not released: its `~=0.3.0` admits 0.3.1.
 - **Exploration and planning reports rerun with the 0.999999 match gate** (`docs/gate-report-reruns`; the maintainer's
   decision, 2026-12-20). Frozen worktree of 39e1741, clean.
   - `EXPL-2`, judged on layouts 85000 to 85499, never read before (`docs/benchmarks/exploration_results.md`): 9 of 10

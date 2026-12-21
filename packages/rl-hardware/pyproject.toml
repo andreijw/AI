@@ -23,7 +23,7 @@ classifiers = [
 # What its modules import directly: the sonar's model and driver build on rl-navigation's simulator and statistics
 # (rl_navigation.sim, rl_navigation.stats). rl-navigation never imports this package.
 dependencies = [
-    "rl-navigation~=0.3.0",
+    "rl-navigation~=0.3.1",
     "numpy>=1.26",
 ]
 
