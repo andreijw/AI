@@ -253,4 +253,10 @@ fails at 1.4847 against 1.472. SLAM is not what costs the time: the same explore
 `E-slam`'s median time against it is 1.000 times. Surface recall, reported only, averaged 0.803 (CHANGELOG.md,
 2026-12-18).
 
+The fourth came after SLAM's [match gate](slam.md) was loosened to 0.999999, on fresh layouts 85000 to 85499. The
+verdict is the same, nine of ten: every layout explored with no collision and no premature stop, a coverage median of
+0.9953, a distance 1.440 times `E-oracle`'s, and the time ratio over its bound at 1.4906, with the explorer on the true
+pose at 1.5121. On the ten-metre arenas, reported only, every one of the 500 was explored and none lost, where three
+were lost on layouts 83000 to 83499 (CHANGELOG.md, 2026-12-21).
+
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.

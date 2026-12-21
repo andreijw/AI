@@ -185,6 +185,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
     the SLAM grid with the frozen-map tooling), judged on layouts where SLAM is made to lose track: no judged episode
     of `PLAN-7` ever halted, so that run does not exercise it.
+  - **Slow heading drift on 10 m layouts** (from the match gate fix, CHANGELOG.md, 2026-12-20): a few `E-big` runs
+    end with a pose RMSE over 0.1 m (10 of 500 on layouts 84000 to 84499; in 2 of them the new gate accepted a match
+    worse than odometry, in the rest no gate decision differs from the old gate's) and one collided (84347, about 6 cm
+    off when it hit, its position covariance about 2 mm). The front end's covariance stays at millimetres while the
+    drift grows, so a return to an early part of the map cannot correct it (81153 was lost that way). Loop closure,
+    above, is the candidate fix.
   - **Grid alignment and the pose error**: the noisy-start row `S-slam-c-noisy`, whose map frame is rotated against the
     arena, scores about half the true-start rows' position error (11 against 22 mm, in tuning and judged; TESTING.md
     `PLAN-7`). Hypothesis, not tested: walls aligned with the 5 cm grid's axes quantise worse. Test it by rotating the
@@ -211,7 +217,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     run, collision or timeout added and the distance and time ratios to `E-oracle` within `EXPL-2`'s gates; judged on
     layouts never read before, registered before the run. The two misses accepted when the SLAM item closed
     (CHANGELOG.md, 2026-12-19) are the ones to beat: `VR-6`'s coverage (94 of 100 against 95) and `EXPL-2`'s time ratio
-    (1.4847 against 1.472). Rooms 90000 to 90099 and 91000 to 91099 and layouts 83000 to 83499 are not run again.
+    (1.4847 against 1.472; 1.4906 in the rerun with the 0.999999 gate on layouts 85000 to 85499, CHANGELOG.md,
+    2026-12-21). Rooms 90000 to 90099 and 91000 to 91099 and layouts 83000 to 83499 and 85000 to 85499 are not run
+    again.
   - **Edge cases**: a pocket smaller than the robot or out of the lidar's reach from every free pose cannot be seen and
     should not hold the explorer. On the virtual robot, tuning layout 10008 misses with the true pose too (65 cells
     never seen).
@@ -261,12 +269,17 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     6.5 s; bound 1.016). Layout by layout the median ratio is 1.000, but SLAM is slower on 34 % of layouts, by about
     0.16 s on average. Find where the time goes (replans after pose jumps, reduced-margin plans, a slower approach to
     the goal); the 0.1 s time steps make a median-ratio gate coarse, so a mean or per-layout statistic may suit the
-    next registration better.
-  - **The discrete SLAM row's pose-error tail** (same source): gate S5d failed, `S-slam-d`'s per-episode position RMSE
-    p95 33.84 mm against 33.0 (the mean, 22.4 mm, passes); 29 of 500 episodes are over 33 mm and the worst 99 mm. Find
-    what the tail episodes share (spins in place, long corridors, few features) and whether the discrete action set's
-    turns degrade scan matching.
-  - **Layout 70087**: both SLAM rows time out there while both true-pose rows reach the goal; cause not investigated.
+    next registration better. The rerun with the 2.5 cm grid and the 0.999999 gate on the same layouts (CHANGELOG.md,
+    2026-12-21) is at 1.031 too.
+  - **SLAM's step time with the 2.5 cm grid** (same rerun): gate S4 fails, the loop step's 10-step sliding p99 on one
+    core 35.36 ms (`S-slam-c`) and 36.33 ms (`S-slam-d`) against 22 ms, from 18.85 and 20.22 ms with the 5 cm grid; the
+    worst step, 72.8 ms, is within 100 ms. The likely cause is the finer grid, `match_subdivision` 2 (CHANGELOG.md,
+    2026-12-17), since the gate adds no work per step; no run has changed the grid alone, so time that first. Find
+    where the matcher spends the time (the subdivided grid's lookups, more iterations to converge) and make it cheaper,
+    or have the maintainer re-register S4 for the finer grid.
+  - **Layouts 70087, 70240 and 70487**: with the 5 cm grid both SLAM rows timed out on 70087 while both true-pose rows
+    reached the goal; in the rerun `S-slam-c` times out on 70240 and `S-slam-c-noisy` on all three. Cause not
+    investigated.
 
 - [ ] **Frontier exploration follow-ups (proposed)**
   - **Grazing rays clear surface cells** (the ghost fix's root cause, CHANGELOG.md, 2026-12-11): a lidar ray that

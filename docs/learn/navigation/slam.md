@@ -169,7 +169,9 @@ cannot pull the pose. Each Gauss-Newton step uses the field's gradient, and a st
 The covariance of the result is the inverse of the cost's curvature there. A match is accepted when enough of its beams
 fit the map closely and it did not move further from the prediction than a chi-square gate allows; then the scan is
 mapped at the matched pose. A rejected scan keeps the prediction and, by default, is mapped there (`map_rejected`,
-below).
+below). The gate is tested at every update, so even a rare refusal adds up: at the chi-square 0.999 point a 1,200-step
+run on a 10 m layout refused a right match in about one run in six, and 12 of 500 such runs were lost. The default is
+the 0.999999 point, which lost none (CHANGELOG.md, 2026-12-20).
 
 A 5 cm map holds each wall at the centre of its cell, up to 2.5 cm from where the wall is, and the match follows the
 map. `ScanMatchSettings.match_subdivision` (k, default 2) has the front end keep a second, finer grid for matching only,

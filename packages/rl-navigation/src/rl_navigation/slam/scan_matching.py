@@ -88,7 +88,9 @@ class ScanMatchSettings:
         min_inliers: Fewest inliers an accepted match keeps.
         min_inlier_share: Smallest share of the beams in the grid that are inliers.
         max_residual_rms: Largest RMS distance of the inliers in metres.
-        gate_quantile: Chi-square quantile (3 degrees of freedom) of the move from the prior.
+        gate_quantile: Chi-square quantile (3 degrees of freedom) of the move from the prior. The
+            gate is tested at every update, so a run of ``n`` updates refuses up to about
+            ``n (1 - gate_quantile)`` right matches when the prior is consistent.
         pose_noise_floor: ``(3,)`` standard deviations in metres and radians added to the
             predicted covariance each step (see the module docstring).
         model: The grid's log-odds model.
@@ -132,7 +134,11 @@ class ScanMatchSettings:
     # points spread over the band: 87 mm at the default d_max 0.15).
     min_inlier_share: float = 0.8
     max_residual_rms: float = 0.05
-    gate_quantile: float = 0.999
+    # A run tests the gate about 1,200 times on a 10 m layout, so 0.999 refused right matches in 80
+    # of 500 runs (layouts 81000 to 81499): the first one refused had the better heading than
+    # odometry in 76, and mapping its scan at odometry's heading lost 6 runs. At this quantile 1
+    # was lost (CHANGELOG.md, 2026-12-20).
+    gate_quantile: float = 0.999999
     # Tuned on SLAM-4 row (a), seeds 1 to 50, for the smallest floor that keeps rejected scans
     # at 1 % or fewer: with none, 0 of 30,000 matches were rejected (ATE 10.6 mm mean; 13.3,
     # 13.8 and 14.1 mm with floors of 1, 2 and 5 mm or mrad).

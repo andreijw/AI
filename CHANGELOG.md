@@ -12,6 +12,29 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-21
+
+### Changed
+
+- **Exploration and planning reports rerun with the 0.999999 match gate** (`docs/gate-report-reruns`; the maintainer's
+  decision, 2026-12-20). Frozen worktree of 39e1741, clean.
+  - `EXPL-2`, judged on layouts 85000 to 85499, never read before (`docs/benchmarks/exploration_results.md`): 9 of 10
+    gates pass, as on layouts 83000 to 83499. `E-slam` 500 of 500, no collision, no premature stop, least clearance
+    0.143 m outside a squeeze and 0.115 m inside, coverage median 0.9953 (5th percentile 0.9871), occupied precision
+    mean 0.9990, distance ratio to `E-oracle` 1.4397 (bound 1.461); the time ratio fails at 1.4906 against 1.472, with
+    `E-truepose` at 1.5121. `E-big` (reported only) 500 of 500, no collision, none lost (496 with one collision and
+    three lost on 83000 to 83499), mean position RMSE 37.3 mm. One core (`E-slam`, layouts 85000 to 85099, alone on
+    the machine): sliding 10-step p99 46.54 ms, worst step 102.0 ms.
+  - `PLAN-7` SLAM rows, rerun on layouts 70000 to 70499 (read by the judged run of 2026-12-03, so not a fresh
+    judgement; `docs/benchmarks/planning_results.md`), now with the 2.5 cm grid and the new gate: S3c and S4 fail,
+    every other gate passes. Position RMSE mean 22.1 to 12.6 mm (`S-slam-c`) and 22.4 to 13.0 mm (`S-slam-d`), 95th
+    percentile 32.6 to 26.0 and 33.8 to 26.3 mm, so S5d now passes. S3c 1.031 as before. S4 fails: one core's sliding
+    10-step p99 35.36 and 36.33 ms against 22 ms (18.85 and 20.22 ms with the 5 cm grid). The gate adds no work per
+    step, so the 2.5 cm grid is the likely cost, not isolated by a run; a new item under the roadmap's Planning
+    follow-ups. The discrete row's pose-error tail item is closed.
+  - `VR-6` (`docs/benchmarks/virtual_exploration_results.md`) is not rerun: its rooms 90000 to 90099 and 91000 to 91099
+    are not run again.
+
 ## 2026-12-20
 
 ### Added
@@ -27,6 +50,22 @@ Acrobot-v1) and
   -4.96 to -3.79, all at -5 or better, against -11.5 for an arm left still and -42.6 for random torques
   (`docs/benchmarks/reacher_results.md`). `tests/test_mujoco_challenges.py` gains a step-limit table, since Reacher's
   episodes are 50 steps and not 1000.
+
+### Fixed
+
+- **Scan-matching SLAM no longer refuses right matches on long runs** (`fix/slam-match-gate`). The default
+  `ScanMatchSettings.gate_quantile` is 0.999999 (was 0.999). The gate is tested at every update, about 1,200 times on a
+  10 m layout, so 0.999 refused right matches now and then: after an unusually large odometry heading step the match
+  corrected the heading and the gate refused it, the scan was mapped at odometry's heading, and later matches failed
+  against the smeared map until `LostDetector` halted the robot. On layouts 81000 to 81499 (`E-big`, read before) 80 of
+  500 runs had a refused match, the first one had the better heading than odometry in 76, and 6 runs were lost.
+  Confirmed on layouts 84000 to 84499, never read before, criteria written before the runs, old and new gate on the same
+  layouts: lost 12 to 0, runs over 0.2 m pose RMSE 4 to 0, coverage under 0.93 7 to 0, coverage of 0.99 342 to 354, RMSE
+  p95 81.3 to 77.5 mm, one collision with both (84347, which no gate decision touched). On `E-slam`'s tuning layouts
+  12000 to 12199 lost 1 to 0 and RMSE p95 38.4 to 34.5 mm; `SLAM-4` rows c and big64 (tuning seeds 1 to 50) unchanged in
+  failures (0 and 1) and lockouts (0). Reported: a heading slip of 0.2 rad that odometry does not see fails 23 of 30
+  runs against 28 (0.1 rad: 1 and 1; 0.4 rad: 30 and 30). Tests that pin the 2026-11 recordings keep 0.999
+  (`tests.helpers.SCAN_MATCH_3A`). The exploration and planning reports were rerun with it (2026-12-21).
 
 ## 2026-12-19
 
