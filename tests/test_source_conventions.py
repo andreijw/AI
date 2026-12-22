@@ -418,9 +418,13 @@ def test_the_waiver_scan_sees_a_bare_nosec():
 # What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never
 # the estimators, planners or their command-line tools (ARCHITECTURE.md).
 NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
-# The one exception: the virtual robot's explorer drives it with SLAM and the frontier explorer
-# (the maintainer's decision, 2026-12-14). The CLI imports it only for --explore.
-EXPLORER_MODULE = HARDWARE_SRC / "virtual" / "explore.py"
+# The exceptions: the robot runtime's exploring step and the virtual robot's explorer drive a robot
+# with SLAM and the frontier explorer (the maintainer's decisions, 2026-12-14 and 2026-12-22). They
+# are imported only to explore.
+EXPLORER_MODULES = (
+    HARDWARE_SRC / "runtime" / "explore.py",
+    HARDWARE_SRC / "virtual" / "explore.py",
+)
 NAVIGATION_FOR_EXPLORER = (
     *NAVIGATION_FOR_HARDWARE,
     "rl_navigation.autonomy",
@@ -429,7 +433,7 @@ NAVIGATION_FOR_EXPLORER = (
 
 
 def _navigation_allowed(path):
-    return NAVIGATION_FOR_EXPLORER if path == EXPLORER_MODULE else NAVIGATION_FOR_HARDWARE
+    return NAVIGATION_FOR_EXPLORER if path in EXPLORER_MODULES else NAVIGATION_FOR_HARDWARE
 
 
 def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_navigation():
@@ -442,10 +446,11 @@ def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_n
             module == name or module.startswith(f"{name}.") for name in _navigation_allowed(path)
         )
     ]
-    assert EXPLORER_MODULE.is_file(), "the exception names a module that is gone"
+    gone = [str(path.relative_to(REPO_ROOT)) for path in EXPLORER_MODULES if not path.is_file()]
+    assert gone == [], f"the exceptions name modules that are gone: {gone}"
     assert offenders == [], (
-        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only, and "
-        f"{EXPLORER_MODULE.name} also autonomy and planning: {offenders}"
+        f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only, and its explorer "
+        f"modules also autonomy and planning: {offenders}"
     )
 
 

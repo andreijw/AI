@@ -56,11 +56,12 @@ import numpy as np
 
 from rl_hardware.cli_args import INTERRUPTED
 from rl_hardware.drive_config import load_drive_config
-from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.hcsr04 import HcSr04
 from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import exit_on_signals
 from rl_hardware.motors import Commands
 from rl_hardware.range_finder import Reading, Status
+from rl_hardware.virtual.drivers import robot_drivers
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
     DEMO_SEED,
@@ -174,22 +175,9 @@ class Teleop:
 
 @contextlib.contextmanager
 def _drivers(robot: VirtualRobot) -> Iterator[tuple[dict[str, HcSr04], Led | None]]:
-    """The robot code's own drivers on the robot's hardware, released afterwards, unless the robot
-    closed first (an error or a stop in :meth:`VirtualRobot.advance`): its chip released their lines."""
-
-    def unless_closed(close: Callable[[], None]) -> Callable[[], None]:
-        return lambda: None if robot.closed else close()
-
-    with contextlib.ExitStack() as stack:
-        sonars = {}
-        for name, (trigger, echo) in robot.sonar_pins.items():
-            sonars[name] = HcSr04(robot.chip, robot.clock, HcSr04Settings(trigger, echo))
-            stack.callback(unless_closed(sonars[name].close))
-        led = None
-        if robot.led_pins:
-            led = Led.on_chip(robot.chip, next(iter(robot.led_pins.values())), robot.clock)
-            stack.callback(unless_closed(led.close))
-        yield sonars, led
+    """The robot's sonars and its first LED (:func:`~rl_hardware.virtual.drivers.robot_drivers`)."""
+    with robot_drivers(robot) as (sonars, leds):
+        yield sonars, next(iter(leds.values()), None)
 
 
 def _shown(name: str, reading: Reading) -> str:

@@ -793,7 +793,61 @@ with (
 
 Each overrun prints a line such as `tick at 4227.196 s overran: 266.0 ms, 2 tick(s) skipped` (the tick's time on the
 clock, which counts from the machine's start). Importing `rl_hardware.runtime` loads no SLAM, no planner and no
-virtual robot (`tests/test_import_footprint.py`). `--explore` does not run on the runtime yet.
+virtual robot (`tests/test_import_footprint.py`).
+
+`rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle in one call: the robot's drive, a
+virtual lidar and encoders, and a driver for every sonar and LED by the model's names. Its drive settings are required,
+the robot's own `DriveParams` (from its settings file, `load_drive_config(...).params`), so the virtual drive ramps at
+the robot's `max_accel` rather than the 1.0 m/s² of the virtual robot's `DEFAULT_PARAMS`. `clock=PacedClock()` keeps
+the simulation to the wall clock for a person watching; it counts from when it is made, so the build's time (loading
+the MuJoCo model) counts as passed and the run's first moments are not paced. Run it with
+`run_virtual(step, sim.bundle, sim.robot)`, or with `run_robot(step, sim.bundle, clock=sim.robot.clock)`: waiting on
+the robot's clock runs the physics, so the same step gives the same run under either runner.
+
+`rl_hardware.runtime.explore.ExploreStep` is a step that explores with SLAM and the frontier explorer
+(`SlamExplorer`), built from a configured start pose and room size (`ExploreStepParams`), not from the simulator's
+truth, so it runs unchanged on the robot. It keeps its own 100 ms grid whatever the runner's period, the period SLAM
+and the follower are tuned for. It steps the explorer on the first tick at or after each grid time that brings a new
+scan, adding up the wheels' travel of the ticks in between, and sends its last command every tick. While the drive is
+halted it sends nothing and does not step, so the exploration's budgets wait. With no scan for `scan_timeout_ns`
+(300 ms by default) it asks for a stop, and once the exploration has ended it asks for a stop every tick. It refuses a
+drive watchdog under 200 ms. Exploring a seeded room on the virtual robot to the end:
+
+```python
+import numpy as np
+
+from rl_hardware.runtime import RunParams, run_virtual
+from rl_hardware.runtime.explore import ExploreStep, ExploreStepParams
+from rl_hardware.virtual import DEFAULT_PARAMS
+from rl_hardware.virtual.hardware import SimHardware
+from rl_navigation.sim.layouts import generate_layout
+
+layout = generate_layout(np.random.default_rng(1))
+drive = DEFAULT_PARAMS  # on the robot's behalf: load_drive_config("robot.toml").params
+with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
+    step = ExploreStep.build(
+        sim.lidar.sensor,
+        sim.encoders.odometry,
+        ExploreStepParams(  # what the robot is told: here the layout's start and size
+            start_pose=tuple(float(value) for value in layout.start),
+            arena_size=(layout.arena.width, layout.arena.height),
+            robot_radius=sim.robot.geometry.footprint_radius,
+            drive=drive,
+        ),
+    )
+    report = run_virtual(
+        step,
+        sim.bundle,
+        sim.robot,
+        RunParams(),
+        until=lambda: step.ended and sim.robot.drive.speeds == (0.0, 0.0),
+        max_ns=600_000_000_000,  # 10 minutes of virtual time at most
+    )
+    print(step.status, step.steps, report.ticks)  # complete, then its explorer steps and ticks
+```
+
+`--explore` does not run on the runtime yet: it still drives the virtual robot through its own `Explorer`, from the
+simulator's true start pose.
 
 ### Voice commands
 

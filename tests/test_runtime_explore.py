@@ -1,0 +1,332 @@
+"""The robot runtime's exploring step: SLAM and the frontier explorer from a configured start pose
+and arena, stepped on a grid of its own whatever the runner's period (``rl_hardware.runtime.explore``).
+
+These run without MuJoCo: the scans and the wheel travel come from ``rl_navigation.sim`` on a seeded
+layout, with a robot that moves exactly as commanded.
+"""
+
+import dataclasses
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from rl_hardware.drive import DriveParams
+from rl_hardware.runtime import Sensors
+from rl_hardware.runtime import explore as runtime_explore
+from rl_hardware.runtime.explore import (
+    EXPLORE_PERIOD_NS,
+    ExploreStep,
+    ExploreStepParams,
+    check_watchdog,
+    speed_limits,
+)
+from rl_navigation.planning import Command
+from rl_navigation.sim.kinematics import unicycle_step
+from rl_navigation.sim.layouts import LayoutParams, generate_layout
+from rl_navigation.sim.odometry import WheelOdometry
+from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
+from rl_navigation.sim.streams import LAYOUT_STREAM
+
+MS = 1_000_000
+LAYOUT_SEED = 10007
+SENSOR = lidar(num_beams=ROBOT_LIDAR_BEAMS)
+ODOMETRY = WheelOdometry(wheel_base=0.2, noise_per_metre=0.0)
+DRIVE = DriveParams(
+    max_wheel_speed=0.5,
+    max_accel=1.0,
+    watchdog_ns=500 * MS,
+    period_ns=20 * MS,
+    odometry=ODOMETRY,
+)
+RADIUS = 0.136  # about the packaged robot's footprint
+FORWARD = Command(0.3, 0.0)
+
+
+def layout():
+    rng = np.random.default_rng(np.random.SeedSequence([LAYOUT_SEED, LAYOUT_STREAM]))
+    return generate_layout(rng, LayoutParams())
+
+
+def step_params(start=(1.0, 1.5, 0.0), arena_size=(3.0, 3.0), **overrides):
+    values = {
+        "start_pose": start,
+        "arena_size": arena_size,
+        "robot_radius": RADIUS,
+        "drive": DRIVE,
+    }
+    values.update(overrides)
+    return ExploreStepParams(**values)
+
+
+class SpySteering:
+    """Records each step's travel and scan and answers with ``command``; its status turns
+    ``complete`` after ``steps_to_end`` steps (never by default)."""
+
+    def __init__(self, command=FORWARD, steps_to_end=None):
+        self.command = command
+        self.steps_to_end = steps_to_end
+        self.calls = []
+
+    @property
+    def status(self):
+        if self.steps_to_end is not None and len(self.calls) >= self.steps_to_end:
+            return "complete"
+        return "exploring" if self.calls else "starting"
+
+    def step(self, wheel_travel, readings):
+        self.calls.append((np.array(wheel_travel, dtype=float), np.array(readings, dtype=float)))
+        return self.command
+
+
+def scan(value=1.0):
+    return np.full(4, value)
+
+
+def travel(left, right):
+    return np.array([left, right])
+
+
+def run_ticks(step, ticks):
+    """Step ``step`` at each ``(now_ms, sensors)``; returns each tick's outputs."""
+    return [step.step(now_ms * MS, sensors) for now_ms, sensors in ticks]
+
+
+# --- Building ------------------------------------------------------------------------------------
+
+
+def spy_slam_explorer(built):
+    """A stand-in for ``SlamExplorer`` whose ``build`` records its arguments in ``built``."""
+
+    def build(sensor, odometry, start, navigator, follower, arena_size, **kwargs):
+        built.append(
+            SimpleNamespace(
+                sensor=sensor,
+                odometry=odometry,
+                start=np.asarray(start, dtype=float),
+                navigator=navigator,
+                follower=follower,
+                arena_size=arena_size,
+                explorer=kwargs["explorer"],
+            )
+        )
+        return SpySteering()
+
+    return SimpleNamespace(build=build)
+
+
+def test_explore_step_builds_from_the_configured_start_and_arena_not_truth(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runtime_explore, "SlamExplorer", spy_slam_explorer(calls))
+    params = step_params(start=(0.7, 2.1, 0.4), arena_size=(4.0, 5.0), max_steps=123)
+    ExploreStep.build(SENSOR, ODOMETRY, params)
+    (built,) = calls
+    np.testing.assert_array_equal(built.start, [0.7, 2.1, 0.4], "the configured start pose")
+    assert built.arena_size == (4.0, 5.0), "the configured arena, not the simulator's"
+    assert built.sensor is SENSOR and built.odometry is ODOMETRY
+    assert built.navigator.robot_radius == RADIUS, "the planner keeps the footprint clear"
+    assert built.explorer.frontier.robot_radius == RADIUS, "the frontiers too"
+    assert built.explorer.last_resort_area is None, "no last resort frontier"
+    assert built.explorer.max_steps == 123
+    assert (built.follower.v_max, built.follower.omega_max) == speed_limits(DRIVE)
+    assert built.follower.dt == EXPLORE_PERIOD_NS / 1e9, "the follower is tuned for the step's grid"
+
+
+def test_the_follower_is_tuned_for_a_grid_other_than_the_default(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runtime_explore, "SlamExplorer", spy_slam_explorer(calls))
+    ExploreStep.build(SENSOR, ODOMETRY, step_params(period_ns=200 * MS))
+    (built,) = calls
+    assert built.follower.dt == 0.2, "a 200 ms grid needs a follower tuned for 0.2 s"
+
+
+def test_a_built_explore_step_starts_its_estimate_at_the_configured_start():
+    step = ExploreStep.build(SENSOR, ODOMETRY, step_params(start=(0.7, 2.1, 0.4)))
+    np.testing.assert_allclose(step.steering.loop.pose, [0.7, 2.1, 0.4])
+    assert step.status == "starting" and not step.ended
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("period_ns", 0), ("period_ns", -1), ("scan_timeout_ns", 0), ("max_steps", 0)],
+)
+def test_explore_step_params_refuse_a_value_that_is_not_positive(field, value):
+    with pytest.raises(ValueError, match=field):
+        step_params(**{field: value})
+
+
+def test_a_short_watchdog_is_refused():
+    check_watchdog(dataclasses.replace(DRIVE, watchdog_ns=200 * MS))
+    short = dataclasses.replace(DRIVE, watchdog_ns=199 * MS)
+    with pytest.raises(ValueError, match=r"at least 200 ms, got 199 ms"):
+        check_watchdog(short)
+    with pytest.raises(ValueError, match=r"at least 200 ms, got 199 ms"):
+        step_params(drive=short)
+
+
+# --- Its grid --------------------------------------------------------------------------------------
+
+
+def test_a_20ms_runner_still_steps_slam_every_100ms():
+    steering = SpySteering()
+    step = ExploreStep(steering, step_params())
+    ticks = [(t, Sensors(scan=scan(), wheel_travel=travel(0.01, 0.01))) for t in range(0, 520, 20)]
+    outputs = run_ticks(step, ticks)
+    assert len(steering.calls) == 6, "a step at 0, 100, 200, 300, 400 and 500 ms"
+    for wheels, _ in steering.calls[1:]:
+        np.testing.assert_allclose(wheels, [0.05, 0.05], err_msg="five ticks' travel per step")
+    assert all(out.command == FORWARD for out in outputs), (
+        "every tick sends the last command, which keeps the drive's watchdog fed"
+    )
+
+
+def test_a_late_step_skips_the_grid_times_it_missed_rather_than_catching_up():
+    steering = SpySteering()
+    step = ExploreStep(steering, step_params())
+    scans = {0, 350, 370, 390, 400, 420}
+    run_ticks(
+        step,
+        [(t, Sensors(scan=scan(t) if t in scans else None)) for t in range(0, 440, 10)],
+    )
+    stepped = [readings[0] for _, readings in steering.calls]
+    assert stepped == [0, 350, 400], (
+        "after a gap, one step on the late scan, then the grid's next time (phase kept), not a "
+        "step on every tick until it has caught up"
+    )
+
+
+def test_slam_is_not_stepped_without_a_new_scan_and_travel_accumulates():
+    steering = SpySteering()
+    step = ExploreStep(steering, step_params())
+    run_ticks(
+        step,
+        [
+            (0, Sensors(scan=scan(1.0), wheel_travel=travel(0.0, 0.0))),
+            (100, Sensors(scan=None, wheel_travel=travel(0.02, 0.01))),  # due, but no scan
+            (120, Sensors(scan=scan(2.0), wheel_travel=travel(0.03, 0.02))),
+            (140, Sensors(scan=scan(3.0), wheel_travel=travel(0.01, 0.01))),  # not due
+            (200, Sensors(scan=scan(4.0), wheel_travel=travel(0.01, 0.01))),  # the grid kept
+        ],
+    )
+    stepped = [(wheels.tolist(), readings[0]) for wheels, readings in steering.calls]
+    assert stepped == [
+        ([0.0, 0.0], 1.0),
+        (pytest.approx([0.05, 0.03]), 2.0),
+        (pytest.approx([0.02, 0.02]), 4.0),
+    ], "SLAM steps on the first new scan once due, with all the travel since its last step"
+
+
+def test_travel_accumulates_while_halted_and_the_budgets_wait():
+    steering = SpySteering()
+    step = ExploreStep(steering, step_params())
+    outputs = run_ticks(
+        step,
+        [
+            (0, Sensors(scan=scan(), wheel_travel=travel(0.0, 0.0))),
+            (100, Sensors(scan=scan(), wheel_travel=travel(0.01, 0.0), drive_halted=True)),
+            (200, Sensors(scan=scan(), wheel_travel=travel(0.01, 0.0), drive_halted=True)),
+            (300, Sensors(scan=scan(), wheel_travel=travel(0.01, 0.0))),
+        ],
+    )
+    assert len(steering.calls) == 2, "no step while halted: the exploration's budgets wait"
+    np.testing.assert_allclose(steering.calls[1][0], [0.03, 0.0], err_msg="the halt's travel too")
+    assert [out.command for out in outputs[1:3]] == [None, None], "nothing sent while halted"
+    assert outputs[3].command == FORWARD
+
+
+def test_a_stop_follows_scan_timeout():
+    steering = SpySteering()
+    step = ExploreStep(steering, step_params(scan_timeout_ns=300 * MS))
+    outputs = run_ticks(
+        step,
+        [
+            (0, Sensors(scan=scan())),
+            (100, Sensors(scan=scan())),
+            (200, Sensors()),
+            (300, Sensors()),
+            (390, Sensors()),
+            (400, Sensors()),  # 300 ms since the last scan
+            (500, Sensors(scan=scan())),
+        ],
+    )
+    commands = [out.command for out in outputs]
+    assert commands[:5] == [FORWARD] * 5, "the last command holds within the timeout"
+    assert commands[5] == (0.0, 0.0), "no scan for scan_timeout_ns: stop"
+    assert commands[6] == FORWARD, "a fresh scan steps again"
+
+
+def test_once_the_exploration_ends_it_stops_for_good():
+    steering = SpySteering(steps_to_end=2)
+    step = ExploreStep(steering, step_params())
+    outputs = run_ticks(step, [(t, Sensors(scan=scan())) for t in range(0, 600, 100)])
+    assert len(steering.calls) == 2, "an ended exploration is not stepped again"
+    assert step.ended and step.status == "complete"
+    assert [out.command for out in outputs] == [FORWARD] + [(0.0, 0.0)] * 5
+
+
+# --- Purity ------------------------------------------------------------------------------------------
+
+CLOCKS = ("time", "time_ns", "monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns")
+
+
+def no_clock(name):
+    def read(*_args):
+        raise AssertionError(f"a step read the clock: time.{name}")
+
+    return read
+
+
+class Kinematic:
+    """A robot that moves exactly as commanded, scanned from its true pose: sensors without MuJoCo."""
+
+    def __init__(self, layout, seed=0):
+        self.arena = layout.arena
+        self.pose = np.asarray(layout.start, dtype=float)
+        self.rng = np.random.default_rng(seed)
+        self.command = (0.0, 0.0)
+
+    def sensors(self, dt_s):
+        v, omega = self.command
+        wheels = ODOMETRY.wheel_travel(v, omega, dt_s)
+        self.pose = unicycle_step(self.pose, v, omega, dt_s)
+        readings, _ = SENSOR.read(self.arena, self.pose, self.rng)
+        return Sensors(scan=readings, wheel_travel=wheels)
+
+    def apply(self, outputs):
+        if outputs.command is not None:
+            self.command = tuple(outputs.command)
+
+
+def test_a_steps_outputs_are_a_pure_function_of_its_time_and_sensors(monkeypatch):
+    room = layout()
+    params = step_params(start=tuple(room.start), arena_size=(room.arena.width, room.arena.height))
+    step = ExploreStep.build(SENSOR, ODOMETRY, params)
+    robot = Kinematic(room)
+    tape = []
+    for tick in range(40):  # 4 s at 100 ms
+        sensors = robot.sensors(0.1 if tick else 0.0)
+        with monkeypatch.context() as patched:
+            for name in CLOCKS:
+                patched.setattr(time, name, no_clock(name))
+            outputs = step.step(tick * EXPLORE_PERIOD_NS, sensors)
+        robot.apply(outputs)
+        tape.append((tick * EXPLORE_PERIOD_NS, sensors, outputs))
+    assert any(out.command not in (None, (0.0, 0.0)) for _, _, out in tape), "it should move"
+
+    replay = ExploreStep.build(SENSOR, ODOMETRY, params)
+    for now_ns, sensors, outputs in tape:
+        assert replay.step(now_ns, sensors) == outputs, f"the replay differs at {now_ns / 1e6} ms"
+
+
+# --- The shim --------------------------------------------------------------------------------------
+
+
+def test_virtual_explore_reexports_the_moved_names():
+    from rl_hardware.virtual import explore as virtual_explore
+
+    assert virtual_explore.EXPLORE_PERIOD_NS is runtime_explore.EXPLORE_PERIOD_NS
+    assert virtual_explore.MIN_WATCHDOG_NS is runtime_explore.MIN_WATCHDOG_NS
+    assert virtual_explore.Steering is runtime_explore.Steering
+    assert virtual_explore.check_watchdog is runtime_explore.check_watchdog
+    assert virtual_explore.speed_limits is runtime_explore.speed_limits

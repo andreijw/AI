@@ -107,10 +107,14 @@ class VirtualRobot:
         seed: Seeds the sonars' amplitude jitter, one stream each, spawned from it, and then the
             streams :meth:`spawn_rng` hands out.
         echo_model: The sonars' transducer and air.
+        clock: The clock of everything, at time 0 (a
+            :class:`~rl_hardware.fake_gpio.PacedClock` keeps the world to the wall clock); None for a
+            new :class:`~rl_hardware.fake_gpio.VirtualClock`.
 
     Raises:
         RobotModelError: The robot model breaks the contract.
-        ValueError: A wheel has a ``breakaway_margin``, which is not simulated here.
+        ValueError: A wheel has a ``breakaway_margin``, which is not simulated here; a clock that
+            is not at time 0.
     """
 
     def __init__(
@@ -123,9 +127,12 @@ class VirtualRobot:
         robot_xml: str | Path | None = None,
         seed: int | np.random.SeedSequence = 0,
         echo_model: TransducerModel = HC_SR04_MODEL,
+        clock: VirtualClock | None = None,
     ) -> None:
         if wheels is not None and any(wheel.breakaway_margin for wheel in wheels):
             raise ValueError("The virtual robot does not simulate a wheel's breakaway_margin.")
+        if clock is not None and clock.now_ns() != 0:
+            raise ValueError(f"The virtual robot's clock must start at 0, got {clock.now_ns()} ns.")
         import mujoco
 
         self.arena = arena
@@ -156,7 +163,7 @@ class VirtualRobot:
         ]
         self._place(np.asarray(start, dtype=float))
 
-        self.clock = VirtualClock()
+        self.clock = VirtualClock() if clock is None else clock
         self.chip = FakeChip(self.clock)
         self.board = FakeMotorBoard(self.clock)
         self.sonar_pins: dict[str, tuple[int, int]] = {}
