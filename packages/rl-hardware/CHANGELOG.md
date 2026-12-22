@@ -28,6 +28,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   and LED drivers by name), built from the robot's own `DriveParams` (required) and closed together;
   `rl_hardware.virtual.drivers.robot_drivers`, the sonar and LED drivers by name; `VirtualRobot(clock=)`, a clock
   at time 0 to run on (a `PacedClock` keeps it to the wall clock).
+- `rl_hardware.runtime.explore.slam_map` (moved from `rl_hardware.virtual.explore`, now on an `ExploreStep`);
+  `rl_hardware.virtual.explore.exploring_params` and `exploring_step` (the step on a `SimHardware`, told a room's
+  start pose and size), `KeyedStep` (the viewer's keys, read from `Sensors.events`, as halt, resume and a blink) and
+  `finished`; `rl_hardware.virtual.cli.explore` (`--explore`'s run) and `SonarLines` (a sonar line once every sonar
+  has been read); `rl_hardware.virtual.robot.default_params`, `DEFAULT_PARAMS` with a model's wheel base.
 - `rl_hardware.led.Pattern.step_at`: the step in force a given time after a pattern started, and how long it has
   left.
 - `rl_hardware.linux_gpio.EXIT_SIGNALS`: what `exit_on_signals()` takes by default, SIGTERM and SIGHUP on POSIX (as
@@ -35,14 +40,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `python -m rl_hardware.virtual --explore` runs `ExploreStep` on `SimHardware` with `run_virtual`, told the room's
+  start pose and size rather than the robot's true pose. A step that comes late is skipped to the 100 ms grid rather
+  than caught up; the keys are read at the next tick; the robot drives on while the LED blinks (it stopped for the
+  pattern); one sonar is read a tick, in turn, and a sonar line is printed once all have been read (every 300 ms with
+  three; it was every 250 ms); without `--drive-config` it drives on `default_params` of the model, as before.
+  Seed 1 now ends `exploration complete at 41.4 s (412 steps)` (was 37.0 s, 368 steps).
 - `Reader` moved from `rl_hardware.virtual.explore` to `rl_hardware.runtime.hardware`, and `LightsLike` from
-  `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the old modules import them from there.
+  `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the dispatcher imports it from there.
 - `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog` and `Steering` moved from
-  `rl_hardware.virtual.explore` to `rl_hardware.runtime.explore`, which `virtual.explore` imports them from;
-  `slam_steering` is `explore_steering` from the simulator's true pose. `check_watchdog`'s message no longer names
-  the CLI's sonars.
+  `rl_hardware.virtual.explore` to `rl_hardware.runtime.explore`. `check_watchdog`'s message no longer names the
+  CLI's sonars.
+- `rl_hardware.virtual.cli.run` drives from the keys only: it no longer takes `source` or `until_done`.
 - `Led.play` and `Led.start` schedule a pattern through `Pattern.step_at`: as before, a step that ended during a
   stall is skipped and the pattern's phase is kept.
+
+### Removed
+
+- `rl_hardware.virtual.explore.Explorer`, `explorer_for` and `slam_steering`, which read the simulator's true pose
+  (`--explore` runs the runtime's `ExploreStep`), and `rl_hardware.virtual.cli.CommandSource` with `Teleop.done`.
+  `rl_hardware.virtual.explore` no longer imports `rl_navigation.autonomy` or `planning`.
 
 ### Fixed
 

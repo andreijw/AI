@@ -62,6 +62,14 @@ DEFAULT_PARAMS = DriveParams(
 )
 
 
+def default_params(geometry: RobotGeometry) -> DriveParams:
+    """:data:`DEFAULT_PARAMS` with ``geometry``'s wheel base: the drive's settings of a robot model
+    driven without settings of its own."""
+    return dataclasses.replace(
+        DEFAULT_PARAMS, odometry=WheelOdometry(wheel_base=geometry.wheel_base)
+    )
+
+
 def believed_wheels(params: DriveParams) -> tuple[WheelTruth, WheelTruth]:
     """The ``(left, right)`` wheels that ``params`` describe: each side's dead zone, the top speed its
     gain trims down to the drive's, and its wiring.
@@ -140,9 +148,7 @@ class VirtualRobot:
         self.data: mujoco.MjData = mujoco.MjData(self.model)
         self.geometry: RobotGeometry = robot_geometry(self.model)
         if params is None:
-            params = dataclasses.replace(
-                DEFAULT_PARAMS, odometry=WheelOdometry(wheel_base=self.geometry.wheel_base)
-            )
+            params = default_params(self.geometry)
         self.params = params
         self.wheels = believed_wheels(params) if wheels is None else wheels
         self._warn_on_mismatch()

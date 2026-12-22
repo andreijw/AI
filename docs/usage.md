@@ -573,7 +573,8 @@ runs nothing, refuses `--drive-config`.
 
 `--explore` hands the drive to SLAM and the frontier explorer (`SlamExplorer`; how it explores:
 [learn/navigation/exploration.md](learn/navigation/exploration.md)): every 100 ms of virtual time they get the wheel
-encoders' travel and a lidar scan, map the room and drive to its frontiers, until none is left.
+encoders' travel and a lidar scan, map the room and drive to its frontiers, until none is left. It runs the robot
+runtime's exploring step on the virtual robot's hardware, as a robot would (`ExploreStep` on `SimHardware`, below).
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --explore --seed 1                  # in the viewer
@@ -586,12 +587,15 @@ scanning the 2D room as the sonars hear it; the encoders read the physics' wheel
 `WheelOdometry` noise. In code they are `VirtualLidar(robot).read()` and `VirtualEncoders(robot).read()`
 (`rl_hardware.virtual.sensors`), each on a stream of its own from the robot's seed. The navigation plans for the
 model's footprint and drives at most at `sqrt(2 max_accel 0.15)` m/s, so that it can stop within 0.15 m, and at
-2 rad/s. The keys only halt (Enter), resume (Home) and blink (End); while halted the exploration waits, its budgets
-included. `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
-`--seconds`) and print how it ended (seed 1: `exploration complete at 37.0 s (368 steps)`); the viewer stays open on the
-stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms.
-SLAM starts from the robot's start pose, in the room's frame; after that the explorer sees only the lidar, the
-encoders and the drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
+2 rad/s. The keys only halt (Enter), resume (Home) and blink (End), each read at the next 100 ms tick; while halted
+the exploration waits, its budgets included, and the robot drives on while the LED blinks. Each tick also reads one
+sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms with the packaged robot's
+three). `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
+`--seconds`) and print how it ended (seed 1: `exploration complete at 41.4 s (412 steps)`); the viewer stays open on the
+stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms; without
+`--drive-config` it drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
+and size, in the room's frame, as a robot would be; after that the explorer sees only the lidar, the encoders and the
+drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
 
 ![The virtual robot exploring room 1 on its lidar, SLAM's map growing in the inset](images/virtual_explore.gif)
 
@@ -846,8 +850,9 @@ with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
     print(step.status, step.steps, report.ticks)  # complete, then its explorer steps and ticks
 ```
 
-`--explore` does not run on the runtime yet: it still drives the virtual robot through its own `Explorer`, from the
-simulator's true start pose.
+`--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which adds the viewer's keys
+(`rl_hardware.virtual.explore.KeyedStep`, read from an `Inbox`) and the sonar lines; `exploring_step(sim, start,
+arena)` in the same module builds the step above from a room's start pose and size.
 
 ### Voice commands
 

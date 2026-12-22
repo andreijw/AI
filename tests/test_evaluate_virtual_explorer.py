@@ -185,6 +185,21 @@ def test_each_step_is_scored_against_the_pose_its_scan_was_taken_at():
     assert len(scored.step_ms) == 4
 
 
+def test_a_step_is_scored_against_the_pose_at_its_scan_not_where_the_robot_is_by_the_step():
+    # The runner reads a sonar between the scan and the step, and the robot drives on meanwhile.
+    robot = FakeRobot([(1.0, 1.0, 0.0), (1.02, 1.0, 0.0)])
+    lidar = evaluate().ScanPoses(SimpleNamespace(read=lambda: np.zeros(360)), robot)
+    scored = evaluate().ScoredSteering(
+        FakeSlam([(1.0, 1.0, 0.0)], running=1), lidar, np.ones((2, 2), bool)
+    )
+    robot.calls = 0
+    scan = lidar.read()  # at (1.0, 1.0)
+    robot.calls = 1  # 2 cm on by the step
+    scored.step(np.zeros(2), scan)
+    assert scored.errors == [0.0], "SLAM's estimate is of the pose the scan was taken at"
+    assert lidar.arena is robot.arena, "the clearance is measured in the robot's room"
+
+
 # --- One layout --------------------------------------------------------------------------------
 
 
@@ -199,6 +214,29 @@ def test_a_layout_is_explored_and_scored_on_slams_map_and_pose():
     assert 0.3 < episode.distance < 2.0, f"4 s at up to 0.39 m/s: {episode.distance} m"
     assert 0.13 < episode.least_clearance < 5.0, f"clearance {episode.least_clearance}"
     assert len(episode.step_ms) == 41, "the step that ends it is timed too"
+
+
+@needs_mujoco
+def test_a_layout_reads_its_scans_through_scan_poses(monkeypatch):
+    module = evaluate()
+    reads = []
+    read = module.ScanPoses.read
+
+    def counted(self):
+        reads.append(1)
+        return read(self)
+
+    monkeypatch.setattr(module.ScanPoses, "read", counted)
+    episode = module.run_layout(TUNING, max_steps=5)
+    assert len(reads) >= episode.steps + 1, "every scan a step gets keeps the pose it was taken at"
+
+
+@needs_mujoco
+def test_a_layouts_steps_are_scored_against_the_poses_scan_poses_kept(monkeypatch):
+    far = np.array([100.0, 100.0, 0.0])  # a pose no estimate is near: the error must show it
+    monkeypatch.setattr(evaluate().ScanPoses, "true_pose", lambda self: far)
+    episode = evaluate().run_layout(TUNING, max_steps=5)
+    assert episode.position_rmse > 100.0, f"scored against another pose: {episode.position_rmse}"
 
 
 @needs_mujoco

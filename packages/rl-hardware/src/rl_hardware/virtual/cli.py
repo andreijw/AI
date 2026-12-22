@@ -29,12 +29,15 @@ section is checked but has no effect: the virtual robot has its own motor board.
 file's too. This loop sends no command while the sonars are read (up to about 130 ms with three) or the
 LED blinks (400 ms), so a shorter one stops the motors meanwhile, as it would on the robot.
 
-``--explore`` hands the drive to the explorer (:mod:`rl_hardware.virtual.explore`): SLAM and the
-frontier explorer map the room from the robot's lidar and wheel encoders and drive to its frontiers.
-The keys then only halt, resume and blink. ``--headless`` and ``--record`` end once the exploration
-has ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the viewer stays
-open on the stopped robot. It refuses a drive config whose watchdog is under 200 ms
-(:data:`~rl_hardware.virtual.explore.MIN_WATCHDOG_NS`), and the key scripts (``--keys``, ``--demo``).
+``--explore`` runs the robot runtime's exploring step on the robot instead (:func:`explore`;
+:mod:`rl_hardware.virtual.explore`): SLAM and the frontier explorer map the room from the robot's lidar
+and wheel encoders and drive to its frontiers, told the room's start pose and size as a robot is. It
+runs on the runtime's 100 ms tick, which reads one sonar a tick in turn; a sonar line is printed once
+every sonar has been read (:class:`SonarLines`). The keys then only halt, resume and blink, and the
+robot drives on while the LED blinks. ``--headless`` and ``--record`` end once the exploration has
+ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the viewer stays open
+on the stopped robot. It refuses a drive config whose watchdog is under 200 ms
+(:data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`), and the key scripts (``--keys``, ``--demo``).
 """
 
 from __future__ import annotations
@@ -47,10 +50,10 @@ import queue
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 import numpy as np
 
@@ -61,6 +64,7 @@ from rl_hardware.led import Led, Pattern
 from rl_hardware.linux_gpio import exit_on_signals
 from rl_hardware.motors import Commands
 from rl_hardware.range_finder import Reading, Status
+from rl_hardware.runtime import Inbox, Outputs, RobotStep, RunReport, Sensors, run_virtual
 from rl_hardware.virtual.drivers import robot_drivers
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -71,7 +75,7 @@ from rl_hardware.virtual.key_script import (
     parse_key_script,
     play_keys,
 )
-from rl_hardware.virtual.robot import VirtualRobot
+from rl_hardware.virtual.robot import VirtualRobot, default_params
 from rl_hardware.virtual.world import WHEELS, RobotModelError, build_world, robot_geometry
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import Layout, LayoutParams, generate_layout
@@ -80,7 +84,8 @@ from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 if TYPE_CHECKING:
     import mujoco
 
-    from rl_hardware.virtual.explore import Explorer
+    from rl_hardware.runtime.explore import ExploreStep
+    from rl_hardware.virtual.hardware import SimHardware
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
@@ -92,24 +97,6 @@ class Lines(Protocol):
     """Where :func:`run` prints the sonar lines: a text stream, or anything ``print`` can write to."""
 
     def write(self, text: str, /) -> int: ...
-
-
-class CommandSource(Protocol):
-    """What :func:`run` drives the robot from: the keys (:class:`Teleop`), or the explorer
-    (:class:`~rl_hardware.virtual.explore.Explorer`)."""
-
-    def press(self, key: int) -> str | None:
-        """Act on a pressed key; returns its name in :data:`KEYS`, or None for a key not bound."""
-        ...
-
-    def feed(self) -> None:
-        """Send this frame's command to the drive."""
-        ...
-
-    @property
-    def done(self) -> bool:
-        """Whether it has nothing left to drive: :func:`run` may stop."""
-        ...
 
 
 class Teleop:
@@ -167,11 +154,6 @@ class Teleop:
         """Send the target to the drive (ignored by a halted drive)."""
         self.drive.command(self.v, self.omega)
 
-    @property
-    def done(self) -> bool:
-        """Never: the keys drive until the run ends."""
-        return False
-
 
 @contextlib.contextmanager
 def _drivers(robot: VirtualRobot) -> Iterator[tuple[dict[str, HcSr04], Led | None]]:
@@ -185,6 +167,10 @@ def _shown(name: str, reading: Reading) -> str:
     return f"{name} {reading.range_m:.2f} m{lost}"
 
 
+def _line(now_ns: int, readings: Sequence[tuple[str, Reading]]) -> str:
+    return f"{now_ns / 1e9:7.2f} s  " + ", ".join(_shown(name, value) for name, value in readings)
+
+
 def run(
     robot: VirtualRobot,
     seconds: float | None,
@@ -192,25 +178,19 @@ def run(
     *,
     running: Callable[[], bool] = lambda: True,
     out: Lines | None = None,
-    source: CommandSource | None = None,
-    until_done: bool = True,
 ) -> None:
     """Drive ``robot`` from ``keys`` for ``seconds`` of virtual time (None: while ``running()``).
 
-    Each frame drains the key queue into the command ``source``, has it feed the drive and advances
-    the robot a frame. The source is the keys (:class:`Teleop`, whose speed stops at the drive's
-    ``max_wheel_speed``) unless given; ``until_done`` ends the run once the source is
-    :attr:`~CommandSource.done`. With ``out``, every :data:`SONAR_PERIOD_NS` the sonars are read
-    and their ranges written to it.
+    Each frame drains the key queue into a :class:`Teleop`, whose speed stops at the drive's
+    ``max_wheel_speed``, has it feed the drive and advances the robot a frame. With ``out``, every
+    :data:`SONAR_PERIOD_NS` the sonars are read and their ranges written to it.
     """
-    teleop = Teleop(robot.drive, max_v=robot.params.max_wheel_speed) if source is None else source
+    teleop = Teleop(robot.drive, max_v=robot.params.max_wheel_speed)
     clock = robot.clock
     end = None if seconds is None else clock.now_ns() + round(seconds * 1e9)
     next_reading = clock.now_ns()
     with _drivers(robot) as (sonars, led):
-        while (
-            running() and (end is None or clock.now_ns() < end) and not (until_done and teleop.done)
-        ):
+        while running() and (end is None or clock.now_ns() < end):
             while True:
                 try:
                     key = keys.get_nowait()
@@ -221,12 +201,77 @@ def run(
                     led.play(BLINK)
             teleop.feed()
             if out is not None and sonars and clock.now_ns() >= next_reading:
-                ranges = ", ".join(_shown(name, sonar.measure()) for name, sonar in sonars.items())
-                print(f"{clock.now_ns() / 1e9:7.2f} s  {ranges}", file=out)
+                now = clock.now_ns()
+                print(
+                    _line(now, [(name, sonar.measure()) for name, sonar in sonars.items()]),
+                    file=out,
+                )
                 next_reading += SONAR_PERIOD_NS
             frame = FRAME_NS if end is None else min(FRAME_NS, end - clock.now_ns())
             if frame > 0:
                 robot.advance(frame)
+
+
+class SonarLines:
+    """A robot step that writes the sonars' ranges to ``out`` around ``step``: the runner reads one
+    range finder a tick, in turn, so a line is written at the tick that completes a round, once every
+    one of ``names`` has been read since the last line, each with its latest reading.
+
+    Args:
+        step: The step that drives.
+        out: Where the lines go.
+        names: The sonars, in the order a line shows them.
+    """
+
+    def __init__(self, step: RobotStep, out: Lines, names: Sequence[str]) -> None:
+        self._step = step
+        self._out = out
+        self._names = tuple(names)
+        self._latest: dict[str, Reading] = {}
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """``step``'s outputs, after writing a line if this tick completes a round."""
+        self._latest.update(sensors.ranges)
+        if self._names and all(name in self._latest for name in self._names):
+            print(
+                _line(now_ns, [(name, self._latest[name]) for name in self._names]), file=self._out
+            )
+            self._latest.clear()
+        return self._step.step(now_ns, sensors)
+
+
+def explore(
+    hardware: SimHardware,
+    step: ExploreStep,
+    seconds: float | None,
+    *,
+    inbox: Inbox | None = None,
+    running: Callable[[], bool] = lambda: True,
+    out: Lines | None = None,
+    until_done: bool = True,
+) -> RunReport:
+    """Run the exploring ``step`` on ``hardware`` with
+    :func:`~rl_hardware.runtime.runner.run_virtual`, as ``--explore`` does, for ``seconds`` of
+    virtual time (None: no limit) while ``running()``.
+
+    The viewer's keys posted to ``inbox`` reach it through
+    :class:`~rl_hardware.virtual.explore.KeyedStep` (End blinks the robot's first LED with
+    :data:`BLINK`); with ``out``, the sonar lines are written to it (:class:`SonarLines`).
+    ``until_done`` ends the run once the exploration has ended and the wheels have stopped
+    (:func:`~rl_hardware.virtual.explore.finished`). The run ends with the drive halted.
+    """
+    from rl_hardware.virtual.explore import KeyedStep, finished
+
+    bundle, robot = hardware.bundle, hardware.robot
+    keyed: RobotStep = KeyedStep(step, BLINK, next(iter(bundle.lights), None))
+    if out is not None:
+        keyed = SonarLines(keyed, out, list(bundle.range_finders))
+
+    def until() -> bool:
+        return not running() or (until_done and finished(step, robot.drive))
+
+    max_ns = None if seconds is None else round(seconds * 1e9)
+    return run_virtual(keyed, bundle, robot, inbox=inbox, until=until, max_ns=max_ns)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -503,34 +548,55 @@ def check_model(robot_xml: str | Path | None, out: Lines) -> None:
         print("the model follows the contract.", file=out)
 
 
-def _robot(args: argparse.Namespace) -> VirtualRobot:
-    """The robot the arguments ask for, in the room its seed draws."""
+class _Exploring(NamedTuple):
+    """``--explore``'s parts: the robot's hardware, the exploring step and the keys' inbox."""
+
+    hardware: SimHardware
+    step: ExploreStep
+    inbox: Inbox
+
+
+@contextlib.contextmanager
+def _session(args: argparse.Namespace) -> Iterator[tuple[VirtualRobot, _Exploring | None]]:
+    """The robot the arguments ask for, in the room its seed draws, and with ``--explore`` its
+    exploring parts (imported only then: SLAM and the planner), closed together."""
     layout, robot_seed = room(args.seed, args.robot_xml)
-    return VirtualRobot(
-        layout.arena,
-        layout.start,
-        params=None if args.drive_config is None else args.drive_config.params,
-        robot_xml=args.robot_xml,
-        seed=robot_seed,
-    )
-
-
-def _explorer(args: argparse.Namespace, robot: VirtualRobot) -> Explorer | None:
-    """With ``--explore``, the robot's explorer (imported only then: SLAM and the planner)."""
+    params = None if args.drive_config is None else args.drive_config.params
     if not args.explore:
-        return None
-    from rl_hardware.virtual.explore import explorer_for
+        with VirtualRobot(
+            layout.arena, layout.start, params=params, robot_xml=args.robot_xml, seed=robot_seed
+        ) as robot:
+            yield robot, None
+        return
+    from rl_hardware.virtual import explore as explore_module
+    from rl_hardware.virtual.hardware import SimHardware
 
-    return explorer_for(robot)
+    if params is None:
+        params = default_params(robot_geometry(build_world(CHECK_ROOM, args.robot_xml)))
+    with SimHardware.build(
+        layout.arena, layout.start, params, robot_xml=args.robot_xml, seed=robot_seed
+    ) as hardware:
+        step = explore_module.exploring_step(hardware, layout.start, layout.arena)
+        yield hardware.robot, _Exploring(hardware, step, Inbox())
 
 
-def _report(explorer: Explorer | None, robot: VirtualRobot) -> None:
-    """With an explorer, print how its exploration stands."""
-    if explorer is not None:
-        print(
-            f"exploration {explorer.status} at {robot.clock.now_ns() / 1e9:.1f} s "
-            f"({explorer.steps} steps)"
-        )
+def _drive(
+    robot: VirtualRobot,
+    exploring: _Exploring | None,
+    seconds: float | None,
+    keys: queue.SimpleQueue[int],
+    out: Lines,
+    *,
+    running: Callable[[], bool] = lambda: True,
+    until_done: bool = True,
+) -> None:
+    """Drive from the keys (:func:`run`), or explore (:func:`explore`) and print how it ended."""
+    if exploring is None:
+        run(robot, seconds, keys, running=running, out=out)
+        return
+    hardware, step, inbox = exploring
+    explore(hardware, step, seconds, inbox=inbox, running=running, out=out, until_done=until_done)
+    print(f"exploration {step.status} at {robot.clock.now_ns() / 1e9:.1f} s ({step.steps} steps)")
 
 
 def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
@@ -542,7 +608,7 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         os.environ["MUJOCO_GL"] = backend  # before MuJoCo is imported
     with (
         exit_on_signals(),
-        _robot(args) as robot,
+        _session(args) as (robot, exploring),
         VideoWriter(args.record, fps=args.fps, extra=VIRTUAL_EXTRA) as writer,
     ):
         try:
@@ -555,14 +621,12 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         with recorder:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys, partial(setattr, recorder, "caption"))
-            explorer = _explorer(args, robot)
-            if explorer is not None:
-                from rl_hardware.virtual.explore import slam_map
+            if exploring is not None:
+                from rl_hardware.runtime.explore import slam_map
 
-                recorder.slam_map = slam_map(explorer)
+                recorder.slam_map = slam_map(exploring.step)
             recorder.start(args.seconds)
-            run(robot, args.seconds, keys, out=recorder.out, source=explorer)
-            _report(explorer, robot)
+            _drive(robot, exploring, args.seconds, keys, recorder.out)
     print(f"wrote {writer.count} frames to {args.record}")
     return 0
 
@@ -607,7 +671,7 @@ def main(argv: list[str] | None = None) -> int:
         except (ValueError, OSError) as error:
             parser.error(f"--drive-config: {error}")
         if args.explore:
-            from rl_hardware.virtual.explore import check_watchdog
+            from rl_hardware.runtime.explore import check_watchdog
 
             try:
                 check_watchdog(args.drive_config.params)
@@ -639,33 +703,31 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
     try:
         if args.record is not None:
             return _record(args, events)
-        with exit_on_signals(), _robot(args) as robot:
+        with exit_on_signals(), _session(args) as (robot, exploring):
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys)
-            explorer = _explorer(args, robot)
             if args.headless:
-                run(robot, args.seconds, keys, out=sys.stdout, source=explorer)
-                _report(explorer, robot)
+                _drive(robot, exploring, args.seconds, keys, sys.stdout)
                 return 0
             import mujoco.viewer
 
+            pressed = keys.put if exploring is None else exploring.inbox.post
             launch = partial(
-                mujoco.viewer.launch_passive, robot.model, robot.data, key_callback=keys.put
+                mujoco.viewer.launch_passive, robot.model, robot.data, key_callback=pressed
             )
             with viewer_session(launch) as viewer:
                 with viewer.lock():
                     follow(viewer.cam, robot.model)
                 robot.every(FRAME_NS, paced(viewer, robot))
-                run(
+                _drive(
                     robot,
+                    exploring,
                     args.seconds,
                     keys,
+                    sys.stdout,
                     running=viewer.is_running,
-                    out=sys.stdout,
-                    source=explorer,
                     until_done=False,  # the window stays open on the stopped robot
                 )
-                _report(explorer, robot)
     except KeyboardInterrupt:
         print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)
         if args.record is not None and taken(args.record):

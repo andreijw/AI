@@ -221,8 +221,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     layouts never read before, registered before the run. The two misses accepted when the SLAM item closed
     (CHANGELOG.md, 2026-12-19) are the ones to beat: `VR-6`'s coverage (94 of 100 against 95) and `EXPL-2`'s time ratio
     (1.4847 against 1.472; 1.4906 in the rerun with the 0.999999 gate on layouts 85000 to 85499, CHANGELOG.md,
-    2026-12-21). Rooms 90000 to 90099 and 91000 to 91099 and layouts 83000 to 83499 and 85000 to 85499 are not run
-    again.
+    2026-12-21). `VR-6`'s was measured on the virtual robot's old `Explorer`; `--explore` runs on the robot runtime
+    since (CHANGELOG.md, 2026-12-22), so a rerun is on the runtime. Rooms 90000 to 90099 and 91000 to 91099 and
+    layouts 83000 to 83499 and 85000 to 85499 are not run again.
   - **Edge cases**: a pocket smaller than the robot or out of the lidar's reach from every free pose cannot be seen and
     should not hold the explorer. On the virtual robot, tuning layout 10008 misses with the true pose too (65 cells
     never seen).
@@ -324,8 +325,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
     language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and
     only the arbiter commands the drive. Today two sources command it: `VoiceDispatcher` on a move intent and its
-    lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check) and `Explorer.feed` on every frame
-    (`rl_hardware.virtual.explore`). It runs in the "Robot runtime"'s step, on its clock.
+    lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check) and the robot runtime's `ExploreStep` on every
+    tick (`rl_hardware.runtime.explore`). It runs in a runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22),
+    on its clock; the `Inbox` may need a bound once events have priorities.
   - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
     reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
     localization) ends in a defined safe state, not a crash; each task has a timeout; a command refused for its
@@ -569,46 +571,6 @@ them:
   ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS 2",
   follow-ups for a real base).
 
-- [~] **Robot runtime** (picked 2026-12-22)
-  - **Description**: the thin interface between a simulator and a real robot. A `HardwareBundle` holds the drive
-    (`DriveLike`, the one required part), the range finders, a scan reader, an encoder reader, lights, actuators by
-    name (a pan head or a turret), later a speaker and a microphone as new optional fields; `SimHardware` assembles one
-    over `VirtualRobot`, and a robot assembles its own from the drivers in its repository. A clock-free
-    `step(now_ns, sensors) -> outputs` contract, on `rl_navigation.autonomy`'s clock-free loops, and two runners: the
-    simulator's, single-threaded on the virtual clock and optionally held to the wall clock with `PacedClock`, and the
-    robot's, on the wall clock. LED patterns advance each tick without blocking: `Led.play` blocks the loop until the
-    pattern ends and `Led.start` starts a thread, which the single-threaded virtual robot does not allow. Exploring
-    goes through `SlamExplorer` built from a configured start and arena, as `rl_ros.navigator_core`'s `ExploreMode`
-    does, not through `explorer_for`, which reads the simulator's true pose and arena size and the viewer's key codes.
-    "Motor driving" notes a real-time runner for a ROS 2 node as a follow-up: the ROS node keeps its own timer and
-    follows the runner's deadline rule (`next_deadline`), since running it on `run_robot` would make `rl-ros` require
-    `rl-hardware` (the maintainer's decision, 2026-12-22).
-  - **Placement** (the maintainer's decision, 2026-12-22): `rl_hardware.runtime` in `rl-hardware`, building on
-    `SlamExplorer` directly; no change between distributions. `navigator_core`'s modes move to `rl-navigation` when
-    the "Behaviour layer" needs `NavigateMode`. PR 2's `runtime/explore.py` joins `virtual/explore.py` as the modules
-    of `rl-hardware` that may import `rl_navigation.autonomy` and `planning`; the runtime core imports neither.
-  - **Progress**: three PRs (the plan of 2026-12-22). PR 1, the step contract (`Sensors` with `events`, `Outputs`
-    with halt, resume and command, `RobotStep`, `Inbox`), `HardwareBundle`, the non-blocking `PatternPlayer` and both
-    runners (`run_virtual`, `run_robot`: phase kept, overruns reported, the drive halted and the lights dark on any
-    exit), on fakes, is done (CHANGELOG.md, 2026-12-22), and so is PR 2: `ExploreStep` on `SlamExplorer` from a
-    configured start and arena, its own 100 ms grid whatever the runner's period, and `SimHardware` over `VirtualRobot`
-    (the robot's `DriveParams`, an optional `PacedClock`; CHANGELOG.md, 2026-12-22). PR 3: `--explore` and
-    `evaluate_virtual_explorer.py` on the runtime, retiring `Explorer` (a late step is skipped, not caught up; the
-    blink no longer stops the robot; `VR-5`'s text changes), with a `TESTING.md` row for a paced explore through the
-    runtime. Follow-ups: microphone and speaker as bundle fields (with "Audio out"); whether the `Inbox` needs a
-    bound once the "Behaviour layer" gives events priorities.
-  - **Acceptance criteria**: one robot step function runs unchanged on `SimHardware` under both runners and on a
-    hardware bundle of fakes; `SimHardware` passes the robot's `DriveParams` to `VirtualRobot`, so the drive ramps at
-    the robot's `max_accel`, not `DEFAULT_PARAMS`' 1.0 m/s^2; the virtual robot explores to `complete` on a
-    seeded layout from a configured start pose and arena size, not the simulator's truth; a step's
-    outputs are a pure function of its time and sensors.
-  - **Edge cases**: a step that overruns its period on the wall clock (it is reported, and the next step is not run
-    twice); a sensor with no new reading this tick; an actuator the bundle does not have; the robot runner stopped by
-    a signal, which leaves the drive halted.
-  - **Out of scope**: a real robot's hardware assembly (its repository's), behaviours and arbitration ("Behaviour
-    layer"), multiple processes.
-  - **Techniques**: hardware abstraction, clock-free control loops, simulation-to-robot parity.
-
 - [ ] **Audio out (proposed)**
   - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a
     real backend, and a clip and tone player that advances each tick like the LED patterns. On Linux an `aplay`
@@ -620,6 +582,8 @@ them:
   - **Edge cases**: no audio device; the device busy; the microphone hearing the speaker (the voice dispatcher must
     not act on the robot's own sounds).
   - **Techniques**: audio output, non-blocking playback, acoustic echo on a robot.
+  - **Runtime** (CHANGELOG.md, 2026-12-22): the player runs in a runtime step, ticked like the LED patterns, and the
+    speaker and the microphone join `HardwareBundle` as optional fields.
   - **Needs**: a speaker on the robot, and the maintainer's choice of the cross-platform backend.
   - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
 

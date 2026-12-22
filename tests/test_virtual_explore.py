@@ -1,44 +1,51 @@
-"""The virtual robot's lidar and encoders, and the explorer that drives it on them (``--explore``)."""
+"""The virtual robot's lidar and encoders, and exploring on them (``--explore``): the robot runtime's
+exploring step on the virtual robot's hardware, the viewer's keys reaching it through an inbox."""
 
+import contextlib
 import dataclasses
 import io
 import math
-import queue
+import re
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from rl_hardware.fake_gpio import VirtualClock
-from rl_hardware.virtual import DEFAULT_PARAMS, VirtualRobot, cli
-from rl_hardware.virtual import explore as explore_module
-from rl_hardware.virtual.explore import (
+from rl_hardware.drive_config import load_drive_config
+from rl_hardware.range_finder import Reading, Status
+from rl_hardware.runtime import Inbox, Outputs, Sensors, run_virtual
+from rl_hardware.runtime.explore import (
     EXPLORE_PERIOD_NS,
-    Explorer,
-    check_watchdog,
-    explorer_for,
+    ExploreStep,
+    ExploreStepParams,
     speed_limits,
 )
+from rl_hardware.virtual import DEFAULT_PARAMS, cli
+from rl_hardware.virtual import explore as explore_module
+from rl_hardware.virtual.explore import KeyedStep, exploring_params, exploring_step, finished
+from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
 from rl_navigation.planning import Command
+from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, hc_sr04, lidar
 from rl_navigation.sim.streams import LAYOUT_STREAM
 from tests.helpers import documented_drive_settings, needs_mujoco
-from tests.runtime_helpers import SpyDrive
-from tests.virtual_helpers import MODELS, MS, drive_for, model_robot, params, robot, sonar
+from tests.virtual_helpers import (
+    MODELS,
+    MS,
+    ROOM,
+    START,
+    drive_for,
+    model_robot,
+    params,
+    robot,
+    sonar,
+)
 
-FRAME_NS = cli.FRAME_NS
 EXACT = WheelOdometry(noise_per_metre=0.0)
 FORWARD = Command(0.3, 0.0)
-
-
-def keys(*names):
-    pressed = queue.SimpleQueue()
-    for name in names:
-        pressed.put(cli.KEYS[name])
-    return pressed
 
 
 # --- The lidar ----------------------------------------------------------------------------------
@@ -150,12 +157,133 @@ def test_a_still_robot_reads_no_travel():
         )
 
 
-# --- The explorer, on a scripted steering --------------------------------------------------------
+# --- The viewer's keys, around a step -------------------------------------------------------------
+
+
+class Constant:
+    """A step that asks for ``outputs`` every tick and keeps each tick it was given."""
+
+    def __init__(self, outputs=None):
+        self.outputs = Outputs(command=(0.3, 0.0)) if outputs is None else outputs
+        self.seen = []
+
+    def step(self, now_ns, sensors):
+        self.seen.append((now_ns, sensors))
+        return self.outputs
+
+
+def pressed(*names, extra=()):
+    return Sensors(events=(*(cli.KEYS[name] for name in names), *extra))
+
+
+@pytest.mark.parametrize(
+    ("key", "halt", "resume"),
+    [
+        ("forward", False, False),
+        ("back", False, False),
+        ("left", False, False),
+        ("right", False, False),
+        ("halt", True, False),
+        ("resume", False, True),
+    ],
+)
+def test_a_key_halts_or_resumes_the_drive_and_the_motion_keys_are_ignored(key, halt, resume):
+    inner = Constant()
+    outputs = KeyedStep(inner, cli.BLINK, "status").step(5 * MS, pressed(key))
+    assert (outputs.halt, outputs.resume) == (halt, resume), f"{key}: halt and resume"
+    assert outputs.command == (0.3, 0.0), "the step's own command stands"
+    assert outputs.lights == {}, f"{key} should light nothing"
+    assert inner.seen == [(5 * MS, pressed(key))], "the step sees the tick as it came"
+
+
+def test_blink_plays_the_pattern_on_the_light_while_the_robot_drives_on():
+    outputs = KeyedStep(Constant(), cli.BLINK, "status").step(0, pressed("blink"))
+    assert outputs.lights == {"status": cli.BLINK}
+    assert outputs.command == (0.3, 0.0) and not outputs.halt, "the blink does not stop the robot"
+
+
+def test_blink_on_a_robot_without_a_light_does_nothing():
+    assert KeyedStep(Constant(), cli.BLINK, None).step(0, pressed("blink")) == Outputs(
+        command=(0.3, 0.0)
+    )
+
+
+def test_the_steps_own_outputs_and_other_events_pass_through():
+    own = Outputs(command=(0.1, 0.2), halt=True, lights={"other": True}, actuators={"arm": 1})
+    keyed = KeyedStep(Constant(own), cli.BLINK, "status")
+    assert keyed.step(0, pressed(extra=("a voice intent", 999))) == own
+    both = keyed.step(0, pressed("blink"))
+    assert both.lights == {"other": True, "status": cli.BLINK}, "the blink joins the step's lights"
+    assert both.halt and both.command == (0.1, 0.2) and both.actuators == {"arm": 1}
+
+
+# --- The sonar lines ------------------------------------------------------------------------------
+
+
+def reading(range_m, status=Status.OK):
+    return Reading(range_m, None, status, 0, 0)
+
+
+def test_a_sonar_line_is_printed_once_every_sonar_has_been_read_since_the_last():
+    out = io.StringIO()
+    inner = Constant()
+    lines = cli.SonarLines(inner, out, ["front", "left"])
+    assert lines.step(0, Sensors(ranges={"front": reading(1.0)})) == inner.outputs
+    assert out.getvalue() == "", "not until every sonar has been read"
+    lines.step(100 * MS, Sensors(ranges={"left": reading(0.5)}))
+    lines.step(200 * MS, Sensors(ranges={"left": reading(0.75)}))
+    lines.step(300 * MS, Sensors(ranges={"front": reading(4.0, Status.NO_ECHO)}))
+    assert out.getvalue().splitlines() == [
+        "   0.10 s  front 1.00 m, left 0.50 m",
+        "   0.30 s  front 4.00 m (no_echo), left 0.75 m",
+    ]
+    assert [now for now, _ in inner.seen] == [0, 100 * MS, 200 * MS, 300 * MS], "every tick stepped"
+
+
+# --- What exploring is told ----------------------------------------------------------------------
+
+
+def test_exploring_is_told_the_rooms_start_and_size_and_the_robots_footprint_and_drive():
+    drive = params(max_accel=0.25)
+    robot_ = SimpleNamespace(geometry=SimpleNamespace(footprint_radius=0.136), params=drive)
+    told = exploring_params(SimpleNamespace(robot=robot_), np.array([0.7, 2.1, 0.4]), Arena(4, 5))
+    assert told == ExploreStepParams(
+        start_pose=(0.7, 2.1, 0.4), arena_size=(4.0, 5.0), robot_radius=0.136, drive=drive
+    ), "never the simulator's truth: the robot fake has no true_pose"
+    assert all(type(value) is float for value in (*told.start_pose, *told.arena_size))
+
+
+@needs_mujoco
+def test_the_explorer_plans_for_the_packaged_robots_footprint_at_the_drives_limits():
+    drive = params(max_accel=0.25)
+    with SimHardware.build(ROOM, START, drive) as sim:
+        steering = exploring_step(sim, START, ROOM).steering
+        footprint = sim.robot.geometry.footprint_radius
+    navigator = steering.loop.navigator
+    assert footprint > 0.13, "the packaged robot's footprint is about 0.136 m, wider than 0.1 m"
+    assert navigator.params.robot_radius == footprint, "the planner should keep the footprint clear"
+    assert steering.explorer.params.frontier.robot_radius == footprint, "the frontiers too"
+    follower = navigator.follower_params
+    assert (follower.v_max, follower.omega_max) == speed_limits(drive), "the drive's limits"
+
+
+def test_exploring_is_finished_once_it_has_ended_and_the_wheels_have_stopped():
+    def state(status, speeds):
+        return SimpleNamespace(ended=status not in ("starting", "exploring")), SimpleNamespace(
+            speeds=speeds
+        )
+
+    assert finished(*state("complete", (0.0, 0.0)))
+    assert not finished(*state("complete", (0.0, 0.1))), "not while a wheel still turns"
+    assert not finished(*state("exploring", (0.0, 0.0))), "not while it explores, even still"
+
+
+# --- Exploring on the virtual robot, on a scripted steering --------------------------------------
 
 
 class Scripted:
     """A steering that drives at ``command`` for ``steps`` steps, then ends with ``ending`` (still
-    asking to drive on the step it ends, which the explorer must not do)."""
+    asking to drive on the step it ends, which the exploring step must not do)."""
 
     def __init__(self, bot, steps=10, ending="complete", command=FORWARD, fail_at=None):
         self.bot = bot
@@ -177,210 +305,171 @@ class Scripted:
         return self.command
 
 
-def scripted(bot, **kwargs):
-    steering = Scripted(bot, **kwargs)
-    lidar_reader = VirtualLidar(bot)
-    encoders = VirtualEncoders(bot, EXACT)
-    return Explorer(bot.drive, bot.clock, lidar_reader, encoders, steering), steering
+def scripted(sim, **kwargs):
+    steering = Scripted(sim.robot, **kwargs)
+    return ExploreStep(steering, exploring_params(sim, START, ROOM)), steering
+
+
+def step_times(steering):
+    return [time for time, _, _ in steering.calls]
 
 
 @needs_mujoco
-@pytest.mark.parametrize("ending", ["complete", "lost", "timeout"])
-def test_each_ending_stops_the_wheels_and_ends_the_run(ending):
-    with robot() as bot:
-        explorer, steering = scripted(bot, ending=ending)
-        cli.run(bot, 10.0, keys(), source=explorer)
-        assert explorer.done, "the run should end once the exploration has and the wheels stopped"
-        assert bot.clock.now_ns() < 2_000 * MS, "the run should not go on to its 10 s"
-        assert bot.drive.duties == (0.0, 0.0), "an ended exploration should leave the motors at 0"
-        assert len(steering.calls) == 10, "an ended steering should not be stepped again"
-        assert explorer.status == ending, "the explorer's status should be its steering's"
-
-
-@needs_mujoco
-def test_the_steering_steps_every_period_with_the_travel_and_a_scan():
-    with robot() as bot:
-        explorer, steering = scripted(bot, steps=100, command=Command(0.1, 0.0))
-        angles = bot.wheel_angles()
-        cli.run(bot, 6.0, keys(), source=explorer, out=io.StringIO())  # the sonars pause it
-        times = np.array([time for time, _, _ in steering.calls])
-        travel = np.sum([travel for _, travel, _ in steering.calls], axis=0)
-        last_scan = steering.calls[-1][2]
-    assert times[0] == 0, "the first step should be at once"
-    assert len(times) == 60, (
-        "6 s should hold 60 steps: a step delayed by a frame or a sonar's reading is caught up, "
-        f"got them at {times / 1e6} ms"
-    )
-    rolled = (steering.angles[-1] - angles) * bot.geometry.wheel_radius
+def test_each_step_gets_the_wheels_travel_since_the_last_and_a_full_scan():
+    exact = params(odometry=WheelOdometry(wheel_base=0.2, noise_per_metre=0.0))
+    with SimHardware.build(ROOM, START, exact) as sim:
+        step, steering = scripted(sim, steps=100, command=Command(0.1, 0.0))
+        angles = sim.robot.wheel_angles()
+        bundle = dataclasses.replace(sim.bundle, range_finders={})  # no sonar between the reads
+        run_virtual(step, bundle, sim.robot, max_ns=6000 * MS)
+        radius = sim.robot.geometry.wheel_radius
+    assert step_times(steering) == [k * EXPLORE_PERIOD_NS for k in range(60)], "every 100 ms"
+    travel = np.sum([travel for _, travel, _ in steering.calls], axis=0)
     assert travel.sum() > 0.2, "the robot should have driven"
     np.testing.assert_allclose(
         travel,
-        rolled,
+        (steering.angles[-1] - angles) * radius,
         rtol=1e-9,
         err_msg="the steps' travel should add up to what the wheels rolled up to the last step",
     )
-    assert last_scan.shape == (ROBOT_LIDAR_BEAMS,), "each step should get a full scan"
+    assert steering.calls[-1][2].shape == (ROBOT_LIDAR_BEAMS,), "each step should get a full scan"
 
 
 @needs_mujoco
-def test_a_halt_pauses_the_steering_and_a_resume_steps_at_once_then_a_period_later():
-    with robot() as bot:
-        explorer, steering = scripted(bot, steps=100)
-        cli.run(bot, 1.0, keys(), source=explorer)
-        cli.run(bot, 120 * FRAME_NS / 1e9, keys("halt"), source=explorer)  # whole frames
-        held = len(steering.calls)
-        assert bot.drive.halted and bot.drive.duties == (0.0, 0.0), "halt should stop the motors"
-        assert held <= 11, "no step should come while halted, so the budgets do not run down"
-        resumed_at = bot.clock.now_ns()
-        cli.run(bot, FRAME_NS / 1e9, keys("resume"), source=explorer)
-        assert len(steering.calls) == held + 1, "a resume after a long halt should step at once"
-        assert steering.calls[-1][0] == resumed_at
-        cli.run(bot, (EXPLORE_PERIOD_NS - FRAME_NS) / 1e9, keys(), source=explorer)
-        assert len(steering.calls) == held + 1, "the step after a resume should wait a period"
-        cli.run(bot, 2 * FRAME_NS / 1e9, keys(), source=explorer)
-        assert len(steering.calls) == held + 2, "and come once the period is up"
-        cli.run(bot, 0.5, keys(), source=explorer)
-        assert bot.drive.speeds[0] > 0.0, "after a resume the steering's command should drive"
-
-
-@needs_mujoco
-def test_a_resume_after_a_short_halt_steps_at_once():
-    with robot() as bot:
-        explorer, steering = scripted(bot, steps=100)
-        cli.run(bot, FRAME_NS / 1e9, keys(), source=explorer)  # the first step, at 0
-        cli.run(bot, 2 * FRAME_NS / 1e9, keys("halt"), source=explorer)  # under a period
-        resumed_at = bot.clock.now_ns()
-        cli.run(bot, FRAME_NS / 1e9, keys("resume"), source=explorer)
-    assert [time for time, _, _ in steering.calls] == [0, resumed_at], (
-        "a resume should step at once, even before the period the halt interrupted is up"
-    )
-
-
-@needs_mujoco
-def test_the_explorer_plans_for_the_robots_footprint_at_the_drives_limits():
-    drive = params(max_accel=0.25)
-    with robot(params=drive) as bot:
-        steering = explorer_for(bot).steering
-    navigator = steering.loop.navigator
-    footprint = bot.geometry.footprint_radius
-    assert footprint > 0.13, "the packaged robot's footprint is about 0.136 m, wider than 0.1 m"
-    assert navigator.params.robot_radius == footprint, "the planner should keep the footprint clear"
-    assert steering.explorer.params.frontier.robot_radius == footprint, "the frontiers too"
-    assert steering.explorer.params.last_resort_area is None, "no last resort frontier"
-    follower = navigator.follower_params
-    assert (follower.v_max, follower.omega_max) == speed_limits(drive), "the drive's limits"
-    assert follower.dt == EXPLORE_PERIOD_NS / 1e9, "the follower's period should be the steps'"
-
-
-class Unread:
-    def read(self):
-        raise AssertionError("a key should not read a sensor")
-
-
-@pytest.mark.parametrize(
-    ("key", "expected"),
-    [
-        ("forward", []),
-        ("back", []),
-        ("left", []),
-        ("right", []),
-        ("halt", [("halt",)]),
-        ("resume", [("resume",)]),
-    ],
-)
-def test_a_key_reaches_the_drive_only_to_halt_or_resume(key, expected):
-    drive = SpyDrive()
-    explorer = Explorer(
-        drive, VirtualClock(), Unread(), Unread(), SimpleNamespace(status="starting")
-    )
-    assert explorer.press(cli.KEYS[key]) == key
-    assert drive.calls == expected, f"{key} should send {expected} to the drive, sent {drive.calls}"
-
-
-@needs_mujoco
-def test_a_blink_stops_the_robot_while_the_pattern_plays():
-    with robot() as bot:
-        explorer, steering = scripted(bot, steps=100)
-        cli.run(bot, 1.0, keys(), source=explorer)
+def test_enter_halts_the_robot_until_home_and_nothing_is_stepped_meanwhile():
+    with SimHardware.build(ROOM, START, params()) as sim:
+        bot = sim.robot
+        step, steering = scripted(sim, steps=100)
+        inbox = Inbox()
+        bot.clock.schedule(1050 * MS, lambda: inbox.post(cli.KEYS["halt"]))
+        bot.clock.schedule(2050 * MS, lambda: inbox.post(cli.KEYS["resume"]))
         speeds = []
         bot.every(10 * MS, lambda: speeds.append((bot.clock.now_ns(), bot.drive.speeds)))
-        blink_at = bot.clock.now_ns()
-        cli.run(bot, FRAME_NS / 1e9, keys("blink"), source=explorer)  # the pattern blocks 400 ms
-        cli.run(bot, 0.3, keys(), source=explorer)
-    pattern_end = blink_at + 400 * MS
-    stepped = [time for time, _, _ in steering.calls if blink_at < time < pattern_end]
-    assert stepped == [], f"nothing should be stepped while the LED blinks: {stepped}"
-    assert speeds[0][1][0] > 0.0, "the robot was driving when End was pressed"
-    late = [speed for time, speed in speeds if pattern_end - 50 * MS <= time < pattern_end]
-    assert late and all(speed == (0.0, 0.0) for speed in late), (
-        f"the robot should have stopped for the blink, not driven on blind: {late}"
-    )
-    assert speeds[-1][1][0] > 0.0, "after the blink the steering should drive again"
+        cli.explore(sim, step, 3.0, inbox=inbox)
+    times = step_times(steering)
+    # The halt is read at the 1.1 s tick, the resume at 2.1 s, where the drive is still halted.
+    assert [t for t in times if 1150 * MS < t < 2200 * MS] == [], "no step while halted"
+    assert [t for t in times if 2200 * MS <= t < 2300 * MS], "the tick after the resume steps"
+    halted = [speed for time, speed in speeds if 1150 * MS <= time <= 2100 * MS]
+    assert halted and all(speed == (0.0, 0.0) for speed in halted), "Enter should stop the motors"
+    assert max(speed[0] for time, speed in speeds if time > 2500 * MS) > 0.0, "and Home resume"
 
 
 @needs_mujoco
-def test_an_error_in_the_steering_reaches_the_caller():
-    with robot() as bot:
-        explorer, _ = scripted(bot, fail_at=3)
-        with pytest.raises(RuntimeError, match="the steering failed"):
-            cli.run(bot, 2.0, keys(), source=explorer)
-
-
-# --- Limits from the drive's settings -----------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("overrides", "expected"),
-    [
-        ({}, (0.5, 2.0)),  # sqrt(2 * 1.0 * 0.15) = 0.548 > 0.5: the top speed; 2 * 0.5 / 0.2 = 5
-        ({"max_accel": 0.25}, (math.sqrt(0.075), 2.0)),  # sqrt(2 * 0.25 * 0.15) = 0.274
-        (
-            {"max_wheel_speed": 0.15, "odometry": WheelOdometry(wheel_base=0.3)},
-            (0.15, 1.0),  # 2 * 0.15 / 0.3 = 1.0 rad/s, a turn in place at the top wheel speed
-        ),
-    ],
-)
-def test_the_speed_limits_follow_the_drives_settings(overrides, expected):
-    assert speed_limits(params(**overrides)) == pytest.approx(expected, rel=1e-12)
-
-
-def test_a_watchdog_under_two_periods_is_refused():
-    check_watchdog(params(watchdog_ns=200 * MS))
-    with pytest.raises(ValueError, match="at least 200 ms, got 199 ms"):
-        check_watchdog(params(watchdog_ns=199 * MS))
+def test_end_blinks_the_led_while_the_robot_drives_on():
+    with SimHardware.build(ROOM, START, params()) as sim:
+        bot = sim.robot
+        led = next(iter(sim.bundle.lights.values()))
+        step, steering = scripted(sim, steps=100)
+        inbox = Inbox()
+        bot.clock.schedule(1050 * MS, lambda: inbox.post(cli.KEYS["blink"]))
+        seen = []
+        bot.every(10 * MS, lambda: seen.append((bot.clock.now_ns(), led.state, bot.drive.speeds)))
+        cli.explore(sim, step, 2.0, inbox=inbox)
+    blinking = [(lit, speed) for time, lit, speed in seen if 1100 * MS <= time < 1500 * MS]
+    assert not any(lit for time, lit, _ in seen if time < 1100 * MS), "dark before End"
+    assert {lit for lit, _ in blinking} == {True, False}, "the LED blinks"
+    assert all(speed[0] > 0.0 for _, speed in blinking), "the robot drives on while it blinks"
+    assert len([t for t in step_times(steering) if 1100 * MS <= t < 1500 * MS]) == 4, (
+        "the steering is stepped every 100 ms while the LED blinks"
+    )
 
 
 # --- The command line ----------------------------------------------------------------------------
 
 
 class ScriptedExplorers:
-    """``--explore`` on a scripted steering: ``built`` holds each explorer with its robot."""
+    """``--explore`` on a scripted steering: ``built`` holds each step with its hardware."""
 
     def __init__(self, **steering):
         self.steering = steering
         self.built = []
 
-    def __call__(self, bot, steering=None):
-        explorer = explorer_for(bot, Scripted(bot, **self.steering))
-        self.built.append((explorer, bot))
-        return explorer
+    def __call__(self, hardware, start, arena):
+        steering = Scripted(hardware.robot, **self.steering)
+        step = ExploreStep(steering, exploring_params(hardware, start, arena))
+        self.built.append((step, hardware))
+        return step
 
 
 @pytest.fixture
 def scripted_explorers(monkeypatch):
     explorers = ScriptedExplorers()
-    monkeypatch.setattr(explore_module, "explorer_for", explorers)
+    monkeypatch.setattr(explore_module, "exploring_step", explorers)
     return explorers
 
 
 @needs_mujoco
-def test_headless_exploring_runs_until_it_ends_and_says_how(scripted_explorers, capsys):
-    assert cli.main(["--headless", "--explore", "--seed", "2"]) == 0
-    explorer, bot = scripted_explorers.built[0]
-    assert explorer.done, "headless exploring should run until the exploration has ended"
+@pytest.mark.parametrize(
+    ("ending", "limit"),
+    [("complete", []), ("lost", ["--seconds", "30"]), ("timeout", ["--seconds", "30"])],
+)
+def test_headless_exploring_runs_until_it_ends_and_says_how(
+    scripted_explorers, capsys, ending, limit
+):
+    # With a limit, a run that never ends fails in 30 s of virtual time rather than hanging.
+    scripted_explorers.steering = {"ending": ending}
+    assert cli.main(["--headless", "--explore", "--seed", "2", *limit]) == 0
+    step, hardware = scripted_explorers.built[0]
+    bot = hardware.robot
+    assert step.status == ending, "the step's status is its steering's"
+    assert len(step.steering.calls) == 10, "an ended steering should not be stepped again"
+    assert bot.drive.duties == (0.0, 0.0), "an ended exploration should leave the motors at 0"
     assert bot.closed, "the robot should be closed afterwards"
     out = capsys.readouterr().out
-    assert "exploration complete at " in out and "(10 steps)" in out, f"how it ended: {out[-200:]}"
+    ended = re.search(rf"exploration {ending} at (\d+\.\d) s \(10 steps\)", out)
+    assert ended, f"how it ended: {out[-200:]}"
+    assert float(ended.group(1)) < 2.0, "the run ends once the wheels have stopped"
+    sonar_line = next(line for line in out.splitlines() if line.endswith(" m") and " s  " in line)
+    assert all(name in sonar_line for name in bot.sonar_pins), f"every sonar: {sonar_line}"
+
+
+class FakeViewer:
+    """MuJoCo's passive viewer, without a window: it presses ``key`` on its first poll, then stays open
+    for ``polls`` polls (each before a tick)."""
+
+    def __init__(self, key, polls):
+        self.key, self.polls, self.callback = key, polls, None
+        self.cam = SimpleNamespace()
+
+    def launch(self, model, data, key_callback):
+        self.callback = key_callback
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return None
+
+    def lock(self):
+        return contextlib.nullcontext()
+
+    def sync(self):
+        pass
+
+    def is_running(self):
+        if self.key is not None:
+            self.callback(self.key)
+            self.key = None
+        self.polls -= 1
+        return self.polls >= 0
+
+
+@needs_mujoco
+def test_the_viewers_keys_reach_the_exploring_step(scripted_explorers, monkeypatch):
+    import mujoco.viewer
+
+    viewer = FakeViewer(cli.KEYS["halt"], polls=10)
+    monkeypatch.setattr(mujoco.viewer, "launch_passive", viewer.launch)
+    monkeypatch.setenv("DISPLAY", ":99")  # a display, on Linux; Windows always has one
+    monkeypatch.setattr(cli, "paced", lambda viewer, robot: lambda: None)  # no wall-clock wait
+    scripted_explorers.steering = {"steps": 100}
+    assert cli.main(["--explore", "--seed", "2"]) == 0
+    step, _ = scripted_explorers.built[0]
+    assert len(step.steering.calls) == 1, (
+        "Enter, pressed before the first tick, should halt the robot after its first step"
+    )
 
 
 @needs_mujoco
@@ -388,7 +477,29 @@ def test_an_error_while_exploring_closes_the_robot(scripted_explorers):
     scripted_explorers.steering = {"fail_at": 4}
     with pytest.raises(RuntimeError, match="the steering failed"):
         cli.main(["--headless", "--explore", "--seed", "2"])
-    assert scripted_explorers.built[0][1].closed, "the robot should be closed on the way out"
+    assert scripted_explorers.built[0][1].robot.closed, "the robot should be closed on the way out"
+
+
+@needs_mujoco
+def test_exploring_drives_on_the_models_own_wheel_base_without_a_drive_config(
+    scripted_explorers,
+):
+    model = MODELS["second"]
+    assert cli.main(["--headless", "--explore", "--robot-xml", str(model.path)]) == 0
+    _, hardware = scripted_explorers.built[0]
+    expected = dataclasses.replace(
+        DEFAULT_PARAMS, odometry=WheelOdometry(wheel_base=model.wheel_base)
+    )
+    assert hardware.robot.params == expected, "the built-in settings with the model's wheel base"
+
+
+@needs_mujoco
+def test_exploring_drives_on_the_drive_config(scripted_explorers, tmp_path):
+    path = tmp_path / "robot.toml"
+    path.write_text(documented_drive_settings(), "utf-8")
+    assert cli.main(["--headless", "--explore", "--drive-config", str(path)]) == 0
+    _, hardware = scripted_explorers.built[0]
+    assert hardware.robot.params == load_drive_config(path).params
 
 
 @pytest.mark.parametrize("script", [["--demo"], ["--keys", "keys.txt"]])
@@ -440,15 +551,13 @@ def test_room_contacts_name_what_the_robot_touches_and_never_the_floor():
 
 
 @needs_mujoco
-@pytest.mark.parametrize("max_accel", [1.0, 0.25])
-def test_the_robot_explores_a_room_on_its_lidar_without_touching_anything(max_accel):
+def test_the_robot_explores_a_room_on_its_lidar_without_touching_anything():
     rng = np.random.default_rng(np.random.SeedSequence([LAYOUT_SEED, LAYOUT_STREAM]))
     layout = generate_layout(rng, LayoutParams())
-    drive = dataclasses.replace(DEFAULT_PARAMS, max_accel=max_accel)
-    with VirtualRobot(layout.arena, layout.start, params=drive, seed=LAYOUT_SEED) as bot:
-        touches = contacts(bot)
-        explorer = explorer_for(bot)
-        cli.run(bot, None, keys(), source=explorer)
-        assert explorer.status == "complete", f"the exploration ended {explorer.status}"
+    with SimHardware.build(layout.arena, layout.start, DEFAULT_PARAMS, seed=LAYOUT_SEED) as sim:
+        touches = contacts(sim.robot)
+        step = exploring_step(sim, layout.start, layout.arena)
+        cli.explore(sim, step, None)  # as --explore --headless runs it, the sonars read
+        assert step.status == "complete", f"the exploration ended {step.status}"
         assert touches == [], f"the robot touched the room: {touches[:3]}"
-        assert bot.drive.duties == (0.0, 0.0), "the motors should be at 0 when it ends"
+        assert sim.robot.drive.duties == (0.0, 0.0), "the motors should be at 0 when it ends"

@@ -6,6 +6,7 @@ layout, with a robot that moves exactly as commanded.
 """
 
 import dataclasses
+import math
 import time
 from types import SimpleNamespace
 
@@ -20,6 +21,7 @@ from rl_hardware.runtime.explore import (
     ExploreStep,
     ExploreStepParams,
     check_watchdog,
+    slam_map,
     speed_limits,
 )
 from rl_navigation.planning import Command
@@ -163,6 +165,29 @@ def test_a_short_watchdog_is_refused():
         check_watchdog(short)
     with pytest.raises(ValueError, match=r"at least 200 ms, got 199 ms"):
         step_params(drive=short)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, (0.5, 2.0)),  # sqrt(2 * 1.0 * 0.15) = 0.548 > 0.5: the top speed; 2 * 0.5 / 0.2 = 5
+        ({"max_accel": 0.25}, (math.sqrt(0.075), 2.0)),  # sqrt(2 * 0.25 * 0.15) = 0.274
+        (
+            {"max_wheel_speed": 0.15, "odometry": WheelOdometry(wheel_base=0.3)},
+            (0.15, 1.0),  # 2 * 0.15 / 0.3 = 1.0 rad/s, a turn in place at the top wheel speed
+        ),
+    ],
+)
+def test_the_speed_limits_follow_the_drives_settings(overrides, expected):
+    drive = dataclasses.replace(DRIVE, **overrides)
+    assert speed_limits(drive) == pytest.approx(expected, rel=1e-12)
+
+
+def test_slam_map_is_the_map_slam_has_built_and_none_for_another_steering():
+    step = ExploreStep.build(SENSOR, ODOMETRY, step_params())
+    world_map = step.steering.loop.world_map
+    assert slam_map(step) == world_map.window_state, "the map SLAM builds, read when called"
+    assert slam_map(ExploreStep(SpySteering(), step_params())) is None
 
 
 # --- Its grid --------------------------------------------------------------------------------------
@@ -317,16 +342,3 @@ def test_a_steps_outputs_are_a_pure_function_of_its_time_and_sensors(monkeypatch
     replay = ExploreStep.build(SENSOR, ODOMETRY, params)
     for now_ns, sensors, outputs in tape:
         assert replay.step(now_ns, sensors) == outputs, f"the replay differs at {now_ns / 1e6} ms"
-
-
-# --- The shim --------------------------------------------------------------------------------------
-
-
-def test_virtual_explore_reexports_the_moved_names():
-    from rl_hardware.virtual import explore as virtual_explore
-
-    assert virtual_explore.EXPLORE_PERIOD_NS is runtime_explore.EXPLORE_PERIOD_NS
-    assert virtual_explore.MIN_WATCHDOG_NS is runtime_explore.MIN_WATCHDOG_NS
-    assert virtual_explore.Steering is runtime_explore.Steering
-    assert virtual_explore.check_watchdog is runtime_explore.check_watchdog
-    assert virtual_explore.speed_limits is runtime_explore.speed_limits
