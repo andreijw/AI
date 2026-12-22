@@ -42,17 +42,6 @@ proposed, and its items wait for the maintainer to order and pick them.
 
 ### Workflow Tooling
 
-- [~] **Windows development** (picked 2026-12-22)
-  - **Description**: the maintainer's Windows PC runs the whole suite and long experiments, as the Linux and macOS
-    setups do. Two pull requests: `.\setup.ps1` installs Box2D and MuJoCo with `setup.sh`'s extras, and
-    `scripts/worktree_venv.sh` makes a worktree's venv there (done, CHANGELOG.md, 2026-12-22); then the run queue
-    (`.claude/skills/experiment-runner/scripts/run_queue.py`) on Windows, with standard-library locks and Job Objects
-    for its process groups (in progress).
-  - **Acceptance criteria**: `tests/test_run_queue.py` runs on Windows, the tests about POSIX signals marked, and the
-    cap, a cancel of the whole process tree, the adoption after a dead worker and "at most once" hold there.
-  - **Out of scope**: WSL, Vosk on Windows, a graceful cancel on Windows (a hard stop, the maintainer's decision,
-    2026-12-22), the C export tests on Windows, CI on Windows.
-
 - [ ] **Library follow-ups** (deferred from the importable-libraries item, 2026-11-11; not picked). Each waits for a
   consumer that needs it:
   - **The CLIs as `rl-core` console scripts** (`rl-train`, `rl-record`, `rl-benchmark`, ...): a game project then
