@@ -35,6 +35,10 @@ written and tested before anything is wired.
   runs voice commands dry, on a fake motor board.
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
+- :mod:`~rl_hardware.runtime`: one step function for the virtual robot and the real one: the step
+  contract, a robot's :class:`~rl_hardware.runtime.hardware.HardwareBundle`, LED patterns that advance
+  each tick, and the runners, on a virtual clock or the wall clock, that leave the drive halted and the
+  lights dark however the run ends (NumPy).
 
 - :mod:`~rl_hardware.calibration` and :mod:`~rl_hardware.drive_calibration`: desk tools that fit an HC-SR04's
   log of pings and the wheels' spins, on the least-squares line of :mod:`~rl_hardware.line_fit`.

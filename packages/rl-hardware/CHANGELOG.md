@@ -8,8 +8,28 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_hardware.runtime`, the robot runtime: one step function for the virtual robot, fakes and the robot. The step
+  contract (`contract`: `Sensors` with `scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`; `Outputs` with
+  `command`, `halt`, `resume`, `lights` and `actuators`; the `RobotStep` protocol; `Inbox`, a thread-safe queue of
+  events drained once a tick), a robot's parts (`hardware`: `HardwareBundle`, only `drive` required; the `Reader`,
+  `ScanReader`, `Actuator` and `Ticked` protocols), LED patterns advanced each tick without blocking
+  (`lights.PatternPlayer`), and two runners on one loop (`runner`: `run_virtual` on a virtual world, single-threaded,
+  and `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit, so Ctrl-Z ends the run rather than
+  suspending it; `RunParams`, `next_deadline`, `Overrun`, `RunReport`). Each tick applies halt, then resume (skipped
+  when halt is set), then the command; a tick that overruns skips the deadlines it missed, keeping the grid's phase;
+  an output for a light or actuator the bundle lacks is dropped, counted and warned about once; however the run ends,
+  the drive is halted and every light goes dark. It imports no SLAM, planner or `rl_hardware.virtual`.
+- `rl_hardware.led.Pattern.step_at`: the step in force a given time after a pattern started, and how long it has
+  left.
 - `rl_hardware.linux_gpio.EXIT_SIGNALS`: what `exit_on_signals()` takes by default, SIGTERM and SIGHUP on POSIX (as
   before) and SIGTERM and SIGBREAK (Ctrl-Break) on Windows.
+
+### Changed
+
+- `Reader` moved from `rl_hardware.virtual.explore` to `rl_hardware.runtime.hardware`, and `LightsLike` from
+  `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the old modules import them from there.
+- `Led.play` and `Led.start` schedule a pattern through `Pattern.step_at`: as before, a step that ended during a
+  stall is skipped and the pattern's phase is kept.
 
 ### Fixed
 

@@ -2,8 +2,11 @@
 
 ``Led`` drives any :class:`~rl_hardware.gpio.OutputLine` (the fake, or the real chip), turning an
 "on" into the right level for an LED wired to ground (active high) or to the supply (active low).
-``Pattern`` is a list of timed steps; :meth:`Led.play` plays one on the calling thread, against the
-the clock it is given, and :meth:`Led.start` plays one on a daemon thread until :meth:`Led.stop`.
+``Pattern`` is a list of timed steps, and :meth:`Pattern.step_at` the step in force at a time since it
+started: the schedule :meth:`Led.play` follows on the calling thread, against the clock it is given,
+:meth:`Led.start` on a daemon thread until :meth:`Led.stop`, and the runtime's
+:class:`~rl_hardware.runtime.lights.PatternPlayer` one tick at a time. :class:`LightsLike` is what a
+light's users need of it.
 
 Standard library and :mod:`rl_hardware.gpio` only.
 """
@@ -13,7 +16,7 @@ import math
 import threading
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Self
+from typing import Protocol, Self
 
 from rl_hardware.gpio import Clock, GpioChip, GpioError, OutputLine
 from rl_hardware.values import is_number, is_whole
@@ -82,6 +85,33 @@ class Pattern:
             raise ValueError(f"hz {hz!r} is too slow to be a blink.")
         on_ns = round(period_ns * duty)
         return cls(((True, on_ns), (False, round(period_ns) - on_ns)), repeat)
+
+    def step_at(self, elapsed_ns: int) -> tuple[bool, int] | None:
+        """The step in force ``elapsed_ns`` after the pattern started: ``(on, ns left in it)``, or
+        None once every repeat has played. A step ends where the next begins.
+
+        Raises:
+            ValueError: ``elapsed_ns`` is negative.
+        """
+        if elapsed_ns < 0:
+            raise ValueError(f"A pattern's time cannot be negative, got {elapsed_ns} ns.")
+        cycles, into = divmod(elapsed_ns, sum(duration for _, duration in self.steps))
+        if self.repeat is not None and cycles >= self.repeat:
+            return None
+        for on, duration in self.steps:
+            if into < duration:
+                return on, duration - into
+            into -= duration
+        raise AssertionError("unreachable: into is less than the cycle")  # pragma: no cover
+
+
+class LightsLike(Protocol):
+    """What a user of a light needs of it (the voice dispatcher, the runtime's pattern player):
+    :class:`Led` is one."""
+
+    def on(self) -> None: ...
+
+    def off(self) -> None: ...
 
 
 class Led:
@@ -191,30 +221,20 @@ class Led:
         self._dark()
 
     def _play_steps(self, pattern: Pattern, stop: threading.Event | None) -> None:
-        cycle_ns = sum(duration for _, duration in pattern.steps)
-        cycle_start = self._clock.now_ns()
-        done = 0
-        while pattern.repeat is None or done < pattern.repeat:
-            behind = self._clock.now_ns() - cycle_start
-            if behind >= cycle_ns:
-                # A stall of whole periods: count them as played, in one step (not one step at a
-                # time: with an endless pattern and a far-ahead clock that would never return).
-                skipped = behind // cycle_ns
-                cycle_start += skipped * cycle_ns
-                done += skipped
-                continue
-            deadline = cycle_start
-            for on, duration in pattern.steps:
-                deadline += duration
-                if stop is not None and stop.is_set():
-                    return
-                if self._clock.now_ns() >= deadline:
-                    continue  # late: skipped, the next step is the one the schedule is in
-                self.set(on)
-                if not self._sleep_until(deadline, stop):
-                    return
-            cycle_start = deadline
-            done += 1
+        start = self._clock.now_ns()
+        while True:
+            if stop is not None and stop.is_set():
+                return
+            now = self._clock.now_ns()
+            # The step the schedule is in now: one ended during a stall is skipped, whole cycles
+            # included, and the phase is kept.
+            step = pattern.step_at(now - start)
+            if step is None:
+                return
+            on, left_ns = step
+            self.set(on)
+            if not self._sleep_until(now + left_ns, stop):  # the step's end, however long set took
+                return
 
     def _sleep_until(self, deadline_ns: int, stop: threading.Event | None) -> bool:
         """Sleep to ``deadline_ns`` in slices; False if ``stop`` was set first."""

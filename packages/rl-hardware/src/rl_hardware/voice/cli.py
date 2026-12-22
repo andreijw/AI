@@ -342,7 +342,7 @@ def open_microphone(args: argparse.Namespace, clock: Clock) -> Microphone:
 
 class StandInLight:
     """The dry run's light: it only remembers whether it is on, for the printed state
-    (a :class:`~rl_hardware.voice.dispatcher.LightsLike`)."""
+    (a :class:`~rl_hardware.led.LightsLike`)."""
 
     def __init__(self) -> None:
         self.lit = False

@@ -175,7 +175,14 @@ To optimize token usage and context window limits:
     (`started`, `guarded`: a second process that stops the plate's motors when the one driving them dies or freezes;
     tests give it a command and a plate of their own, `tests/guardian_robot.py`, never the real ones) and
     `motorplate_cli.py` (`python -m rl_hardware.motorplate_cli probe|stop|spin [--simulate [--fast]]`, run as a
-    module, imported by nothing). The `virtual/`
+    module, imported by nothing). The `runtime/` subpackage is the robot runtime, one step function for the virtual
+    robot and the robot (NumPy and `rl_hardware` only, never SLAM, a planner or `virtual/`): `contract.py`
+    (`Sensors`, `Outputs`, the `RobotStep` protocol and `Inbox`, events from other threads), `hardware.py`
+    (`HardwareBundle`, a robot's parts with only `drive` required; `Reader`, `ScanReader`, `Actuator`, `Ticked`),
+    `lights.py` (`PatternPlayer`: a light's pattern advanced each tick, without blocking) and `runner.py`
+    (`run_virtual` on a virtual world, `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit;
+    `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted and the lights
+    dark on every exit). The `virtual/`
     subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions): `robot.xml`
     (the packaged two-wheeled base, package data), `world.py` (the robot model contract in its docstring;
     `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a

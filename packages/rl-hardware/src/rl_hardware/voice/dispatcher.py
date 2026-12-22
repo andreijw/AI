@@ -36,17 +36,18 @@ The drive's own watchdog and :meth:`~rl_hardware.drive.DifferentialDrive.halt` (
 button, a planner) stay the safety path; this module adds to them and replaces neither.
 
 Standard library only: the drive and the LED are reached through the structural protocols
-:class:`~rl_hardware.motors.DriveLike` and :class:`LightsLike`.
+:class:`~rl_hardware.motors.DriveLike` and :class:`~rl_hardware.led.LightsLike`.
 """
 
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import NamedTuple, Protocol
+from typing import NamedTuple
 
 from rl_hardware.audio.microphone import FRAME_SAMPLES, AudioFrame, Microphone
 from rl_hardware.gpio import Clock
+from rl_hardware.led import LightsLike
 from rl_hardware.motors import DriveLike
 from rl_hardware.values import check_positive, check_positive_int, is_number
 from rl_hardware.voice.intents import (
@@ -68,14 +69,6 @@ from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 
 #: The longest lease a voice command may have: 3 s, 0.6 m at the default 0.2 m/s.
 MAX_LEASE_NS = 3_000_000_000
-
-
-class LightsLike(Protocol):
-    """What the dispatcher needs of a light: :class:`~rl_hardware.led.Led` is one."""
-
-    def on(self) -> None: ...
-
-    def off(self) -> None: ...
 
 
 class Action(Enum):
