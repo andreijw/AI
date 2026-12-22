@@ -2,6 +2,7 @@
 reference Adam optimiser."""
 
 import ast
+import contextlib
 import functools
 import importlib
 import importlib.util
@@ -9,9 +10,10 @@ import math
 import os
 import re
 import shutil
+import signal
 import sys
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 
 import gymnasium as gym
@@ -484,6 +486,35 @@ needs_audio_device = pytest.mark.skipif(
     not os.environ.get(AUDIO_DEVICE_ENV) or shutil.which("arecord") is None,
     reason=NEEDS_AUDIO_DEVICE_REASON,
 )
+
+# Sending SIGHUP, or any signal with os.kill, to this process: Windows has no SIGHUP or job control, and
+# there os.kill ends the process (TerminateProcess) instead of raising a signal in it, SIGINT included.
+# Such a test names its signals as strings, read with signal.Signals[name] in its body, so that the
+# module still collects on Windows. signal.raise_signal delivers on every platform.
+needs_posix_signals = pytest.mark.skipif(
+    sys.platform == "win32", reason="SIGHUP and a catchable os.kill are POSIX only"
+)
+
+# The motor guardian (rl_hardware.motor_guardian) runs on Linux only: pidfd, fcntl and the SPI device.
+needs_linux_guardian = pytest.mark.skipif(
+    sys.platform != "linux", reason="the motor guardian is Linux only"
+)
+
+
+@contextlib.contextmanager
+def heeded(numbers: Iterable[int]) -> Iterator[None]:
+    """Give the signals of ``numbers`` that this process ignores their default handler for the block,
+    and ignore them again after: a test run started by ``nohup`` ignores SIGHUP, and one in a shell's
+    ``$(...)`` SIGTSTP, and ``exit_on_signals`` leaves an ignored signal ignored."""
+    ignored = [number for number in numbers if signal.getsignal(number) is signal.SIG_IGN]
+    for number in ignored:
+        signal.signal(number, signal.SIG_DFL)
+    try:
+        yield
+    finally:
+        for number in ignored:
+            signal.signal(number, signal.SIG_IGN)
+
 
 # Speech recognition: Vosk is rl-hardware's voice extra (./setup.sh installs it on Linux; CI does not), and
 # its model (40 MB) is a manual download named by RL_VOSK_MODEL, the directory holding am/ conf/ graph/.

@@ -14,6 +14,21 @@ Acrobot-v1) and
 
 ## 2026-12-21
 
+### Fixed
+
+- **`rl_hardware.linux_gpio` and the voice and virtual-robot launchers import on Windows** (`fix/windows-signals`).
+  `MOTOR_SIGNALS` and `exit_on_signals`' default read SIGHUP, SIGQUIT, SIGTSTP, SIGTTIN and SIGTTOU at import, so
+  every module importing `linux_gpio` failed on Windows, and 18 test files could not be collected there (17 through
+  `linux_gpio` or a signal named at collection, and `test_arecord_microphone.py`, which imported its
+  `needs_audio_device` marker only off Windows). The lists now hold the signals the platform has, Windows' SIGBREAK
+  (Ctrl-Break) included; on POSIX they are unchanged, and the new `EXIT_SIGNALS` names the default.
+  `MonotonicClock.sleep_ns` now sleeps until its own clock has moved on by the duration: on Windows with Python 3.12
+  that clock ticks every 15.6 ms, and a 20 ms sleep read 15.6 ms. Tests that send SIGHUP or use `os.kill` on their
+  own process skip on Windows (`needs_posix_signals` in `tests/helpers.py`, which replaces two local `POSIX`
+  markers), and the guardian's tests share `needs_linux_guardian`. The full suite on Windows (one run each): `develop`
+  18 files not collected, 157 failed, 7,547 passed; this branch none, 111 failed, 8,365 passed. The 111 have other
+  causes (pygame's `offscreen` driver, `os.getloadavg`, `\` in paths, symlinks, timing), fixed separately.
+
 ### Changed
 
 - **`rl-navigation` 0.3.1 and `rl-hardware` 0.2.0: versions, notes and install URLs**

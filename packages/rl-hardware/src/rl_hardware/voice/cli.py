@@ -45,7 +45,8 @@ path.
 ``--model`` defaults to ``$RL_VOSK_MODEL``; ``--wake-word``, ``--stop-word`` and
 ``--min-confidence`` set :class:`~rl_hardware.voice.dispatcher.VoiceSettings`, the same for the
 recogniser's grammar and the dispatcher. Exit status 0, 1 when a device, a model or a clip fails, 2 on
-a usage error, 130 after Ctrl-C (SIGTERM and SIGHUP unwind the same way).
+a usage error, 130 after Ctrl-C (SIGTERM and SIGHUP unwind the same way, as does Ctrl-Break on Windows,
+with 149).
 """
 
 import argparse

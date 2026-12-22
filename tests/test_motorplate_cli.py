@@ -13,6 +13,7 @@ from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.motorplate import MotorPlate
 from rl_hardware.motorplate_sim import DEFAULT_DIAMETER_M, DEFAULT_WHEELS
 from rl_hardware.spi import SpiError
+from tests.helpers import needs_posix_signals
 from tests.orin_nano_robot import FRAME, make_robot
 
 MOTOR_COMMANDS = {0x30, 0x31, 0x33, 0x3A, 0x3B, 0x3C, 0x3D}
@@ -489,9 +490,6 @@ def test_the_simulation_keeps_pace_with_the_wall_clock_unless_fast(
     assert bool(made) == paced
 
 
-POSIX = pytest.mark.skipif(os.name != "posix", reason="needs POSIX signals")
-
-
 def signal_at(robot, name, when):
     """Send this process the signal ``name`` in the first frame ``when(tx)`` picks. Without a handler
     it is an error instead: the signal would end or suspend the test run."""
@@ -509,7 +507,7 @@ def signal_at(robot, name, when):
     return sent
 
 
-@POSIX
+@needs_posix_signals
 @pytest.mark.parametrize(
     "name", ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP", "SIGTTIN", "SIGTTOU"]
 )
@@ -531,7 +529,7 @@ def test_a_signal_that_would_end_or_suspend_the_tool_stops_the_spinning_motor(ro
     assert signal.getsignal(number) == before
 
 
-@POSIX
+@needs_posix_signals
 def test_a_signal_while_the_plate_opens_gives_the_line_and_the_device_back(robot, capsys):
     sent = signal_at(robot, "SIGTSTP", lambda tx: tx[1:2] == bytes([0x0F]))  # the RESET
     with pytest.raises(SystemExit):
@@ -540,7 +538,7 @@ def test_a_signal_while_the_plate_opens_gives_the_line_and_the_device_back(robot
     assert robot.kernel.lines[robot.path][FRAME].request is None
 
 
-@POSIX
+@needs_posix_signals
 def test_a_second_signal_as_the_plates_close_begins_does_not_skip_it(robot, capsys, monkeypatch):
     """Ctrl-C and SIGTERM together. Nothing later could stop the motor: the chip's own block releases
     the FRAME line before the plate's exit hook runs."""

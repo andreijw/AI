@@ -281,7 +281,12 @@ with the process. Closing the plate sends STOP to all four motors: on leaving it
 `exit_on_signals(MOTOR_SIGNALS)`, on `SIGTERM`, `SIGHUP`, `SIGQUIT` (Ctrl-\), `SIGTSTP` (Ctrl-Z), `SIGTTIN` and
 `SIGTTOU`. A second signal does not cut the close short: inside that block, those within 1 s of the first are dropped.
 So Ctrl-Z ends `motorplate_cli` rather than suspending it: a suspended process writes nothing, and its motors would
-run on. `exit_on_signals()` with no argument takes `SIGTERM` and `SIGHUP` only, which is not enough where motors run.
+run on. `exit_on_signals()` with no argument takes `SIGTERM` and `SIGHUP` only (`linux_gpio.EXIT_SIGNALS`), which is
+not enough where motors run. On Windows, which has none of the others, `MOTOR_SIGNALS` is `SIGINT`, `SIGTERM` and
+`SIGBREAK` (Ctrl-Break), and `EXIT_SIGNALS` is `SIGTERM` and `SIGBREAK`: the lists hold the signals the platform has,
+so `linux_gpio`, and the voice and virtual-robot launchers that import it, import there. Closing the console window
+on Windows still ends the process at once, without the close, and so do `taskkill` and `os.kill`: there SIGTERM is
+caught only when the process raises it itself.
 
 A process ended by `SIGKILL`, by a crash in native code or by a signal not listed above, and one that is suspended
 with `SIGSTOP`, leaves the motors running until a STOP or a RESET. Cut the motor supply, or end the process (`kill -9
@@ -476,9 +481,9 @@ keys nudge a target that is sent to the drive every frame, which keeps its watch
 
 Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87 m, left 4.00 m (no_echo), ...`).
 The viewer's camera follows the robot (the mouse still orbits and zooms) and is paced to the wall clock at 60 frames a
-second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM and Ctrl-C all stop
-the motors and end the command; Ctrl-C exits with 130. One quirk: the viewer itself still steps a paused simulation on
-Left and Right.
+second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM, Ctrl-C and, on
+Windows, Ctrl-Break all stop the motors and end the command; Ctrl-C exits with 130, Ctrl-Break with 149. One quirk:
+the viewer itself still steps a paused simulation on Left and Right.
 
 Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
 `sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
@@ -1113,8 +1118,8 @@ several) and `--min-confidence` set `VoiceSettings`):
 
   The halt came from the partial "stop", 0.10 s before the end of the word that the final reported; the final itself
   came 0.86 s after it. Exit status 0, 1 when a device, the model, a clip or the motor board fails, 2 on a usage
-  error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z). A
-  closed terminal can give another status, as nothing can be printed to it any more.
+  error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z, and
+  Ctrl-Break on Windows, 149). A closed terminal can give another status, as nothing can be printed to it any more.
 - `listen --drive-config ROBOT.toml --drive` runs the same loop on the **real motors**: the MOTORplate on this
   Jetson's header, at the address and on the channels of the drive settings (it needs the `gpio` extra and SPI0, as
   `motorplate_cli` does). **First run `VOICE-5` of `TESTING.md` with the wheels off the ground.** Nothing senses an

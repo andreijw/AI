@@ -6,6 +6,19 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `rl_hardware.linux_gpio.EXIT_SIGNALS`: what `exit_on_signals()` takes by default, SIGTERM and SIGHUP on POSIX (as
+  before) and SIGTERM and SIGBREAK (Ctrl-Break) on Windows.
+
+### Fixed
+
+- `rl_hardware.linux_gpio` imports on Windows, and with it `python -m rl_hardware.virtual` and `python -m
+  rl_hardware.voice`: `MOTOR_SIGNALS` and `exit_on_signals`' default read SIGHUP and the job-control signals at import,
+  which Windows lacks. Both lists now hold the signals the platform has, Windows' SIGBREAK (Ctrl-Break) included.
+- `MonotonicClock.sleep_ns` waits its duration as `now_ns` reads it: on Windows with Python 3.12 the clock ticks every
+  15.6 ms, and a 20 ms sleep read 15.6 ms. It now sleeps on until the clock has moved on, at most one tick more.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

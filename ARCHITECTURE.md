@@ -335,7 +335,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (LEDs, a GPIO backend) needs no NumPy; `pin_map` (a header's pins by number and name), `orin_nano_pins` (the Orin
      Nano's table and a guard that the board is one) and `led` (an LED and its blink patterns over any `OutputLine`) are
      standard library too; `linux_gpio` is the real chip (`GpiodChip`, `MonotonicClock`), standard library plus `gpiod`
-     imported only when a chip is opened (the `gpio` extra, `tests/test_source_conventions.py`), and `gpio_cli` lists
+     imported only when a chip is opened (the `gpio` extra, `tests/test_source_conventions.py`; its signal lists hold
+     the platform's signals, so it imports on Windows), and `gpio_cli` lists
      the header read-only and blinks an LED on one pin. `motors` is the wheels' counterpart of `gpio`: the `MotorBoard`
      and `MotorChannel` protocols (a channel takes a signed duty in [-1, 1], held from `request_channel` until
      `release()` or the board's `close()`), `MotorError` and `ChannelBusyError`; `fake_motors` is `FakeMotorBoard`,

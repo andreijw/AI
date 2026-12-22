@@ -81,14 +81,18 @@ class MonotonicClock:
         return time.monotonic_ns()
 
     def sleep_ns(self, duration_ns: int) -> None:
-        """Wait at least ``duration_ns`` nanoseconds (a kernel timer, not a busy loop).
+        """Wait at least ``duration_ns`` nanoseconds as :meth:`now_ns` reads them (a kernel timer, not
+        a busy loop). Where the clock is coarser than the timer (Windows, Python 3.12: 15.6 ms ticks),
+        it sleeps on until the clock has moved on by the duration, at most one tick more.
 
         Raises:
             ValueError: ``duration_ns`` is negative.
         """
         if duration_ns < 0:
             raise ValueError(f"Cannot sleep a negative duration, {duration_ns} ns.")
-        time.sleep(duration_ns / 1e9)
+        deadline = time.monotonic_ns() + duration_ns
+        while (remaining := deadline - time.monotonic_ns()) > 0:
+            time.sleep(remaining / 1e9)
 
 
 class LineStatus(NamedTuple):
@@ -442,21 +446,27 @@ def open_chip(label: str, dev_dir: str = "/dev") -> GpiodChip:
     raise GpioError(f"No GPIO chip is labelled {label!r} in {dev_dir} (found: {found or 'none'}).")
 
 
+def _signals(*names: str) -> tuple[int, ...]:
+    """The signals of ``names`` this platform has, in order. Windows has SIGINT, SIGTERM and SIGBREAK
+    of those used here, and no SIGHUP or job control; POSIX has no SIGBREAK. Read by name, so that
+    this module imports everywhere."""
+    return tuple(getattr(signal, name) for name in names if hasattr(signal, name))
+
+
 #: What :func:`exit_on_signals` takes for a process that drives motors: Ctrl-C (SIGINT), so that it
 #: and another signal sent with it count as one, SIGTERM and SIGHUP, Ctrl-\ (SIGQUIT), which kills
 #: it, and Ctrl-Z (SIGTSTP) and a background job's use of the terminal (SIGTTIN, SIGTTOU), which
 #: suspend it, its watchdog thread included. Each would leave a motor board with no failsafe at its
 #: last duty, as SIGKILL and SIGSTOP, which cannot be caught, and a signal not listed here (SIGUSR1)
-#: still do.
-MOTOR_SIGNALS = (
-    signal.SIGINT,
-    signal.SIGTERM,
-    signal.SIGHUP,
-    signal.SIGQUIT,
-    signal.SIGTSTP,
-    signal.SIGTTIN,
-    signal.SIGTTOU,
+#: still do. On Windows it is SIGINT, SIGTERM and SIGBREAK (Ctrl-Break), each of which ends the
+#: process unless caught. Closing the console window there still ends the process at once.
+MOTOR_SIGNALS = _signals(
+    "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGBREAK"
 )
+
+#: What :func:`exit_on_signals` takes by default: SIGTERM and SIGHUP, or on Windows SIGTERM and
+#: SIGBREAK (Ctrl-Break), which has no SIGHUP.
+EXIT_SIGNALS = _signals("SIGTERM", "SIGHUP", "SIGBREAK")
 
 
 #: How long after a signal :func:`exit_on_signals` drops further ones, in seconds: the block is unwinding,
@@ -466,7 +476,7 @@ UNWIND_S = 1.0
 
 
 @contextmanager
-def exit_on_signals(signals: tuple[int, ...] = (signal.SIGTERM, signal.SIGHUP)) -> Iterator[None]:
+def exit_on_signals(signals: tuple[int, ...] = EXIT_SIGNALS) -> Iterator[None]:
     """Turn ``signals`` into :class:`SystemExit` for the block, so that a ``with GpiodChip`` inside it
     releases its lines when the process is told to stop, as it does for Ctrl-C. A block that drives
     motors passes :data:`MOTOR_SIGNALS`. SIGINT, if given, stays a :class:`KeyboardInterrupt`. Further
