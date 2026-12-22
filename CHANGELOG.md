@@ -12,6 +12,25 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-22
+
+### Added
+
+- **The robot runtime's step contract and runners** (`feature/robot-runtime`; PR 1 of 3 of "Robot runtime").
+  `rl_hardware.runtime` gives a robot one clock-free step, `step(now_ns, sensors) -> outputs`, that runs unchanged on
+  the virtual robot and on the robot. `Sensors` carries a new scan, wheel travel, the range finders read this tick,
+  the drive's halt latch and `events` posted from other threads through a thread-safe `Inbox`; `Outputs` carries halt,
+  resume and a command, applied in that order (a halt wins over a resume in the same tick), and lights and actuators
+  by name. `HardwareBundle` holds the drive and whatever else a robot has: an output for a part it lacks is dropped,
+  counted and warned about once. `PatternPlayer` advances an LED pattern each tick without blocking or a thread, on
+  the schedule `Led.play` keeps (`Pattern.step_at`, now shared by both). `run_virtual` runs on a `VirtualClock`
+  world and `run_robot` on the wall clock under `MOTOR_SIGNALS` (Ctrl-Z ends the run rather than suspending it):
+  deadlines stay on a start-anchored grid, a late tick is reported and the missed deadlines skipped, never run twice,
+  and on every exit the drive is halted and every light goes dark (the maintainer's decisions, 2026-12-22).
+  `Reader` moved from `rl_hardware.virtual.explore` and `LightsLike` from `rl_hardware.voice.dispatcher` (both
+  still import them). The runtime core loads no SLAM, planner or virtual robot (`tests/test_import_footprint.py`).
+  The robot's run is `TESTING.md` `RT-1`, not run yet. `SimHardware` and `ExploreStep` are PR 2.
+
 ## 2026-12-21
 
 ### Fixed

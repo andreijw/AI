@@ -37,6 +37,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.gpio import Clock
+from rl_hardware.runtime.hardware import Reader
 from rl_hardware.virtual.key_script import KEYS
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
 from rl_navigation.autonomy import SlamExplorer
@@ -59,12 +60,6 @@ STOPPING_DISTANCE = 0.15
 MAX_TURN_RATE = 2.0
 
 _STOP = Command(0.0, 0.0)
-
-
-class Reader(Protocol):
-    """A sensor read on demand: the lidar or the encoders."""
-
-    def read(self) -> NDArray[np.float64]: ...
 
 
 class Steering(Protocol):

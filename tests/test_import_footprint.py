@@ -227,6 +227,11 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.voice.dispatcher",
         "rl_hardware.voice.vosk_recognizer",
         "rl_hardware.voice.cli",
+        "rl_hardware.runtime",
+        "rl_hardware.runtime.contract",
+        "rl_hardware.runtime.hardware",
+        "rl_hardware.runtime.lights",
+        "rl_hardware.runtime.runner",
         "rl_navigation.video",
         "rl_navigation.stats",
         "rl_navigation.estimation",
@@ -854,4 +859,23 @@ def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", (
         f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore may."
+    )
+
+
+def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():
+    """A robot's loop imports the runtime with its own drivers: SLAM and the planner come only with
+    the step that explores, and the virtual robot (MuJoCo's world) never (a fresh process)."""
+    code = (
+        "import sys; import rl_hardware.runtime, rl_hardware.runtime.contract, "
+        "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner; "
+        "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
+        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual', "
+        "'rl_hardware.runtime.explore')))[:5])"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", (
+        f"Importing the runtime loaded {result.stdout.strip()}: only its explore step may."
     )

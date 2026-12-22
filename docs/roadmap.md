@@ -569,24 +569,33 @@ them:
   ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS 2",
   follow-ups for a real base).
 
-- [ ] **Robot runtime (proposed)**
-  - **Description**: the thin interface between a simulator and a real robot. A `RobotHardware` protocol bundles the
-    drive (`DriveLike`), the range finders, a scan reader, an encoder reader, lights, later a speaker and a
-    microphone, and a hook for extra actuators (a pan head or a turret). `SimHardware` implements it over
-    `VirtualRobot`; a robot assembles its own real hardware from the drivers in its repository. A clock-free
-    `step(now_ns, sensors) -> outputs` contract, on `rl_navigation.autonomy`'s clock-free loops, and
-    two runners: the simulator's, single-threaded on the virtual clock and optionally held to the wall clock with
-    `PacedClock`, and the robot's, on the wall clock. LED patterns advance each tick without blocking: `Led.play`
-    blocks the loop until the pattern ends and `Led.start` starts a thread, which the single-threaded virtual robot
-    does not allow. Exploring goes through `SlamExplorer` built from a configured start and arena, as
-    `rl_ros.navigator_core`'s `ExploreMode` does, not through `explorer_for`, which reads the simulator's true pose
-    and arena size and the viewer's key codes. "Motor driving" notes a real-time runner for a ROS 2 node as a
-    follow-up: this item's robot runner is that runner, planned once.
-  - **Placement, open for the plan's review**: `rl-hardware` and `rl-ros` each require `rl-navigation` and not each
-    other, and the runtime needs the navigator's modes and the virtual robot. Options: build on `SlamExplorer` and
-    `SlamNavigator` directly (`ExploreMode` is a thin wrapper over the first), or move `navigator_core`'s modes to
-    `rl-navigation` (they wrap `rl_navigation.autonomy` and need only `NavigatorCoreParams`, which uses
-    `rl_ros.convert`).
+- [~] **Robot runtime** (picked 2026-12-22)
+  - **Description**: the thin interface between a simulator and a real robot. A `HardwareBundle` holds the drive
+    (`DriveLike`, the one required part), the range finders, a scan reader, an encoder reader, lights, actuators by
+    name (a pan head or a turret), later a speaker and a microphone as new optional fields; `SimHardware` assembles one
+    over `VirtualRobot`, and a robot assembles its own from the drivers in its repository. A clock-free
+    `step(now_ns, sensors) -> outputs` contract, on `rl_navigation.autonomy`'s clock-free loops, and two runners: the
+    simulator's, single-threaded on the virtual clock and optionally held to the wall clock with `PacedClock`, and the
+    robot's, on the wall clock. LED patterns advance each tick without blocking: `Led.play` blocks the loop until the
+    pattern ends and `Led.start` starts a thread, which the single-threaded virtual robot does not allow. Exploring
+    goes through `SlamExplorer` built from a configured start and arena, as `rl_ros.navigator_core`'s `ExploreMode`
+    does, not through `explorer_for`, which reads the simulator's true pose and arena size and the viewer's key codes.
+    "Motor driving" notes a real-time runner for a ROS 2 node as a follow-up: the ROS node keeps its own timer and
+    follows the runner's deadline rule (`next_deadline`), since running it on `run_robot` would make `rl-ros` require
+    `rl-hardware` (the maintainer's decision, 2026-12-22).
+  - **Placement** (the maintainer's decision, 2026-12-22): `rl_hardware.runtime` in `rl-hardware`, building on
+    `SlamExplorer` directly; no change between distributions. `navigator_core`'s modes move to `rl-navigation` when
+    the "Behaviour layer" needs `NavigateMode`. PR 2's `runtime/explore.py` joins `virtual/explore.py` as the modules
+    of `rl-hardware` that may import `rl_navigation.autonomy` and `planning`; the runtime core imports neither.
+  - **Progress**: three PRs (the plan of 2026-12-22). PR 1, the step contract (`Sensors` with `events`, `Outputs`
+    with halt, resume and command, `RobotStep`, `Inbox`), `HardwareBundle`, the non-blocking `PatternPlayer` and both
+    runners (`run_virtual`, `run_robot`: phase kept, overruns reported, the drive halted and the lights dark on any
+    exit), on fakes, is done (CHANGELOG.md, 2026-12-22). PR 2: `ExploreStep` on `SlamExplorer` from a configured start
+    and arena, its own 100 ms grid whatever the runner's period, and `SimHardware` over `VirtualRobot` (the robot's
+    `DriveParams`, an optional `PacedClock`). PR 3: `--explore` and `evaluate_virtual_explorer.py` on the runtime,
+    retiring `Explorer` (a late step is skipped, not caught up; the blink no longer stops the robot; `VR-5`'s text
+    changes). Follow-ups: microphone and speaker as bundle fields (with "Audio out"); whether the `Inbox` needs a
+    bound once the "Behaviour layer" gives events priorities.
   - **Acceptance criteria**: one robot step function runs unchanged on `SimHardware` under both runners and on a
     hardware bundle of fakes; `SimHardware` passes the robot's `DriveParams` to `VirtualRobot`, so the drive ramps at
     the robot's `max_accel`, not `DEFAULT_PARAMS`' 1.0 m/s^2; the virtual robot explores to `complete` on a

@@ -667,6 +667,130 @@ every key at least once) with seed 3 for 19.5 s; `--seed` and `--seconds` overri
 given with it. Without `--demo`, `--seed`
 defaults to 0.
 
+### The robot runtime: one step on the virtual robot and the robot
+
+`rl_hardware.runtime` runs a robot's loop body, its step, the same way on the virtual robot, on fakes and on the robot.
+A step is any object with `step(now_ns, sensors) -> Outputs` (`RobotStep`): it gets the tick's time and the
+`Sensors` (`scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`, each holding only what is new this tick) and
+returns this tick's requests (`Outputs`: `command`, `halt`, `resume`, `lights` and `actuators`). It reads no clock and
+touches no hardware, so its outputs follow from its inputs alone. The robot's parts are a `HardwareBundle`: only
+`drive` is required; `lidar`, `encoders`, and `range_finders`, `lights` and `actuators` by name are optional, and a
+sensor the robot lacks reads None or nothing.
+
+`run_virtual(step, bundle, world)` runs it on a virtual clock, single-threaded: `world` is the `VirtualRobot` (or
+anything with a `clock` and `advance`), advanced from one tick to the next. `run_robot(step, bundle)` runs it on the
+wall clock, from the main thread. Each tick, in order, the runner:
+
+1. takes the tick's time, before reading any sensor;
+2. drains the run's `Inbox` into `Sensors.events` (another thread's `post` is seen by the next tick's step);
+3. reads the encoders, the lidar, **one** range finder in turn (sonars fired together hear each other's echoes) and
+   the drive's halt latch;
+4. calls the step;
+5. applies its outputs: halt, then resume (skipped when halt is set too, so a stop wins), then the command, which a
+   halted drive ignores; then each light (a `Pattern` starts on it, True or False sets it steady) and each actuator by
+   name. A name the bundle lacks is dropped, counted in `RunReport.dropped` and warned about once;
+6. advances every light's pattern (`PatternPlayer`) and every actuator with a `tick` method (`Ticked`).
+
+Patterns never block: a light is set each tick to the step of its pattern in force then (`Pattern.step_at`), so a
+step shorter than the period is seen only if a tick falls in it; such a pattern is warned about once and counted in
+`RunReport.quantised_patterns`. Ticks fall on a grid one `RunParams.period_ns` apart (100 ms by default), anchored at
+the run's start (`next_deadline`). A tick that ends after the next deadline has overrun: the deadlines it passed are
+skipped, never run late or twice, so the grid's phase is kept, and the overrun goes to `on_overrun` as an `Overrun`
+(`run_robot` prints it to stderr by default). A run ends when `until()` returns True, when the next tick would be due
+`max_ns` or more after its start, or on an exception. Both are checked as each tick ends, before the wait (and
+`until()` again before the next tick), so the run ends as the tick that met them ends and its last command does not
+stand for another period. However it ends, the drive is halted and every light is written dark, even one its player
+last wrote dark; the halt latch stays set, so a later run starts halted until its step returns `resume=True`. A halt
+or a light that fails, a Ctrl-C during the halt included, neither stops the rest nor hides the error that ended the
+run: one exception is raised (an interrupt or exit first, then the run's own error) and the others are added to it as
+notes.
+
+On the virtual robot (the `virtual` extra), a step that drives ahead for 2 s while the LED on top blinks, then halts:
+
+```python
+import numpy as np
+
+from rl_hardware.led import Led, Pattern
+from rl_hardware.runtime import HardwareBundle, Outputs, Sensors, run_virtual
+from rl_hardware.virtual import VirtualRobot
+from rl_navigation.sim.layouts import generate_layout
+
+
+class Creep:
+    """Ahead at 0.1 m/s for 2 s, the LED blinking twice at the start, then a halt."""
+
+    def __init__(self) -> None:
+        self.start_ns: int | None = None
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        if self.start_ns is None:
+            self.start_ns = now_ns
+            return Outputs(command=(0.1, 0.0), lights={"status": Pattern.blink(2.0, repeat=2)})
+        if now_ns - self.start_ns >= 2_000_000_000:
+            return Outputs(halt=True)
+        return Outputs(command=(0.1, 0.0))  # sent every tick, so the watchdog stays fed
+
+
+layout = generate_layout(np.random.default_rng(1))
+with VirtualRobot(layout.arena, layout.start, seed=1) as robot:
+    with Led.on_chip(robot.chip, robot.led_pins["status"], robot.clock) as led:
+        bundle = HardwareBundle(drive=robot.drive, lights={"status": led})
+        report = run_virtual(Creep(), bundle, robot, max_ns=3_000_000_000)  # 3 s of virtual time
+    print(report.ticks, report.overruns, robot.drive.halted)  # 30 0 True
+    print(robot.true_pose())
+```
+
+On the robot a step runs under `run_robot` on a bundle of the drivers. The drive ticks itself there, on its own
+thread (`drive.start()`). `run_robot` turns `MOTOR_SIGNALS` into an exit for the run, as `exit_on_signals` does
+(above, The Pi-Plates MOTORplate): Ctrl-C raises `KeyboardInterrupt`, and the others (`SIGTERM`, Ctrl-Z and Ctrl-\
+among them) raise `SystemExit`, so Ctrl-Z ends the run with the motors stopped rather than suspending it with them
+running. With the
+wheels lifted (`MOT-2`), this creeps ahead for up to 60 s and, at its 50th tick, makes one tick slow on purpose, which
+`run_robot` prints as an overrun (TESTING.md `RT-1`):
+
+```python
+import time
+
+from rl_hardware.drive import DifferentialDrive
+from rl_hardware.drive_config import load_drive_config
+from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
+from rl_hardware.motor_guardian import guarded, started
+from rl_hardware.orin_nano_motorplate import open_motorplate
+from rl_hardware.runtime import HardwareBundle, Outputs, Sensors, run_robot
+
+
+class Creep:
+    """Ahead at 0.1 m/s; the 50th tick sleeps 0.25 s, which the run reports as an overrun."""
+
+    def __init__(self) -> None:
+        self.ticks = 0
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        self.ticks += 1
+        if self.ticks == 50:
+            time.sleep(0.25)  # for the demonstration only: a step never waits
+        return Outputs(command=(0.1, 0.0))
+
+
+config = load_drive_config("robot.toml")  # the drive's settings file (Calibrating the drive)
+clock = MonotonicClock()
+with (
+    exit_on_signals(MOTOR_SIGNALS),  # while the drive is opened; run_robot installs its own
+    started(config.address) as guardian,
+    guarded(lambda: open_motorplate(clock, address=config.address), guardian) as board,
+    DifferentialDrive.on_board(
+        board, config.left_channel, config.right_channel, clock, config.params
+    ) as drive,
+):
+    drive.start()
+    report = run_robot(Creep(), HardwareBundle(drive=drive), max_ns=60_000_000_000)
+    print(report)  # RunReport(ticks=..., overruns=1, ...)
+```
+
+Each overrun prints a line such as `tick at 4227.196 s overran: 266.0 ms, 2 tick(s) skipped` (the tick's time on the
+clock, which counts from the machine's start). Importing `rl_hardware.runtime` loads no SLAM, no planner and no
+virtual robot (`tests/test_import_footprint.py`). `--explore` does not run on the runtime yet.
+
 ### Voice commands
 
 `rl_hardware.voice` turns a speech recogniser's transcripts into commands for the drive and a light. The recogniser is a

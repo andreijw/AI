@@ -83,7 +83,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands and Vosk speech recognition"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands, Vosk speech recognition and the robot runtime (one step, two runners)"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -333,7 +333,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      meant for a backend that stamps edges in the kernel (userspace stamps spread the width). `gpio`, `fake_gpio`,
      `range_finder` and `fake_range_finder` import the standard library and each other only, so the code beyond them
      (LEDs, a GPIO backend) needs no NumPy; `pin_map` (a header's pins by number and name), `orin_nano_pins` (the Orin
-     Nano's table and a guard that the board is one) and `led` (an LED and its blink patterns over any `OutputLine`) are
+     Nano's table and a guard that the board is one) and `led` (an LED and its blink patterns over any `OutputLine`,
+     with `Pattern.step_at`, the step in force at a time, and `LightsLike`, what a light's users need of it) are
      standard library too; `linux_gpio` is the real chip (`GpiodChip`, `MonotonicClock`), standard library plus `gpiod`
      imported only when a chip is opened (the `gpio` extra, `tests/test_source_conventions.py`; its signal lists hold
      the platform's signals, so it imports on Windows), and `gpio_cli` lists
@@ -523,6 +524,46 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `rl_navigation.exploration_comparison`'s records, coverage and report, so `rl_hardware` itself imports none of
      that harness.
 
+     `runtime` is the robot runtime: one step function for the virtual robot, fakes and the robot, so a robot's loop
+     is written once. `contract` holds what a step sees and returns: `RobotStep.step(now_ns, sensors) -> Outputs`
+     reads no clock and touches no hardware; `Sensors` carry only what is new this tick (`scan`, `wheel_travel`,
+     `ranges`, the halt latch as `drive_halted`, and `events`); `Outputs` are this tick's requests, not state
+     (`command`, `halt`, `resume`, `lights` by name, `actuators` by name). `Inbox` is the one place another thread
+     reaches the loop: `post` and `drain` under one lock, drained once a tick into `Sensors.events` (a stop that must
+     not wait for a tick, voice's, still halts the drive directly). `hardware` is what a robot's parts are to the
+     runner: the `HardwareBundle` dataclass, where only `drive` (a `motors.DriveLike`) is required and the rest are
+     optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a `Reader`,
+     moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`) and `actuators` (`Actuator`)
+     by name), and `Ticked`, a part that advances each tick. `lights.PatternPlayer` plays a `led.Pattern` one tick at
+     a time through `Pattern.step_at`, writing only on a change, so a pattern never blocks or needs a thread.
+     `runner` holds both runners on one loop: `run_virtual` waits by advancing a `VirtualWorld` (the `VirtualRobot`),
+     single-threaded; `run_robot` waits on the wall clock (`MonotonicClock`) inside `exit_on_signals(MOTOR_SIGNALS)`,
+     so Ctrl-Z, like Ctrl-C and SIGTERM, ends the run rather than suspending it. Each tick, in this order:
+
+     ```mermaid
+     flowchart LR
+         Now["now_ns: the tick's start"] --> Inbox["Inbox.drain: events"]
+         Inbox --> Read["encoders, lidar, one range finder in turn, drive.halted"]
+         Read --> Step["RobotStep.step(now_ns, Sensors)"]
+         Step -- "Outputs" --> Drive["halt, else resume; then command"]
+         Drive --> Named["lights to PatternPlayer, actuators by name; a missing name dropped and counted"]
+         Named --> Tick["PatternPlayer.tick, Ticked.tick"]
+         Tick --> Wait["next_deadline: wait, or skip missed deadlines and report an Overrun"]
+         Wait --> Now
+         Wait -- "until(), max_ns, an exception or a signal" --> End["drive.halt(), every light dark"]
+     ```
+
+     Halt is applied before resume, and a resume in the same tick as a halt is skipped, so a stop wins; a command
+     follows both and a halted drive ignores it. Ticks fall on a grid anchored at the run's start, `period_ns` apart
+     (`RunParams`, 100 ms by default): `next_deadline` gives the first deadline at or after a tick's end, so a tick that
+     overran skips the deadlines it passed (counted in `RunReport.overruns` and passed to `on_overrun` as an
+     `Overrun`), none runs twice and the phase is kept, as `PacedClock` and `Led.play` keep theirs. A run ends as the
+     tick that met `until()` or `max_ns` ends, before any wait. However it ends, the drive is halted and every light
+     is written dark; the latch stays set, so the next run starts halted. A Ctrl-C or exit raised while stopping is
+     raised in place of the run's error, and every other failure is added as a note to the one raised. `runtime`
+     imports NumPy and other `rl_hardware` modules only, never SLAM, a planner or `virtual`
+     (`tests/test_import_footprint.py`); the virtual robot's `--explore` does not run on it yet.
+
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
      `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,
      and `voice.vosk_recognizer`, which imports vosk (the `voice` extra) when a model is opened and is the only
@@ -554,8 +595,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      stop words); the intent types may move to a behaviour layer that takes commands from several sources, when there
      is one.
      `voice.dispatcher` applies intents through `motors.DriveLike` (the `Commands` protocol the virtual robot's keys
-     also use, plus `halted`) and a `LightsLike`, with the stop kept independent of the model: a stop word halts from
-     any transcript at any confidence, a move passes a gate and is leased, `listen` feeds the drive's watchdog only
+     also use, plus `halted`) and a `led.LightsLike`, with the stop kept independent of the model: a stop word halts
+     from any transcript at any confidence, a move passes a gate and is leased, `listen` feeds the drive's watchdog only
      while recognition keeps up (`max_lag_ns`), lost audio and errors halt, and voice resumes only a halt it set.
      `voice.vosk_recognizer.VoskRecognizer` is the `SpeechRecognizer` on the robot: Vosk's `KaldiRecognizer` behind
      a small `KaldiLike` protocol (what the tests fake, from JSON recorded on the Jetson), restricted to the grammar's

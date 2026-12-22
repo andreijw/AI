@@ -26,6 +26,7 @@ from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, hc_sr04, lidar
 from rl_navigation.sim.streams import LAYOUT_STREAM
 from tests.helpers import documented_drive_settings, needs_mujoco
+from tests.runtime_helpers import SpyDrive
 from tests.virtual_helpers import MODELS, MS, drive_for, model_robot, params, robot, sonar
 
 FRAME_NS = cli.FRAME_NS
@@ -269,27 +270,6 @@ def test_the_explorer_plans_for_the_robots_footprint_at_the_drives_limits():
     follower = navigator.follower_params
     assert (follower.v_max, follower.omega_max) == speed_limits(drive), "the drive's limits"
     assert follower.dt == EXPLORE_PERIOD_NS / 1e9, "the follower's period should be the steps'"
-
-
-class SpyDrive:
-    """A drive that records what it is told."""
-
-    def __init__(self):
-        self.calls = []
-        self.halted = False
-        self.speeds = (0.0, 0.0)
-
-    def command(self, v, omega):
-        self.calls.append(("command", v, omega))
-
-    def halt(self):
-        self.calls.append(("halt",))
-        self.halted = True
-        return True
-
-    def resume(self):
-        self.calls.append(("resume",))
-        self.halted = False
 
 
 class Unread:
