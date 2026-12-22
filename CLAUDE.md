@@ -63,7 +63,8 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
   splits into independent parts; propose a workflow in the plan, and run one only when the maintainer says
   "use a workflow".
 - Each worktree gets its own venv layered on `.venv`: `scripts/worktree_venv.sh <worktree>`, then run every tool as
-  `<worktree>/.venv/bin/python`; never `pip install -e` a worktree into `.venv`.
+  `<worktree>/.venv/bin/python` (`<worktree>/.venv/Scripts/python.exe` on Windows, from Git Bash); never
+  `pip install -e` a worktree into `.venv`.
 - Run `architect` and `pr-reviewer` in a **fresh agent**: tell it to read the skill's `SKILL.md` and give it the plan
   or branch, since it cannot see the conversation.
 - If the plugin is missing, the skills still run with the project checks; say so and point to
@@ -98,7 +99,9 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
 ## Environment
 
 - First-time setup on Windows: `.\setup.ps1` (installs the Python of `.python-version` via winget, creates `.venv`,
-  installs `requirements-dev.txt` with the video extras at the versions in `requirements-lock.txt`, runs the CI checks).
+  installs `requirements-dev.txt` with the same extras as `setup.sh`'s cpu profile but voice, at the versions in
+  `requirements-lock.txt`, runs the CI checks). Box2D builds with the MSVC C++ build tools; without them (`vswhere`
+  finds none) setup goes on without Box2D, and with them a failed build stops it.
   Flags: `-Update`, `-NonInteractive`, `-SkipChecks`, `-InstallHooks`.
 - **Run every Python tool from `.venv`**: `.venv/Scripts/python -m pytest`, `.venv/Scripts/python -m ruff check .`,
   `.venv/Scripts/python -m mypy`. Never use bare `python` — on this machine it is the Microsoft Store stub.

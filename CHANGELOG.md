@@ -12,6 +12,21 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-22
+
+### Added
+
+- **Box2D and MuJoCo in the Windows setup, and worktree venvs on Windows** (`feature/windows-simulators`; the first of
+  two pull requests of "Windows development"). `.\setup.ps1` installs the extras of `setup.sh`'s cpu profile but the
+  Linux-only `voice`: `box2d` and `mujoco` (`rl-challenges`) and `virtual` (`rl-hardware`). It builds `box2d-py` from
+  source with `swig` and the MSVC C++ build tools: where `vswhere` finds no C++ toolset it goes on without Box2D and
+  says so in its summary, and with a toolset a failed build stops it (the maintainer's decision, 2026-12-22).
+  `tests/test_setup_scripts.py` fails if the two scripts' extras part. `scripts/worktree_venv.sh` finds a Windows
+  venv's `Scripts/python.exe`, compares paths in the form `git worktree list` prints, and names a main `.venv` with no
+  setuptools; its functions are tested through Git Bash (`tests/test_worktree_venv.py`, `TESTING.md` `ENV-10`).
+  Measured on the maintainer's Windows 11 PC: `box2d-py` builds in 14 s; a fresh `.\setup.ps1` took 87 s; the full
+  suite went from 8,481 passed and 609 skipped to 8,719 passed and 389 skipped, 0 failed (with this PR's 18 new tests).
+
 ## 2026-12-21
 
 ### Fixed
