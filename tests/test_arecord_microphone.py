@@ -23,6 +23,7 @@ from rl_hardware.audio.microphone import (
     MicrophoneError,
 )
 from rl_hardware.fake_gpio import VirtualClock
+from tests.helpers import AUDIO_DEVICE_ENV, NEEDS_AUDIO_DEVICE_REASON, needs_audio_device
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="arecord is ALSA's: the backend is Linux only"
@@ -42,7 +43,6 @@ if sys.platform != "win32":
     from rl_hardware.voice.dispatcher import Action, VoiceDispatcher, listen
     from rl_hardware.voice.fake_speech import ScriptedRecognizer
     from rl_navigation.sim.odometry import WheelOdometry
-    from tests.helpers import AUDIO_DEVICE_ENV, NEEDS_AUDIO_DEVICE_REASON, needs_audio_device
 
 MS = 1_000_000
 PERIOD_NS = 20 * MS

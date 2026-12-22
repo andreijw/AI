@@ -10,6 +10,7 @@ from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.orin_nano_pins import CHIP_LABEL, ORIN_NANO_HEADER
 from tests import gpiod_stub
 from tests.gpiod_stub import Direction, Kernel, tegra234_line_names
+from tests.helpers import needs_posix_signals
 
 COMPATIBLE = b"nvidia,p3768-0000+p3767-0005-super\0nvidia,p3767-0005\0nvidia,tegra234\0"
 
@@ -244,11 +245,12 @@ def test_ctrl_c_stops_the_blink_dark_and_released(robot, capsys):
     assert robot.lines[robot.path][PIN_29.offset].request is None
 
 
-@pytest.mark.parametrize(("sig", "code"), [(signal.SIGTERM, 143), (signal.SIGHUP, 129)])
-def test_a_terminating_signal_leaves_the_blink_dark_and_released(robot, capsys, sig, code):
+@needs_posix_signals
+@pytest.mark.parametrize(("name", "code"), [("SIGTERM", 143), ("SIGHUP", 129)])
+def test_a_terminating_signal_leaves_the_blink_dark_and_released(robot, capsys, name, code):
     def signalled(offset, level):
         if len(robot.sets) == 3:
-            os.kill(os.getpid(), sig)
+            os.kill(os.getpid(), signal.Signals[name])
 
     robot.on_set = signalled
     with pytest.raises(SystemExit) as raised:

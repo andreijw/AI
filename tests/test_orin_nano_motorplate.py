@@ -8,6 +8,7 @@ from rl_hardware.gpio import GpioError, LineBusyError
 from rl_hardware.orin_nano_motorplate import open_motorplate
 from rl_hardware.orin_nano_pins import check_board
 from rl_hardware.spi import SpiError
+from tests.helpers import needs_linux_guardian
 from tests.orin_nano_robot import FRAME, make_robot
 
 
@@ -73,6 +74,7 @@ def test_the_motor_guardians_plate_is_this_one_under_its_own_name(
         pass
 
 
+@needs_linux_guardian  # prepare_header loads fcntl
 def test_the_motor_guardian_checks_the_board_and_the_chip_and_sends_nothing(
     robot, monkeypatch, no_real_motor_guardian
 ):

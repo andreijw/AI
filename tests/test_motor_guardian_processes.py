@@ -15,8 +15,9 @@ import pytest
 
 from rl_hardware import motor_guardian
 from rl_hardware.motors import MotorError
+from tests.helpers import needs_linux_guardian
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the guardian is Linux only")
+pytestmark = needs_linux_guardian
 
 if sys.platform == "linux":
     from tests.guardian_robot import history
@@ -175,8 +176,9 @@ def test_a_ctrl_c_whose_stops_fail_is_put_right(start):
     run.until_recovered()
 
 
-@pytest.mark.parametrize("number", [signal.SIGKILL, signal.SIGSTOP], ids=["killed", "suspended"])
-def test_losing_the_guardian_stops_the_program(start, number):
+@pytest.mark.parametrize("name", ["SIGKILL", "SIGSTOP"], ids=["killed", "suspended"])
+def test_losing_the_guardian_stops_the_program(start, name):
+    number = signal.Signals[name]  # by name: Windows has neither, yet this module collects there
     run = driving(start)
     signal.pidfd_send_signal(run.guardian, number)
     assert run.process.wait(10) == 1

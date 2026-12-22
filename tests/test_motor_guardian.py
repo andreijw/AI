@@ -19,8 +19,9 @@ from rl_hardware.motor_guardian import Guardian, Verdict, guarded, recover, watc
 from rl_hardware.motorplate import MotorPlate
 from rl_hardware.motorplate_sim import SimulatedPlate
 from rl_hardware.motors import MotorBoard, MotorError
+from tests.helpers import needs_linux_guardian
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the guardian is Linux only")
+pytestmark = needs_linux_guardian
 
 MS = 1_000_000
 QUIET = None  # a poll that saw nothing for 50 ms

@@ -7,6 +7,7 @@ its exit hook and its signal helper."""
 import gc
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ from rl_hardware.linux_gpio import (
 )
 from tests import gpiod_stub
 from tests.gpiod_stub import Direction, Kernel
+from tests.helpers import heeded, needs_posix_signals
 
 PATH = "/dev/gpiochip0"
 BOTH = frozenset({Edge.RISING, Edge.FALLING})
@@ -73,6 +75,21 @@ def test_the_monotonic_clock_reads_and_sleeps_on_the_kernel_clock():
     elapsed = clock.now_ns() - start
     assert before <= start <= time.monotonic_ns()
     assert 20_000_000 <= elapsed < 500_000_000, "sleep_ns waits at least what it is told"
+
+
+def test_a_sleep_lasts_its_duration_on_the_clock_itself(monkeypatch):
+    """On Windows (Python 3.12) ``time.monotonic_ns`` ticks every 15.625 ms while ``time.sleep`` is
+    exact: a 20 ms sleep read 15.6 ms on the clock. A caller pacing by ``now_ns`` must see it all."""
+    tick, real = 15_625_000, [3 * 15_625_000 + 1]
+    monkeypatch.setattr(linux_gpio.time, "monotonic_ns", lambda: real[0] // tick * tick)
+    monkeypatch.setattr(
+        linux_gpio.time, "sleep", lambda s: real.__setitem__(0, real[0] + round(s * 1e9))
+    )
+    clock = MonotonicClock()
+    start = clock.now_ns()
+    clock.sleep_ns(20_000_000)
+    assert clock.now_ns() - start >= 20_000_000
+    assert real[0] - (3 * tick + 1) < 20_000_000 + tick, "one tick at most past the duration"
 
 
 def test_the_monotonic_clock_refuses_a_negative_sleep():
@@ -543,26 +560,87 @@ def test_a_reader_that_finds_the_queue_emptied_by_another_reader_does_not_block(
 
 # --- Signals -----------------------------------------------------------------------------------
 
+#: The signals of :data:`~rl_hardware.linux_gpio.MOTOR_SIGNALS` that Windows' ``signal`` module lacks.
+UNIX_ONLY_SIGNALS = ("SIGHUP", "SIGQUIT", "SIGTSTP", "SIGTTIN", "SIGTTOU")
 
-@pytest.mark.parametrize(("sig", "code"), [(signal.SIGTERM, 143), (signal.SIGHUP, 129)])
-def test_a_signal_becomes_a_system_exit_so_the_with_block_unwinds(kernel, sig, code):
+
+def signals_named(*names: str) -> list[int]:
+    """The numbers of ``names`` that this platform's ``signal`` module has, in order."""
+    return [int(signal.Signals[name]) for name in names if name in signal.Signals.__members__]
+
+
+def import_without_unix_signals(*modules: str) -> subprocess.CompletedProcess[str]:
+    """Import ``modules`` in a fresh interpreter whose ``signal`` module has none of
+    :data:`UNIX_ONLY_SIGNALS`, as on Windows, and print the signals the helpers take there."""
+    script = "\n".join(
+        [
+            "import signal",
+            f"for name in {UNIX_ONLY_SIGNALS!r}:",
+            "    if hasattr(signal, name):",
+            "        delattr(signal, name)",
+            *(f"import {module}" for module in modules),
+            "from rl_hardware import linux_gpio",
+            "print(sorted(map(int, linux_gpio.MOTOR_SIGNALS)))",
+            "print(sorted(map(int, linux_gpio.EXIT_SIGNALS)))",
+        ]
+    )
+    return subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120, check=False
+    )
+
+
+def test_the_signal_helpers_import_where_the_unix_only_signals_do_not_exist():
+    """On Windows ``linux_gpio`` read SIGHUP and the job-control signals at import, so every module
+    importing it (the voice and virtual-robot launchers among them) failed with an AttributeError.
+    There the helpers take the signals that exist: Ctrl-C, SIGTERM and Ctrl-Break (SIGBREAK). On
+    Windows itself this deletes nothing: it fails only where the POSIX signals exist (CI)."""
+    done = import_without_unix_signals(
+        "rl_hardware.linux_gpio", "rl_hardware.voice.cli", "rl_hardware.virtual.cli"
+    )
+    assert done.returncode == 0, done.stderr
+    motor, exit_ = done.stdout.split("\n")[:2]
+    assert motor == str(sorted(signals_named("SIGINT", "SIGTERM", "SIGBREAK")))
+    assert exit_ == str(sorted(signals_named("SIGTERM", "SIGBREAK")))
+
+
+def test_the_helpers_take_every_signal_this_platform_has():
+    assert list(linux_gpio.MOTOR_SIGNALS) == signals_named(
+        "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGBREAK"
+    )
+    assert list(linux_gpio.EXIT_SIGNALS) == signals_named("SIGTERM", "SIGHUP", "SIGBREAK")
+
+
+@pytest.mark.parametrize("sig", linux_gpio.EXIT_SIGNALS, ids=lambda sig: signal.Signals(sig).name)
+def test_each_default_signal_becomes_a_system_exit(sig):
+    """``raise_signal`` delivers a signal on every platform, Windows included."""
+    with heeded([sig]), pytest.raises(SystemExit) as raised, exit_on_signals():
+        signal.raise_signal(sig)
+    assert raised.value.code == 128 + sig
+
+
+@needs_posix_signals
+@pytest.mark.parametrize(("name", "code"), [("SIGTERM", 143), ("SIGHUP", 129)])
+def test_a_signal_becomes_a_system_exit_so_the_with_block_unwinds(kernel, name, code):
     with pytest.raises(SystemExit) as raised, GpiodChip(PATH) as chip, exit_on_signals():
         chip.request_output(3, True, "led")
-        os.kill(os.getpid(), sig)
+        os.kill(os.getpid(), signal.Signals[name])
         time.sleep(1)  # the handler runs before this returns
     assert raised.value.code == code
     assert kernel.lines[PATH][3].request is None
 
 
 def test_the_previous_handlers_come_back(kernel):
-    before = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
-    with exit_on_signals():
-        assert signal.getsignal(signal.SIGTERM) is not before[0]
-        assert signal.getsignal(signal.SIGHUP) is not before[1]
-    assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)) == before
-    with pytest.raises(RuntimeError), exit_on_signals():
-        raise RuntimeError
-    assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)) == before
+    def handlers():
+        return [signal.getsignal(number) for number in linux_gpio.EXIT_SIGNALS]
+
+    with heeded(linux_gpio.EXIT_SIGNALS):
+        before = handlers()
+        with exit_on_signals():
+            assert all(now is not then for now, then in zip(handlers(), before, strict=True))
+        assert handlers() == before
+        with pytest.raises(RuntimeError), exit_on_signals():
+            raise RuntimeError
+        assert handlers() == before
 
 
 @pytest.mark.parametrize(
@@ -573,31 +651,38 @@ def test_a_second_signal_while_the_first_unwinds_the_block_is_dropped(monkeypatc
     ``__exit__``, before anything is closed."""
     now = [100.0]
     monkeypatch.setattr(linux_gpio.time, "monotonic", lambda: now[0])
+    # SIGHUP, or SIGBREAK on Windows: an exit code of its own, should it not be dropped.
+    other = next(s for s in linux_gpio.MOTOR_SIGNALS if s not in (signal.SIGINT, signal.SIGTERM))
     caught = []
-    with pytest.raises(SystemExit) as raised, exit_on_signals(linux_gpio.MOTOR_SIGNALS):
+    with (
+        heeded(linux_gpio.MOTOR_SIGNALS),
+        pytest.raises(SystemExit) as raised,
+        exit_on_signals(linux_gpio.MOTOR_SIGNALS),
+    ):
         try:
-            os.kill(os.getpid(), first)
+            signal.raise_signal(first)
         except kind as error:
             caught.append(error)
             now[0] += linux_gpio.UNWIND_S / 2
-            os.kill(os.getpid(), signal.SIGHUP)  # dropped
-            os.kill(os.getpid(), signal.SIGINT)
+            signal.raise_signal(other)  # dropped
+            signal.raise_signal(signal.SIGINT)  # dropped
             now[0] += linux_gpio.UNWIND_S  # the first one ended nothing: the next counts again
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)
     assert len(caught) == 1
     assert raised.value.code == 143
 
 
-def test_a_signal_the_process_ignores_stays_ignored():
+@pytest.mark.parametrize("sig", linux_gpio.EXIT_SIGNALS, ids=lambda sig: signal.Signals(sig).name)
+def test_a_signal_the_process_ignores_stays_ignored(sig):
     """``nohup`` ignores SIGHUP, and a shell's background job SIGINT: neither may end the block."""
-    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    before = signal.signal(sig, signal.SIG_IGN)
     try:
         with exit_on_signals():
-            os.kill(os.getpid(), signal.SIGHUP)
-            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
-        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+            signal.raise_signal(sig)
+            assert signal.getsignal(sig) is signal.SIG_IGN
+        assert signal.getsignal(sig) is signal.SIG_IGN
     finally:
-        signal.signal(signal.SIGHUP, before)
+        signal.signal(sig, before)
 
 
 def test_the_signal_helper_is_for_the_main_thread_only():

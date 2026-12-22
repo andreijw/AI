@@ -37,11 +37,12 @@ from rl_hardware.voice import cli
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.speech import Transcript
 from tests import voice_doubles
+from tests.helpers import heeded, needs_posix_signals
 from tests.voice_doubles import ClockMicrophone, PauseSkippingClock
 
 MS = 1_000_000
 SPEED = 0x33
-POSIX = pytest.mark.skipif(os.name != "posix", reason="needs POSIX signals")
+LIBC = pytest.mark.skipif(os.name != "posix", reason="stall_the_process calls libc's usleep")
 STALL_S = 0.4  # longer than the lag at which the loop halts (VoiceSettings.max_lag_ns, 0.25 s)
 
 
@@ -347,7 +348,7 @@ def test_the_pause_skipping_clock_counts_all_of_a_sleep_on_it(scripted_time):
     assert max(scripted_time.slept) <= 0.025, "in steps no pause cap cuts short"
 
 
-@POSIX
+@LIBC
 def test_on_the_pause_skipping_clock_a_stall_while_driving_changes_nothing(tmp_path):
     robot = Robot(tmp_path, [(440, "stop", None)], drive=FORWARD, clock=PauseSkippingClock())
     robot.stall_at_read = 15  # while the wheels turn
@@ -446,16 +447,11 @@ EXITS = {
 def heeded_signals():
     """The signals as a terminal's process has them: one started by ``nohup`` ignores SIGHUP, one
     in a shell's ``$(...)`` SIGTSTP, and the tool leaves an ignored signal ignored."""
-    numbers = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP)
-    ignored = [number for number in numbers if signal.getsignal(number) is signal.SIG_IGN]
-    for number in ignored:
-        signal.signal(number, signal.SIG_DFL)
-    yield
-    for number in ignored:
-        signal.signal(number, signal.SIG_IGN)
+    with heeded((signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP)):
+        yield
 
 
-@POSIX
+@needs_posix_signals
 @pytest.mark.usefixtures("heeded_signals")
 @pytest.mark.parametrize(("where", "act", "code"), EXITS.values(), ids=EXITS)
 def test_every_exit_stops_the_wheels_before_the_microphone_closes(tmp_path, where, act, code):
@@ -474,7 +470,7 @@ def test_every_exit_stops_the_wheels_before_the_microphone_closes(tmp_path, wher
     robot.assert_stopped()
 
 
-@POSIX
+@needs_posix_signals
 @pytest.mark.usefixtures("heeded_signals")
 def test_ctrl_c_with_the_drives_own_control_thread_stops_the_wheels_first(tmp_path):
     """The exits above tick the drive on a virtual clock; on the robot it ticks on its own thread."""
@@ -484,7 +480,7 @@ def test_ctrl_c_with_the_drives_own_control_thread_stops_the_wheels_first(tmp_pa
     robot.assert_stopped()
 
 
-@POSIX
+@needs_posix_signals
 @pytest.mark.usefixtures("heeded_signals")
 @pytest.mark.parametrize("read", [1, 5])
 def test_a_stall_before_the_wheels_turn_only_delays_the_drive(tmp_path, read):
