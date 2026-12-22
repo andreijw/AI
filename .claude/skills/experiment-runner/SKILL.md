@@ -89,8 +89,9 @@ CartPole agent improves, so expect the full run to cost more than the linear est
 The machine has 6 cores shared by every agent, and the rule is at most 3 training or evaluation processes
 at once across all of them, each with `OPENBLAS_NUM_THREADS=1`. The queue enforces it; do not poll `ps` or
 ask the coordinator for a go. It is `scripts/run_queue.py` in this skill's folder (standard library only;
-state in `~/rl-experiments/.queue/`, override with `RL_QUEUE_DIR`; cap 3, override with `RL_QUEUE_SLOTS`;
-workers and `wait` look at the queue every second, `RL_QUEUE_POLL` changes that):
+Linux, macOS and Windows; state in `~/rl-experiments/.queue/`, override with `RL_QUEUE_DIR`; cap 3,
+override with `RL_QUEUE_SLOTS`; workers and `wait` look at the queue every second, `RL_QUEUE_POLL` changes
+that):
 
 ```bash
 Q=.claude/skills/experiment-runner/scripts/run_queue.py
@@ -110,8 +111,9 @@ python $Q prune [--older-than 7]            # move finished records older than 7
   worktree's `.venv/bin/python` (made by `scripts/worktree_venv.sh`) imports that worktree's code, and
   `/data/AI/.venv/bin/python` the main checkout's. Variables whose names contain `KEY`, `TOKEN`, `SECRET`, `PASSWORD`,
   `PASSWD`, `CREDENTIAL`, `AUTH` or `COOKIE` (any case) are left out of the record and so out of the job;
-  pass one on purpose with `--env NAME=value`. The queue directory is owner-only and records are created
-  0600. Use an absolute interpreter (`<worktree>/.venv/bin/python`) in the command, since `PATH` lookup is
+  pass one on purpose with `--env NAME=value`. On Linux and macOS the queue directory is owner-only and
+  records are created 0600; on Windows they rely on the user profile's permissions, so keep `RL_QUEUE_DIR`
+  inside the profile. Use an absolute interpreter (`<worktree>/.venv/bin/python`) in the command, since `PATH` lookup is
   the submitter's and a bare `python` may be another interpreter. `submit` exits 2 if `--cwd` is not a
   directory or the `--log` folder cannot be created.
 - **Jobs and workers.** `submit` queues the job and starts a detached worker if nobody holds
@@ -120,17 +122,25 @@ python $Q prune [--older-than 7]            # move finished records older than 7
   when the queue is empty. `run_queue.py run` by hand (alias `worker`) does the same, and exits at once if
   a worker is already running. Queued jobs start oldest first, whenever fewer than the cap hold a slot.
   A job holds its slot from `starting` until its process group is gone, even if the wrapper process (the
-  pid in `status`) is killed; `status` shows both `pid` and `pgid`.
+  pid in `status`) is killed; `status` shows both `pid` and `pgid`. On Windows the group is a Job Object
+  named after the job id (`pgid=-`), which no process in it can leave; it is seen only from the logon
+  session that started it, so `status` elsewhere (SSH, a scheduled task) does not close the job and
+  `cancel` there refuses it.
 - **`wait`** exits 0 when every selected job is `done`, and 1 if any failed, was cancelled or vanished
   (its record is gone; a record that `prune` moved to `done/` still counts as it was); 2 if nothing
   matches. Submit the whole sweep, then `wait` in the background so you are told once, instead of polling.
 - **`cancel`** marks a queued job cancelled at once. For a running job it signals the job's stored process
-  group (SIGTERM, then SIGKILL after 3 seconds) and marks it cancelled only once every process in the
+  group (SIGTERM, then SIGKILL after 3 seconds; on Windows it terminates the Job Object at once, with no
+  grace period for the run to save) and marks it cancelled only once every process in the
   group is gone; until then it keeps its slot, shown as `running*` in `status`. It leaves finished jobs
-  alone, and exits 1 if nothing matches or a group would not die. A child that calls `setsid` leaves the
-  group and escapes both `cancel` and the slot count. `status` shows `running(orphan)` when the wrapper pid
+  alone, and exits 1 if nothing matches, a group would not die or the job belongs to another Windows logon
+  session. On Linux and macOS a child that calls `setsid` leaves the group and escapes both `cancel` and
+  the slot count; on Windows, grandchildren still running once the worker, the wrapper and the job's own
+  process are all gone are not seen. `status` shows `running(orphan)` when the wrapper pid
   is dead but the job's group lives; `cancel` kills the group and so frees an orphan's slot. A wrapper
-  killed by a signal leaves `error="wrapper killed ...; job exit unknown"`.
+  killed by a signal leaves `error="wrapper killed ...; job exit unknown"`; a wrapper that ends without
+  its exit file (on Windows, also one that is killed) leaves `"wrapper ended with code <n> without its exit
+  file; job exit unknown"`.
 - **Stale records.** A job whose process, worker and process group are all gone (compared by pid and
   process start time, so a reused pid does not count) is closed on the next `status`, `wait`, `cancel` or
   worker pass: with the real exit code if the job had finished (each job runs through a wrapper that
