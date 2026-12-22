@@ -368,10 +368,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      dependency runs one way: `rl_hardware` imports `rl_navigation.sim`, `rl_navigation.stats` and (for the virtual
      robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
      (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing outside this repository uses
-     `rl_hardware` yet. Two modules are the exception to that boundary: `virtual/explore.py`, the virtual robot's
-     explorer (the maintainer's decision, 2026-12-14), and `runtime/explore.py`, the robot runtime's exploring step
-     (2026-12-22), also import `rl_navigation.autonomy` and `rl_navigation.planning`. The CLI imports the first only
-     for `--explore`, and `rl_hardware.runtime` does not import the second.
+     `rl_hardware` yet. One module is the exception to that boundary: `runtime/explore.py`, the robot runtime's
+     exploring step (the maintainer's decisions, 2026-12-14 and 2026-12-22), also imports `rl_navigation.autonomy` and
+     `rl_navigation.planning`. `rl_hardware.runtime` does not import it, and the virtual robot's CLI imports it, through
+     `virtual/explore.py`, only for `--explore`.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
      delay_us=)` returns the bytes clocked in, `close()`, a context manager) and `SpiError`. `linux_spi` is the real
@@ -484,8 +484,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      script's events (`parse_key_script`; the packaged `demo.keys` for `--demo`) to put theirs on it at their virtual
      times, so a scripted key takes the path of a pressed one (standard library only). With `--record`,
      `recording.Recorder` renders a frame offscreen at each exact virtual time k/fps, reading only the robot (pose,
-     drive, LED), the sonar lines `run` prints and, with `--explore`, SLAM's map for its inset (`Recorder.slam_map`,
-     set from `explore.slam_map`), and pushes it to `rl_navigation.video.VideoWriter`; it imports
+     drive, LED), the sonar lines the run prints and, with `--explore`, SLAM's map for its inset (`Recorder.slam_map`,
+     set from `runtime.explore.slam_map`), and pushes it to `rl_navigation.video.VideoWriter`; it imports
      MuJoCo inside its functions, and `gl_backend` picks `MUJOCO_GL` (EGL on Linux) before MuJoCo is imported:
 
      ```mermaid
@@ -500,30 +500,36 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
      ```
 
-     `run`'s commands come from a command source (`press` a key, `feed` the drive, `done`): `Teleop`, the keys, or
-     with `--explore` `explore.Explorer`. Every 100 ms of virtual time the explorer reads `sensors.VirtualEncoders`
-     (the wheels' travel since the last read, from the physics' wheel angles, with `WheelOdometry.noisy`) and
-     `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as the sonars are), gives
-     both to a `SlamExplorer` and drives its command; it holds the drive, the clock and the two readers, never the
-     robot. It does not step while the drive is halted, and commands a stop once the exploration has ended:
+     With `--explore`, `run` is not used: `cli.explore` runs `runtime/explore.py`'s `ExploreStep` (below) on
+     `SimHardware` with `run_virtual`, the step told the room's start pose and size by `virtual/explore.py`'s
+     `exploring_params`, never the robot's true pose. Every 100 ms tick the runner reads `sensors.VirtualEncoders`
+     (the wheels' travel since the last read, from the physics' wheel angles, with `WheelOdometry.noisy`),
+     `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as the sonars are) and one
+     sonar in turn. The viewer posts its key codes to an `Inbox`: `explore.KeyedStep` turns Enter and Home into the
+     tick's halt and resume and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the
+     robot drives on, and `cli.SonarLines` prints a sonar line once every sonar has been read. The run ends once
+     `explore.finished` (the exploration has ended and the wheels have stopped), at `--seconds`, or when the window
+     closes:
 
      ```mermaid
      flowchart LR
-         Robot["VirtualRobot: wheel angles, true pose"] --> Encoders["sensors.VirtualEncoders"]
-         Robot --> Lidar["sensors.VirtualLidar"]
-         Encoders -- "travel" --> Explorer["explore.Explorer, every 100 ms"]
-         Lidar -- "scan" --> Explorer
-         Explorer -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
-         Slam -- "Command" --> Explorer
-         Explorer -- "command, halt, resume" --> Drive["DifferentialDrive"]
-         Run["cli.run: keys, each frame"] -- "press, feed" --> Explorer
+         Viewer["MuJoCo viewer: pressed keys"] --> Inbox["runtime.Inbox"]
+         Robot["VirtualRobot: wheel angles, true pose"] --> Sensors["sensors.VirtualEncoders, VirtualLidar, a sonar"]
+         Inbox -- "events" --> Runner["runtime.run_virtual, every 100 ms"]
+         Sensors -- "travel, scan, range" --> Runner
+         Runner -- "Sensors" --> Keyed["cli.SonarLines, explore.KeyedStep"]
+         Keyed --> Step["runtime.explore.ExploreStep"]
+         Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
+         Slam -- "Command" --> Step
+         Keyed -- "Outputs: command, halt, resume, blink" --> Runner
+         Runner --> Drive["DifferentialDrive, LED"]
      ```
 
      `evaluate_virtual_explorer.py`, at the root beside `compare_explorer.py`, is the desk tool that judges it: it
-     builds the same `Explorer` from `explore.slam_steering` with the steering wrapped to score each step against the
-     true pose, ends a room at the first `VirtualRobot.room_contacts()`, and keeps and reports the rooms with
-     `rl_navigation.exploration_comparison`'s records, coverage and report, so `rl_hardware` itself imports none of
-     that harness.
+     runs the same `ExploreStep` on `SimHardware` with `run_virtual`, its `SlamExplorer` (`explore_steering`) wrapped
+     to score each step against the true pose, ends a room at the first `VirtualRobot.room_contacts()`, and keeps and
+     reports the rooms with `rl_navigation.exploration_comparison`'s records, coverage and report, so `rl_hardware`
+     itself imports none of that harness.
 
      `runtime` is the robot runtime: one step function for the virtual robot, fakes and the robot, so a robot's loop
      is written once. `contract` holds what a step sees and returns: `RobotStep.step(now_ns, sensors) -> Outputs`
@@ -572,14 +578,13 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      or after each grid time that brings a new scan, with the wheels' travel of every tick since its last step, the
      halted ones included. Every tick it sends its last command again, which feeds the drive's watchdog; while the
      drive is halted it sends nothing and does not step, so the exploration's budgets wait; without a scan for
-     `scan_timeout_ns` it asks for a stop, and once the exploration has ended it asks for one every tick. The settings
-     `--explore` shares with it (`EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog`, `Steering`)
-     live there too, and `virtual/explore.py`'s `slam_steering` is `explore_steering` given the truth.
+     `scan_timeout_ns` it asks for a stop, and once the exploration has ended it asks for one every tick. `slam_map`
+     gives the map its SLAM has built, which the virtual robot's recording shows.
      `virtual/hardware.py`'s `SimHardware.build(arena, start, params)` makes a `VirtualRobot` and its `HardwareBundle`
      (its drive, a `VirtualLidar` and `VirtualEncoders`, and the sonar and LED drivers of `virtual/drivers.py`'s
      `robot_drivers`, by the model's names), closed together. Its `DriveParams` are required, the robot's own, so the
      virtual drive ramps as the robot's does; `VirtualRobot(clock=)` takes a `PacedClock` to keep the run to the wall
-     clock. The virtual robot's `--explore` does not run on the runtime yet.
+     clock. The virtual robot's `--explore` runs on both (above).
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
      `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,
@@ -772,7 +777,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore also autonomy + planning); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore through runtime.explore); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

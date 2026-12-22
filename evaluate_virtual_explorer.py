@@ -2,8 +2,9 @@
 runs against the gates registered for it.
 
 Each layout (``exploration_comparison.layout_case``) is explored as ``python -m rl_hardware.virtual
---explore --headless`` explores it: the packaged robot, the drive's default settings, the robot's
-noise seeded with the layout's seed, and the sonars read. An episode ends when the exploration does,
+--explore --headless`` explores it: the robot runtime's exploring step on the packaged robot's
+hardware (``SimHardware``), told the layout's start pose and size, the drive's default settings, the
+robot's noise seeded with the layout's seed, and a sonar read every tick. An episode ends when the exploration does,
 or at the first touch of the room (checked every 10 ms of the robot's clock), as ``collision``. It is
 scored as ``compare_explorer.py`` scores its rows (``exploration_comparison.ExplorationRecord``): the
 coverage of SLAM's map, and the position error of SLAM's estimate against the true pose at each step.
@@ -20,22 +21,21 @@ records file is never overwritten.
 """
 
 import argparse
+import dataclasses
 import math
 import os
-import queue
 import time
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 import run_provenance
-from rl_hardware.virtual import DEFAULT_PARAMS, VirtualRobot, cli
-from rl_hardware.virtual.explore import (
-    Explorer,
-    slam_steering,
-    speed_limits,
-)
-from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
+from rl_hardware.runtime import ScanReader, run_virtual
+from rl_hardware.runtime.explore import ExploreStep, explore_steering, speed_limits
+from rl_hardware.virtual import DEFAULT_PARAMS, VirtualRobot
+from rl_hardware.virtual.explore import exploring_params, finished
+from rl_hardware.virtual.hardware import SimHardware
 from rl_navigation.autonomy import SlamExplorer
 from rl_navigation.exploration_comparison import (
     ExplorationRecord,
@@ -68,11 +68,25 @@ REGISTERED = range(90000, 90100)  # the judged run's layouts
 _RUNNING = (STARTING, EXPLORING)
 
 
-class _Discard:
-    """A text sink for the sonars' lines: they are read, as with ``--headless``, and not kept."""
+class ScanPoses:
+    """The bundle's lidar, keeping the robot's true pose at each scan: the runner reads a sonar between
+    the scan and the step, and the robot drives on meanwhile, so a step is scored against the pose its
+    scan was taken at (:meth:`true_pose`), not where the robot is by then. It stands in for the robot
+    in :class:`ScoredSteering`: :meth:`true_pose` and :attr:`arena`."""
 
-    def write(self, text: str) -> int:
-        return len(text)
+    def __init__(self, lidar: ScanReader, robot: VirtualRobot) -> None:
+        self._lidar = lidar
+        self._robot = robot
+        self.arena = robot.arena
+        self._pose: np.ndarray | None = None
+
+    def read(self) -> np.ndarray | None:
+        self._pose = self._robot.true_pose()
+        return self._lidar.read()
+
+    def true_pose(self) -> np.ndarray:
+        """The pose at the last scan; the robot's pose now before the first."""
+        return self._robot.true_pose() if self._pose is None else self._pose
 
 
 class ScoredSteering:
@@ -81,7 +95,9 @@ class ScoredSteering:
     pose the scan was taken at; at every step after the first, the travel and clearance of the period
     the robot just drove. An episode ended by a touch leaves out the part of a period before it."""
 
-    def __init__(self, slam: SlamExplorer, robot: VirtualRobot, region: np.ndarray) -> None:
+    def __init__(
+        self, slam: SlamExplorer, robot: VirtualRobot | ScanPoses, region: np.ndarray
+    ) -> None:
         self.slam = slam
         self._robot = robot
         self._region = region
@@ -101,7 +117,7 @@ class ScoredSteering:
     def status(self) -> str:
         return self.slam.status
 
-    def step(self, wheel_travel: np.ndarray, readings: np.ndarray) -> Command:
+    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
         explorer = self.slam.explorer
         evaluations = explorer.evaluations
         started = time.perf_counter()
@@ -132,37 +148,20 @@ class ScoredSteering:
         return command
 
 
-@dataclass
-class _UntilTouch:
-    """The explorer as :func:`cli.run`'s command source, done also once the robot touched the room."""
-
-    explorer: Explorer
-    touches: list[tuple[str, str]]
-
-    def press(self, key: int) -> str | None:
-        return self.explorer.press(key)
-
-    def feed(self) -> None:
-        self.explorer.feed()
-
-    @property
-    def done(self) -> bool:
-        return bool(self.touches) or self.explorer.done
-
-
 def run_layout(seed: int, *, max_steps: int = ExplorerParams.max_steps) -> ExplorationRecord:
     """Explore layout ``seed`` with the virtual robot, its noise seeded with ``seed``."""
     case = layout_case(seed)
-    with VirtualRobot(case.arena, np.array(case.start), params=DEFAULT_PARAMS, seed=seed) as robot:
-        lidar = VirtualLidar(robot)
-        encoders = VirtualEncoders(robot)
+    with SimHardware.build(case.arena, np.array(case.start), DEFAULT_PARAMS, seed=seed) as sim:
+        robot = sim.robot
         region = coverage_region(
             case.arena, ScanMatchSettings().resolution, robot.geometry.footprint_radius, case.start
         )
-        scored = ScoredSteering(
-            slam_steering(robot, lidar, encoders, max_steps=max_steps), robot, region
-        )
-        explorer = Explorer(robot.drive, robot.clock, lidar, encoders, scored)
+        params = exploring_params(sim, case.start, case.arena)
+        params = dataclasses.replace(params, max_steps=max_steps)
+        slam = explore_steering(sim.lidar.sensor, sim.encoders.odometry, params)
+        lidar = ScanPoses(sim.lidar, robot)
+        scored = ScoredSteering(slam, lidar, region)
+        step = ExploreStep(scored, params)
         touches: list[tuple[str, str]] = []
 
         def check() -> None:
@@ -170,8 +169,11 @@ def run_layout(seed: int, *, max_steps: int = ExplorerParams.max_steps) -> Explo
                 touches.extend(robot.room_contacts())
 
         robot.every(CONTACT_CHECK_NS, check)
-        cli.run(
-            robot, None, queue.SimpleQueue(), out=_Discard(), source=_UntilTouch(explorer, touches)
+        run_virtual(
+            step,
+            dataclasses.replace(sim.bundle, lidar=lidar),
+            robot,
+            until=lambda: bool(touches) or finished(step, robot.drive),
         )
     slam = scored.slam
     scores = map_scores(*slam.loop.world_map.window_state(), case.arena, region)

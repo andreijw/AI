@@ -66,6 +66,27 @@ Acrobot-v1) and
   Measured on the maintainer's Windows 11 PC: `box2d-py` builds in 14 s; a fresh `.\setup.ps1` took 87 s; the full
   suite went from 8,481 passed and 609 skipped to 8,719 passed and 389 skipped, 0 failed (with this PR's 18 new tests).
 
+### Changed
+
+- **`--explore` runs on the robot runtime; `Explorer` is gone** (`feature/robot-runtime-explore`; PR 3 of 3,
+  completes "Robot runtime"). `python -m rl_hardware.virtual --explore` and `evaluate_virtual_explorer.py` run
+  `ExploreStep` on `SimHardware` with `run_virtual`, told the room's start pose and size rather than the robot's true
+  pose, so the virtual robot explores with the step a robot runs. As planned, a late step is skipped to the 100 ms
+  grid rather than caught up, the viewer's keys reach the step through an `Inbox` as `Sensors.events`
+  (`rl_hardware.virtual.explore.KeyedStep`), and the robot drives on while the LED blinks (it stopped for the
+  pattern). Each tick reads one sonar in turn, and a sonar line is printed once all have been read (every 300 ms).
+  Seed 1 now ends `exploration complete at 41.4 s (412 steps)` (was 37.0 s, 368 steps; `TESTING.md` `VR-5`). On the
+  tuning rooms 10000 to 10047 (one run each, against `develop` at f6b638e): 48 of 48 complete and no contact with
+  both, coverage 0.99 in 44 against 45 (rooms cross the line both ways), pose RMSE mean 17.2 mm against 17.8 and p95
+  33.4 mm against 30.9 (worse in 23 rooms, better in 25). The evaluator now scores each step against the true pose
+  at its scan (`ScanPoses`): the runner reads a sonar between the scan and the step, and scoring the pose at the step
+  read 2.8 mm worse on average. `VR-6`'s judged numbers were measured on `Explorer` and are not rerun. `Explorer`,
+  `explorer_for`, `slam_steering` and `CommandSource` are removed; `slam_map` moved to
+  `rl_hardware.runtime.explore`, so `rl_hardware.virtual.explore` no longer imports `rl_navigation.autonomy` or
+  `planning` and `runtime/explore.py` is the one exception to that boundary. The explore clip
+  (`docs/images/virtual_explore.gif`) is remade from the new run. `VR-7` (a paced explore in the viewer) is new, not
+  run yet.
+
 ## 2026-12-21
 
 ### Fixed

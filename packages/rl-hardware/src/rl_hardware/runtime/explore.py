@@ -19,8 +19,8 @@ budgets wait; the next scan once resumed and due steps it. With no scan for ``sc
 asks for a stop until one comes; once the exploration has ended (complete, timed out or lost) it
 asks for a stop every tick and never steps again.
 
-The names the virtual robot's ``--explore`` also uses (:data:`EXPLORE_PERIOD_NS`,
-:data:`MIN_WATCHDOG_NS`, :func:`speed_limits`, :func:`check_watchdog`, :class:`Steering`) live here.
+The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
+recording shows the map SLAM builds (:func:`slam_map`).
 
 One of the two modules of ``rl_hardware`` allowed to import ``rl_navigation.autonomy`` and
 ``rl_navigation.planning`` (``tests/test_source_conventions.py``): ``rl_hardware.runtime`` does not
@@ -29,11 +29,12 @@ import it, so a robot's loop loads SLAM and the planner only when it explores.
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
@@ -104,34 +105,6 @@ def check_watchdog(params: DriveParams) -> None:
         )
 
 
-def explore_steering(
-    sensor: RangeSensor,
-    odometry: WheelOdometry,
-    start: ArrayLike,
-    arena_size: tuple[float, float],
-    drive: DriveParams,
-    robot_radius: float,
-    max_steps: int = ExplorerParams.max_steps,
-    period_ns: int = EXPLORE_PERIOD_NS,
-) -> SlamExplorer:
-    """A :class:`~rl_navigation.autonomy.SlamExplorer` from ``start`` in an arena of
-    ``arena_size``, on ``sensor``'s scans and ``odometry``'s encoders: SLAM's default settings,
-    planning for a robot of ``robot_radius``, no last resort frontier, :func:`speed_limits` of
-    ``drive``, tuned for a step every ``period_ns``, and ``max_steps`` steps before it times out."""
-    v_max, omega_max = speed_limits(drive)
-    navigator, follower = tuned_params(v_max, omega_max, period_ns / 1e9, robot_radius=robot_radius)
-    defaults = ExplorerParams()
-    params = dataclasses.replace(
-        defaults,
-        frontier=dataclasses.replace(defaults.frontier, robot_radius=robot_radius),
-        last_resort_area=None,
-        max_steps=max_steps,
-    )
-    return SlamExplorer.build(
-        sensor, odometry, start, navigator, follower, arena_size, explorer=params
-    )
-
-
 @dataclass(frozen=True)
 class ExploreStepParams:
     """What :class:`ExploreStep` is told about its robot and room, rather than reading a simulator.
@@ -167,6 +140,36 @@ class ExploreStepParams:
         check_watchdog(self.drive)
 
 
+def explore_steering(
+    sensor: RangeSensor, odometry: WheelOdometry, params: ExploreStepParams
+) -> SlamExplorer:
+    """A :class:`~rl_navigation.autonomy.SlamExplorer` from ``params``' start pose in an arena of
+    its size, on ``sensor``'s scans and ``odometry``'s encoders: SLAM's default settings, planning
+    for a robot of its radius, no last resort frontier, :func:`speed_limits` of its drive, tuned for
+    a step every ``period_ns``, and ``max_steps`` steps before it times out."""
+    radius = params.robot_radius
+    v_max, omega_max = speed_limits(params.drive)
+    navigator, follower = tuned_params(
+        v_max, omega_max, params.period_ns / 1e9, robot_radius=radius
+    )
+    defaults = ExplorerParams()
+    explorer = dataclasses.replace(
+        defaults,
+        frontier=dataclasses.replace(defaults.frontier, robot_radius=radius),
+        last_resort_area=None,
+        max_steps=params.max_steps,
+    )
+    return SlamExplorer.build(
+        sensor,
+        odometry,
+        params.start_pose,
+        navigator,
+        follower,
+        params.arena_size,
+        explorer=explorer,
+    )
+
+
 class ExploreStep:
     """Explores with ``steering`` on its own grid (see the module docstring).
 
@@ -190,17 +193,7 @@ class ExploreStep:
     ) -> "ExploreStep":
         """The step on :func:`explore_steering` from ``params``' start pose and arena, for the
         lidar ``sensor`` and the encoders' ``odometry``."""
-        steering = explore_steering(
-            sensor,
-            odometry,
-            params.start_pose,
-            params.arena_size,
-            params.drive,
-            params.robot_radius,
-            params.max_steps,
-            params.period_ns,
-        )
-        return cls(steering, params)
+        return cls(explore_steering(sensor, odometry, params), params)
 
     @property
     def steering(self) -> Steering:
@@ -243,3 +236,13 @@ class ExploreStep:
         travel, self._travel = self._travel, np.zeros(2)
         self.steps += 1
         return self._steering.step(travel, scan)
+
+
+def slam_map(step: ExploreStep) -> Callable[[], tuple[FloatArray, NDArray[np.bool_]]] | None:
+    """A function giving the map ``step``'s SLAM has built so far, ``(log_odds, observed)`` over the
+    room (the virtual robot's recording shows it); None for a steering that is not a
+    :class:`~rl_navigation.autonomy.SlamExplorer`."""
+    steering = step.steering
+    if isinstance(steering, SlamExplorer):
+        return steering.loop.world_map.window_state
+    return None
