@@ -368,9 +368,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      dependency runs one way: `rl_hardware` imports `rl_navigation.sim`, `rl_navigation.stats` and (for the virtual
      robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
      (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing outside this repository uses
-     `rl_hardware` yet. One module is the exception to that boundary: `virtual/explore.py`, the virtual robot's
-     explorer, also imports `rl_navigation.autonomy` and `rl_navigation.planning` (the maintainer's decision,
-     2026-12-14), and the CLI imports it only for `--explore`.
+     `rl_hardware` yet. Two modules are the exception to that boundary: `virtual/explore.py`, the virtual robot's
+     explorer (the maintainer's decision, 2026-12-14), and `runtime/explore.py`, the robot runtime's exploring step
+     (2026-12-22), also import `rl_navigation.autonomy` and `rl_navigation.planning`. The CLI imports the first only
+     for `--explore`, and `rl_hardware.runtime` does not import the second.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
      delay_us=)` returns the bytes clocked in, `close()`, a context manager) and `SpiError`. `linux_spi` is the real
@@ -562,7 +563,23 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      is written dark; the latch stays set, so the next run starts halted. A Ctrl-C or exit raised while stopping is
      raised in place of the run's error, and every other failure is added as a note to the one raised. `runtime`
      imports NumPy and other `rl_hardware` modules only, never SLAM, a planner or `virtual`
-     (`tests/test_import_footprint.py`); the virtual robot's `--explore` does not run on it yet.
+     (`tests/test_import_footprint.py`).
+
+     Two modules put a robot on the runtime and are imported only explicitly. `runtime/explore.py` holds
+     `ExploreStep`, a `RobotStep` that explores: it drives a `SlamExplorer` built by `explore_steering` from a
+     configured start pose and arena size (`ExploreStepParams`), never from a simulator's truth, and steps it on a grid
+     of its own (`EXPLORE_PERIOD_NS`, 100 ms, the follower's `dt`) whatever the runner's period: on the first tick at
+     or after each grid time that brings a new scan, with the wheels' travel of every tick since its last step, the
+     halted ones included. Every tick it sends its last command again, which feeds the drive's watchdog; while the
+     drive is halted it sends nothing and does not step, so the exploration's budgets wait; without a scan for
+     `scan_timeout_ns` it asks for a stop, and once the exploration has ended it asks for one every tick. The settings
+     `--explore` shares with it (`EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog`, `Steering`)
+     live there too, and `virtual/explore.py`'s `slam_steering` is `explore_steering` given the truth.
+     `virtual/hardware.py`'s `SimHardware.build(arena, start, params)` makes a `VirtualRobot` and its `HardwareBundle`
+     (its drive, a `VirtualLidar` and `VirtualEncoders`, and the sonar and LED drivers of `virtual/drivers.py`'s
+     `robot_drivers`, by the model's names), closed together. Its `DriveParams` are required, the robot's own, so the
+     virtual drive ramps as the robot's does; `VirtualRobot(clock=)` takes a `PacedClock` to keep the run to the wall
+     clock. The virtual robot's `--explore` does not run on the runtime yet.
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
      `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,
@@ -755,7 +772,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore also autonomy + planning)"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher (stdlib); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore also autonomy + planning); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

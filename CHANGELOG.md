@@ -30,6 +30,19 @@ Acrobot-v1) and
   `Reader` moved from `rl_hardware.virtual.explore` and `LightsLike` from `rl_hardware.voice.dispatcher` (both
   still import them). The runtime core loads no SLAM, planner or virtual robot (`tests/test_import_footprint.py`).
   The robot's run is `TESTING.md` `RT-1`, not run yet. `SimHardware` and `ExploreStep` are PR 2.
+- **The robot runtime's exploring step and the virtual robot as its hardware** (`feature/robot-runtime-sim`; PR 2 of
+  3 of "Robot runtime"). `rl_hardware.runtime.explore.ExploreStep` explores with `SlamExplorer` built from a
+  configured start pose and arena size, not the simulator's truth, and steps it on its own 100 ms grid whatever the
+  runner's period: on the first new scan at or after each grid time, with the wheels' travel since its last step
+  (halted ticks included); it does not step while the drive is halted, asks for a stop after 300 ms without a scan
+  (`scan_timeout`'s value in `rl_ros`) and refuses a watchdog under 200 ms. `rl_hardware.virtual.hardware.SimHardware`
+  builds the virtual robot and its `HardwareBundle` from the robot's own `DriveParams` (required, so the drive ramps
+  at the robot's `max_accel`), and `VirtualRobot(clock=)` takes a `PacedClock`. On layout seed 10007 (one seed) the
+  virtual robot explores to `complete` under `run_virtual` at a `max_accel` of 0.25 m/s² without touching the room
+  (`tests/test_runtime_sim.py`); a constant-command step under `run_robot` on the robot's clock ends at the same pose
+  as under `run_virtual`. `runtime/explore.py` joins `virtual/explore.py` as the modules of `rl_hardware` that may
+  import `rl_navigation.autonomy` and `planning` (the maintainer's decision, 2026-12-22). `--explore` moves onto it in
+  PR 3.
 - **The run queue on Windows** (`feature/run-queue-windows`, stacked on `feature/windows-simulators`; completes
   "Windows development"). `.claude/skills/experiment-runner/scripts/run_queue.py` runs on Windows with the standard
   library only: `LockFileEx` locks, process identity by `OpenProcess`, `WaitForSingleObject` and `GetProcessTimes`,

@@ -70,6 +70,9 @@ thread; `run_robot` runs it on the wall clock, where Ctrl-C, SIGTERM and Ctrl-Z 
 run. Both tick on a grid anchored at the run's start (100 ms by default), skip and report the deadlines a slow tick
 missed, advance LED patterns each tick without blocking (`PatternPlayer`), and leave the drive halted and the lights
 dark however the run ends (the repository's `docs/usage.md`). Importing it loads no SLAM, planner or virtual robot.
+`rl_hardware.runtime.explore.ExploreStep` is a step that explores a room with SLAM from a configured start pose and
+room size, and `rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own
+drive settings, so the step that explores the virtual room runs unchanged on the robot.
 
 For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`:
 a closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no

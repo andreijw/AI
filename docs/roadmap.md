@@ -590,11 +590,12 @@ them:
   - **Progress**: three PRs (the plan of 2026-12-22). PR 1, the step contract (`Sensors` with `events`, `Outputs`
     with halt, resume and command, `RobotStep`, `Inbox`), `HardwareBundle`, the non-blocking `PatternPlayer` and both
     runners (`run_virtual`, `run_robot`: phase kept, overruns reported, the drive halted and the lights dark on any
-    exit), on fakes, is done (CHANGELOG.md, 2026-12-22). PR 2: `ExploreStep` on `SlamExplorer` from a configured start
-    and arena, its own 100 ms grid whatever the runner's period, and `SimHardware` over `VirtualRobot` (the robot's
-    `DriveParams`, an optional `PacedClock`). PR 3: `--explore` and `evaluate_virtual_explorer.py` on the runtime,
-    retiring `Explorer` (a late step is skipped, not caught up; the blink no longer stops the robot; `VR-5`'s text
-    changes). Follow-ups: microphone and speaker as bundle fields (with "Audio out"); whether the `Inbox` needs a
+    exit), on fakes, is done (CHANGELOG.md, 2026-12-22), and so is PR 2: `ExploreStep` on `SlamExplorer` from a
+    configured start and arena, its own 100 ms grid whatever the runner's period, and `SimHardware` over `VirtualRobot`
+    (the robot's `DriveParams`, an optional `PacedClock`; CHANGELOG.md, 2026-12-22). PR 3: `--explore` and
+    `evaluate_virtual_explorer.py` on the runtime, retiring `Explorer` (a late step is skipped, not caught up; the
+    blink no longer stops the robot; `VR-5`'s text changes), with a `TESTING.md` row for a paced explore through the
+    runtime. Follow-ups: microphone and speaker as bundle fields (with "Audio out"); whether the `Inbox` needs a
     bound once the "Behaviour layer" gives events priorities.
   - **Acceptance criteria**: one robot step function runs unchanged on `SimHardware` under both runners and on a
     hardware bundle of fakes; `SimHardware` passes the robot's `DriveParams` to `VirtualRobot`, so the drive ramps at

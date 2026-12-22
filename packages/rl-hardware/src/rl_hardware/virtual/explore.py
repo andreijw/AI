@@ -20,88 +20,57 @@ wheels have stopped.
 for its footprint, and speed limits the drive's settings allow (:func:`speed_limits`). The steering
 starts at the robot's start pose, in the arena's frame, as the navigation benchmarks do.
 
-The one module of ``rl_hardware`` allowed to import ``rl_navigation.autonomy`` and
+The settings it shares with the robot runtime's exploring step (:data:`EXPLORE_PERIOD_NS`,
+:data:`MIN_WATCHDOG_NS`, :func:`speed_limits`, :func:`check_watchdog`, :class:`Steering`) come from
+:mod:`rl_hardware.runtime.explore`, and :func:`slam_steering` is its
+:func:`~rl_hardware.runtime.explore.explore_steering` given the simulator's truth.
+
+One of the two modules of ``rl_hardware`` allowed to import ``rl_navigation.autonomy`` and
 ``rl_navigation.planning`` (``tests/test_source_conventions.py``): imported only for ``--explore``,
 so the rest of the virtual robot loads no planner and no SLAM.
 """
 
 from __future__ import annotations
 
-import dataclasses
-import math
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
+from numpy.typing import NDArray
 
-from rl_hardware.drive import DifferentialDrive, DriveParams
+from rl_hardware.drive import DifferentialDrive
 from rl_hardware.gpio import Clock
+from rl_hardware.runtime.explore import (
+    EXPLORE_PERIOD_NS,
+    MIN_WATCHDOG_NS,
+    Steering,
+    check_watchdog,
+    explore_steering,
+    speed_limits,
+)
 from rl_hardware.runtime.hardware import Reader
 from rl_hardware.virtual.key_script import KEYS
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
 from rl_navigation.autonomy import SlamExplorer
-from rl_navigation.planning import Command, ExplorerParams, tuned_params
+from rl_navigation.planning import Command, ExplorerParams
 from rl_navigation.planning.explorer import EXPLORING, STARTING
 
 if TYPE_CHECKING:
     from rl_hardware.virtual.robot import VirtualRobot
 
-#: How often the steering is stepped: SLAM's and the follower's control period.
-EXPLORE_PERIOD_NS = 100_000_000
-#: The shortest watchdog ``--explore`` accepts. The command is sent every frame, but not while the
-#: sonars are read (up to about 130 ms with three, :mod:`rl_hardware.virtual.cli`), and a watchdog
-#: that fires then stops the robot between two of the steering's steps.
-MIN_WATCHDOG_NS = 2 * EXPLORE_PERIOD_NS
-#: The distance in metres the robot may need to stop from its top speed: about the follower's
-#: lookahead, so it stops within the stretch of path it has checked.
-STOPPING_DISTANCE = 0.15
-#: The fastest turn the steering asks for, rad/s.
-MAX_TURN_RATE = 2.0
+__all__ = [
+    "EXPLORE_PERIOD_NS",
+    "MIN_WATCHDOG_NS",
+    "Explorer",
+    "Steering",
+    "check_watchdog",
+    "explorer_for",
+    "slam_map",
+    "slam_steering",
+    "speed_limits",
+]
 
 _STOP = Command(0.0, 0.0)
-
-
-class Steering(Protocol):
-    """What drives the exploration: :class:`~rl_navigation.autonomy.SlamExplorer` is one."""
-
-    @property
-    def status(self) -> str:
-        """``"starting"`` and ``"exploring"`` while it runs; anything else once it has ended."""
-        ...
-
-    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
-        """This period's command from the encoders' travel since the last step and a scan."""
-        ...
-
-
-def speed_limits(
-    params: DriveParams, stopping_distance: float = STOPPING_DISTANCE
-) -> tuple[float, float]:
-    """The top speed and turn rate ``(v_max, omega_max)`` to explore at with a drive's settings.
-
-    ``v_max`` is the drive's top speed, capped where the drive cannot stop within
-    ``stopping_distance``: ``sqrt(2 max_accel stopping_distance)``. ``omega_max`` is
-    :data:`MAX_TURN_RATE`, capped at a turn in place at the top wheel speed,
-    ``2 max_wheel_speed / wheel_base``.
-    """
-    v_max = min(params.max_wheel_speed, math.sqrt(2.0 * params.max_accel * stopping_distance))
-    omega_max = min(MAX_TURN_RATE, 2.0 * params.max_wheel_speed / params.odometry.wheel_base)
-    return v_max, omega_max
-
-
-def check_watchdog(params: DriveParams) -> None:
-    """Refuse a drive whose watchdog is shorter than :data:`MIN_WATCHDOG_NS`.
-
-    Raises:
-        ValueError: The watchdog is too short, with the shortest one accepted.
-    """
-    if params.watchdog_ns < MIN_WATCHDOG_NS:
-        raise ValueError(
-            f"exploring needs a watchdog of at least {MIN_WATCHDOG_NS // 1_000_000} ms, got "
-            f"{params.watchdog_ns / 1e6:g} ms: the sonars' readings pause the commands for up to "
-            "about 130 ms."
-        )
 
 
 class Explorer:
@@ -208,30 +177,17 @@ def slam_steering(
     *,
     max_steps: int = ExplorerParams.max_steps,
 ) -> SlamExplorer:
-    """A :class:`~rl_navigation.autonomy.SlamExplorer` for ``robot`` from its pose now, on the
-    sensor and odometry of ``lidar`` and ``encoders``: SLAM's default settings, planning for the
-    robot's footprint, no last resort frontier, :func:`speed_limits` of the drive's settings, and
-    ``max_steps`` steps before it times out."""
-    radius = robot.geometry.footprint_radius
-    v_max, omega_max = speed_limits(robot.params)
-    navigator, follower = tuned_params(
-        v_max, omega_max, EXPLORE_PERIOD_NS / 1e9, robot_radius=radius
-    )
-    defaults = ExplorerParams()
-    params = dataclasses.replace(
-        defaults,
-        frontier=dataclasses.replace(defaults.frontier, robot_radius=radius),
-        last_resort_area=None,
-        max_steps=max_steps,
-    )
-    return SlamExplorer.build(
+    """:func:`~rl_hardware.runtime.explore.explore_steering` for ``robot`` from its true pose now
+    and its arena, on the sensor and odometry of ``lidar`` and ``encoders``, planning for the robot's
+    footprint at its drive's settings, with ``max_steps`` steps before it times out."""
+    return explore_steering(
         lidar.sensor,
         encoders.odometry,
         robot.true_pose(),
-        navigator,
-        follower,
         (robot.arena.width, robot.arena.height),
-        explorer=params,
+        robot.params,
+        robot.geometry.footprint_radius,
+        max_steps,
     )
 
 

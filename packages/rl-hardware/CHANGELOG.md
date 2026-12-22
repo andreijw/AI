@@ -19,6 +19,15 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   when halt is set), then the command; a tick that overruns skips the deadlines it missed, keeping the grid's phase;
   an output for a light or actuator the bundle lacks is dropped, counted and warned about once; however the run ends,
   the drive is halted and every light goes dark. It imports no SLAM, planner or `rl_hardware.virtual`.
+- `rl_hardware.runtime.explore.ExploreStep`: a runtime step that explores with SLAM and the frontier explorer, built
+  from a configured start pose and arena size (`ExploreStepParams`, `explore_steering`) rather than a simulator's
+  truth. It steps the explorer on a 100 ms grid of its own whatever the runner's period, only on a new scan, with the
+  wheels' travel added up between steps; while the drive is halted it does not step; with no scan for
+  `scan_timeout_ns` (300 ms) it asks for a stop. It is imported only explicitly: `rl_hardware.runtime` loads no SLAM.
+- `rl_hardware.virtual.hardware.SimHardware`: the virtual robot and its `HardwareBundle` (drive, lidar, encoders, sonar
+  and LED drivers by name), built from the robot's own `DriveParams` (required) and closed together;
+  `rl_hardware.virtual.drivers.robot_drivers`, the sonar and LED drivers by name; `VirtualRobot(clock=)`, a clock
+  at time 0 to run on (a `PacedClock` keeps it to the wall clock).
 - `rl_hardware.led.Pattern.step_at`: the step in force a given time after a pattern started, and how long it has
   left.
 - `rl_hardware.linux_gpio.EXIT_SIGNALS`: what `exit_on_signals()` takes by default, SIGTERM and SIGHUP on POSIX (as
@@ -28,6 +37,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 - `Reader` moved from `rl_hardware.virtual.explore` to `rl_hardware.runtime.hardware`, and `LightsLike` from
   `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the old modules import them from there.
+- `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog` and `Steering` moved from
+  `rl_hardware.virtual.explore` to `rl_hardware.runtime.explore`, which `virtual.explore` imports them from;
+  `slam_steering` is `explore_steering` from the simulator's true pose. `check_watchdog`'s message no longer names
+  the CLI's sonars.
 - `Led.play` and `Led.start` schedule a pattern through `Pattern.step_at`: as before, a step that ended during a
   stall is skipped and the pattern's phase is kept.
 
