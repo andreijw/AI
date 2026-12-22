@@ -31,7 +31,9 @@ From PowerShell in the repository root, run:
 ```
 
 The script installs Git and Python 3.12 via `winget` if they are missing, creates a `.venv` virtual environment,
-installs `requirements-dev.txt` (the five distributions, editable, with the dev tools) and the video extras, and runs
+installs `requirements-dev.txt` (the five distributions, editable, with the dev tools) with the extras of
+`./setup.sh`'s cpu profile but voice (video, Box2D, MuJoCo and the virtual robot; Box2D needs the MSVC C++ build
+tools, see [LunarLander (Box2D)](#lunarlander-box2d)), and runs
 the same checks as CI (Ruff, mypy, pytest). Flags: `-NonInteractive` (no prompts), `-SkipChecks`, `-Update` (upgrade Git
 and Python with winget, and re-sync the packages to `requirements-lock.txt`), and `-InstallHooks` (`pre-commit
 install`). Activate the environment afterwards with `.\.venv\Scripts\Activate.ps1`.
@@ -75,10 +77,12 @@ pip install -r requirements-dev.txt -c requirements-lock.txt -e "./packages/rl-c
     -e "./packages/rl-challenges[box2d]"
 ```
 
-`setup.ps1` does not install it on Windows. Without Box2D the LunarLander and BipedalWalker challenges are still
-listed, and building their environment fails at once with these steps: `BaseEnvWrapper` checks every Gymnasium Box2D
-environment (`rl_core.environments.missing_simulator`) before `gym.make`, so a new Box2D challenge gets the same
-message.
+On Windows, `setup.ps1` builds it the same way when the MSVC C++ build tools are installed (Visual Studio or its
+Build Tools, with "Desktop development with C++"; it asks `vswhere` first). Without them it goes on without Box2D and
+says so in its summary; with them, a failed build stops it. Without Box2D the LunarLander and BipedalWalker
+challenges are still listed, and building their environment fails at once with these steps: `BaseEnvWrapper`
+checks every Gymnasium Box2D environment (`rl_core.environments.missing_simulator`) before `gym.make`, so a new Box2D
+challenge gets the same message.
 
 ### MuJoCo tasks
 
@@ -92,7 +96,7 @@ the checkout's root:
 pip install -e "./packages/rl-challenges[mujoco]" -c requirements-lock.txt
 ```
 
-`setup.ps1` does not install it. Without it the challenges are still listed, and building their environment fails at
+`setup.ps1` installs it too. Without it the challenges are still listed, and building their environment fails at
 once with that command: `BaseEnvWrapper` checks every Gymnasium MuJoCo environment
 (`rl_core.environments.missing_simulator`) before `gym.make`, as for Box2D. That check is new in `rl-core` 0.3.1;
 with 0.3.0 the build fails inside `gym.make` with Gymnasium's own message instead. Recording renders
