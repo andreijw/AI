@@ -10,6 +10,9 @@ import pytest
 # which needs no display; MUJOCO_GL set by the caller (osmesa, glfw) is kept.
 if sys.platform.startswith("linux"):
     os.environ.setdefault("MUJOCO_GL", "egl")
+# Plots are saved, never shown: Agg, as on a machine with no display. Windows otherwise gets Tk, whose
+# Tcl was intermittently not found ("Can't find a usable tk.tcl"). MPLBACKEND set by the caller is kept.
+os.environ.setdefault("MPLBACKEND", "Agg")
 
 import rl_core
 from rl_core.challenges import CHALLENGES, registry

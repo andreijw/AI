@@ -180,11 +180,12 @@ def main():
         ],
         threshold=run_challenge.solve_threshold,
     )
-    print(report)
-    if args.report:
+    if args.report:  # before the print, which a cp1252 pipe on Windows can refuse
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w", encoding="utf-8") as f:
             f.write(report)
+    print(report)
+    if args.report:
         print(f"Robustness report saved to '{args.report}'")
 
 

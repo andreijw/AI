@@ -6,6 +6,10 @@
 
 [tool.mypy]
 python_version = "3.12"
+# Checked as Linux code on every machine, as CI and the robot run it: on Windows mypy otherwise
+# reports the Linux-only calls (fcntl, os.pidfd_open, resource.getrusage) that run only there.
+# Code under `if sys.platform == "win32"` is then not type-checked; the Windows test run covers it.
+platform = "linux"
 files = ["packages/*/src", "benchmark.py"]
 warn_return_any = false
 warn_unused_configs = true

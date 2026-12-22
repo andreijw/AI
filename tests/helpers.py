@@ -12,6 +12,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
@@ -37,6 +38,12 @@ def run_main(args, monkeypatch, module="train"):
     # Force re-import so module-level imports pick up anything the test patched.
     sys.modules.pop(module, None)
     importlib.import_module(module).main()
+
+
+def files_under(root: str | os.PathLike[str]) -> list[str]:
+    """Every file below ``root``, as paths relative to it with ``/`` on every platform, sorted."""
+    base = Path(root)
+    return sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file())
 
 
 def load_script(name):
@@ -493,6 +500,22 @@ needs_audio_device = pytest.mark.skipif(
 # module still collects on Windows. signal.raise_signal delivers on every platform.
 needs_posix_signals = pytest.mark.skipif(
     sys.platform == "win32", reason="SIGHUP and a catchable os.kill are POSIX only"
+)
+
+
+def can_symlink() -> bool:
+    """Whether this process may create a symlink: on Windows only with Developer Mode or as an
+    administrator (else ``WinError 1314``)."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            os.symlink(folder, os.path.join(folder, "link"), target_is_directory=True)
+        except OSError:
+            return False
+    return True
+
+
+needs_symlinks = pytest.mark.skipif(
+    not can_symlink(), reason="creating a symlink needs Developer Mode or admin rights on Windows"
 )
 
 # The motor guardian (rl_hardware.motor_guardian) runs on Linux only: pidfd, fcntl and the SPI device.

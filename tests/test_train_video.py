@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import train
 from rl_cartpole.environments import CartPoleEnv
 from tests.helpers import minimal_config, needs_video, run_main
 
@@ -69,8 +70,21 @@ def test_record_video_missing_imageio_ffmpeg_raises_import_error(tmp_path, monke
         run_main(["--record-video", "--config", config_path], monkeypatch)
 
 
+@needs_video
+def test_the_headless_video_driver_is_one_sdl_has_here(clear_sdl, monkeypatch):
+    """SDL on Windows has no "offscreen" driver: rendering there failed with "offscreen not available"."""
+    import pygame
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", train.HEADLESS_VIDEO_DRIVER)
+    pygame.display.init()
+    try:
+        assert pygame.display.get_driver() == train.HEADLESS_VIDEO_DRIVER
+    finally:
+        pygame.display.quit()
+
+
 def test_sdl_env_vars_set_for_headless(tmp_path, monkeypatch):
-    """--record-video must set SDL_VIDEODRIVER=offscreen before CartPoleEnv creation."""
+    """--record-video must set SDL_VIDEODRIVER to the headless driver before CartPoleEnv creation."""
     config_path = minimal_config(tmp_path)
     video_dir = str(tmp_path / "videos")
 
@@ -105,8 +119,8 @@ def test_sdl_env_vars_set_for_headless(tmp_path, monkeypatch):
             monkeypatch,
         )
 
-    assert captured.get("SDL_VIDEODRIVER") == "offscreen", (
-        "SDL_VIDEODRIVER was not set to 'offscreen' before CartPoleEnv creation"
+    assert captured.get("SDL_VIDEODRIVER") == train.HEADLESS_VIDEO_DRIVER, (
+        "SDL_VIDEODRIVER was not set to the headless driver before CartPoleEnv creation"
     )
     assert captured.get("SDL_AUDIODRIVER") == "dummy", (
         "SDL_AUDIODRIVER was not set to 'dummy' before CartPoleEnv creation"

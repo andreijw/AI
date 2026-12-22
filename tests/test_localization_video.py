@@ -8,7 +8,7 @@ import pytest
 
 from rl_navigation import localization_video as video_module
 from rl_navigation.estimation import recording as recording_module
-from tests.helpers import needs_matplotlib, needs_video
+from tests.helpers import needs_matplotlib, needs_symlinks, needs_video
 
 # A short, cheap run: 12 steps kidnapped at 6, 100 particles, 20 px/m (a 100 x 100 arena). A flag
 # given again later replaces its value here.
@@ -62,6 +62,7 @@ def test_the_cli_refuses_to_overwrite_a_file(tmp_path, monkeypatch, capsys):
     assert existing.read_bytes() == b"keep me"
 
 
+@needs_symlinks
 def test_the_cli_refuses_a_dangling_symlink_at_the_output(tmp_path, monkeypatch, capsys):
     """A link to a missing file does not exist(), but writing through it would create its target."""
     link = tmp_path / "link.mp4"
@@ -88,6 +89,7 @@ def test_the_cli_refuses_a_file_where_a_directory_must_go(tmp_path, monkeypatch,
     assert "not a directory" in capsys.readouterr().err
 
 
+@needs_symlinks
 def test_the_cli_refuses_a_still_that_is_a_dangling_symlink(tmp_path, monkeypatch, capsys):
     stills = tmp_path / "stills"
     stills.mkdir()

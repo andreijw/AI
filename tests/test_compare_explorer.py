@@ -6,28 +6,21 @@ judged layouts and are played once, by the judged run only.
 """
 
 import json
-import os
 
 import pytest
 
 from rl_navigation.exploration_comparison import load_records
-from tests.helpers import run_main
+from tests.helpers import files_under, run_main
 
 FIRST = 12000  # tuning layouts
 QUICK = ["--first-seed", str(FIRST), "--episodes", "1", "--max-steps", "5"]
-
-
-def _files(root):
-    return sorted(
-        os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files
-    )
 
 
 def test_without_output_paths_it_prints_and_writes_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     run_main([*QUICK, "--rows", "E-oracle"], monkeypatch, module="compare_explorer")
     assert "| E-oracle | 1 |" in capsys.readouterr().out
-    assert _files(tmp_path) == []
+    assert files_under(tmp_path) == []
 
 
 def test_it_writes_the_records_and_the_report_where_told(tmp_path, monkeypatch):
@@ -46,7 +39,7 @@ def test_it_writes_the_records_and_the_report_where_told(tmp_path, monkeypatch):
     run_main(
         ["--from-records", str(records), "--report", str(report)], monkeypatch, "compare_explorer"
     )
-    assert _files(tmp_path) == ["out/records.json", "out/report.md"]
+    assert files_under(tmp_path) == ["out/records.json", "out/report.md"]
     assert "| E-truepose | 1 |" in report.read_text(encoding="utf-8")
 
 

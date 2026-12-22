@@ -57,7 +57,7 @@ class CurvesOverBudgetError(RuntimeError):
 
 def tracked_report_path(challenge_key: str) -> str:
     """The committed report of a challenge, under the repository root: the CLI's default."""
-    return os.path.join(REPO_ROOT, TRACKED_REPORTS_DIR, f"{challenge_key}_results.md")
+    return os.path.join(REPO_ROOT, *TRACKED_REPORTS_DIR.split("/"), f"{challenge_key}_results.md")
 
 
 def tracked_curves_path(challenge_key: str) -> str:

@@ -13,6 +13,7 @@ import gymnasium as gym
 import numpy as np
 import pytest
 
+import train
 from rl_cartpole.environments import CartPoleEnv
 from rl_core.utils.video import EpisodeVideoRecorder, TrainingVideoRecorder, merge_episode_clips
 from tests.helpers import needs_video
@@ -30,7 +31,7 @@ DROPPED = "movie" + "py"  # the library the video extra no longer installs
 @pytest.fixture(autouse=True)
 def _headless_sdl(monkeypatch):
     """Render CartPole frames without a display."""
-    monkeypatch.setenv("SDL_VIDEODRIVER", "offscreen")
+    monkeypatch.setenv("SDL_VIDEODRIVER", train.HEADLESS_VIDEO_DRIVER)
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
 
 

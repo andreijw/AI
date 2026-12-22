@@ -18,10 +18,11 @@ import numpy as np
 import pytest
 import yaml
 
+import run_provenance
 from rl_core.robustness import Perturbation, perturbed_section, robustness_rows
 from rl_navigation.benchmark import NavigationChallenge, NavigationContinuousChallenge
 from rl_navigation.planning_comparison import PolicyController, load_records
-from tests.helpers import run_main
+from tests.helpers import files_under, run_main
 
 FIRST = 10000  # tuning layouts
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -121,16 +122,10 @@ def _random_checkpoint(tmp_path, name="NavigationContinuous-v0", label="run-a"):
     return config_path, checkpoint
 
 
-def _files(root):
-    return sorted(
-        os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files
-    )
-
-
 def test_cli_plays_planners_nominal_and_sweeps_the_online_and_policy_rows(tmp_path, monkeypatch):
     config, checkpoint = _random_checkpoint(tmp_path)
     records, report = tmp_path / "out" / "records.json", tmp_path / "out" / "report.md"
-    before = _files(tmp_path)
+    before = files_under(tmp_path)
     run_main(
         [
             "--first-seed", str(FIRST), "--episodes", "2",
@@ -142,7 +137,7 @@ def test_cli_plays_planners_nominal_and_sweeps_the_online_and_policy_rows(tmp_pa
         monkeypatch,
         module="compare_planner",
     )  # fmt: skip
-    assert _files(tmp_path) == sorted([*before, "out/records.json", "out/report.md"])
+    assert files_under(tmp_path) == sorted([*before, "out/records.json", "out/report.md"])
     rows, header = load_records(records)
     assert [(r.name, r.kind, r.actions, r.setting, r.value) for r in rows] == [
         ("P-true-d", "planner", "discrete", None, None),
@@ -163,14 +158,14 @@ def test_cli_plays_planners_nominal_and_sweeps_the_online_and_policy_rows(tmp_pa
 
 
 def test_cli_without_output_paths_prints_and_writes_nothing(tmp_path, monkeypatch, capsys):
-    before = _files(tmp_path)
+    before = files_under(tmp_path)
     run_main(
         ["--first-seed", str(FIRST), "--episodes", "1", "--planners", "P-true-c"],
         monkeypatch,
         module="compare_planner",
     )
     assert "| P-true-c | nominal |" in capsys.readouterr().out
-    assert _files(tmp_path) == before
+    assert files_under(tmp_path) == before
 
 
 def test_cli_merges_the_records_of_several_jobs_into_one_report(tmp_path, monkeypatch):
@@ -240,6 +235,8 @@ def test_cli_runs_in_a_fresh_process(tmp_path):
             "--planners", "P-true-c", "--report", str(report),
         ],
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=300,
+        # The report holds "≥", and a pipe on Windows is cp1252 unless told (docs/usage.md, Windows).
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8",
     )  # fmt: skip
     assert result.returncode == 0, result.stderr
     assert "| P-true-c | nominal |" in report.read_text(encoding="utf-8")
@@ -272,7 +269,11 @@ def test_the_header_records_the_code_the_map_range_the_radius_and_the_load(tmp_p
     assert header["Online map range"] == "1 m"
     assert header["Robot radius"] == "0.1 m"
     for when in ("start", "end"):
-        values = header[f"Load average at {when} (records.json)"].split()
+        recorded = header[f"Load average at {when} (records.json)"]
+        if not hasattr(os, "getloadavg"):  # Windows
+            assert recorded == run_provenance.UNKNOWN
+            continue
+        values = recorded.split()
         assert len(values) == 3 and all(float(v) >= 0 for v in values)
 
 

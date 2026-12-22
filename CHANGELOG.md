@@ -16,6 +16,25 @@ Acrobot-v1) and
 
 ### Fixed
 
+- **The test suite passes on Windows, and the tools it covers run there** (`fix/windows-test-suite`, stacked on
+  `fix/windows-signals`). Measured on Windows 11, Python 3.12.10, one run from PowerShell: 111 failed, 8,365 passed
+  before; 0 failed, 8,481 passed, 609 skipped after. Production fixes: `train.py`, `record.py` and
+  `scripts/make_doc_media.py` render headless with SDL's `dummy` driver on Windows (`train.HEADLESS_VIDEO_DRIVER`;
+  SDL there has no `offscreen`);
+  `compare_planner.py`, `compare_explorer.py` and `evaluate_virtual_explorer.py` record the load average through one
+  `run_provenance.load_average()`, `unknown` where the platform has none (Windows had `AttributeError`);
+  `benchmark.py`'s default report path uses the platform's separator; `scripts/check_doc_sources.py` names paths with
+  `/` everywhere; `scripts/check_doc_links.py --python-blocks` reads Ruff's Windows paths (it found nothing there);
+  `JsonLineProcess` names a program it cannot run; the test-crafter's `mutation_check.py` applies a mutation of
+  several lines to a CRLF file (it left such files unchanged, so their mutations "survived"); and mypy checks the code
+  as Linux code on every machine (`platform = "linux"`), as CI does. Tests: symlink tests skip where symlinks cannot
+  be made (`needs_symlinks`: Windows without Developer Mode), the release `publish` tests run Git Bash by its path (a
+  bare `bash` is System32's WSL launcher), the plots use Agg (`MPLBACKEND` in `tests/conftest.py`; Tk failed
+  intermittently), four copies of a file-listing helper are `files_under` in `tests/helpers.py`, and
+  `test_drive.py`'s hung-write test waits for the hung tick's own write (it failed about 1 run in 3 on Windows).
+  Redirected output on Windows needs `PYTHONUTF8=1` for reports with `≥` (docs/usage.md, Windows); the three
+  comparison scripts and `robustness.py` now write a `--report` file before printing the report, so the file is
+  saved even when the printing fails.
 - **`rl_hardware.linux_gpio` and the voice and virtual-robot launchers import on Windows** (`fix/windows-signals`).
   `MOTOR_SIGNALS` and `exit_on_signals`' default read SIGHUP, SIGQUIT, SIGTSTP, SIGTTIN and SIGTTOU at import, so
   every module importing `linux_gpio` failed on Windows, and 18 test files could not be collected there (17 through

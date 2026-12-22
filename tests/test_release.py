@@ -462,12 +462,29 @@ fi
 """
 
 
-def _publish(tmp_path, state):
-    """Run the publish step's script with a stub gh; return (exit code, gh calls)."""
+def _bash() -> str | None:
+    """The bash to run a workflow step with. On Windows, Git for Windows' own, found beside ``git``:
+    a ``bash`` on PATH may be System32's WSL launcher, which fails with no Linux installed."""
     import shutil
 
-    if shutil.which("bash") is None:
-        pytest.skip("needs bash")
+    if sys.platform != "win32":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    if git is None:
+        return None
+    # git.exe sits in Git/cmd, or Git/mingw64/bin as Git Bash finds it; bash in Git/usr/bin.
+    for root in Path(git).resolve().parents[:3]:
+        found = root / "usr" / "bin" / "bash.exe"
+        if found.is_file():
+            return str(found)
+    return None
+
+
+def _publish(tmp_path, state):
+    """Run the publish step's script with a stub gh; return (exit code, gh calls)."""
+    bash = _bash()
+    if bash is None:
+        pytest.skip("needs bash (on Windows, Git for Windows')")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(STUB_GH, encoding="utf-8")
@@ -477,7 +494,12 @@ def _publish(tmp_path, state):
     (tmp_path / "notes.md").write_text("- First.\n", encoding="utf-8")
     log = tmp_path / "gh.log"
     env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        # Git Bash on Windows reads a Windows PATH (";", drive letters) and turns it into its own.
+        "PATH": (
+            f"{bin_dir};{Path(bash).parent}"
+            if sys.platform == "win32"
+            else f"{bin_dir}:/usr/bin:/bin"
+        ),
         "GH_STATE": state,
         "GH_LOG": str(log),
         "TAG": "rl-core-v0.1.0",
@@ -485,7 +507,7 @@ def _publish(tmp_path, state):
     }
     script = _run_of("publish", "Create or refresh the draft release")
     result = subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False
+        [bash, "-eo", "pipefail", "-c", script], cwd=tmp_path, env=env, check=False
     )
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return result.returncode, calls

@@ -55,6 +55,16 @@ def working_tree(root: str | Path) -> str:
     return f"dirty; content sha256 {digest.hexdigest()}"
 
 
+def load_average() -> str:
+    """The system's load average over 1, 5 and 15 minutes, as ``"0.50 1.25 2.00"``, recorded beside a
+    timing; :data:`UNKNOWN` where the platform has none (Windows) or cannot say."""
+    try:
+        loads = os.getloadavg()
+    except (AttributeError, OSError):
+        return UNKNOWN
+    return " ".join(f"{load:.2f}" for load in loads)
+
+
 def same(a: str | None, b: str | None) -> bool:
     """Whether two recorded values agree; :data:`UNKNOWN` (or a missing value) never does."""
     return a is not None and a == b and a != UNKNOWN

@@ -132,6 +132,10 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
   after it (an async vector environment) may deadlock. A new fixture that starts one joins `NATIVE_THREADS` there. On
   Linux the same file sets `MUJOCO_GL=egl` unless the caller set it, before MuJoCo is imported (MuJoCo picks its GL
   backend at import), so the rendering tests need no display; `mujoco_gl` skips them where no GL driver works.
+  Everywhere it sets `MPLBACKEND=Agg` unless the caller set it, so no test opens a plotting window (Tk failed at
+  random on Windows). The suite passes on Windows: `needs_posix_signals`, `needs_linux_guardian` and `needs_symlinks`
+  (`tests/helpers.py`) skip what needs POSIX signals, the Linux guardian or the right to make symlinks (Developer
+  Mode or an administrator).
 - **ROS 2 Jazzy** (apt, `/opt/ros/jazzy`): `rl_ros.nodes` and `tests/test_ros_nodes.py` (skipped in `.venv` and
   CI) run on the system Python 3.12 with apt's NumPy 1.26, through a `--system-site-packages` venv holding
   `rl-navigation` and `rl-ros` (docs/navigation.md, Running the ROS 2 nodes; TESTING.md `ROS-1`); rclpy is never

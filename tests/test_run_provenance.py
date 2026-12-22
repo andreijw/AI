@@ -1,12 +1,13 @@
 """run_provenance.py: the commit and working-tree state a desk run records, so that records of
 different code are never merged, resumed or reported together."""
 
+import os
 from pathlib import Path
 
 import pytest
 
 import run_provenance
-from run_provenance import UNKNOWN, commit, mixed, same, working_tree
+from run_provenance import UNKNOWN, commit, load_average, mixed, same, working_tree
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -87,3 +88,20 @@ def test_merged_records_of_different_or_unknown_code_are_refused(header, files, 
         assert message is None
     else:
         assert refused in message and "different or unknown" in message
+
+
+def test_the_load_average_is_its_three_numbers(monkeypatch):
+    monkeypatch.setattr(os, "getloadavg", lambda: (0.5, 1.25, 2.0), raising=False)
+    assert load_average() == "0.50 1.25 2.00"
+
+
+def test_without_a_load_average_it_is_unknown(monkeypatch):
+    """Windows has no ``os.getloadavg``, and it raises OSError where the system cannot say."""
+    monkeypatch.delattr(os, "getloadavg", raising=False)
+    assert load_average() == UNKNOWN
+
+    def unobtainable():
+        raise OSError("Load averages are unobtainable")
+
+    monkeypatch.setattr(os, "getloadavg", unobtainable, raising=False)
+    assert load_average() == UNKNOWN

@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import sys
 from contextlib import contextmanager
 
 from rl_core.challenges import (
@@ -107,13 +108,18 @@ def agent_output_dir(base_dir, agent_type, challenge=None):
     return os.path.join(base_dir, agent_type)
 
 
+#: The SDL video driver that renders rgb_array frames with no display: "offscreen", which SDL on
+#: Windows does not have ("offscreen not available"), so "dummy" there.
+HEADLESS_VIDEO_DRIVER = "dummy" if sys.platform == "win32" else "offscreen"
+
+
 @contextmanager
 def headless_rendering(enabled=True):
-    """Default SDL to offscreen drivers so rgb_array rendering needs no display; restore on exit."""
+    """Default SDL to headless drivers so rgb_array rendering needs no display; restore on exit."""
     sdl_env_backup = {}
     if enabled:
         sdl_defaults = {
-            "SDL_VIDEODRIVER": "offscreen",
+            "SDL_VIDEODRIVER": HEADLESS_VIDEO_DRIVER,
             "SDL_AUDIODRIVER": "dummy",
         }
         for key, value in sdl_defaults.items():
