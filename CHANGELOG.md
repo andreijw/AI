@@ -30,6 +30,28 @@ Acrobot-v1) and
   `Reader` moved from `rl_hardware.virtual.explore` and `LightsLike` from `rl_hardware.voice.dispatcher` (both
   still import them). The runtime core loads no SLAM, planner or virtual robot (`tests/test_import_footprint.py`).
   The robot's run is `TESTING.md` `RT-1`, not run yet. `SimHardware` and `ExploreStep` are PR 2.
+- **The run queue on Windows** (`feature/run-queue-windows`, stacked on `feature/windows-simulators`; completes
+  "Windows development"). `.claude/skills/experiment-runner/scripts/run_queue.py` runs on Windows with the standard
+  library only: `LockFileEx` locks, process identity by `OpenProcess`, `WaitForSingleObject` and `GetProcessTimes`,
+  and a named Job Object per job (`Local\rl-queue-<id>`) as its process group, kept open by the worker, the wrapper
+  and the job's own process (a job's name vanishes with its last handle even while members run); the worker and the
+  wrapper start on the base interpreter, since a venv's `python.exe` is a launcher that wraps its child in a job of
+  its own. On both platforms records are read under the queue lock, a record Windows holds busy is retried and never
+  quarantined, and job ids are made under the lock after the newest one (Windows' clock ticks every 2 to 15 ms, so
+  two submits in one tick could start out of order). A cancel on Windows is a hard stop with no grace period, the
+  queue serves one logon session, and its records rely on the profile folder's permissions (the maintainer's
+  decisions, 2026-12-22). `tests/test_run_queue.py` runs on Windows (87 passed, 5 skipped
+  there; the POSIX-signal tests marked) and on CI's Linux runner as before.
+- **Box2D and MuJoCo in the Windows setup, and worktree venvs on Windows** (`feature/windows-simulators`; the first of
+  two pull requests of "Windows development"). `.\setup.ps1` installs the extras of `setup.sh`'s cpu profile but the
+  Linux-only `voice`: `box2d` and `mujoco` (`rl-challenges`) and `virtual` (`rl-hardware`). It builds `box2d-py` from
+  source with `swig` and the MSVC C++ build tools: where `vswhere` finds no C++ toolset it goes on without Box2D and
+  says so in its summary, and with a toolset a failed build stops it (the maintainer's decision, 2026-12-22).
+  `tests/test_setup_scripts.py` fails if the two scripts' extras part. `scripts/worktree_venv.sh` finds a Windows
+  venv's `Scripts/python.exe`, compares paths in the form `git worktree list` prints, and names a main `.venv` with no
+  setuptools; its functions are tested through Git Bash (`tests/test_worktree_venv.py`, `TESTING.md` `ENV-10`).
+  Measured on the maintainer's Windows 11 PC: `box2d-py` builds in 14 s; a fresh `.\setup.ps1` took 87 s; the full
+  suite went from 8,481 passed and 609 skipped to 8,719 passed and 389 skipped, 0 failed (with this PR's 18 new tests).
 
 ## 2026-12-21
 

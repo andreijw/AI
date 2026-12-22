@@ -322,7 +322,8 @@ To optimize token usage and context window limits:
   each row inside or beyond its training range (`packages/rl-core/src/rl_core/robustness.py`).
 * **`example.py`**: Minimal standalone usage example of the framework.
 * **`ARCHITECTURE.md`** / **`TESTING.md`**: Component architecture reference and manual test procedures.
-* **`setup.ps1`**: Windows developer setup (installs Python 3.12, creates `.venv`, runs CI checks).
+* **`setup.ps1`**: Windows developer setup (installs Python 3.12, creates `.venv` with the same extras as `setup.sh`'s
+  cpu profile, Box2D where the MSVC C++ build tools are, runs CI checks).
 * **`pyproject.toml`**: Tool settings only (Ruff, Mypy, Pytest, coverage, Bandit). Packaging metadata and
   dependencies are per distribution, in `packages/*/pyproject.toml`; the development install is
   `requirements-dev.txt`.

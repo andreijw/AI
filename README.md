@@ -123,8 +123,8 @@ Driving on its own SLAM, the navigator misses two of its registered gates (see t
 
 Requirements: Python 3.12. The setup scripts install the five distributions under `packages/` in editable mode
 with the dev tools (`requirements-dev.txt`) and the extras: `video` and `onnx` (`rl-core`), `torch` with the gpu
-profile, and, except on Windows, `box2d` (`rl-challenges`) and `virtual` (`rl-hardware`, MuJoCo for the virtual
-robot).
+profile, `box2d` and `mujoco` (`rl-challenges`), and `virtual` (`rl-hardware`, MuJoCo for the virtual robot); on
+Windows Box2D needs the MSVC C++ build tools, and without them `setup.ps1` goes on without it.
 
 ```bash
 ./setup.sh                  # Linux and macOS: .venv with the CPU profile, then the CI checks
@@ -137,14 +137,14 @@ robot).
 
 ### LunarLander (Box2D)
 
-LunarLander and BipedalWalker need Box2D, which `./setup.sh` builds (`box2d-py`, from source with `swig`) and
-`setup.ps1` does not. By hand, and what happens without it, see
+LunarLander and BipedalWalker need Box2D, which both setup scripts build (`box2d-py`, from source with `swig`;
+`setup.ps1` only where the MSVC C++ build tools are installed). By hand, and what happens without it, see
 [Installation in docs/usage.md](docs/usage.md#lunarlander-box2d).
 
 ### InvertedPendulum, InvertedDoublePendulum, Hopper and HalfCheetah (MuJoCo)
 
 InvertedPendulum, InvertedDoublePendulum, Hopper and HalfCheetah need MuJoCo, `rl-challenges`' `mujoco` extra, which
-`./setup.sh` installs and `setup.ps1` does not; Hopper's and HalfCheetah's SAC and TD3 also need the PyTorch backend
+both setup scripts install; Hopper's and HalfCheetah's SAC and TD3 also need the PyTorch backend
 (`./setup.sh --profile gpu`). By hand, see [MuJoCo tasks in docs/usage.md](docs/usage.md#mujoco-tasks).
 
 ### First run

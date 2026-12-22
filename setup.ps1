@@ -3,8 +3,9 @@
 # This script automates environment verification and installation from scratch.
 # It checks/installs Git and Python (the version in .python-version, as CI), creates the
 # .venv virtual environment, installs requirements-dev.txt (the five distributions
-# under packages/, editable, with the dev tools), the video extras and rl-challenges' toy-text extra, and
-# runs the same checks as CI (ruff, mypy, pytest).
+# under packages/, editable, with the dev tools) with the same extras as setup.sh's cpu profile: video,
+# Box2D (built from source with the MSVC C++ build tools, when installed), MuJoCo and the virtual robot;
+# then runs the same checks as CI (ruff, mypy, pytest).
 #
 # Usage:
 #   .\setup.ps1 [-Update] [-NonInteractive] [-SkipChecks] [-InstallHooks]
@@ -35,6 +36,12 @@ $PythonWingetId = "Python.Python.$PythonVersion"
 $LockArgs = @("-c", (Join-Path $RepoRoot "requirements-lock.txt"))
 $VenvDir = Join-Path $RepoRoot ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
+# The extras setup.sh's cpu profile installs (tests/test_setup_scripts.py): Box2D for LunarLander and
+# BipedalWalker, MuJoCo for both pendulums, Hopper, HalfCheetah and Reacher, and the virtual robot. The
+# voice extra (Vosk) is Linux-only, as in setup.sh. Without the C++ build tools, Box2D is left out.
+$ChallengeExtras = "box2d,mujoco,toy-text"
+$HardwareExtras = "virtual"
+$Box2DMissing = $false
 
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -184,6 +191,45 @@ function Update-WingetPackage {
     Update-EnvironmentPath
 }
 
+# Whether the MSVC C++ build tools box2d-py needs are installed (Visual Studio, or its Build Tools, with
+# "Desktop development with C++").
+function Test-CppToolset {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) {
+        return $false
+    }
+    $found = & $vswhere -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    return [bool]$found
+}
+
+# Box2D before the extras, as setup.sh does: the box2d extra names box2d-py, which builds from source with
+# swig, and pip's isolated build cannot see swig, so the venv's Scripts go first on PATH for the build. The
+# build tools (which also give worktree venvs their setuptools) and box2d-py come at the lock's versions;
+# --no-binary keeps it on the reviewed source release. Returns "built", "no-toolset" (setup goes on without
+# Box2D), "tools-failed" (swig, setuptools or wheel did not install: setup stops) or "failed" (with the toolset
+# installed, a failed build is a real error: setup stops).
+function Install-Box2D {
+    & $VenvPython -m pip install swig setuptools wheel @LockArgs | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        return "tools-failed"
+    }
+    if (-not (Test-CppToolset)) {
+        return "no-toolset"
+    }
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = (Join-Path $VenvDir "Scripts") + ";" + $env:PATH
+        & $VenvPython -m pip install --no-build-isolation --no-binary box2d-py box2d-py @LockArgs | Out-Host
+        $built = $LASTEXITCODE -eq 0
+    } finally {
+        $env:PATH = $savedPath
+    }
+    if (-not $built) {
+        return "failed"
+    }
+    return "built"
+}
+
 function Initialize-Venv([string]$Python) {
     Show-Banner "CREATING VIRTUAL ENVIRONMENT"
 
@@ -213,10 +259,28 @@ function Initialize-Venv([string]$Python) {
         & $VenvPython -m pip uninstall -y rl-cartpole | Out-Host
     }
 
+    Write-Host "[*] Building Box2D (box2d-py) from source..." -ForegroundColor Cyan
+    $box2d = Install-Box2D
+    if ($box2d -eq "tools-failed") {
+        Write-Host "[-] Installing swig, setuptools and wheel failed (network, or requirements-lock.txt). See errors above." -ForegroundColor Red
+        return $false
+    }
+    if ($box2d -eq "failed") {
+        Write-Host "[-] Building box2d-py failed with the C++ build tools installed. See errors above." -ForegroundColor Red
+        return $false
+    }
+    if ($box2d -eq "no-toolset") {
+        $ChallengeExtras = ($ChallengeExtras -split "," | Where-Object { $_ -ne "box2d" }) -join ","
+        $script:Box2DMissing = $true
+        Write-Host "[!] Box2D (LunarLander, BipedalWalker) is left out: box2d-py builds with the MSVC C++ build tools," -ForegroundColor Yellow
+        Write-Host "    and none were found. Install Visual Studio or its Build Tools with 'Desktop development with C++'," -ForegroundColor Yellow
+        Write-Host "    then run .\setup.ps1 -Update. Until then the Box2D tests are skipped." -ForegroundColor Yellow
+    }
+
     Write-Host "[*] Installing the distributions under packages/ in editable mode, with the dev tools..." -ForegroundColor Cyan
     $pipArgs = @("-m", "pip", "install", "-r", "requirements-dev.txt") + $LockArgs + @(
         "-e", "./packages/rl-core[video,onnx,plot]", "-e", "./packages/rl-navigation[gym,challenge,video]",
-        "-e", "./packages/rl-challenges[toy-text]")
+        "-e", "./packages/rl-challenges[$ChallengeExtras]", "-e", "./packages/rl-hardware[$HardwareExtras]")
     if ($Update) {
         $pipArgs += "--upgrade"
     }
@@ -231,8 +295,12 @@ function Initialize-Venv([string]$Python) {
         Write-Host "[!] src/ holds no tracked file since the split into packages/: review ``git clean -ndX src/``," -ForegroundColor Yellow
         Write-Host "    then remove it with ``Remove-Item -Recurse src``." -ForegroundColor Yellow
     }
-    Write-Host "[!] Box2D (LunarLander, BipedalWalker) is not installed on Windows: box2d-py needs swig and a C++ build;" -ForegroundColor Yellow
-    Write-Host "    the LunarLander and BipedalWalker tests are skipped (docs/usage.md, LunarLander (Box2D))." -ForegroundColor Yellow
+    $simulators = if ($Box2DMissing) { "import mujoco" } else { "import Box2D, mujoco" }
+    & $VenvPython -c "$simulators; print('[+] The simulators import ($simulators).')" | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[-] The simulators do not import. See errors above." -ForegroundColor Red
+        return $false
+    }
 
     if ($InstallHooks) {
         Write-Host "[*] Installing pre-commit hooks..." -ForegroundColor Cyan
@@ -315,6 +383,9 @@ try {
     Write-Host "  [YES] Git is installed." -ForegroundColor Green
     Write-Host "  [YES] Python $PythonVersion found: $python" -ForegroundColor Green
     Write-Host "  [YES] .venv is ready: $VenvDir" -ForegroundColor Green
+    if ($Box2DMissing) {
+        Write-Host "  [WARN] Box2D was left out: no MSVC C++ build tools (see the note above)." -ForegroundColor Yellow
+    }
     if ($SkipChecks) {
         Write-Host "  [SKIP] CI checks were not run." -ForegroundColor Yellow
     } elseif ($failedChecks.Count -eq 0) {
