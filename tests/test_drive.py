@@ -738,8 +738,9 @@ def test_once_the_hung_write_returned_a_tick_under_way_is_waited_for_again(hung,
         drive.halt()
     monkeypatch.setattr(drive_module, "LOCK_WAIT_S", 5.0)
     right.delay_s = 0.1  # each tick holds the lock for most of its time
+    written = len(right.duties)  # ticks before the command may have written a 0 already
     left.proceed.set()
-    wait_until(lambda: right.duties)
+    wait_until(lambda: len(right.duties) > written)  # the hung tick's own write
     time.sleep(0.03)  # into the next tick
     drive.resume()
     drive.command(0.5, 0.0)

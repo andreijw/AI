@@ -265,8 +265,10 @@ def python_block_findings(root: Path) -> list[str]:
                 text=True,
                 check=False,
             )
+            # Ruff names the file with the platform's separator: "docs\page.md.py" on Windows.
+            named = re.escape(where).replace("/", r"[/\\]")
             for line in done.stdout.splitlines():
-                match = re.match(rf"{re.escape(where)}\.py:(\d+):(\d+): (.*)", line)
+                match = re.match(rf"{named}\.py:(\d+):(\d+): (.*)", line)
                 if match:
                     number = block.first_line + int(match.group(1)) - 1
                     findings.append(f"{where}:{number}: {match.group(3)}")

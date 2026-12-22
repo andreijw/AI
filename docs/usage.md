@@ -38,6 +38,12 @@ install`). Activate the environment afterwards with `.\.venv\Scripts\Activate.ps
 
 If script execution is disabled, run it once with `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
+A script's output piped or redirected on Windows (`python compare_planner.py ... > report.txt`) is written in the
+system's code page (cp1252), which has no `≥` and the other symbols some reports print, so the script stops with a
+`UnicodeEncodeError`. Turn on Python's UTF-8 mode first: `$env:PYTHONUTF8 = "1"` in PowerShell. The comparison
+and robustness scripts write their `--report` file, in UTF-8, before printing the report, so the file is saved
+even when the printing fails.
+
 ### Linux and macOS Setup
 
 ```bash

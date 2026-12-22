@@ -6,6 +6,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Fixed
+
+- `JsonLineProcess.start()` names the program in the `FileNotFoundError` (or other `OSError`) of one that cannot be
+  run on Windows too, where the error came without a file name ("[WinError 2] The system cannot find the file
+  specified").
+
 ## [0.3.1] - 2026-12-19
 
 ### Added

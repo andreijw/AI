@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from rl_navigation import video
-from tests.helpers import needs_video
+from tests.helpers import needs_symlinks, needs_video
 
 
 def frame(value, rows=21, cols=33):
@@ -89,9 +89,13 @@ def test_pad_to_even_pads_odd_sides_with_the_edge_and_keeps_even_ones():
     assert video.pad_to_even(even) is even
 
 
-def test_taken_is_a_file_or_any_link(tmp_path):
+def test_taken_is_a_file(tmp_path):
     assert not video.taken(tmp_path / "free.mp4")
     (tmp_path / "file.mp4").write_bytes(b"")
     assert video.taken(tmp_path / "file.mp4")
+
+
+@needs_symlinks
+def test_taken_is_any_link(tmp_path):
     (tmp_path / "dangling.mp4").symlink_to(tmp_path / "nowhere")
     assert video.taken(tmp_path / "dangling.mp4"), "writing through it would create its target"

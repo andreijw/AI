@@ -18,7 +18,7 @@ import pytest
 
 import benchmark
 from benchmark import BenchmarkSettings, main, run_benchmark, write_curves_png
-from tests.helpers import load_script, needs_matplotlib
+from tests.helpers import load_script, needs_matplotlib, needs_symlinks
 
 REAL_ROOT = Path(__file__).resolve().parents[1]
 TRACKED_REPORT = Path("docs/benchmarks/cartpole_results.md")
@@ -92,6 +92,7 @@ def test_the_tracked_report_links_a_curve_png_under_docs_images(repo, cli, repor
 
 
 @needs_matplotlib
+@needs_symlinks
 def test_a_symlinked_report_path_to_the_tracked_report_is_tracked(repo, cli):
     (repo / "docs" / "benchmarks").mkdir(parents=True)
     (repo / "alias").symlink_to(repo / "docs", target_is_directory=True)
@@ -162,7 +163,7 @@ def test_the_manifest_is_written_only_after_the_report(repo, cli):
     """A run that cannot write its report leaves the manifest as it was."""
     before = (repo / MANIFEST).read_bytes()
     (repo / TRACKED_REPORT).mkdir(parents=True)  # a folder where the report should go
-    with pytest.raises(IsADirectoryError):
+    with pytest.raises(PermissionError if sys.platform == "win32" else IsADirectoryError):
         cli()
     assert (repo / MANIFEST).read_bytes() == before
 

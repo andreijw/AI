@@ -105,15 +105,20 @@ class _Child:
         self._killed = False  # and the child was alive until then
         # A session of its own (POSIX): Ctrl-C reaches this process only, which then ends the child
         # in order, and the child's own children can be killed with it.
-        self.process = subprocess.Popen(  # nosec B603 - a list, never a shell
-            list(command),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=cwd,
-            env=None if env is None else dict(env),
-            start_new_session=True,
-        )
+        try:
+            self.process = subprocess.Popen(  # nosec B603 - a list, never a shell
+                list(command),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=None if env is None else dict(env),
+                start_new_session=True,
+            )
+        except OSError as error:
+            if error.filename is None:  # Windows names no file: "[WinError 2] ... specified"
+                error.filename = command[0]
+            raise
         try:
             stdin, stdout, stderr = self.process.stdin, self.process.stdout, self.process.stderr
             assert stdin and stdout and stderr  # all three are PIPE

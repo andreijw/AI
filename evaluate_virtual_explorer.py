@@ -301,10 +301,6 @@ def _parse_args():
     return parser, args
 
 
-def _load_average() -> str:
-    return " ".join(f"{load:.2f}" for load in os.getloadavg())
-
-
 def _settings() -> str:
     params = DEFAULT_PARAMS
     v_max, omega_max = speed_limits(params)
@@ -324,7 +320,7 @@ def _play(args):
         ("Seeds", f"{args.first_seed} to {last} ({args.episodes} layouts)"),
         ("Commit", run_provenance.commit(ROOT)),
         ("Working tree", run_provenance.working_tree(ROOT)),
-        (f"Load average at start ({job})", _load_average()),
+        (f"Load average at start ({job})", run_provenance.load_average()),
         ("Rows", ROW),
         ("Max steps", str(args.max_steps)),
         ("Settings", _settings()),
@@ -340,7 +336,7 @@ def _play(args):
         )
         if args.records:
             save_records(args.records, [Row(ROW, tuple(episodes))], header)
-    header.append((f"Load average at end ({job})", _load_average()))
+    header.append((f"Load average at end ({job})", run_provenance.load_average()))
     rows = [Row(ROW, tuple(episodes))]
     if args.records:
         save_records(args.records, rows, header)
@@ -402,11 +398,12 @@ def main():
     episodes = [episode for row in rows for episode in row.episodes]
     gates = render_gates(judge(episodes), [e.seed for e in episodes])
     report = render_report(rows, title=TITLE, header=header) + "\n" + gates
-    print(report)
-    if args.report:
+    if args.report:  # before the print, which a cp1252 pipe on Windows can refuse
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w", encoding="utf-8") as f:
             f.write(report)
+    print(report)
+    if args.report:
         print(f"Report saved to '{args.report}'")
 
 

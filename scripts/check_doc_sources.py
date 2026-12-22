@@ -31,16 +31,17 @@ import json
 import re
 import subprocess  # nosec B404: git, with fixed arguments
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LEARN_DIR = Path("docs/learn")
-IMAGES_DIR = Path("docs/images")
-BENCHMARKS_DIR = Path("docs/benchmarks")
-MANIFEST = Path("scripts/doc_media.json")
-CHANGELOG = Path("CHANGELOG.md")
-TESTING = Path("TESTING.md")
+# PurePosixPath: joined to the root as usual, and named with "/" in every message on every platform.
+LEARN_DIR = PurePosixPath("docs/learn")
+IMAGES_DIR = PurePosixPath("docs/images")
+BENCHMARKS_DIR = PurePosixPath("docs/benchmarks")
+MANIFEST = PurePosixPath("scripts/doc_media.json")
+CHANGELOG = PurePosixPath("CHANGELOG.md")
+TESTING = PurePosixPath("TESTING.md")
 MEDIA_SUFFIXES = {".png", ".gif"}
 
 

@@ -3,8 +3,10 @@
 
 import hashlib
 import importlib
+import io
 import os
 import re
+import sys
 
 import numpy as np
 import pytest
@@ -27,7 +29,7 @@ from rl_core.training import Trainer
 from rl_core.training.curriculum import curriculum_from_config
 from rl_pendulum.benchmark import PendulumChallenge
 from rl_pendulum.environments import PendulumEnv
-from tests.helpers import minimal_config, run_main
+from tests.helpers import files_under, minimal_config, run_main
 
 CARTPOLE_DEFAULTS = {"gravity": 9.8, "masscart": 1.0, "masspole": 0.1, "length": 0.5}
 
@@ -481,12 +483,6 @@ def _run(tmp_path, monkeypatch, *args, environment=None, agent="reinforce"):
     run_main(["--config", config, *args], monkeypatch, module="robustness")
 
 
-def _files(root):
-    return sorted(
-        os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files
-    )
-
-
 def test_cli_writes_a_report_with_a_row_per_perturbation(tmp_path, monkeypatch):
     checkpoint = _checkpoint(tmp_path)
     report = tmp_path / "out" / "robustness.md"
@@ -510,10 +506,27 @@ def test_cli_writes_a_report_with_a_row_per_perturbation(tmp_path, monkeypatch):
         assert hashlib.sha256(f.read()).hexdigest() in md, "the report names the checkpoint"
 
 
+def test_the_report_is_saved_before_a_console_refuses_to_print_it(tmp_path, monkeypatch):
+    """A Windows pipe is cp1252, which has no "≥": the file is written before the print fails."""
+    checkpoint = _checkpoint(tmp_path)
+    report = tmp_path / "robustness.md"
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
+    with pytest.raises(UnicodeEncodeError):
+        _run(
+            tmp_path,
+            monkeypatch,
+            "--checkpoint", checkpoint,
+            "--sweep", "length=1.5",
+            "--episodes", "1",
+            "--report", str(report),
+        )  # fmt: skip
+    assert "≥" in report.read_text(encoding="utf-8")
+
+
 def test_cli_without_report_prints_and_writes_nothing(tmp_path, monkeypatch, capsys):
     checkpoint = _checkpoint(tmp_path)
     config = minimal_config(tmp_path, agent={"type": "reinforce"})
-    before = _files(tmp_path)
+    before = files_under(tmp_path)
     run_main(
         [
             "--config",
@@ -529,7 +542,7 @@ def test_cli_without_report_prints_and_writes_nothing(tmp_path, monkeypatch, cap
         module="robustness",
     )
     assert "| length | 1 | beyond |" in capsys.readouterr().out
-    assert _files(tmp_path) == before, "without --report nothing is written"
+    assert files_under(tmp_path) == before, "without --report nothing is written"
 
 
 def test_cli_names_the_eval_seed_of_a_config_without_a_seed(tmp_path, monkeypatch, capsys):

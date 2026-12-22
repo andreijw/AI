@@ -71,6 +71,16 @@ def _load(path: Path) -> list[dict]:
     return mutations
 
 
+def mutated(original: bytes, old: str, new: str) -> bytes:
+    """``original`` with ``old`` replaced by ``new``. Both are written with ``\\n``, as :func:`_load`
+    reads the file to count ``old``; a file checked out with CRLF line endings (Windows) gets them
+    back, where a replacement in its raw text would have found nothing and the mutation "survived"."""
+    text = original.decode("utf-8")
+    crlf = "\r\n" in text
+    text = text.replace("\r\n", "\n").replace(old, new)
+    return (text.replace("\n", "\r\n") if crlf else text).encode("utf-8")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -92,8 +102,7 @@ def main() -> int:
         path = Path(mutation["file"])
         original = path.read_bytes()
         try:
-            text = original.decode("utf-8").replace(mutation["old"], mutation["new"])
-            path.write_bytes(text.encode("utf-8"))
+            path.write_bytes(mutated(original, mutation["old"], mutation["new"]))
             passed, failing = _run_tests(mutation["tests"])
         finally:
             path.write_bytes(original)

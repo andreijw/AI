@@ -7,7 +7,6 @@ layouts and are played once, by the judged run only.
 
 import dataclasses
 import math
-import os
 from types import SimpleNamespace
 
 import numpy as np
@@ -17,7 +16,7 @@ from rl_hardware.virtual import VirtualRobot
 from rl_navigation.exploration_comparison import ExplorationRecord, Row, load_records, save_records
 from rl_navigation.planning import Command
 from rl_navigation.sim.geometry import Arena
-from tests.helpers import needs_mujoco, run_main
+from tests.helpers import files_under, needs_mujoco, run_main
 
 TUNING = 10007  # the tuning layout tests/test_virtual_explore.py explores to the end
 QUICK = ["--first-seed", str(TUNING), "--episodes", "1", "--max-steps", "5"]
@@ -219,12 +218,6 @@ def test_a_layout_ends_at_the_first_touch_of_the_room(monkeypatch):
 # --- The command line ----------------------------------------------------------------------------
 
 
-def _files(root):
-    return sorted(
-        os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files
-    )
-
-
 @needs_mujoco
 def test_it_writes_the_records_and_a_judged_report_where_told(tmp_path, monkeypatch):
     records_path, report = tmp_path / "out" / "records.json", tmp_path / "out" / "report.md"
@@ -240,7 +233,7 @@ def test_it_writes_the_records_and_a_judged_report_where_told(tmp_path, monkeypa
         monkeypatch,
         "evaluate_virtual_explorer",
     )
-    assert _files(tmp_path) == ["out/records.json", "out/report.md"]
+    assert files_under(tmp_path) == ["out/records.json", "out/report.md"]
     text = report.read_text(encoding="utf-8")
     assert (
         "| E-virtual | 1 |" in text and "| complete | at least 97 of 100 | 0 of 1 | FAIL |" in text

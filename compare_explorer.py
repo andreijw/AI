@@ -71,10 +71,6 @@ def _parse_args():
     return parser, args
 
 
-def _load_average() -> str:
-    return " ".join(f"{load:.2f}" for load in os.getloadavg())
-
-
 def _settings() -> str:
     explorer = ExplorerParams()
     values = ", ".join(
@@ -111,7 +107,7 @@ def _play(args):
         ("Seeds", _seeds(args.rows, args.first_seed, last, args.episodes)),
         ("Commit", run_provenance.commit(ROOT)),
         ("Working tree", run_provenance.working_tree(ROOT)),
-        (f"Load average at start ({job})", _load_average()),
+        (f"Load average at start ({job})", run_provenance.load_average()),
         ("Rows", ", ".join(args.rows)),
         ("Max steps", str(args.max_steps)),
         ("Settings", _settings()),
@@ -126,7 +122,7 @@ def _play(args):
         rows.append(Row(name, episodes))
         if args.records:
             save_records(args.records, rows, header)
-    header.append((f"Load average at end ({job})", _load_average()))
+    header.append((f"Load average at end ({job})", run_provenance.load_average()))
     if args.records:
         save_records(args.records, rows, header)
         print(f"Records saved to '{args.records}'")
@@ -154,11 +150,12 @@ def main():
     parser, args = _parse_args()
     rows, header = _merged(parser, args.from_records) if args.from_records else _play(args)
     report = render_report(rows, title=TITLE, header=header)
-    print(report)
-    if args.report:
+    if args.report:  # before the print, which a cp1252 pipe on Windows can refuse
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w", encoding="utf-8") as f:
             f.write(report)
+    print(report)
+    if args.report:
         print(f"Report saved to '{args.report}'")
 
 

@@ -4,6 +4,7 @@ import dataclasses
 import inspect
 import json
 import math
+import os
 
 import numpy as np
 import pytest
@@ -856,7 +857,8 @@ def test_cli_from_records_reports_the_hand_worked_records(tmp_path, capsys):
         ["--from-records", *directories, "--deadline", "2", "--hold", "2", "--report", str(report)]
     )
     assert capsys.readouterr().out == KNOWN_REPORT
-    assert report.read_bytes() == KNOWN_REPORT.encode("utf-8")
+    # Text mode writes os.linesep: CRLF on Windows.
+    assert report.read_bytes() == KNOWN_REPORT.replace("\n", os.linesep).encode("utf-8")
 
 
 def test_wrong_with_small_sigma_leaves_out_a_filter_at_the_reset_floor():

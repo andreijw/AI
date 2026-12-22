@@ -347,16 +347,12 @@ def _slam_lines(planners):
     return [("SLAM settings", SlamController().describe()), ("SLAM start", start)]
 
 
-def _load_average() -> str:
-    return " ".join(f"{load:.2f}" for load in os.getloadavg())
-
-
 def _provenance(job: str) -> list[tuple[str, str]]:
     """The commit and working tree the run plays, and the load average now (the start)."""
     return [
         ("Commit", run_provenance.commit(ROOT)),
         ("Working tree", run_provenance.working_tree(ROOT)),
-        (f"Load average at start ({job})", _load_average()),
+        (f"Load average at start ({job})", run_provenance.load_average()),
     ]
 
 
@@ -400,7 +396,7 @@ def _resumed(parser, args, header, plan):
             )
     job = os.path.basename(args.records)
     kept = [line for line in saved if not line[0].startswith("Load average at end")]
-    return rows, [*kept, (f"Load average at resume ({job})", _load_average())]
+    return rows, [*kept, (f"Load average at resume ({job})", run_provenance.load_average())]
 
 
 def _play(parser, args, sweeps):
@@ -429,7 +425,7 @@ def _play(parser, args, sweeps):
     done = {(row.name, row.setting, row.value) for row in rows}
 
     def current_header():
-        return [*header, (f"Load average at end ({job})", _load_average())]
+        return [*header, (f"Load average at end ({job})", run_provenance.load_average())]
 
     seeds = range(args.first_seed, last + 1)
     shortest: dict[int, float] = {}
@@ -526,11 +522,12 @@ def main():
         timing_rows=timing_rows,
         timing_source=f"`{args.timing_records}`",
     )
-    print(report)
-    if args.report:
+    if args.report:  # before the print, which a cp1252 pipe on Windows can refuse
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w", encoding="utf-8") as f:
             f.write(report)
+    print(report)
+    if args.report:
         print(f"Report saved to '{args.report}'")
 
 

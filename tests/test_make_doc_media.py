@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from tests.helpers import load_script, needs_matplotlib, needs_pygame
+from tests.helpers import load_script, needs_matplotlib, needs_pygame, needs_symlinks
 
 make_doc_media = load_script("make_doc_media")
 
@@ -377,6 +377,7 @@ def test_output_outside_docs_images_is_refused(tmp_path, path):
         make_doc_media.output_path(tmp_path, path)
 
 
+@needs_symlinks
 def test_a_link_out_of_docs_images_is_refused(tmp_path):
     (tmp_path / "docs" / "images").mkdir(parents=True)
     (tmp_path / "elsewhere").mkdir()
