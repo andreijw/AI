@@ -710,7 +710,10 @@ and commands zero while the estimate settles; once the scan fits the map it plan
 until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its own
 (`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again.
 `--headless` and `--record` end once the go-to has ended and the wheels have stopped, or at `--seconds`; the viewer
-stays open. Its `--drive-config` is held to the same 200 ms watchdog floor as `--explore`'s. A go-to that does not reach
+stays open on the stopped robot, the world running on, and prints how the go-to ended once the window is closed. A
+Reset in the viewer puts the robot back at its start without telling the filter, and a go-to that has ended does not
+run again: the arrow keys still drive the robot, and restarting the command goes to the place again. Its
+`--drive-config` is held to the same 200 ms watchdog floor as `--explore`'s. A go-to that does not reach
 its place exits with 5 and says why:
 
 | Line | When |
