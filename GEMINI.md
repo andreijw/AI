@@ -269,8 +269,9 @@ To optimize token usage and context window limits:
     navigator drives to, the blacklist, the last resort and the stop rule).
   * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
     `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
-    scan per step, with an opt-in `goal_radius` that latches `reached`; `slam_explorer.py` (`SlamExplorer`): the
-    same loop exploring to frontiers until none is left (it refuses a `goal_radius`); they
+    scan per step, with an opt-in `goal_radius` that latches `reached`; `driving.py` (`GoalDrive`, `STOP`): its
+    command half, the navigator with the arrival latch and the replan after a pose jump; `slam_explorer.py`
+    (`SlamExplorer`): the same loop exploring to frontiers until none is left (it refuses a `goal_radius`); they
     import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
   * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py` (and, for its
     records, coverage and report, the root `evaluate_virtual_explorer.py`, which judges the virtual robot's

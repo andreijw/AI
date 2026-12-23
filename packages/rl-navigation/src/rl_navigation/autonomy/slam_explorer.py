@@ -19,6 +19,7 @@ Imports NumPy, ``rl_navigation.sim``, ``rl_navigation.planning`` and the ``slam`
 
 from numpy.typing import ArrayLike
 
+from rl_navigation.autonomy.driving import STOP
 from rl_navigation.autonomy.slam_navigator import (
     START_COVARIANCE,
     SlamNavigator,
@@ -30,8 +31,6 @@ from rl_navigation.planning.navigator import NavigatorParams
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.scan_matching import ScanMatchSettings
-
-_STOP = Command(0.0, 0.0)
 
 
 class SlamExplorer:
@@ -129,12 +128,12 @@ class SlamExplorer:
             ValueError: A bad encoder reading or scan (see :meth:`SlamNavigator.perceive`).
         """
         if self.status not in (STARTING, EXPLORING):
-            return _STOP
+            return STOP
         loop, explorer = self._loop, self._explorer
         ready = loop.perceive(wheel_travel, readings)
         if loop.halted:
             explorer.halt(loop.navigator)
-            return _STOP
+            return STOP
         # Without a target the explorer has cleared the navigator's goal: its command is zero.
         explorer.step(loop.world_map, loop.pose, loop.navigator, ready=ready)
         return loop.command()
