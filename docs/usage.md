@@ -698,8 +698,8 @@ a new session in the same room, which localizes on the saved map and drives to t
 ```
 
 The first prints `exploration complete at 51.9 s (518 steps)`, `map saved to dock.npz (140 x 140 cells at 0.05 m)`
-and `place dock at (1.07, 3.81) m, heading -3.13 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
-its sonar lines, and `went to dock: reached at 5.2 s (53 steps); 0.06 m from the place (true pose)`, exit status 0.
+and `place dock at (1.07, 3.81) m, heading -3.11 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
+its sonar lines, and `went to dock: reached at 5.2 s (53 steps); 0.07 m from the place (true pose)`, exit status 0.
 The distance is the simulator's, from where the wheels stopped; the robot's own estimate never sees the truth.
 
 The go-to session runs the robot runtime's go-to step (`go_to_step` in `rl_hardware.runtime.localize`; the localize
@@ -710,12 +710,13 @@ and commands zero while the estimate settles; once the scan fits the map it plan
 until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its own
 (`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again.
 `--headless` and `--record` end once the go-to has ended and the wheels have stopped, or at `--seconds`; the viewer
-stays open. A go-to that does not reach its place exits with 5 and says why:
+stays open. Its `--drive-config` is held to the same 200 ms watchdog floor as `--explore`'s. A go-to that does not reach
+its place exits with 5 and says why:
 
 | Line | When |
 | :--- | :--- |
 | `cannot go to dock: the map refuses the place (too_close)` | the place is off the map, unseen, in or too close to a wall |
-| `cannot go to dock: the robot cannot localize from its start: ...` | the filter has no room for its particles there |
+| `cannot start the go-to to dock: ...` | the filter has no room for its particles at the start, for one |
 | `localization lost at 4.9 s: the drive is stopped` | the scan stopped fitting the map, or never did |
 | `no path to dock at ... s: the drive is stopped` | the planner finds no way through the saved map |
 | `went to dock: not there after 3000 steps, at ... s: the drive is stopped` | five minutes of steps, and still not there |
@@ -738,18 +739,18 @@ it does for a place outside the box, in a cell no scan reached or in an occupied
 
 The exploration can end while the robot drives, and the drive's stop then rolls it on a few centimetres (at most 0.06 m
 on rooms 10000 to 10047). SLAM is not stepped after the end, so `here` is SLAM's estimate at the end advanced over that
-roll-out, tick by tick, by the drive's own wheel odometry, as SLAM itself would predict it: the pose where the robot
-came to rest. The robot is at rest from the first tick after the end on which the encoders read neither wheel turning
-faster than 1 cm/s (`REST_SPEED` in `rl_hardware.runtime.steering`); a headless run, which ends once the drive reports
-its wheels stopped, can end a tick before that, and then `here` is the roll-out so far. `here` is refused as stale once
-either wheel has turned more than 5 cm since rest, for instance after the keys drove the robot on in the viewer (`the
-robot moved ... m since it came to rest after exploring; 'here' would be stale`), or rolled more than 20 cm before rest,
-more than the drive's stop from its top speed takes (15 cm) and those 5 cm, as when the keys were already driving as the
-exploration ended (`... before it came to rest after exploring, more than its stop takes; ...`). A place that is not
-`NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that does not
-load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map` with
-`--explore` or `--demo`, and `--go-to` or `--start-error` without `--map` each exit with 2 before the robot starts. In
-code, a saved map's places are `SavedMap.load(path).places`, a name to `(x, y, theta)`.
+roll-out, tick by tick, with the wheel odometry SLAM reads the encoders with, as SLAM would predict it: the pose where
+the robot came to rest. The robot is at rest from the first tick after the end on which the encoders read neither wheel
+turning faster than 1 cm/s (`REST_SPEED` in `rl_hardware.runtime.steering`); a headless run, which ends once the drive
+reports its wheels stopped, can end a tick before that, and then `here` is the roll-out so far. `here` is refused as
+stale once either wheel has turned more than 5 cm since rest, for instance after the keys drove the robot on in the
+viewer (`the robot moved ... m since it came to rest after exploring; 'here' would be stale`), or rolled more than 20 cm
+before rest, more than the drive's stop from its top speed takes (15 cm) and those 5 cm, as when the keys were already
+driving as the exploration ended (`... before it came to rest after exploring, more than its stop takes; ...`). A place
+that is not `NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that
+does not load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map`
+with `--explore` or `--demo`, and `--go-to` or `--start-error` without `--map` each exit with 2 before the robot starts.
+In code, a saved map's places are `SavedMap.load(path).places`, a name to `(x, y, theta)`.
 
 #### Recording the virtual robot
 

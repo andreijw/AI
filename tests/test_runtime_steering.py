@@ -65,7 +65,7 @@ def test_a_steering_that_says_it_has_ended_is_not_stepped_and_stopped_for_good()
     assert [out.command for out in outputs] == [(0.0, 0.0)] * 3
 
 
-def test_the_travel_since_the_end_is_zero_before_it_and_adds_up_after_it():
+def test_the_travel_after_the_end_is_kept_tick_by_tick_as_the_roll_out():
     steering = Steering(steps_to_end=2)
     step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS)
     ticks(
@@ -75,7 +75,7 @@ def test_the_travel_since_the_end_is_zero_before_it_and_adds_up_after_it():
             (50, Sensors(wheel_travel=np.array([0.01, 0.0]))),  # before the ending step
         ],
     )
-    np.testing.assert_array_equal(step.travel_since_end, [0.0, 0.0], "travel waiting for a step")
+    assert not step.ended and step.roll_out.shape == (0, 2), "travel waiting for a step"
     ticks(
         step,
         [
@@ -85,8 +85,8 @@ def test_the_travel_since_the_end_is_zero_before_it_and_adds_up_after_it():
         ],
     )
     np.testing.assert_allclose(steering.calls[1], [0.02, 0.0], err_msg="the end step's travel")
-    np.testing.assert_allclose(step.travel_since_end, [0.06, -0.03])
-    assert step.travel_since_end is not step.travel_since_end, "a copy each time"
+    np.testing.assert_allclose(step.roll_out, [[0.04, -0.04], [0.02, 0.01]])
+    assert step.roll_out is not step.roll_out, "a copy each time"
 
 
 def test_the_robot_comes_to_rest_on_the_first_tick_after_the_end_its_wheels_barely_turn():
@@ -105,8 +105,8 @@ def test_the_robot_comes_to_rest_on_the_first_tick_after_the_end_its_wheels_bare
     assert step.at_rest
     ticks(step, [(500, Sensors(wheel_travel=np.array([0.04, 0.01])))])
     np.testing.assert_allclose(step.roll_out, roll)
-    np.testing.assert_allclose(step.travel_since_rest, [0.04, 0.01])
-    np.testing.assert_allclose(step.travel_since_end, [0.0905, 0.0645])
+    ticks(step, [(600, Sensors(wheel_travel=np.array([-0.04, -0.03])))])
+    np.testing.assert_allclose(step.travel_since_rest, [0.08, 0.04], err_msg="either way counts")
 
 
 def test_rest_is_judged_on_the_wheels_speed_over_the_tick_not_their_travel():

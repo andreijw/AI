@@ -3,8 +3,8 @@ saved with the map of the first (``--explore --save-map FILE.npz --place NAME=..
 that map with its own noise (:mod:`rl_hardware.virtual.localize`).
 
 The two-session check runs on room 10008, with room 10009 as the wrong room and a 1 m start error
-in 10008; rooms 10020 and 10021 leave a "here" the save refuses (no path; too close to a wall), as
-the saved-maps probe found them (CHANGELOG.md, 2026-12-23)."""
+in 10008; room 10020 leaves a "here" the save refuses (no path, as the saved-maps probe found it),
+and a place 5 cm from the room's edge is always too close to it (CHANGELOG.md, 2026-12-23)."""
 
 import dataclasses
 import math
@@ -16,7 +16,6 @@ import pytest
 from rl_hardware.runtime.explore import ExploreStep
 from rl_hardware.virtual import cli
 from rl_hardware.virtual import explore as explore_module
-from rl_hardware.virtual import hardware as hardware_module
 from rl_hardware.virtual import localize as localize_module
 from rl_hardware.virtual.explore import exploring_params
 from rl_hardware.virtual.localize import Timed, going_params, localize_stream, outcome
@@ -27,17 +26,25 @@ from tests.virtual_helpers import hardware
 
 MS = 1_000_000
 SEED, WRONG_ROOM = 10008, 10009
-REACHED_BOUND = 0.30  # metres from the place, true pose: the dev team's bound (probe max 0.243 m)
+# Metres from the place, true pose: the dev team's bound over the largest the PR 2b probe measured,
+# 0.243 m over 142 goals reached in rooms 10000 to 10047 (the plan's 0.224 m was an earlier run's).
+REACHED_BOUND = 0.30
 SETTLED_ERROR, START_MOTION = 0.1, 0.05  # the maintainer's start-error rule (2026-12-23)
 REACHED_LINE = re.compile(
     r"went to dock: reached at [\d.]+ s \(\d+ steps\); ([\d.]+) m from the place \(true pose\)"
 )
 
 
+def must_not_run(*args, **kwargs):
+    raise AssertionError("a run started: the arguments were not refused")
+
+
 def nothing_may_run(monkeypatch):
-    """No robot can be built: every refusal here comes before one is."""
-    monkeypatch.setattr(cli, "VirtualRobot", None)
-    monkeypatch.setattr(hardware_module, "SimHardware", None)
+    """No robot can be built: every refusal here comes before one is. Every run, the viewer's too,
+    builds its robot through ``SimHardware.build``, so an argument a refusal let through fails the
+    test here rather than open MuJoCo's viewer and wait on it."""
+    monkeypatch.setattr(cli, "VirtualRobot", must_not_run)
+    monkeypatch.setattr(cli.SimHardware, "build", must_not_run)
 
 
 def small_map(path, places=None, seed=SEED, size=2):
@@ -254,7 +261,7 @@ def watching(monkeypatch):
     def run(sim, seconds, **kwargs):
         robot = sim.robot
         start = robot.true_pose()[:2].copy()
-        loop = kwargs["sources"]["go_to"][1].inner.steering.loop
+        loop = kwargs["sources"]["go_to"][1].loop
 
         def look():
             truth = robot.true_pose()
@@ -348,7 +355,7 @@ def test_a_start_off_the_map_is_refused_by_the_filter_and_the_run_ends(tmp_path,
     argv = ["--map", str(path), "--go-to", "dock", "--headless", "--seed", str(SEED)]
     assert cli.main(argv) == cli.TASK_FAILED_EXIT
     err = capsys.readouterr().err
-    assert "cannot go to dock: the robot cannot localize from its start:" in err
+    assert "cannot start the go-to to dock:" in err
     assert "could not draw its particles" in err
 
 
@@ -356,26 +363,27 @@ def test_a_start_off_the_map_is_refused_by_the_filter_and_the_run_ends(tmp_path,
 def test_the_go_to_is_told_the_start_moved_by_the_error_on_a_noise_stream_of_its_own(
     tmp_path, monkeypatch, capsys
 ):
-    """The session draws the robot's noise from ``localize_stream`` and tells the go-to the room's
-    start plus ``--start-error`` (its ``=`` form, for a negative first number)."""
+    """The session builds the robot on the room's third stream (``localize_stream``: spawn key
+    ``(2,)``, beside the layout's and the exploring robot's) and tells the go-to the room's start
+    plus ``--start-error`` (its ``=`` form, for a negative first number)."""
     path = small_map(tmp_path / "m.npz", size=5)
-    streams, starts = [], []
-    real_stream = localize_module.localize_stream
+    seeds, starts = [], []
+    real_build = cli.SimHardware.build
 
-    def stream(seed):
-        streams.append(seed)
-        return real_stream(seed)
+    def build(*args, seed, **kwargs):
+        seeds.append(seed)
+        return real_build(*args, seed=seed, **kwargs)
 
     def going_to(hardware, saved, place, start):
         starts.append(np.asarray(start, dtype=float))
         raise ValueError("told where it starts")
 
-    monkeypatch.setattr(localize_module, "localize_stream", stream)
+    monkeypatch.setattr(cli.SimHardware, "build", build)
     monkeypatch.setattr(localize_module, "going_to", going_to)
     argv = ["--map", str(path), "--go-to", "dock", "--headless", "--seed", str(SEED)]
     assert cli.main([*argv, "--start-error=-0.5,0.25,0.1"]) == cli.TASK_FAILED_EXIT
     assert "told where it starts" in capsys.readouterr().err
-    assert streams == [SEED]
+    assert [(seed.entropy, seed.spawn_key) for seed in seeds] == [(SEED, (2,))]
     layout, _ = cli.room(SEED, None)
     assert starts[0] == pytest.approx(np.asarray(layout.start, dtype=float) + (-0.5, 0.25, 0.1))
 
@@ -396,22 +404,28 @@ def test_a_go_to_can_be_recorded(first_session, mujoco_gl, tmp_path, capsys):
 
 
 @needs_mujoco
-@pytest.mark.parametrize(
-    ("seed", "reason"),
-    [
-        (10020, "is where no path reaches from the start"),
-        (10021, "is closer to a wall than the robot's footprint"),
-    ],
-    ids=["no path from the start", "too close to a wall"],
-)
-def test_a_here_a_later_session_could_not_go_to_is_refused_and_nothing_written(
-    seed, reason, tmp_path, capsys
-):
+def test_a_here_a_later_session_could_not_go_to_is_refused_and_nothing_written(tmp_path, capsys):
+    """Room 10020's ``here`` has no path from the start (the saved-maps probe). Where a long
+    exploration ends moves by millimetres between machines, and a few perturbed ends come out too
+    close to a wall instead (review, 2026-12-23): the test holds only that the save refuses it."""
     path = tmp_path / "m.npz"
-    argv = ["--explore", "--headless", "--seed", str(seed), "--save-map", str(path)]
+    argv = ["--explore", "--headless", "--seed", "10020", "--save-map", str(path)]
     assert cli.main([*argv, "--place", "dock=here"]) == cli.MAP_NOT_SAVED_EXIT
+    assert f"map not saved to {path}: place 'dock' at (" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+@needs_mujoco
+def test_a_place_too_close_to_a_wall_is_refused_and_nothing_written(tmp_path, capsys):
+    """5 cm from the room's west edge, where the footprint never fits, however the run ends."""
+    path = tmp_path / "m.npz"
+    argv = ["--explore", "--headless", "--seed", str(SEED), "--save-map", str(path)]
+    assert cli.main([*argv, "--place", "wall=0.05,2.5"]) == cli.MAP_NOT_SAVED_EXIT
     err = capsys.readouterr().err
-    assert f"map not saved to {path}: place 'dock' at (" in err and reason in err
+    assert (
+        f"map not saved to {path}: place 'wall' at (0.05, 2.50) is closer to a wall than the "
+        "robot's footprint" in err
+    )
     assert list(tmp_path.iterdir()) == []
 
 

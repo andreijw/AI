@@ -17,17 +17,19 @@ from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
 from rl_hardware.runtime import explore as runtime_explore
 from rl_hardware.runtime.explore import (
-    EXPLORE_PERIOD_NS,
     HERE,
     HERE_STALE_TRAVEL,
     ROLL_OUT_LIMIT,
     ExploreStep,
     ExploreStepParams,
-    check_watchdog,
-    navigation_params,
     parse_place,
     save_exploration_map,
     slam_map,
+)
+from rl_hardware.runtime.navigation import (
+    EXPLORE_PERIOD_NS,
+    check_watchdog,
+    navigation_params,
     speed_limits,
 )
 from rl_navigation.mapping.saved_map import SavedMap
@@ -228,14 +230,16 @@ def test_no_map_is_saved_from_a_lost_run_or_a_steering_without_one(tmp_path, ste
 # --- Places saved with the map -------------------------------------------------------------------
 
 
-def explored_step(max_steps=8):
+def explored_step(max_steps=8, drive=DRIVE):
     """An exploring step on the layout that has ended (timed out after ``max_steps`` steps) with
-    the room around its start mapped, its kinematic robot, and the next tick's time."""
+    the room around its start mapped, its kinematic robot, and the next tick's time. SLAM reads
+    the encoders with ``ODOMETRY`` whatever ``drive`` says."""
     room = layout()
     params = step_params(
         start=tuple(room.start),
         arena_size=(room.arena.width, room.arena.height),
         max_steps=max_steps,
+        drive=drive,
     )
     step = ExploreStep.build(SENSOR, ODOMETRY, params)
     robot = Kinematic(room)
@@ -286,23 +290,23 @@ def test_a_place_given_by_its_pose_is_saved_as_given(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("left", "right", "stale"),
+    ("keys", "stale"),
     [
-        (HERE_STALE_TRAVEL, -HERE_STALE_TRAVEL, False),
-        (HERE_STALE_TRAVEL + 0.01, 0.0, True),
-        (0.0, -(HERE_STALE_TRAVEL + 0.01), True),
-        (0.06, 0.06, True),  # the approved plan's 5 cm, in numbers
+        ([(HERE_STALE_TRAVEL, -HERE_STALE_TRAVEL)], False),
+        ([(HERE_STALE_TRAVEL + 0.01, 0.0)], True),
+        ([(0.0, -(HERE_STALE_TRAVEL + 0.01))], True),
+        ([(0.06, 0.06)], True),  # the approved plan's 5 cm, in numbers
+        ([(0.03, 0.03), (-0.03, -0.03)], True),  # forth and back: 6 cm turned, none net
     ],
+    ids=["at the bound", "left past it", "right past it", "both past it", "forth and back"],
 )
-def test_here_is_refused_once_either_wheel_has_turned_too_far_since_the_end(
-    tmp_path, left, right, stale
-):
-    """The keys drive after the robot came to rest: past ``HERE_STALE_TRAVEL`` on either wheel
-    ``here`` is stale."""
+def test_here_is_refused_once_either_wheel_has_turned_too_far_since_rest(tmp_path, keys, stale):
+    """The keys drive after the robot came to rest: once either wheel has turned more than
+    ``HERE_STALE_TRAVEL``, either way, ``here`` is stale."""
     step, _, tick = explored_step()
     tick = roll_out(step, tick, [(0.03, 0.03), (0.0, 0.0)])
     assert step.at_rest
-    drive_after_the_end(step, tick, left, right)
+    roll_out(step, tick, keys)
     path = tmp_path / "room.npz"
     result = save_exploration_map(step, path, {}, places={"dock": HERE})
     if stale:
@@ -328,6 +332,19 @@ def test_here_is_where_the_robot_came_to_rest_after_rolling_out(tmp_path):
     assert result.places["dock"] == pytest.approx(advanced(end, 0.06, 0.2 * math.pi), abs=1e-9)
 
 
+def test_here_is_advanced_with_the_odometry_slam_was_built_with(tmp_path):
+    """The roll-out is dead-reckoned as SLAM would have predicted it: with its own encoders'
+    model, not a drive whose wheel base differs (0.3 m against SLAM's 0.2 m)."""
+    other = dataclasses.replace(DRIVE, odometry=WheelOdometry(wheel_base=0.3, noise_per_metre=0.0))
+    step, _, tick = explored_step(drive=other)
+    end = tuple(step.steering.loop.pose)
+    spin = 0.05 * math.pi * ODOMETRY.wheel_base  # a 0.1 pi turn on SLAM's wheel base
+    roll_out(step, tick, [(-spin, spin), (0.0, 0.0)])
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.0, 0.1 * math.pi), abs=1e-9)
+
+
 def test_here_is_the_latest_pose_when_the_robot_has_not_come_to_rest_yet(tmp_path):
     """A run that ends as the drive reports its wheels stopped can end a tick before the encoders
     read nothing: the roll-out so far is the robot's pose."""
@@ -338,6 +355,14 @@ def test_here_is_the_latest_pose_when_the_robot_has_not_come_to_rest_yet(tmp_pat
     result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
     assert isinstance(result, SavedMap), result
     assert result.places["dock"] == pytest.approx(advanced(end, 0.06), abs=1e-9)
+
+
+def test_a_roll_out_of_exactly_the_limit_is_not_stale(tmp_path):
+    step, _, tick = explored_step()
+    half = ROLL_OUT_LIMIT / 2
+    roll_out(step, tick, [(half, half), (half, half), (0.0, 0.0)])
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
 
 
 @pytest.mark.parametrize("rest", [True, False], ids=["then at rest", "still rolling"])
@@ -547,9 +572,9 @@ def test_once_the_exploration_ends_it_stops_for_good():
     assert [out.command for out in outputs] == [FORWARD] + [(0.0, 0.0)] * 5
 
 
-def test_the_travel_since_the_exploration_ended_adds_up_after_it():
-    """The keys may drive once exploring has ended: the travel since then says how stale the end
-    estimate is."""
+def test_the_travel_after_the_exploration_ended_is_its_roll_out():
+    """Once exploring has ended the wheels' travel, tick by tick, is the roll-out: how far SLAM's
+    end estimate is behind the robot."""
     steering = SpySteering(steps_to_end=1)
     step = ExploreStep(steering, step_params())
     run_ticks(step, [(0, Sensors(scan=scan(), wheel_travel=travel(0.0, 0.0)))])
@@ -558,7 +583,7 @@ def test_the_travel_since_the_exploration_ended_adds_up_after_it():
         step,
         [(t, Sensors(scan=scan(), wheel_travel=travel(0.1, 0.12))) for t in range(100, 400, 100)],
     )
-    np.testing.assert_allclose(step.travel_since_end, [0.3, 0.36])
+    np.testing.assert_allclose(step.roll_out, [[0.1, 0.12]] * 3)
     assert len(steering.calls) == 1 and step.steps == 1
 
 

@@ -11,8 +11,8 @@ is, never from a simulator's truth, so the same step runs on the virtual robot a
 period, its last command sent every tick, nothing sent and no step while the drive is halted (the
 exploration's budgets wait), a stop after ``scan_timeout_ns`` without a scan, and a stop every tick
 once the exploration has ended (complete, timed out or lost). The wheels' travel after that is
-:attr:`ExploreStep.travel_since_end`: the roll-out to rest, then the keys'
-(:attr:`ExploreStep.roll_out`, :attr:`ExploreStep.at_rest`, :attr:`ExploreStep.travel_since_rest`).
+the roll-out to rest, then the keys' (:attr:`ExploreStep.roll_out`, :attr:`ExploreStep.at_rest`,
+:attr:`ExploreStep.travel_since_rest`).
 
 The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
 recording shows the map SLAM builds (:func:`slam_map`). :func:`save_exploration_map` saves that map
@@ -36,6 +36,13 @@ from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
+from rl_hardware.runtime.navigation import (
+    DEFAULT_SCAN_TIMEOUT_NS,
+    EXPLORE_PERIOD_NS,
+    STOPPING_DISTANCE,
+    check_watchdog,
+    navigation_params,
+)
 from rl_hardware.runtime.steering import SteeringStep
 from rl_hardware.values import check_positive, check_positive_int
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator
@@ -51,31 +58,14 @@ from rl_navigation.mapping.saved_map import (
 from rl_navigation.planning import (
     Command,
     ExplorerParams,
-    FollowerParams,
-    NavigatorParams,
-    tuned_params,
 )
 from rl_navigation.planning.explorer import EXPLORING, LOST, STARTING
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
-#: How often the explorer is stepped by default: SLAM's and the follower's control period. It is its
-#: own value, not the runner's default period, so a change to the runner does not retune the follower.
-EXPLORE_PERIOD_NS = 100_000_000
-#: The shortest drive watchdog exploring accepts: two of the explorer's periods. Its command is sent
-#: every tick, but a tick can be delayed (a sonar's reading, a slow SLAM step), and a watchdog that
-#: fires then stops the robot between two of the explorer's steps.
-MIN_WATCHDOG_NS = 2 * EXPLORE_PERIOD_NS
-#: The distance in metres the robot may need to stop from its top speed: about the follower's
-#: lookahead, so it stops within the stretch of path it has checked.
-STOPPING_DISTANCE = 0.15
-#: The fastest turn the explorer asks for, rad/s.
-MAX_TURN_RATE = 2.0
-#: How long without a scan before the step asks for a stop: ``rl_ros``'s ``scan_timeout``.
-DEFAULT_SCAN_TIMEOUT_NS = 300_000_000
 #: The place name's stand-in for where the robot came to rest after exploring: SLAM's estimate when
-#: exploring ended, advanced over the roll-out by the drive's odometry (:func:`save_exploration_map`).
+#: exploring ended, advanced over the roll-out by SLAM's odometry (:func:`save_exploration_map`).
 HERE = "here"
 #: How far in metres either wheel may have turned since the robot came to rest after exploring for
 #: :data:`HERE` to be saved: past it the keys have driven the robot away (the dev team's call).
@@ -95,7 +85,7 @@ PLACE_REFUSALS = {
 }
 
 
-class Steering(Protocol):
+class ExploreSteering(Protocol):
     """What drives the exploration: :class:`~rl_navigation.autonomy.SlamExplorer` is one."""
 
     @property
@@ -106,35 +96,6 @@ class Steering(Protocol):
     def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
         """This period's command from the encoders' travel since the last step and a scan."""
         ...
-
-
-def speed_limits(
-    params: DriveParams, stopping_distance: float = STOPPING_DISTANCE
-) -> tuple[float, float]:
-    """The top speed and turn rate ``(v_max, omega_max)`` to explore at with a drive's settings.
-
-    ``v_max`` is the drive's top speed, capped where the drive cannot stop within
-    ``stopping_distance``: ``sqrt(2 max_accel stopping_distance)``. ``omega_max`` is
-    :data:`MAX_TURN_RATE`, capped at a turn in place at the top wheel speed,
-    ``2 max_wheel_speed / wheel_base``.
-    """
-    v_max = min(params.max_wheel_speed, math.sqrt(2.0 * params.max_accel * stopping_distance))
-    omega_max = min(MAX_TURN_RATE, 2.0 * params.max_wheel_speed / params.odometry.wheel_base)
-    return v_max, omega_max
-
-
-def check_watchdog(params: DriveParams) -> None:
-    """Refuse a drive whose watchdog is shorter than :data:`MIN_WATCHDOG_NS`.
-
-    Raises:
-        ValueError: The watchdog is too short, with the shortest one accepted.
-    """
-    if params.watchdog_ns < MIN_WATCHDOG_NS:
-        raise ValueError(
-            f"exploring needs a watchdog of at least {MIN_WATCHDOG_NS // 1_000_000} ms, got "
-            f"{params.watchdog_ns / 1e6:g} ms: a tick delayed by a sensor's reading would let it "
-            "stop the robot between two of the explorer's steps."
-        )
 
 
 @dataclass(frozen=True)
@@ -172,17 +133,6 @@ class ExploreStepParams:
         check_watchdog(self.drive)
 
 
-def navigation_params(
-    drive: DriveParams, period_ns: int, robot_radius: float
-) -> tuple[NavigatorParams, FollowerParams]:
-    """The navigator's and the follower's settings for a robot of ``robot_radius`` on ``drive``,
-    stepped every ``period_ns``: :func:`~rl_navigation.planning.tuned_params` at the drive's
-    :func:`speed_limits`. Exploring, going to a place and checking a place a later session will go
-    to all plan with these."""
-    v_max, omega_max = speed_limits(drive)
-    return tuned_params(v_max, omega_max, period_ns / 1e9, robot_radius=robot_radius)
-
-
 def explore_steering(
     sensor: RangeSensor, odometry: WheelOdometry, params: ExploreStepParams
 ) -> SlamExplorer:
@@ -218,11 +168,20 @@ class ExploreStep:
     Args:
         steering: Turns each step's travel and scan into a command.
         params: The grid, the scan timeout (the rest is :meth:`build`'s).
+        odometry: The encoders' model the steering reads the wheels with, which
+            :func:`save_exploration_map` dead-reckons the roll-out with; None for the drive's
+            (``params.drive.odometry``).
     """
 
-    def __init__(self, steering: Steering, params: ExploreStepParams) -> None:
+    def __init__(
+        self,
+        steering: ExploreSteering,
+        params: ExploreStepParams,
+        odometry: WheelOdometry | None = None,
+    ) -> None:
         self._steering = steering
         self.params = params
+        self.odometry = params.drive.odometry if odometry is None else odometry
         self._clock = SteeringStep(_Exploring(steering), params.period_ns, params.scan_timeout_ns)
 
     @classmethod
@@ -231,10 +190,10 @@ class ExploreStep:
     ) -> "ExploreStep":
         """The step on :func:`explore_steering` from ``params``' start pose and arena, for the
         lidar ``sensor`` and the encoders' ``odometry``."""
-        return cls(explore_steering(sensor, odometry, params), params)
+        return cls(explore_steering(sensor, odometry, params), params, odometry)
 
     @property
-    def steering(self) -> Steering:
+    def steering(self) -> ExploreSteering:
         """The steering (read it; :meth:`step` is its only caller)."""
         return self._steering
 
@@ -254,12 +213,6 @@ class ExploreStep:
         return self._clock.steps
 
     @property
-    def travel_since_end(self) -> FloatArray:
-        """``(left, right)`` wheel travel in metres since the exploration ended (zero before): how
-        far SLAM's last estimate is behind the robot, as the keys may drive it afterwards."""
-        return self._clock.travel_since_end
-
-    @property
     def at_rest(self) -> bool:
         """Whether the robot has come to rest since the exploration ended (see
         :class:`~rl_hardware.runtime.steering.SteeringStep`)."""
@@ -273,7 +226,8 @@ class ExploreStep:
 
     @property
     def travel_since_rest(self) -> FloatArray:
-        """``(left, right)`` wheel travel in metres since the robot came to rest; zero before."""
+        """``(left, right)``: how far each wheel has turned since the robot came to rest, either
+        way; zero before."""
         return self._clock.travel_since_rest
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
@@ -285,7 +239,7 @@ class _Exploring:
     """An exploring steering as a :class:`~rl_hardware.runtime.steering.SteeringStep` steps it:
     ended once its status is neither starting nor exploring."""
 
-    def __init__(self, steering: Steering) -> None:
+    def __init__(self, steering: ExploreSteering) -> None:
         self._steering = steering
 
     @property
@@ -414,9 +368,10 @@ def _checked_places(
     (:func:`save_exploration_map`); or why one is refused, in order:
 
     - :data:`HERE` stands for where the robot came to rest: SLAM's estimate when exploring ended
-      (SLAM is not stepped after it), advanced tick by tick over :attr:`ExploreStep.roll_out` by
-      the drive's odometry, as SLAM predicts a pose; before rest, over the roll-out so far (a run
-      can end as the drive reports its wheels stopped, a tick before the encoders read nothing).
+      (SLAM is not stepped after it), advanced tick by tick over :attr:`ExploreStep.roll_out` with
+      the odometry SLAM reads the encoders with (:attr:`ExploreStep.odometry`), as SLAM predicts a
+      pose; before rest, over the roll-out so far (a run can end as the drive reports its wheels
+      stopped, a tick before the encoders read nothing).
       It is refused as stale once either wheel has turned more than :data:`HERE_STALE_TRAVEL`
       since rest (:attr:`ExploreStep.travel_since_rest`), or more than :data:`ROLL_OUT_LIMIT`
       in the roll-out;
@@ -440,7 +395,7 @@ def _checked_places(
             stale = _stale_here(step)
             if stale is not None:
                 return stale
-            values = rest_pose(loop.pose, step.roll_out, params.drive.odometry)
+            values = rest_pose(loop.pose, step.roll_out, step.odometry)
         else:
             values = np.asarray(place, dtype=np.float64)
             if values.shape != (3,):

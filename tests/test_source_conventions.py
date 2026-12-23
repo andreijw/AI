@@ -420,11 +420,13 @@ def test_the_waiver_scan_sees_a_bare_nosec():
 NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
 # The exception: the robot runtime's navigation-task steps. The exploring step drives a robot with
 # SLAM and the frontier explorer and saves the map it built; the go-to step localizes on a saved map
-# and drives to a place (the maintainer's decisions, 2026-12-14 and 2026-12-22). Each is imported
-# only for its task; the virtual robot's command line runs them and imports none of these.
+# and drives to a place; the settings they share plan with planning (the maintainer's decisions,
+# 2026-12-14 and 2026-12-22). Each is imported only for its task; the virtual robot's command line
+# runs them and imports none of these.
 EXPLORER_MODULES = (
     HARDWARE_SRC / "runtime" / "explore.py",
     HARDWARE_SRC / "runtime" / "localize.py",
+    HARDWARE_SRC / "runtime" / "navigation.py",
 )
 NAVIGATION_FOR_EXPLORER = (
     *NAVIGATION_FOR_HARDWARE,

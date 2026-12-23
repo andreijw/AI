@@ -12,8 +12,8 @@ import pytest
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
-from rl_hardware.runtime.explore import EXPLORE_PERIOD_NS, navigation_params
 from rl_hardware.runtime.localize import LocalizeStepParams, go_to_step, load_saved_map
+from rl_hardware.runtime.navigation import EXPLORE_PERIOD_NS, navigation_params
 from rl_navigation.mapping.saved_map import MapFileError
 from rl_navigation.planning import tuned_params
 from rl_navigation.sim import WheelOdometry, lidar

@@ -28,13 +28,16 @@ from rl_hardware.runtime.localize import (
     REACHED,
     REFUSED,
     TIMEOUT,
+    GoTo,
     LocalizeStepParams,
     go_to_step,
 )
 
+# The go-to step's types come through it: autonomy and mapping stay its own imports
+# (tests/test_source_conventions.py).
 if TYPE_CHECKING:
     from rl_hardware.runtime.contract import Outputs, Sensors
-    from rl_hardware.runtime.localize import SavedMap  # the go-to step's: mapping stays its own
+    from rl_hardware.runtime.localize import MapNavigator, SavedMap
     from rl_hardware.runtime.steering import SteeringStep
     from rl_hardware.virtual.hardware import SimHardware
 
@@ -82,6 +85,14 @@ class Timed:
     def __init__(self, inner: SteeringStep) -> None:
         self.inner = inner
         self.ended_ns: int | None = None
+
+    @property
+    def loop(self) -> MapNavigator:
+        """The localize loop the go-to drives (read it)."""
+        steering = self.inner.steering
+        if not isinstance(steering, GoTo):
+            raise TypeError(f"Timed steps a go-to, got {type(steering).__name__}")
+        return steering.loop
 
     @property
     def status(self) -> str:

@@ -22,12 +22,13 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   localizes on a saved map with `MapNavigator` and drives to a place, ending `reached`, `lost`, `no_path`,
   `refused:<problem>` or `timeout` (after `max_steps`, `GO_TO_MAX_STEPS` = 3000 by default);
   `rl_hardware.runtime.steering.SteeringStep`, the step clock `ExploreStep` now wraps, with `ExploreStep.params`,
-  `steps` and `travel_since_end`, and rest after the end (`at_rest`, `roll_out`, `travel_since_rest`: rest is the
-  first tick on which neither wheel turns faster than `REST_SPEED`, 1 cm/s); `runtime.explore.navigation_params`.
-  `save_exploration_map(places=)` saves named places; `here` is where the robot came to rest, SLAM's end estimate
-  advanced over the roll-out by the drive's odometry (`rest_pose`), refused once a wheel has turned more than 5 cm
-  since rest (`HERE_STALE_TRAVEL`) or 20 cm before it (`ROLL_OUT_LIMIT`). Any place `place_refusal` rejects is
-  refused (`PLACE_REFUSALS`).
+  `steps` and `odometry` (SLAM's), and rest after the end (`at_rest`, `roll_out`, `travel_since_rest`, the
+  distance each wheel turned either way: rest is the first tick on which neither wheel turns faster than
+  `REST_SPEED`, 1 cm/s); `rl_hardware.runtime.navigation.navigation_params`, the settings the navigation steps plan
+  with. `save_exploration_map(places=)` saves named places; `here` is where the robot came to rest, SLAM's end
+  estimate advanced over the roll-out with SLAM's odometry (`rest_pose`), refused once a wheel has turned more than
+  5 cm since rest (`HERE_STALE_TRAVEL`) or 20 cm before it (`ROLL_OUT_LIMIT`). Any place `place_refusal` rejects is
+  refused (`PLACE_REFUSALS`). `rl_hardware.virtual.localize.Timed.loop`.
 - The virtual robot's `--save-map FILE.npz`, with `--explore`: saves the explored SLAM map
   (`runtime.explore.save_exploration_map`). It is refused at parse time without `--explore`, for a name not ending in
   `.npz`, an existing file, a missing folder or a leftover `FILE.npz.partial`, and exits with 4 when the map is not
@@ -97,6 +98,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   Seed 1 now ends `exploration complete at 41.4 s (412 steps)` (was 37.0 s, 368 steps).
 - `Reader` moved from `rl_hardware.virtual.explore` to `rl_hardware.runtime.hardware`, and `LightsLike` from
   `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the dispatcher imports it from there.
+- `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `STOPPING_DISTANCE`, `MAX_TURN_RATE`, `DEFAULT_SCAN_TIMEOUT_NS`,
+  `speed_limits` and `check_watchdog` moved from `rl_hardware.runtime.explore` to `rl_hardware.runtime.navigation`,
+  which the go-to step shares without loading the exploring step; `check_watchdog`'s message says "a navigation
+  step needs a watchdog of at least 200 ms", for `--explore` and `--map` alike. `runtime.explore.Steering` is
+  `ExploreSteering`, beside `runtime.steering.Steering`.
 - `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog` and `Steering` moved from
   `rl_hardware.virtual.explore` to `rl_hardware.runtime.explore`. `check_watchdog`'s message no longer names the
   CLI's sonars.

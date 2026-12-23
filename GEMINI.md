@@ -188,9 +188,11 @@ To optimize token usage and context window limits:
     `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`: a step that explores with SLAM from a
     configured start pose and arena on its own 100 ms grid, and saves its map with named places, each checked before
     it is written), `steering.py` (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is
-    halted) and `localize.py` (`go_to_step`, `GoTo`, `LocalizeStepParams`, `load_saved_map`: a step that localizes with
-    `MapNavigator` on a saved map and drives to a place); `explore.py` and `localize.py` are imported only explicitly,
-    the modules of `rl_hardware` that import `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
+    halted), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`: the settings
+    the navigation steps share) and `localize.py` (`go_to_step`, `GoTo`, `LocalizeStepParams`, `load_saved_map`: a
+    step that localizes with `MapNavigator` on a saved map and drives to a place); `explore.py`, `localize.py` and
+    `navigation.py` are imported only explicitly, the navigation-task modules of `rl_hardware`, which may import
+    `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
     `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
     `robot.xml`
     (the packaged two-wheeled base, package data), `world.py` (the robot model contract in its docstring;

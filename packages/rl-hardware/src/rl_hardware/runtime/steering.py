@@ -13,16 +13,16 @@ up and given to the next step.
 watchdog fed. While the drive is halted it sends nothing and does not step, so the steering's
 budgets wait; the next scan once resumed and due steps it. With no scan for ``scan_timeout_ns`` it
 asks for a stop until one comes; once the steering says it has ended it asks for a stop every tick
-and never steps it again. The travel after that is kept (:attr:`SteeringStep.travel_since_end`): it
-tells how far the robot has gone since the steering's last estimate, for instance under the keys.
+and never steps it again. The travel after that tells how far the robot has gone since the
+steering's last estimate: the roll-out to rest, then the keys' (below).
 
 **Rest.** The steering may end while the robot drives, and the drive's stop then rolls it on a
 little. The robot is at rest from the first tick after the end on which the encoders read neither
 wheel turning faster than :data:`REST_SPEED` over the tick (:attr:`SteeringStep.at_rest`): the wheels
 are the robot's own signal of motion, on the virtual robot and the robot alike, where the drive's
 commanded speeds reach zero a tick or so before the wheels do. The travel from the end to rest,
-tick by tick, is the roll-out (:attr:`SteeringStep.roll_out`); the travel after rest
-(:attr:`SteeringStep.travel_since_rest`) is the keys'.
+tick by tick, is the roll-out (:attr:`SteeringStep.roll_out`); the distance each wheel has turned
+after rest, either way (:attr:`SteeringStep.travel_since_rest`), is the keys'.
 
 Imports NumPy and the runtime's contract only: no SLAM, no planner.
 """
@@ -108,12 +108,6 @@ class SteeringStep:
         return self._steps
 
     @property
-    def travel_since_end(self) -> FloatArray:
-        """``(left, right)`` wheel travel in metres since the steering's last step, once it has
-        ended; zero before (a copy)."""
-        return self._travel.copy() if self.ended else np.zeros(2)
-
-    @property
     def at_rest(self) -> bool:
         """Whether the robot has come to rest since the steering ended (see the module docstring)."""
         return self._rest
@@ -126,7 +120,8 @@ class SteeringStep:
 
     @property
     def travel_since_rest(self) -> FloatArray:
-        """``(left, right)`` wheel travel in metres since the robot came to rest; zero before."""
+        """``(left, right)``: how far in metres each wheel has turned since the robot came to rest,
+        forward and backward both counted (so a drive away and back still shows); zero before."""
         return self._since_rest.copy()
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
@@ -158,7 +153,7 @@ class SteeringStep:
     def _after_end(self, wheel_travel: FloatArray, dt: float) -> None:
         """Adds a tick's travel after the end to the roll-out, until rest, then to the keys'."""
         if self._rest:
-            self._since_rest = self._since_rest + wheel_travel
+            self._since_rest = self._since_rest + np.abs(wheel_travel)
             return
         self._roll_out.append(wheel_travel)
         self._rest = bool(np.max(np.abs(wheel_travel)) <= REST_SPEED * dt)

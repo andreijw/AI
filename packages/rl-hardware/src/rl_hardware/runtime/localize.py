@@ -27,7 +27,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from rl_hardware.drive import DriveParams
-from rl_hardware.runtime.explore import (
+from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
     EXPLORE_PERIOD_NS,
     check_watchdog,
@@ -64,14 +64,14 @@ class LocalizeStepParams:
         robot_radius: The robot's footprint radius in metres: the planner keeps it clear, and a
             place closer to a wall is refused.
         drive: The drive's settings: its speed limits and its watchdog
-            (:func:`~rl_hardware.runtime.explore.check_watchdog`).
+            (:func:`~rl_hardware.runtime.navigation.check_watchdog`).
         period_ns: The loop's grid, which the follower is tuned for.
         scan_timeout_ns: How long without a new scan before the step asks for a stop.
         max_steps: Steps of the loop before the go-to ends :data:`TIMEOUT`.
 
     Raises:
         ValueError: A start that is not three finite numbers, a value that is not positive, or a
-            watchdog under :data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`.
+            watchdog under :data:`~rl_hardware.runtime.navigation.MIN_WATCHDOG_NS`.
     """
 
     start_pose: tuple[float, float, float]
@@ -161,7 +161,7 @@ def go_to_step(
     """A step going to ``goal`` on ``saved`` (see the module docstring): a
     :class:`~rl_navigation.autonomy.MapNavigator` built on the lidar ``sensor`` and the encoders'
     ``odometry`` from ``params``' start, planning with
-    :func:`~rl_hardware.runtime.explore.navigation_params` of its drive, period and radius;
+    :func:`~rl_hardware.runtime.navigation.navigation_params` of its drive, period and radius;
     ``rng`` is the filter's own. :attr:`SteeringStep.steering` is the :class:`GoTo`.
 
     Raises:

@@ -47,7 +47,7 @@ exploration has ended and the wheels have stopped (or at ``--seconds``), and pri
 viewer stays open on the stopped robot. ``--keys`` presses its keys into the same loop
 (``--headless`` then needs ``--seconds``: a script can leave the keys driving); the demo script
 (``--demo``) is refused, and so is a drive config whose watchdog is under the explorer's own floor,
-200 ms (:data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`).
+200 ms (:data:`~rl_hardware.runtime.navigation.MIN_WATCHDOG_NS`).
 
 ``--explore --save-map FILE.npz`` saves the map SLAM built, in the room's box, once the exploration
 has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later session loads it with
@@ -368,7 +368,8 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         metavar="NAME=X,Y[,THETA]",
         help="with --explore --save-map: save a named place with the map, at X,Y (metres; THETA "
-        "radians, default 0) or NAME=here, where the exploration ended; repeatable",
+        "radians, default 0) or NAME=here, where the robot came to rest after exploring; "
+        "repeatable",
     )
     parser.add_argument(
         "--map",
@@ -675,9 +676,11 @@ def _session(
             told = np.asarray(layout.start, dtype=float) + np.asarray(args.start_error or (0, 0, 0))
             try:
                 going = localize.going_to(hardware, args.saved_map, place, told)
-            except ValueError as error:  # the filter's: no room for its particles at the start
+            except (
+                ValueError
+            ) as error:  # the filter's (no room for its particles there), or another
                 raise CannotStartError(
-                    f"cannot go to {args.go_to}: the robot cannot localize from its start: {error}"
+                    f"cannot start the go-to to {args.go_to}: {error}"
                 ) from error
             yield hardware, _GoingTo(going, args.go_to, place)
             return

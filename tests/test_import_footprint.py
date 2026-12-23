@@ -238,6 +238,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime.arbiter",
         "rl_hardware.runtime.explore",
         "rl_hardware.runtime.localize",
+        "rl_hardware.runtime.navigation",
         "rl_hardware.runtime.steering",
         "rl_navigation.video",
         "rl_navigation.stats",
@@ -757,8 +758,9 @@ def test_the_localize_loop_and_what_it_shares_import_no_slam_module(module):
 
 
 def test_the_go_to_step_imports_no_slam_module():
-    """Going to a place runs MCL on a saved map: the step names neither the SLAM front end nor
-    the SLAM loop."""
+    """Going to a place runs MCL on a saved map: the step names neither the SLAM front end, the
+    SLAM loop nor the exploring step (it shares only ``runtime.navigation``'s settings). This is
+    by name: importing ``rl_navigation.autonomy`` still loads SLAM, through its ``__init__``."""
     path = REPO_ROOT / "packages/rl-hardware/src/rl_hardware/runtime/localize.py"
     imported = [
         name for _, name in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
@@ -766,7 +768,9 @@ def test_the_go_to_step_imports_no_slam_module():
     slam = [
         name
         for name in imported
-        if name.startswith(("rl_navigation.slam", "rl_navigation.autonomy.slam"))
+        if name.startswith(
+            ("rl_navigation.slam", "rl_navigation.autonomy.slam", "rl_hardware.runtime.explore")
+        )
     ]
     assert imported and slam == [], f"runtime.localize imports {slam}"
 

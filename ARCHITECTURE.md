@@ -414,8 +414,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `rl_hardware` yet. The navigation-task modules are the exception to that boundary (the maintainer's decisions,
      2026-12-14 and 2026-12-22): `runtime/explore.py`, the robot runtime's exploring step, and `runtime/localize.py`,
      its go-to step on a saved map, also import `rl_navigation.autonomy`, `rl_navigation.planning` and
-     `rl_navigation.mapping.saved_map` (to save the map explored, and to load it in a later session).
-     `rl_hardware.runtime` imports neither, and the virtual robot's CLI imports them, through `virtual/explore.py` and
+     `rl_navigation.mapping.saved_map` (to save the map explored, and to load it in a later session), and
+     `runtime/navigation.py`, the settings both plan with, imports `rl_navigation.planning`. `rl_hardware.runtime`
+     imports none of them, and the virtual robot's CLI imports them, through `virtual/explore.py` and
      `virtual/localize.py`, only for `--explore` and `--map`.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,
@@ -648,9 +649,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      Three modules put a robot on the runtime. `runtime/steering.py`'s `SteeringStep` is the clock both navigation
      steps share: it steps a steering loop (anything with `step(travel, scan)`, `status` and `ended`) on a grid of its
      own whatever the runner's period, with the wheels' travel since its last step; it does not step while the drive is
-     halted, asks for a stop once the loop has ended, and keeps the travel since then (`travel_since_end`): the
-     roll-out until the first tick on which neither wheel turns faster than `REST_SPEED` (`roll_out`, `at_rest`),
-     then the travel since rest (`travel_since_rest`).
+     halted, asks for a stop once the loop has ended, and keeps the travel after that: the roll-out until the first
+     tick on which neither wheel turns faster than `REST_SPEED` (`roll_out`, `at_rest`), then how far each wheel has
+     turned since rest, either way (`travel_since_rest`). `runtime/navigation.py` holds the settings both
+     navigation steps plan with (`navigation_params`, `speed_limits`, `check_watchdog`, the 100 ms period and the
+     scan timeout).
      `runtime/explore.py` and `runtime/localize.py` are imported only explicitly. `runtime/explore.py` holds
      `ExploreStep`, a `RobotStep` that explores: it drives a `SlamExplorer` built by `explore_steering` from a
      configured start pose and arena size (`ExploreStepParams`), never from a simulator's truth, and steps it on a grid
@@ -661,7 +664,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `scan_timeout_ns` it asks for a stop, and once the exploration has ended it asks for one every tick. `slam_map`
      gives the map its SLAM has built, which the virtual robot's recording shows. `save_exploration_map` saves it with
      named places, each checked first by `rl_navigation.autonomy.map_navigator.place_refusal` from the configured start
-     (`here` is SLAM's end estimate advanced over the roll-out to rest, `SteeringStep.roll_out`, by the drive's
+     (`here` is SLAM's end estimate advanced over the roll-out to rest, `SteeringStep.roll_out`, with SLAM's
      odometry, and is refused once a wheel has turned more than 5 cm since rest or 20 cm before it), and writes nothing
      when one fails. `runtime/localize.py`'s `go_to_step` builds a `MapNavigator` on a `load_saved_map` map from a
      configured start pose (`LocalizeStepParams`) and runs it in a `SteeringStep` as a `GoTo`, which ends reached, lost,
