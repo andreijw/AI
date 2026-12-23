@@ -16,6 +16,16 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Stops and the drive between sources at the same priority** (`feature/arbiter-runtime-fixes`; PR 3a of the "Behaviour
+  layer", the runtime's part before voice goes behind the arbiter). The runner reads the sensors, then the drive's halt
+  latch, then drains the `Inbox`, so a source that halts the drive itself and posts its stop first (as voice will) has
+  the stop arrive on the halt's tick: a keys Home on that tick no longer lifts it as a halt nobody ordered, which a
+  probe showed letting the explorer drive 100 ms after a spoken stop. A halt first seen on a stop's tick belongs to that
+  stop. At equal priority a source that lost the drive to a peer's new command needs a new command of its own to take it
+  back, so a voice move's leftover lease no longer drives again after the keys let go; a bystander that never held the
+  drive, and a holder that changed its command on the tick it lost, keep their claim. A stop repeated while it holds and
+  the drive is halted is recorded once; `rl_hardware.runtime.arbiter.decision_line` formats the arbiter's lines. The
+  maintainer's decisions, 2026-12-23. Seed 1's `--explore` and the `--demo` print the same lines as before.
 - **The plain viewer runs on the robot runtime behind the command arbiter** (`feature/plain-viewer-runtime`; PR 2 of
   the "Behaviour layer"). `python -m rl_hardware.virtual` without `--explore` now runs the viewer's keys as the
   arbiter's user source through `run_virtual` on `SimHardware` at the runtime's 100 ms tick
