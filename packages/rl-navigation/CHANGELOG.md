@@ -24,6 +24,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_navigation.autonomy.GoalDrive` (`autonomy.driving`): the navigator, the arrival latch and the replan after a pose
   jump, moved out of `SlamNavigator`, which drives through it with the same commands; and `LostDetector.record(ok)`,
   the lost rule on an update's outcome, which `observe` calls.
+- `rl_navigation.autonomy.MapNavigator` and `MapNavigatorParams` (`autonomy.map_navigator`): the localize loop, MCL on
+  a `FrozenGridMap` of a `SavedMap` with the same `GoalDrive`, which drives only while `LocalizationCheck` trusts the
+  estimate (the share of the scan's usable beams the map explains at the estimate, `explained_share`: settling,
+  tracking and a jump latch, lost latched); on `"no_path"` it commands zero. On rooms 10000 to 10047 every
+  start told 1 m wrong ended lost (46) or settled within 0.07 m of the truth (1) before any motion over 5 cm; the
+  check sees only the scan, so it cannot tell a recovered pose from a look-alike in a symmetric room. `build` refuses
+  a sensor with cones.
+- `GoalDrive.go_to(goal, problem)`, `halt`, `halted`, `status` and `window`; the statuses `STARTING`, `SETTLING`,
+  `IDLE`, `DRIVING`, `REACHED`, `NO_PATH` and `LOST` and `place_problem_on` in `autonomy.driving`;
+  `SlamNavigator.go_to(xy)` and `SlamNavigator.status`.
+- `mapping.saved_map.place_problem` and `SavedMap.place_problem(xy, clearance)`: `"off_map"`, `"unobserved"`,
+  `"occupied"` or `"too_close"` (an occupied cell or the box's edge within the footprint), or None.
+- `OccupancyMap(unknown_blocked=True)`: the cells no scan reached are obstacles too.
+- `estimation.mcl.GRID_MAP_SETTINGS`, the filter on a grid map, with the values `FROZEN_MAP_SETTINGS` had.
+
+### Changed
+
+- `LostDetector` lives in `autonomy.lost` (with `LOST_AFTER` and `check_count`), and `START_COVARIANCE` in
+  `autonomy.driving`; both are still importable from `rl_navigation.autonomy` and `autonomy.slam_navigator`.
+  `slam.frozen_map_evaluation.FROZEN_MAP_SETTINGS` is now `GRID_MAP_SETTINGS` itself.
 
 ## [0.3.1] - 2026-12-21
 

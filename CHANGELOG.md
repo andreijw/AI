@@ -14,6 +14,25 @@ Acrobot-v1) and
 
 ## 2026-12-23
 
+### Added
+
+- **Maps across sessions, PR 2b: the localize mode** (`feature/map-navigator`; PR 3 of 4 of "Maps and named places
+  across sessions"). `rl_navigation.autonomy.MapNavigator` runs MCL on a `FrozenGridMap` of a `SavedMap` and drives
+  with the same `GoalDrive` as `SlamNavigator`, planning with the cells no scan reached blocked (`OccupancyMap`'s new
+  `unknown_blocked`). Its `LocalizationCheck` trusts the estimate only while the scan agrees with the map: the robot
+  stands still until 3 updates in a row explain at least 95 % of the scan's beams, is lost if that has not happened
+  within 50 updates, and is lost once driving after 5 updates in a row under 85 % or an estimate jump past the
+  follower's window plus 0.3 m; lost is latched. `GoalDrive` and `SlamNavigator` gain `go_to` (with
+  `place_problem`, which refuses a place off the map, unobserved, occupied or too close for the footprint) and
+  `status`; `LostDetector` moves to `autonomy.lost`, with its old import paths kept. The maintainer's acceptance rule
+  (2026-12-22, amended 2026-12-23) holds on the virtual robot, rooms 10000 to 10047 with noise independent of the
+  mapping run: from the true start no false lost and no contact in 48 runs (142 of 144 goals reached; two "here"
+  goals were unreachable or too close on the saved map); a wrong room lost in 48 of 48 at the 50th update with
+  0.0 m moved; a start told 1 m wrong lost in 46 of 47 without moving, and in room 10039 settled 0.068 m from the
+  true pose with 0.0 m moved, which the amended rule accepts (the check cannot tell a recovered pose from a
+  look-alike, so a symmetric room is not covered). In the navigation simulator a kidnapped robot was lost within 5
+  updates in 48 of 48, and on 20 10 m layouts 79 of 80 goals were reached with no lost and no collision.
+
 ### Fixed
 
 - **CI's Virtual Robot job runs every test that needs MuJoCo** (`fix/ci-virtual-tests`). The job named four test

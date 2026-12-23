@@ -20,21 +20,79 @@ front end of :class:`~rl_navigation.autonomy.slam_navigator.SlamNavigator` today
    correction moves no projection and replans nothing.
 3. **Plan and follow** with the :class:`~rl_navigation.planning.navigator.Navigator` on the map.
 
-The loop decides whether to command at all (lost, nothing mapped yet); this module only drives.
+The loop decides whether to command at all (nothing mapped yet, still settling); once it finds the
+robot lost it calls :meth:`~GoalDrive.halt`, after which the drive commands zero for good.
 
-Imports ``rl_navigation.planning`` and ``rl_navigation.sim.geometry``'s types.
+**Goals and status.** :meth:`GoalDrive.go_to` sets a goal unless the loop found a problem with the
+place (:func:`place_problem_on`, which reads :func:`~rl_navigation.mapping.saved_map.place_problem`
+off the planner's map); :attr:`GoalDrive.status` is one of the statuses below, which an executive
+maps one to one onto a task's outcome. ``"starting"`` and ``"settling"`` are the loops' own (a SLAM
+loop before its first mapped scan, a localize loop before its estimate is trusted).
+
+Imports NumPy, ``rl_navigation.planning``, ``rl_navigation.mapping.saved_map`` and
+``rl_navigation.sim.geometry``'s types.
 """
 
 import math
 
+import numpy as np
 from numpy.typing import ArrayLike
 
+from rl_navigation.mapping.saved_map import PlaceProblem, place_problem
 from rl_navigation.planning.follower import Command, FollowerParams
-from rl_navigation.planning.navigator import Navigator, NavigatorParams, PlanningMap
+from rl_navigation.planning.navigator import (
+    NO_PATH,
+    Navigator,
+    NavigatorParams,
+    OccupancyMap,
+    PlanningMap,
+)
 from rl_navigation.sim.geometry import FloatArray
 
 #: The zero command: a loop that may not drive commands it.
 STOP = Command(0.0, 0.0)
+
+#: The start pose's covariance a loop's ``build`` gives its front end: 5 cm, 5 cm and 0.05 rad of
+#: standard deviation, ``run_trial``'s start error, under which ``SLAM-4`` was judged.
+START_COVARIANCE = np.diag(np.square([0.05, 0.05, 0.05]))
+
+#: Where a loop stands. ``STARTING``: a SLAM loop before its first mapped scan; ``SETTLING``: a
+#: localize loop before its estimate is trusted; ``IDLE``: no goal; ``DRIVING``: on the way;
+#: ``REACHED``: arrived (latched until the next goal); ``NO_PATH``: the planner found none on its
+#: last command (the navigator's own ``"no_path"``); ``LOST``: halted for good.
+STARTING, SETTLING, IDLE, DRIVING, REACHED = "starting", "settling", "idle", "driving", "reached"
+LOST = "lost"
+__all__ = [
+    "DRIVING",
+    "IDLE",
+    "LOST",
+    "NO_PATH",
+    "REACHED",
+    "SETTLING",
+    "STARTING",
+    "START_COVARIANCE",
+    "STOP",
+    "GoalDrive",
+    "check_goal_radius",
+    "place_problem_on",
+]
+
+
+def place_problem_on(
+    world_map: OccupancyMap, xy: ArrayLike, clearance: float
+) -> PlaceProblem | None:
+    """:func:`~rl_navigation.mapping.saved_map.place_problem` on the planner's map as it is now:
+    its grid's occupied and observed cells, within its box."""
+    occupancy = world_map.occupancy
+    return place_problem(
+        occupancy.occupied(),
+        np.asarray(occupancy.observed),
+        occupancy.resolution,
+        occupancy.origin,
+        world_map.box,
+        xy,
+        clearance,
+    )
 
 
 def check_goal_radius(radius: float | None, name: str) -> float | None:
@@ -81,10 +139,36 @@ class GoalDrive:
         # The navigator's goal array the estimate arrived at, if any: kept by identity, since a
         # retarget makes a new array, so that even the same goal sent again clears the latch.
         self._reached: FloatArray | None = None
+        # The goal array the last command found no path to, by identity as the latch is.
+        self._no_path: FloatArray | None = None
+        self._halted = False
 
     @property
     def navigator(self) -> Navigator:
         return self._navigator
+
+    @property
+    def window(self) -> float:
+        """``lookahead + v_max dt`` in metres: an estimate that moves farther in one step replans."""
+        return self._jump
+
+    @property
+    def halted(self) -> bool:
+        """Whether :meth:`halt` was called: the drive commands zero for good."""
+        return self._halted
+
+    @property
+    def status(self) -> str:
+        """``"lost"`` once halted, ``"idle"`` without a goal, ``"reached"`` once arrived,
+        ``"no_path"`` when the last command to this goal found no path, else ``"driving"``."""
+        goal = self._navigator.goal
+        if self._halted:
+            return LOST
+        if goal is None:
+            return IDLE
+        if self.reached:
+            return REACHED
+        return NO_PATH if goal is self._no_path else DRIVING
 
     @property
     def reached(self) -> bool:
@@ -94,6 +178,19 @@ class GoalDrive:
         goal = self._navigator.goal
         return goal is not None and goal is self._reached
 
+    def go_to(self, goal: ArrayLike, problem: PlaceProblem | None) -> PlaceProblem | None:
+        """Drive to ``goal`` ``(x, y)`` unless the loop found ``problem`` with the place: then
+        nothing changes and the problem is returned. A goal clears the arrival latch, even the same
+        goal again; it does not undo a halt."""
+        if problem is not None:
+            return problem
+        self._navigator.retarget(goal)
+        return None
+
+    def halt(self) -> None:
+        """Stop for good: every later :meth:`command` is zero (the loop found the robot lost)."""
+        self._halted = True
+
     def remember(self, pose: FloatArray) -> None:
         """Keep ``pose``, the estimate the navigator was last given, to measure this step's jump
         from (the loop calls this before it moves the estimate)."""
@@ -101,12 +198,14 @@ class GoalDrive:
 
     def command(self, pose: FloatArray, world_map: PlanningMap) -> Command:
         """This step's command on the estimate ``pose`` ``(x, y, theta)``: zero once arrived,
-        otherwise the navigator's, replanned first after a jump."""
-        if self._arrived(pose):
+        otherwise the navigator's, replanned first after a jump; zero for good once halted."""
+        if self._halted or self._arrived(pose):
             return STOP
         if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:
             self._navigator.invalidate()
-        return self._navigator.command(pose, world_map)
+        command = self._navigator.command(pose, world_map)
+        self._no_path = self._navigator.goal if self._navigator.status == NO_PATH else None
+        return command
 
     def _arrived(self, pose: FloatArray) -> bool:
         """Whether the drive has reached its goal, latching the arrival at ``pose``."""

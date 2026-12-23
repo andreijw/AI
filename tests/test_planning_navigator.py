@@ -478,6 +478,26 @@ def test_an_occupancy_maps_box_is_its_window_in_metres_or_the_whole_grid():
     assert OccupancyMap(wide).box == pytest.approx((1.0, 2.0, 6.0, 4.0)), "x spans the columns"
 
 
+def test_an_occupancy_map_with_unknown_blocked_blocks_the_unobserved_cells_too():
+    """A localize loop's frozen map: the planner must not drive where no scan has been."""
+    occupancy = _slam_like_grid()
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))
+    occupied, observed = occupancy.occupied()[20:120, 20:120], occupancy.observed[20:120, 20:120]
+    assert observed.any() and (~observed).any() and occupied.any()
+    blocked = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0), unknown_blocked=True)
+    np.testing.assert_array_equal(blocked.grid(0.15).occupied, occupied | ~observed)
+    default = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    np.testing.assert_array_equal(default.grid(0.15).occupied, occupied, "unknown is free")
+
+
+def test_a_map_with_unknown_blocked_changes_version_when_a_cell_is_first_observed():
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0), unknown_blocked=True)
+    occupancy.update([2.5, 2.5, 0.0], np.full(4, 1.0), hit_range=0.5)  # free cells only
+    assert not occupancy.occupied().any()
+    assert view.refresh() and view.version == 1, "newly observed free cells unblock the planner"
+
+
 def test_an_online_map_update_is_the_grid_update_then_a_refresh():
     sensor = hc_sr04()
     scans = [np.full(sensor.num_readings, d) for d in (2.0, 1.0, 0.7, np.nan, 1.2)]

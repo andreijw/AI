@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.export_cases import make_checkpoint
-from tests.helpers import FIRST_PARTY_DISCOVERY, minimal_config
+from tests.helpers import FIRST_PARTY_DISCOVERY, minimal_config, resolved_imports
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -281,6 +281,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.planning.frontiers",
         "rl_navigation.planning.explorer",
         "rl_navigation.autonomy",
+        "rl_navigation.autonomy.driving",
+        "rl_navigation.autonomy.lost",
+        "rl_navigation.autonomy.map_navigator",
         "rl_navigation.autonomy.slam_navigator",
         "rl_navigation.autonomy.slam_explorer",
     ],
@@ -734,6 +737,21 @@ def test_the_autonomy_loop_runs_on_the_robot_cores_only():
         f"rl_navigation.autonomy loaded the desk tools {result.stdout.strip()}: the loop must not "
         "import what scores against the simulator's truth"
     )
+
+
+@pytest.mark.parametrize("module", ["driving", "lost", "map_navigator"])
+def test_the_localize_loop_and_what_it_shares_import_no_slam_module(module):
+    """The localize loop runs MCL on a saved map: neither it nor the drive and the lost rule it
+    shares with the SLAM loop import the SLAM front end or the SLAM loop."""
+    path = REPO_ROOT / "packages/rl-navigation/src/rl_navigation/autonomy" / f"{module}.py"
+    package = ["rl_navigation", "autonomy"]
+    imported = [name for _, name in resolved_imports(path.read_text(encoding="utf-8"), package)]
+    slam = [
+        name
+        for name in imported
+        if name.startswith(("rl_navigation.slam", "rl_navigation.autonomy.slam"))
+    ]
+    assert slam == [], f"autonomy.{module} imports {slam}"
 
 
 PLANNING_COMPARISON_MODULES = (

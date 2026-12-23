@@ -54,7 +54,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import IO, Any
+from typing import IO, Any, Final, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -143,6 +143,79 @@ _TYPES: dict[str, tuple[str, tuple[int | None, ...], str]] = {
 _NAME_SEPARATORS = ("=", ",")
 
 Pose = tuple[float, float, float]
+
+#: Why a robot cannot be sent to a place (:func:`place_problem`), in the order checked.
+OFF_MAP: Final = "off_map"
+UNOBSERVED: Final = "unobserved"
+OCCUPIED: Final = "occupied"
+TOO_CLOSE: Final = "too_close"
+PlaceProblem = Literal["off_map", "unobserved", "occupied", "too_close"]
+
+
+def place_problem(
+    occupied: NDArray[np.bool_],
+    observed: NDArray[np.bool_],
+    resolution: float,
+    origin: tuple[float, float],
+    box: tuple[float, float, float, float],
+    xy: ArrayLike,
+    clearance: float,
+) -> PlaceProblem | None:
+    """Why a robot whose footprint has radius ``clearance`` cannot stand at ``xy`` on a map, or
+    None when it can. In this order:
+
+    1. ``"off_map"``: ``xy`` is not finite or lies outside ``box`` (its edges are inside);
+    2. ``"unobserved"``: no scan reached its cell, so nothing is known there;
+    3. ``"occupied"``: its cell is occupied;
+    4. ``"too_close"``: an occupied cell, or an edge of ``box`` (the planner's walls), lies closer
+       than ``clearance`` to ``xy``: the distance to the nearest point of a cell's square, so a
+       footprint exactly ``clearance`` from it fits.
+
+    The planner's inflation band is not checked: the navigator drives to the nearest free cell
+    within its ``goal_tolerance`` when the goal lies in it. Nor are unobserved cells near ``xy``:
+    a planner that blocks them (``unknown_blocked``) may then find no path to a place this accepts.
+
+    Args:
+        occupied: ``(rows, cols)`` the map's occupied cells.
+        observed: ``(rows, cols)`` the cells a scan updated.
+        resolution: Cell side in metres.
+        origin: ``(x0, y0)``, the grid's lower-left corner.
+        box: ``(x_min, y_min, x_max, y_max)``, the part of the grid a robot may be sent to.
+        xy: ``(2,)`` the place in the map's frame.
+        clearance: The footprint's radius in metres (>= 0).
+
+    Raises:
+        ValueError: A ``clearance`` that is not finite and at least 0.
+    """
+    if not (math.isfinite(clearance) and clearance >= 0.0):
+        raise ValueError(f"place_problem clearance must be finite and at least 0, got {clearance}.")
+    x, y = (float(value) for value in np.asarray(xy, dtype=np.float64).reshape(2))
+    x_min, y_min, x_max, y_max = box
+    if not (x_min <= x <= x_max and y_min <= y <= y_max):  # a NaN fails each comparison
+        return OFF_MAP
+    rows, cols = occupied.shape
+    x0, y0 = origin
+    row = min(int(math.floor((y - y0) / resolution)), rows - 1)
+    col = min(int(math.floor((x - x0) / resolution)), cols - 1)
+    if not observed[row, col]:
+        return UNOBSERVED
+    if occupied[row, col]:
+        return OCCUPIED
+    if min(x - x_min, x_max - x, y - y_min, y_max - y) < clearance:
+        return TOO_CLOSE
+    reach = int(math.ceil(clearance / resolution)) + 1
+    near = occupied[
+        max(row - reach, 0) : min(row + reach + 1, rows),
+        max(col - reach, 0) : min(col + reach + 1, cols),
+    ]
+    cells_row, cells_col = np.nonzero(near)
+    if not len(cells_row):
+        return None
+    left = x0 + (cells_col + max(col - reach, 0)) * resolution
+    bottom = y0 + (cells_row + max(row - reach, 0)) * resolution
+    dx = np.maximum(np.maximum(left - x, x - (left + resolution)), 0.0)
+    dy = np.maximum(np.maximum(bottom - y, y - (bottom + resolution)), 0.0)
+    return TOO_CLOSE if float(np.hypot(dx, dy).min()) < clearance else None
 
 
 class MapFileError(ValueError):
@@ -257,6 +330,19 @@ class SavedMap:
             planning_box,
             wrapped,
             dict(meta or {}),
+        )
+
+    def place_problem(self, xy: ArrayLike, clearance: float) -> PlaceProblem | None:
+        """:func:`place_problem` on this map's occupied (``log_odds > 0``) and observed cells,
+        within its planning box."""
+        return place_problem(
+            self.log_odds > 0.0,
+            self.observed,
+            self.resolution,
+            self.origin,
+            self.planning_box,
+            xy,
+            clearance,
         )
 
     def grid(self, sensor: RangeSensor) -> OccupancyGrid:

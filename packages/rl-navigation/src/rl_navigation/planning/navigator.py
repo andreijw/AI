@@ -131,10 +131,15 @@ class OccupancyMap:
     crops the grid to the arena's own box, whose edges are then its walls, as for the
     :class:`OnlineMap` of an arena-sized grid.
 
+    **Unknown cells.** Free by default, as exploring needs (a frontier lies next to them). With
+    ``unknown_blocked`` the blocked cells are ``occupied | ~observed``: a frozen map's planner
+    must not drive where no scan has been (a localize loop's, whose map will not grow).
+
     Args:
         occupancy: The log-odds grid; this view never writes it.
         box: ``(x_min, y_min, x_max, y_max)`` in metres, whole cells of the grid and inside it, or
             None for the whole grid.
+        unknown_blocked: Whether the cells no scan updated are obstacles too.
 
     Raises:
         ValueError: A box that is empty, outside the grid or not on its cell lines.
@@ -144,8 +149,11 @@ class OccupancyMap:
         self,
         occupancy: OccupancyGrid,
         box: tuple[float, float, float, float] | None = None,
+        *,
+        unknown_blocked: bool = False,
     ) -> None:
         self._occupancy = occupancy
+        self._unknown_blocked = unknown_blocked
         self._window = grid_window(
             occupancy.shape, occupancy.origin, occupancy.resolution, box, owner="OccupancyMap box"
         )
@@ -188,6 +196,8 @@ class OccupancyMap:
     def _cropped(self) -> NDArray[np.bool_]:
         rows, cols = self._slices()
         occupied: NDArray[np.bool_] = self._occupancy.occupied()[rows, cols]
+        if self._unknown_blocked:
+            occupied = occupied | ~self._occupancy.observed[rows, cols]
         return occupied
 
     def window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:

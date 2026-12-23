@@ -7,10 +7,11 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.autonomy import GoalDrive, LostDetector
+from rl_navigation.autonomy import GoalDrive, LostDetector, driving
 from rl_navigation.autonomy.driving import STOP
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning import Command, FollowerParams, Navigator, NavigatorParams, OccupancyMap
+from rl_navigation.planning import navigator as navigator_module
 from rl_navigation.sim import lidar
 
 # lookahead + v_max dt = 0.25 + 0.25 = 0.5 m, a jump distance with no rounding in it.
@@ -178,3 +179,91 @@ def test_it_refuses_a_goal_radius_that_is_not_positive_and_finite(radius):
 
 def test_stop_is_the_zero_command():
     assert Command(0.0, 0.0) == STOP
+
+
+# ---------------------------------------------------------------------------
+# Where LostDetector lives
+# ---------------------------------------------------------------------------
+
+
+def test_the_lost_rule_lives_beside_the_drive_and_keeps_its_old_names():
+    from rl_navigation.autonomy import lost, slam_navigator
+
+    assert lost.LostDetector is LostDetector is slam_navigator.LostDetector
+    assert lost.LostDetector().after == slam_navigator.SlamNavigatorParams().lost_after == 5
+
+
+# ---------------------------------------------------------------------------
+# GoalDrive: go_to, halt and status
+# ---------------------------------------------------------------------------
+
+
+def _walled_map(centre, half_width):
+    """An empty 5 x 5 m map with a ring of occupied cells round ``centre``: no path in."""
+    grid = OccupancyGrid(lidar(num_beams=4), (100, 100), 0.05, LIDAR_LOG_ODDS)
+    log_odds = np.zeros(grid.shape)
+    rows, cols = np.mgrid[0:100, 0:100]
+    x, y = (cols + 0.5) * 0.05, (rows + 0.5) * 0.05
+    ring = np.maximum(abs(x - centre[0]), abs(y - centre[1]))
+    log_odds[(ring > half_width) & (ring < half_width + 0.2)] = LIDAR_LOG_ODDS.l_max
+    walled = OccupancyGrid(lidar(num_beams=4), (100, 100), 0.05, LIDAR_LOG_ODDS, log_odds=log_odds)
+    return OccupancyMap(walled, box=(0.0, 0.0, 5.0, 5.0))
+
+
+def test_the_status_constants_are_distinct_and_no_path_is_the_navigators():
+    names = (driving.STARTING, driving.SETTLING, driving.IDLE, driving.DRIVING)
+    names += (driving.REACHED, driving.NO_PATH, driving.LOST)
+    assert len(set(names)) == 7
+    assert driving.NO_PATH == navigator_module.NO_PATH
+
+
+def test_go_to_without_a_problem_sets_the_goal_and_clears_the_latch():
+    world_map = _map()
+    drive = _drive(goal=None, goal_radius=0.25)
+    assert drive.status == driving.IDLE
+    assert drive.go_to([4.0, 2.5], None) is None
+    np.testing.assert_array_equal(drive.navigator.goal, GOAL)
+    assert drive.status == driving.DRIVING
+    drive.command(np.array([3.9, 2.5, 0.0]), world_map)
+    assert drive.status == driving.REACHED
+    assert drive.go_to([4.0, 2.5], None) is None
+    assert not drive.reached and drive.status == driving.DRIVING, "the same goal again drives"
+
+
+@pytest.mark.parametrize("problem", ["off_map", "unobserved", "occupied", "too_close"])
+def test_go_to_with_a_problem_sets_no_goal_and_returns_it(problem):
+    drive = _drive(goal=None)
+    assert drive.go_to([4.0, 2.5], problem) == problem
+    assert drive.navigator.goal is None and drive.status == driving.IDLE
+    kept = _drive()
+    goal = kept.navigator.goal
+    assert kept.go_to([1.0, 1.0], problem) == problem
+    assert kept.navigator.goal is goal, "a refused place leaves the goal it had"
+
+
+def test_the_status_is_driving_while_following_and_no_path_when_walled_off():
+    drive = _drive()
+    drive.command(START, _map())
+    assert drive.status == driving.DRIVING
+    walled = _drive()
+    walled.command(START, _walled_map(GOAL, 0.4))
+    assert walled.navigator.status == navigator_module.NO_PATH
+    assert walled.status == driving.NO_PATH
+    assert walled.go_to(GOAL, None) is None and walled.status == driving.DRIVING, (
+        "a new goal is driving until its first command finds no path"
+    )
+
+
+def test_a_halted_drive_commands_zero_for_good_and_says_lost():
+    world_map = _map()
+    drive = _drive()
+    drive.command(START, world_map)
+    plans = drive.navigator.plans
+    assert not drive.halted
+    drive.halt()
+    assert drive.halted and drive.status == driving.LOST
+    assert drive.command(START + [0.1, 0.0, 0.0], world_map) == STOP
+    assert drive.navigator.plans == plans, "a halted drive asks the navigator nothing"
+    assert drive.go_to([1.0, 1.0], None) is None
+    assert drive.halted and drive.status == driving.LOST, "a new goal does not undo a halt"
+    assert drive.command(START, world_map) == STOP

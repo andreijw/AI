@@ -7,9 +7,10 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
 1. **Predict** the SLAM pose with the encoders (not on the first step: the robot has not moved),
    then **update** it with the scan (:class:`~rl_navigation.slam.scan_matching.ScanMatchingSlam`
    matches it against its grid and maps it).
-2. **Lost.** :class:`LostDetector` counts the updates in a row without an accepted match; after
-   ``lost_after`` of them the loop halts for good and commands zero: driving on a pose the front
-   end no longer corrects would drive on a wrong pose. There is no relocalisation here.
+2. **Lost.** :class:`~rl_navigation.autonomy.lost.LostDetector` counts the updates in a row
+   without an accepted match; after ``lost_after`` of them the loop halts for good and commands
+   zero: driving on a pose the front end no longer corrects would drive on a wrong pose. There is
+   no relocalisation here.
 3. **Not ready.** Until a scan has been mapped the map is empty, and unknown cells are free to the
    planner, so the loop commands zero rather than plan across a map it has not seen.
 4. **Plan and follow** with a :class:`~rl_navigation.autonomy.driving.GoalDrive` on an
@@ -19,8 +20,8 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
 5. **Pose jumps and arrival.** The drive replans when the estimate moves farther in one step than
    the follower's projection window, measured from the estimate before this step (which
    :meth:`~SlamNavigator.perceive` hands to
-   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts), and, with a ``goal_radius``, commands zero once arrived (see
-   :mod:`rl_navigation.autonomy.driving`).
+   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts), and, with a
+   ``goal_radius``, commands zero once arrived (see :mod:`rl_navigation.autonomy.driving`).
 
 :meth:`SlamNavigator.step` is :meth:`~SlamNavigator.perceive` (steps 1 to 3) then
 :meth:`~SlamNavigator.command` (steps 4 and 5), so that a caller can set the goal from this
@@ -31,20 +32,33 @@ The map frame is the frame of the start pose the loop is given, and the goal is 
 :meth:`SlamNavigator.saved_map` copies the grid, with the arena box the planner crops it to, as a
 :class:`~rl_navigation.mapping.saved_map.SavedMap` for a later session.
 
+:meth:`SlamNavigator.go_to` sets a goal after checking the place on the SLAM grid
+(:func:`~rl_navigation.autonomy.driving.place_problem_on`), and :attr:`SlamNavigator.status` says
+where the loop stands (:mod:`rl_navigation.autonomy.driving`'s statuses, ``"starting"`` until a
+scan is mapped). :class:`~rl_navigation.autonomy.lost.LostDetector` is importable from here too.
+
 Imports NumPy, ``rl_navigation.sim`` (geometry, odometry, sensors), ``rl_navigation.mapping``,
-``rl_navigation.planning``, the ``slam`` core and :mod:`rl_navigation.autonomy.driving`.
+``rl_navigation.planning``, the ``slam`` core, :mod:`rl_navigation.autonomy.driving` and
+:mod:`rl_navigation.autonomy.lost`.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import numpy as np
 from numpy.typing import ArrayLike
 
-from rl_navigation.autonomy.driving import STOP, GoalDrive, check_goal_radius
+from rl_navigation.autonomy.driving import (
+    START_COVARIANCE,
+    STARTING,
+    STOP,
+    GoalDrive,
+    check_goal_radius,
+    place_problem_on,
+)
+from rl_navigation.autonomy.lost import LOST_AFTER, LostDetector, check_count
 from rl_navigation.mapping.grid import OccupancyGrid
-from rl_navigation.mapping.saved_map import SavedMap
+from rl_navigation.mapping.saved_map import PlaceProblem, SavedMap
 from rl_navigation.planning.follower import Command, FollowerParams
 from rl_navigation.planning.navigator import Navigator, NavigatorParams, OccupancyMap
 from rl_navigation.sim.geometry import Arena, FloatArray
@@ -52,16 +66,6 @@ from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.frames import arena_bounds, arena_frame
 from rl_navigation.slam.scan_matching import ScanMatchingSlam, ScanMatchSettings, ScanMatchUpdate
-
-#: The start pose's covariance :meth:`SlamNavigator.build` gives the front end: 5 cm, 5 cm and
-#: 0.05 rad of standard deviation, ``run_trial``'s start error, under which ``SLAM-4`` was judged.
-START_COVARIANCE = np.diag(np.square([0.05, 0.05, 0.05]))
-
-
-def _check_count(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int | np.integer) or value < 1:
-        raise ValueError(f"{name} must be an integer of at least 1, got {value!r}.")
-    return int(value)
 
 
 @dataclass(frozen=True)
@@ -85,64 +89,12 @@ class SlamNavigatorParams:
             that is not positive and finite.
     """
 
-    lost_after: int = 5
+    lost_after: int = LOST_AFTER
     goal_radius: float | None = None
 
     def __post_init__(self) -> None:
-        _check_count(self.lost_after, "SlamNavigatorParams lost_after")
+        check_count(self.lost_after, "SlamNavigatorParams lost_after")
         check_goal_radius(self.goal_radius, "SlamNavigatorParams goal_radius")
-
-
-class LostDetector:
-    """Whether a SLAM front end has lost the robot: ``after`` updates in a row without an
-    accepted match.
-
-    An update counts when its match was rejected (for any reason, ``off_bounds`` included) or
-    when there was nothing to match because the scan had no usable reading. The first mapped scan
-    (nothing to match yet, ``mapped``) neither counts nor resets the count. An accepted match
-    resets it. Lost is latched: once lost, always lost.
-
-    Args:
-        after: Updates in a row that make the robot lost (>= 1).
-
-    Raises:
-        ValueError: An ``after`` that is not an integer of at least 1.
-    """
-
-    def __init__(self, after: int = SlamNavigatorParams.lost_after) -> None:
-        self.after = _check_count(after, "LostDetector after")
-        self._count = 0
-        self._lost = False
-
-    @property
-    def count(self) -> int:
-        """The updates in a row without an accepted match so far."""
-        return self._count
-
-    @property
-    def lost(self) -> bool:
-        return self._lost
-
-    def observe(self, update: ScanMatchUpdate) -> bool:
-        """Count one front-end update by the rules above; whether the robot is now lost."""
-        ok: bool | None = None
-        if update.match is not None and update.match.accepted:
-            ok = True
-        elif update.match is not None or not update.mapped:
-            ok = False
-        return self.record(ok)
-
-    def record(self, ok: bool | None) -> bool:
-        """Count one update by its outcome, whatever made it: True a good one (the count resets),
-        False a bad one (it counts), None one that does neither; whether the robot is now lost."""
-        if self._lost:
-            return True
-        if ok:
-            self._count = 0
-        elif ok is not None:
-            self._count += 1
-        self._lost = self._count >= self.after
-        return self._lost
 
 
 class Slam(Protocol):
@@ -273,7 +225,15 @@ class SlamNavigator:
     @property
     def halted(self) -> bool:
         """Whether the robot is lost: the loop commands zero for good."""
-        return self._detector.lost
+        return self._drive.halted
+
+    @property
+    def status(self) -> str:
+        """``"lost"`` once halted, ``"starting"`` until a scan is mapped, then the drive's
+        (:attr:`GoalDrive.status`)."""
+        if self._drive.halted or self._ready:
+            return self._drive.status
+        return STARTING
 
     @property
     def reached(self) -> bool:
@@ -302,6 +262,14 @@ class SlamNavigator:
         caller refuses a lost run's map itself."""
         return SavedMap.from_grid(self._slam.grid, self._map.box, meta=meta)
 
+    def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
+        """Drive to ``goal`` ``(x, y)`` in the map frame, unless the SLAM grid as it is now
+        refuses the place for the robot's footprint (the navigator's ``robot_radius``): then the
+        goal is unchanged and the problem returned (see
+        :func:`~rl_navigation.autonomy.driving.place_problem_on`)."""
+        clearance = self._drive.navigator.params.robot_radius
+        return self._drive.go_to(goal, place_problem_on(self._map, goal, clearance))
+
     def perceive(self, wheel_travel: ArrayLike, readings: ArrayLike) -> bool:
         """The first half of :meth:`step`: predict, update, the lost check and the map's refresh
         (steps 1 to 3 of the module docstring). Returns whether the loop may command: a scan has
@@ -311,7 +279,7 @@ class SlamNavigator:
         Raises:
             ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
         """
-        if self._detector.lost:
+        if self._drive.halted:
             return False
         self._drive.remember(self._slam.pose)  # the estimate the navigator was last given
         if not self._first:
@@ -320,7 +288,10 @@ class SlamNavigator:
         update = self._slam.update(readings)
         self._last = update
         self._ready = self._ready or update.mapped
-        if self._detector.observe(update) or not self._ready:
+        if self._detector.observe(update):
+            self._drive.halt()
+            return False
+        if not self._ready:
             return False
         self._map.refresh()
         return True
@@ -329,7 +300,7 @@ class SlamNavigator:
         """The second half of :meth:`step`: the jump check and the navigator's command on this
         step's estimate (steps 4 and 5); zero when the loop is lost or has mapped nothing, and,
         with a ``goal_radius``, once the estimate has arrived at the goal."""
-        if self._detector.lost or not self._ready:
+        if self._drive.halted or not self._ready:
             return STOP
         return self._drive.command(self._slam.pose, self._map)
 

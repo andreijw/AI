@@ -192,6 +192,16 @@ class MclSettings:
             checked_axis_values(getattr(self, name), "MclSettings", name)
 
 
+#: The filter on a map built from scans (:class:`~rl_navigation.mapping.likelihood_field.
+#: FrozenGridMap`): what ``FMAP-1`` and ``FMAP-2`` judged and a localize loop runs. Tuned on seeds
+#: 1 to 50 of row 360 (frozen-map PR 2 and 3 probes, 2026-12-01): model_std 0.15, 0.10, 0.05 and
+#: 0.03 m with 16 beams, 0.05 m with 32, and 0.05 m without beam skip. 0.10 m with 16 beams and skip
+#: at 0.2 m lost no run, and its SLAM-map RMSE and NEES matched the true-map baseline's (18.0
+#: against 18.3 mm, NEES ratio 1.02); 0.03 m and no skip each lost a run, and 32 beams doubled the
+#: time for no gain on the SLAM map.
+GRID_MAP_SETTINGS = MclSettings(model_std=0.10, max_beams=16, skip_distance=0.2)
+
+
 @dataclass(frozen=True)
 class MclUpdate:
     """What one :meth:`MclLocalizer.update` did.

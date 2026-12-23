@@ -169,6 +169,17 @@ be left out the filter is probably lost and all of them count. It is off by defa
 360-beam lidar, maps built by `ScanMatchingSlam` and scored on a second pass, MCL with 16 beams lost no run with skip
 at 0.2 m and one run without it, at a `model_std` of 0.05 m (CHANGELOG.md, 2026-12-01).
 
+A map saved from one session can carry the next: `rl_navigation.autonomy.MapNavigator.build` runs MCL with
+`rl_navigation.estimation.mcl.GRID_MAP_SETTINGS` on the `FrozenGridMap` of a `SavedMap` and plans on the same grid, with
+the cells no scan reached counted as walls. It drives only while it trusts its estimate, and it judges that from the
+scan alone, never from the truth: the share of the scan's usable beams that end near a mapped surface at the estimate.
+The share has to stay high for a few updates in a row before the robot moves, and a robot that cannot get there within
+its budget is lost before it has moved at all. While it stands still the filter keeps looking, so a robot told the wrong
+start either is lost or finds a pose its scan agrees with and settles there, in both cases before it moves. In the rooms
+tried that pose was the true one; in a symmetric room it could be a look-alike, which the scan alone cannot tell apart.
+Once it drives, a run of poorly explained scans or an estimate that jumps further than the robot could have driven is
+lost too, and lost stays lost: the robot stops and waits to be placed again rather than drive on a guess.
+
 ## EKF against MCL
 
 `python -m rl_navigation.estimation.comparison` runs both filters on the same seeded trials (each sensor, with its own

@@ -239,7 +239,9 @@ To optimize token usage and context window limits:
     (`traverse_cells`, the exact vectorised cell traversal, `endpoint_visits`, the inverse sensor model's free and
     occupied cells, and `sensor_rays`), `grid.py` (`OccupancyGrid`, the log-odds grid, and `LogOddsModel` with the
     `LIDAR_LOG_ODDS` and `HC_SR04_LOG_ODDS` presets) and `fields.py` (`distance_field`, `DistanceField`: the distance
-    to the nearest occupied cell, sampled bilinearly with its gradient) import NumPy and `rl_navigation.sim` only;
+    to the nearest occupied cell, sampled bilinearly with its gradient) import NumPy and `rl_navigation.sim` only, as
+    do `likelihood_field.py` (`FrozenGridMap`, a grid MCL localizes on) and `saved_map.py` (`SavedMap`, a map saved
+    to `.npz` for a later session, and `place_problem`, why a robot cannot be sent to a place on it);
     `evaluation.py` (`build_map`, `map_from_poses`, `score_map`, `score_cells`, `dilate`, `map_trial`,
     `summarize_maps`, and a re-export of `record_run`: seeded runs on `run_trial`'s trajectory scored against the
     true map) is a desk tool, the one module that imports `estimation`, and the package does not import it.
@@ -267,12 +269,16 @@ To optimize token usage and context window limits:
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
     grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a
     navigator drives to, the blacklist, the last resort and the stop rule).
-  * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `LostDetector`, `SlamNavigatorParams`, the
-    `Slam` protocol): the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar
-    scan per step, with an opt-in `goal_radius` that latches `reached`; `driving.py` (`GoalDrive`, `STOP`): its
-    command half, the navigator with the arrival latch and the replan after a pose jump; `slam_explorer.py`
-    (`SlamExplorer`): the same loop exploring to frontiers until none is left (it refuses a `goal_radius`); they
-    import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`).
+  * `rl_navigation/autonomy/`: `slam_navigator.py` (`SlamNavigator`, `SlamNavigatorParams`, the `Slam` protocol):
+    the planner on the scan-matching front end's own pose and map, one encoder reading and one lidar scan per step,
+    with an opt-in `goal_radius` that latches `reached`; `map_navigator.py` (`MapNavigator`, `MapNavigatorParams`,
+    `LocalizationCheck`, `explained_share`): the localize loop, MCL on a `SavedMap` with a check that the scan agrees
+    with the map (settling, tracking, a jump latch); `driving.py` (`GoalDrive`, `STOP`, `START_COVARIANCE`, the
+    statuses, `place_problem_on`): the command half both loops share, the navigator with the arrival latch, the
+    replan after a pose jump, `go_to` and `status`; `lost.py` (`LostDetector`): the lost rule both halt by;
+    `slam_explorer.py` (`SlamExplorer`): the SLAM loop exploring to frontiers until none is left (it refuses a
+    `goal_radius`); they import the robot cores only (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`),
+    and the localize loop, the drive and the lost rule no SLAM module.
   * `rl_navigation/exploration_comparison/`: the desk harness behind the root `compare_explorer.py` (and, for its
     records, coverage and report, the root `evaluate_virtual_explorer.py`, which judges the virtual robot's
     `--explore` on seeded rooms): `arenas.py`

@@ -3,8 +3,9 @@
 Range-sensor robot navigation for a real robot's program: a NumPy simulator (`rl_navigation.sim`), pose
 estimation with an EKF and a particle filter (`rl_navigation.estimation`), occupancy-grid mapping
 (`rl_navigation.mapping`), SLAM by lidar scan matching or on circle landmarks (`rl_navigation.slam`), path planning and
-frontier exploration (`rl_navigation.planning`), and the loops that drive or explore on the SLAM pose and map
-(`rl_navigation.autonomy`). These need NumPy only. Part of [andreijw/AI](https://github.com/andreijw/AI).
+frontier exploration (`rl_navigation.planning`), and the loops that drive or explore on the SLAM pose and map, or
+localize with MCL on a saved map (`rl_navigation.autonomy`). These need NumPy only. Part of
+[andreijw/AI](https://github.com/andreijw/AI).
 
 ```bash
 pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.1#subdirectory=packages/rl-navigation"
