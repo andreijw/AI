@@ -244,13 +244,17 @@ def run_arbitrated(
     if out is not None:
         step = SonarLines(step, out, list(bundle.range_finders))
 
+    ended_early = False
+
     def over() -> bool:
-        return not running() or (until is not None and until())
+        nonlocal ended_early
+        ended_early = not running() or (until is not None and until())
+        return ended_early
 
     start = robot.clock.now_ns()
     max_ns = None if seconds is None else round(seconds * 1e9)
     report = run_virtual(step, bundle, robot, params, inbox=inbox, until=over, max_ns=max_ns)
-    if max_ns is not None and not over():  # ended at the time limit
+    if max_ns is not None and not ended_early:  # ended at the time limit, as the runner saw it
         rest = start + max_ns - robot.clock.now_ns()
         if rest > 0:
             robot.advance(rest)

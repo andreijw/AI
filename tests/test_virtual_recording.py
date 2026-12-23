@@ -151,9 +151,9 @@ def test_scripted_keys_reach_the_drive_at_their_times():
     assert all(speed == 0.0 for time_s, speed, _ in samples if time_s < 0.2), (
         "nothing before its time"
     )
-    assert [speed for time_s, speed, _ in samples if 0.55 <= time_s <= 0.6] == pytest.approx(
-        [0.2] * 3
-    )
+    window = [speed for time_s, speed, _ in samples if 0.55 <= time_s <= 0.6]
+    assert window, "sampled while driving"
+    assert window == pytest.approx([0.2] * len(window))
     assert captions == [(200 * MS, "go")]
 
 

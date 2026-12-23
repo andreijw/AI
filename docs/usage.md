@@ -495,7 +495,7 @@ Each tick reads one sonar, in turn, and once every sonar has been read the termi
 (`front 1.87 m, left 4.00 m (no_echo), ...`): every 300 ms with the packaged robot's three, every tick with one. It
 also prints the arbiter's lines as the drive changes hands (`0.50 s  keys drive accepted: took the drive`, then
 `keys stop accepted: halted` at Enter, and so on; below, The command arbiter). A run ends with the robot halted and
-the LEDs dark; `--headless` and `--record` run the world on to `--seconds` with the drive halted if the run ends a
+the LEDs dark; a run given `--seconds` runs the world on to it with the drive halted if the run ends a
 tick before it, so a recording has `--seconds` times `--fps` frames. The viewer's camera follows the robot (the mouse
 still orbits and zooms) and is paced to the wall clock at 60 frames a second; `--headless` runs as fast as it can.
 Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM, Ctrl-C and, on Windows, Ctrl-Break all stop the motors and

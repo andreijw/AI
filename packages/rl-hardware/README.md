@@ -47,17 +47,17 @@ device, and `drive_calibration --compare-simulated` puts the fit beside the simu
 `rl_hardware.virtual` (the `virtual` extra, `rl-hardware[virtual]`, which installs MuJoCo and imageio-ffmpeg) runs
 those drivers on a virtual robot: a generic two-wheeled base in MuJoCo, in a navigation room, whose motor board, LEDs
 and HC-SR04 sonars are emulated behind the same interfaces, all on one virtual clock (`VirtualRobot`).
-`python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer and prints the sonars' ranges
-(`--headless --seconds S` runs without a window); `--record OUT.mp4 --seconds S` renders the run offscreen to a new
-MP4, with no display needed (`rl_hardware.virtual.recording`); `--keys FILE` presses keys from a key script at set
-virtual times (`rl_hardware.virtual.key_script`), and `--demo` plays the packaged `demo.keys`; `--robot-xml` loads your
-own MJCF robot, following the robot model contract in the docstring of `rl_hardware.virtual.world`, and
-`--check-model` prints what the drivers will find in it (geometry, sonar and LED pins) or every problem with it;
-`--drive-config ROBOT.toml` drives with your robot's settings file, on virtual wheels wired as it says;
-`--explore` runs the robot runtime's exploring step, in which SLAM and the frontier explorer map the room from the
-robot's lidar and wheel encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`;
-`rl_hardware.virtual.explore`) and drive to its frontiers, headless until the exploration ends (it refuses the key
-scripts and a watchdog under 200 ms);
+`python -m rl_hardware.virtual` drives it from the keyboard in MuJoCo's viewer, on the robot runtime with the keys as
+the command arbiter's user source, and prints the sonars' ranges and the arbiter's decisions (`--headless --seconds S`
+runs without a window; a `--drive-config` whose watchdog is under 200 ms is refused); `--record OUT.mp4 --seconds S`
+renders the run offscreen to a new MP4, with no display needed (`rl_hardware.virtual.recording`); `--keys FILE` presses
+keys from a key script at set virtual times (`rl_hardware.virtual.key_script`), and `--demo` plays the packaged
+`demo.keys`; `--robot-xml` loads your own MJCF robot, following the robot model contract in the docstring of
+`rl_hardware.virtual.world`, and `--check-model` prints what the drivers will find in it (geometry, sonar and LED pins)
+or every problem with it; `--drive-config ROBOT.toml` drives with your robot's settings file, on virtual wheels wired as
+it says; `--explore` runs the robot runtime's exploring step, in which SLAM and the frontier explorer map the room from
+the robot's lidar and wheel encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`;
+`rl_hardware.virtual.explore`) and drive to its frontiers, headless until the exploration ends (it refuses `--demo`);
 [Driving your robot's model](https://github.com/andreijw/AI/blob/develop/docs/external-robot-model.md) walks
 through writing, exporting, checking and driving one. MuJoCo is imported only when a world is built or a frame
 rendered, so the package imports without it.

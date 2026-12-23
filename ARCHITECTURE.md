@@ -568,7 +568,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Sensors -- "travel, scan, range" --> Runner
          Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
          Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
-         Arbiter -- "Sensors" --> Step["runtime.explore.ExploreStep (autonomy)"]
+         Arbiter -. "Sensors, with --explore" .-> Step["runtime.explore.ExploreStep (autonomy)"]
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
          Slam -- "Command" --> Step
          Keys -- "request: command, halt, resume, blink" --> Arbiter
