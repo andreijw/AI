@@ -14,7 +14,9 @@ its times, its sensors and its own past inputs alone.
   is ignored by a halted drive.
 - **Events** (keys, voice intents, commands from another thread) reach a step through an
   :class:`Inbox`, drained once each tick into ``Sensors.events``: the one place another thread
-  reaches the loop. A stop that must not wait for a tick (voice's) halts the drive directly.
+  reaches the loop. A stop that must not wait for a tick (voice's) halts the drive directly, and
+  **posts its stop first**: the runners read the latch before they drain the inbox, so a halt a step
+  sees always comes with the stop that made it.
 
 Imports NumPy and :mod:`rl_hardware`'s LED and range finder interfaces.
 """
@@ -96,7 +98,8 @@ class Inbox:
         self._events: list[object] = []
 
     def post(self, event: object) -> None:
-        """Add ``event``; the next tick's step sees it."""
+        """Add ``event``; the step after the next drain sees it (the runners drain last in a tick's
+        reads, so a post during a tick's sensor reads is seen on that tick)."""
         with self._lock:
             self._events.append(event)
 

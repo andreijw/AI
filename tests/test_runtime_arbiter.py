@@ -9,7 +9,15 @@ hand, and on :class:`ArbiterStep` around recording steps; no clock, no drive.
 import pytest
 
 from rl_hardware.runtime import Outputs, Sensors
-from rl_hardware.runtime.arbiter import DRIVE, Arbiter, ArbiterStep, Outcome, Priority
+from rl_hardware.runtime.arbiter import (
+    DRIVE,
+    Arbiter,
+    ArbiterStep,
+    Decision,
+    Outcome,
+    Priority,
+    decision_line,
+)
 
 SOURCES = {
     "explore": Priority.AUTONOMY,
@@ -220,6 +228,46 @@ def test_a_stop_while_already_halted_still_holds():
     assert ticks.tick(("keys", ask(resume=True))).resume, "voice's refused resume withdrew its own"
 
 
+def test_a_source_that_keeps_stopping_is_recorded_once_until_its_stop_is_lifted():
+    """Voice's listener halts on every frame while recognition lags: one line, not one a tick."""
+    ticks = Ticks()
+    for _ in range(20):
+        ticks.tick(("voice", ask(halt=True)))
+    assert ticks.reasons() == [("voice", "stop", Outcome.ACCEPTED, "halted")]
+    ticks.tick(("keys", ask(halt=True)), ("voice", ask(halt=True)))
+    assert ticks.reasons() == [("keys", "stop", Outcome.ACCEPTED, "already halted")], (
+        "another source's stop is new"
+    )
+    ticks.tick(("voice", ask(resume=True)))
+    ticks.tick(("keys", ask(resume=True)))
+    ticks.decisions()
+    ticks.tick(("voice", ask(halt=True)))
+    assert ticks.reasons() == [("voice", "stop", Outcome.ACCEPTED, "halted")], (
+        "after a resume the same source's stop is recorded again"
+    )
+
+
+def test_a_repeated_stop_on_a_drive_resumed_behind_the_arbiters_back_is_recorded():
+    ticks = Ticks()
+    ticks.tick(("voice", ask(halt=True)))
+    ticks.decisions()
+    assert ticks.tick(("voice", ask(halt=True)), halted=False).halt
+    assert ticks.reasons() == [("voice", "stop", Outcome.ACCEPTED, "halted")], (
+        "the drive was running: this stop halted it"
+    )
+
+
+def test_a_repeated_stop_still_holds_after_its_own_refused_resume():
+    ticks = Ticks()
+    ticks.tick(("keys", ask(halt=True)))
+    ticks.tick(("voice", ask(halt=True)))
+    ticks.tick(("voice", ask(resume=True)))  # refused: withdraws voice's own stop
+    ticks.decisions()
+    ticks.tick(("voice", ask(halt=True)))
+    assert ticks.reasons() == [("voice", "stop", Outcome.ACCEPTED, "already halted")]
+    assert not ticks.tick(("keys", ask(resume=True))).resume, "voice's stop holds again"
+
+
 def test_two_stops_of_one_rank_are_lifted_one_by_one_each_by_its_own_source():
     ticks = Ticks()
     ticks.tick(("voice", ask(halt=True)), ("keys", ask(halt=True)))
@@ -280,21 +328,32 @@ def test_a_resume_from_outside_while_a_stop_holds_halts_again():
     assert ticks.decisions()[0] == (DRIVE, "stop", Outcome.ACCEPTED)
 
 
-def test_an_outside_halt_on_the_tick_of_an_autonomy_stop_still_holds_as_the_drives():
+@pytest.mark.parametrize("stopper", ["explore", "voice"])
+def test_a_halt_first_seen_on_a_stops_tick_is_that_stops(stopper):
+    """A source that halts the drive directly posts its stop first (voice), so the latch it set is
+    first seen on its stop's tick: the halt is that stop's, not one nobody ordered."""
     ticks = Ticks()
     ticks.tick(("explore", ask(FAST)))
     ticks.decisions()
-    ticks.tick(("explore", ask(halt=True)), halted=True)  # halted from outside on the same tick
+    ticks.tick((stopper, ask(halt=True)), halted=True)  # the latch was clear last tick
+    assert ticks.reasons() == [
+        (stopper, "stop", Outcome.ACCEPTED, "halted"),
+        ("explore", "drive", Outcome.ENDED, f"stopped by {stopper}"),
+    ], "no halt nobody ordered, and the stop is the one that halted"
+    assert ticks.tick((stopper, ask(resume=True))).resume, "its own source lifts it alone"
+
+
+def test_a_halt_seen_before_a_stops_tick_is_still_the_drives():
+    ticks = Ticks()
+    ticks.tick(("explore", ask(FAST)))
+    ticks.decisions()
+    ticks.tick(halted=True)  # halted from outside, with no stop on its tick
+    ticks.tick(("voice", ask(halt=True)))
     assert ticks.reasons() == [
         (DRIVE, "stop", Outcome.ACCEPTED, "halted outside the arbiter"),
         ("explore", "drive", Outcome.ENDED, "the drive was halted"),
-        ("explore", "stop", Outcome.ACCEPTED, "already halted"),
+        ("voice", "stop", Outcome.ACCEPTED, "already halted"),
     ]
-    assert not ticks.tick(("explore", ask(resume=True))).resume, "autonomy lifts only its own"
-    assert ticks.reasons() == [
-        ("explore", "resume", Outcome.REFUSED, "held by drive (autonomy); its own stop withdrawn")
-    ]
-    assert ticks.tick(("keys", ask(resume=True))).resume
 
 
 def test_a_run_that_starts_halted_with_an_autonomy_stop_holds_as_the_drives():
@@ -392,12 +451,123 @@ def test_equal_priorities_trade_the_drive_only_when_one_starts_or_changes():
     )
 
 
+# --- Forfeit: the drive lost to a peer's new command -----------------------------------------------
+
+
+def _keys_take_it_from_voice(ticks):
+    """Voice drives a lease; the keys start (an edge) and take the drive; voice keeps asking."""
+    ticks.tick(("explore", ask(TURN)), ("voice", ask(FAST)))
+    ticks.tick(("explore", ask(TURN)), ("keys", ask(SLOW)), ("voice", ask(FAST)))
+    ticks.decisions()
+
+
+def test_a_source_that_lost_the_drive_to_a_peers_edge_does_not_get_it_back_unasked():
+    ticks = Ticks()
+    ticks.tick(("explore", ask(TURN)), ("voice", ask(FAST)))
+    ticks.decisions()
+    ticks.tick(("explore", ask(TURN)), ("keys", ask(SLOW)), ("voice", ask(FAST)))
+    assert ticks.reasons() == [
+        ("voice", "drive", Outcome.ENDED, "taken by keys"),
+        ("keys", "drive", Outcome.ACCEPTED, "took the drive from voice"),
+        ("explore", "drive", Outcome.REFUSED, "keys (user) holds the drive"),
+        ("voice", "drive", Outcome.REFUSED, "forfeited to keys: a new command takes it back"),
+    ]
+    outputs = ticks.tick(("explore", ask(TURN)), ("voice", ask(FAST)))  # the keys let go
+    assert outputs.command == TURN, "voice's old lease does not drive again: the explorer does"
+    assert ticks.reasons() == [
+        ("keys", "drive", Outcome.ENDED, "stopped sending"),
+        ("explore", "drive", Outcome.ACCEPTED, "took the drive"),
+    ], "voice's refusal is recorded once for its run"
+    assert ticks.tick(("voice", ask(FAST))).command == IDLE, "alone, it still is not driven"
+    assert ticks.reasons() == [("explore", "drive", Outcome.ENDED, "stopped sending")], (
+        "alone, voice's refusal is still the same run: not recorded again"
+    )
+    assert ticks.tick(("explore", ask(TURN)), ("voice", ask(FAST))).command == TURN
+    assert ticks.reasons() == [("explore", "drive", Outcome.ACCEPTED, "took the drive")], (
+        "the explorer takes the drive again; voice's refusal is still the same run"
+    )
+
+
+def test_a_new_command_takes_a_forfeited_drive_back():
+    ticks = Ticks()
+    _keys_take_it_from_voice(ticks)
+    ticks.tick(("voice", ask(FAST)))
+    assert ticks.tick(("voice", ask(TURN))).command == TURN, "a new command is an edge"
+    assert ticks.tick(("voice", ask(TURN))).command == TURN, "and it holds the drive again"
+
+
+def test_falling_silent_ends_a_forfeit():
+    ticks = Ticks()
+    _keys_take_it_from_voice(ticks)
+    ticks.tick(("keys", ask(SLOW)))  # voice silent for a tick
+    ticks.tick()
+    assert ticks.tick(("voice", ask(FAST))).command == FAST, "starting again is an edge"
+
+
+def _pre_empted(ticks):
+    ticks.tick(("voice", ask(FAST)), ("reflex", ask(TURN)))
+
+
+def _stopped(ticks):
+    ticks.tick(("voice", ask(FAST)), ("keys", ask(halt=True)))
+    ticks.tick(("voice", ask(FAST)))  # still asking, through the stop
+
+
+@pytest.mark.parametrize(
+    "lose", [_pre_empted, _stopped], ids=["pre-empted by a higher rank", "stopped"]
+)
+def test_losing_the_drive_to_a_higher_rank_or_a_stop_is_no_forfeit(lose):
+    ticks = Ticks()
+    ticks.tick(("voice", ask(FAST)))
+    lose(ticks)
+    assert ticks.tick(("keys", ask(resume=True)), ("voice", ask(FAST))).command == FAST, (
+        "voice asked the same throughout and nobody of its rank took the drive"
+    )
+
+
+def test_of_three_peers_each_that_lost_the_drive_to_an_edge_waits_for_a_new_command():
+    ticks = Ticks({"a": Priority.USER, "b": Priority.USER, "c": Priority.USER})
+    ticks.tick(("a", ask(SLOW)))
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)))  # b takes it from a: a forfeits
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)), ("c", ask(TURN)))  # c takes it from b
+    assert ticks.tick(("a", ask(SLOW)), ("b", ask(FAST))).command == IDLE, (
+        "c let go: a and b both lost the drive to an edge, so neither takes it unasked"
+    )
+    assert ticks.tick(("a", ask(TURN)), ("b", ask(FAST))).command == TURN, "a new command does"
+
+
+def test_a_bystander_that_never_held_the_drive_does_not_forfeit_it():
+    ticks = Ticks({"a": Priority.USER, "b": Priority.USER, "c": Priority.USER})
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)))  # both start: b, the later, takes it
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)), ("c", ask(TURN)))  # c takes it from b
+    assert ticks.tick(("a", ask(SLOW)), ("b", ask(FAST))).command == SLOW, (
+        "c let go: b lost the drive to c's edge, but a never held it, so a takes it"
+    )
+    assert ("b", "drive", Outcome.REFUSED, "forfeited to c: a new command takes it back") in (
+        ticks.reasons()
+    )
+
+
 def test_a_non_holder_that_changes_takes_the_drive_even_when_the_holder_changes_too():
     ticks = Ticks()
     ticks.tick(("voice", ask(FAST)))
     assert ticks.tick(("keys", ask(TURN)), ("voice", ask(SLOW))).command == TURN, (
         "voice held the drive: keys, not holding it, changed"
     )
+
+
+def test_a_holder_that_changed_its_command_on_the_tick_it_lost_the_drive_does_not_forfeit():
+    ticks = Ticks()
+    ticks.tick(("voice", ask(FAST)))
+    ticks.tick(("keys", ask(TURN)), ("voice", ask(SLOW)))  # keys take it; voice changed too
+    ticks.decisions()
+    assert ticks.tick(("voice", ask(SLOW))).command == SLOW, (
+        "voice's new command was an edge of its own: it takes the drive once the keys let go"
+    )
+    assert ticks.reasons() == [
+        ("keys", "drive", Outcome.ENDED, "stopped sending"),
+        ("voice", "drive", Outcome.ACCEPTED, "took the drive"),
+    ]
 
 
 def test_after_a_resume_those_that_asked_the_same_through_the_stop_have_no_edge():
@@ -503,3 +673,8 @@ def test_the_step_reads_the_drives_latch_from_the_sensors():
     step = ArbiterStep({"keys": (Priority.USER, keys)})
     assert step.step(0, Sensors(drive_halted=True)).command is None
     assert step.arbiter.decisions()[0].source == DRIVE
+
+
+def test_a_decision_reads_as_one_line_with_its_time_in_seconds():
+    decision = Decision(1_500_000_000, "keys", "drive", Outcome.ACCEPTED, "took the drive")
+    assert decision_line(decision) == "   1.50 s  keys drive accepted: took the drive"

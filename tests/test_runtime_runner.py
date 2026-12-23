@@ -16,6 +16,7 @@ from rl_hardware.fake_range_finder import FakeRangeFinder
 from rl_hardware.gpio import GpioError
 from rl_hardware.led import Pattern
 from rl_hardware.motors import MotorError
+from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import (
     HardwareBundle,
     Inbox,
@@ -26,6 +27,7 @@ from rl_hardware.runtime import (
     run_robot,
     run_virtual,
 )
+from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
 from tests.helpers import heeded, needs_posix_signals
 from tests.runtime_helpers import (
     MS,
@@ -390,6 +392,164 @@ def test_events_posted_from_another_thread_reach_the_step_once_in_order():
     finally:
         poster.join()
     assert collected == list(range(count))
+
+
+# --- A stop from another thread: the latch before the inbox ---------------------------------------
+#
+# A source that must not wait for a tick (voice) posts its stop to the inbox and then halts the drive
+# itself. The runner reads the latch after the sensors and drains the inbox last, so a halt it sees
+# always comes with its stop: a resume on that tick cannot lift it as a halt nobody ordered.
+
+VOICE_STOP = "voice stop"
+HOME = "home"
+
+
+class LoggingDrive(SpyDrive):
+    """A spy drive that logs each read of its latch in ``log``, and runs ``on_read`` once, just after
+    the read numbered ``at`` (counted from 1), as another thread would act then."""
+
+    def __init__(self, log, at=None, on_read=None):
+        super().__init__()
+        self._log, self._at, self._on_read, self._reads = log, at, on_read, 0
+        self._latch = False
+
+    @property
+    def halted(self):
+        value = self._latch
+        self._reads += 1
+        self._log.append("latch")
+        if self._reads == self._at:
+            self._on_read()
+        return value
+
+    @halted.setter
+    def halted(self, value):
+        self._latch = value
+
+
+class LoggingInbox(Inbox):
+    def __init__(self, log):
+        super().__init__()
+        self._log = log
+
+    def drain(self):
+        self._log.append("drain")
+        return super().drain()
+
+
+class HookedFinder:
+    """A range finder that logs each measurement and runs ``on_measure`` during the one numbered
+    ``at``, as another thread would act while a sonar is being read."""
+
+    def __init__(self, log, at=None, on_measure=None):
+        self._log, self._at, self._on_measure, self._count = log, at, on_measure, 0
+
+    def measure(self):
+        self._count += 1
+        self._log.append("finder")
+        if self._count == self._at:
+            self._on_measure()
+        return Reading(1.0, None, Status.OK, self._count, "hooked")
+
+
+class Asks:
+    """A source that asks for ``command`` every tick, a halt when it sees ``stop_on`` among the
+    events and a resume when it sees ``resume_on``."""
+
+    def __init__(self, command=None, *, stop_on=None, resume_on=None):
+        self._command, self._stop_on, self._resume_on = command, stop_on, resume_on
+
+    def step(self, now_ns, sensors):
+        return Outputs(
+            command=self._command,
+            halt=self._stop_on in sensors.events,
+            resume=self._resume_on in sensors.events,
+        )
+
+
+def run_shared(drive, inbox, finder=None):
+    """Keys, voice and an explorer at 0.2 m/s on ``drive``, five ticks; keys' Home is posted before
+    tick 3. Returns the arbiter's decisions as lines without their times."""
+    step = ArbiterStep(
+        {
+            "keys": (Priority.USER, Asks(resume_on=HOME)),
+            "voice": (Priority.USER, Asks(stop_on=VOICE_STOP)),
+            "explore": (Priority.AUTONOMY, Asks((0.2, 0.0))),
+        }
+    )
+    world = ClockWorld()
+    world.clock.schedule(ticks(2) - 1, lambda: inbox.post(HOME))
+    bundle = HardwareBundle(drive=drive, range_finders={} if finder is None else {"s": finder})
+    run_virtual(step, bundle, world, PARAMS, inbox=inbox, max_ns=ticks(5))
+    return [decision_line(d).split("s  ", 1)[1] for d in step.arbiter.decisions()]
+
+
+class LoggingReader:
+    """An encoder or a lidar that logs each read under ``name`` and has nothing new."""
+
+    def __init__(self, name, log):
+        self._name, self._log = name, log
+
+    def read(self):
+        self._log.append(self._name)
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_the_latch_is_read_after_the_sensors_and_the_inbox_drained_last(runner):
+    log = []
+    bundle = HardwareBundle(
+        drive=LoggingDrive(log),
+        encoders=LoggingReader("encoders", log),
+        lidar=LoggingReader("lidar", log),
+        range_finders={"s": HookedFinder(log)},
+    )
+    run(runner, RecordingStep(), bundle, ClockWorld(), inbox=LoggingInbox(log), max_ns=ticks(2))
+    assert log == ["encoders", "lidar", "finder", "latch", "drain"] * 2
+
+
+def test_a_stop_posted_and_halted_during_a_sonar_read_comes_with_its_halt():
+    log = []
+    drive = LoggingDrive(log)
+    inbox = Inbox()
+
+    def voice_stops():  # post first, then the direct halt, as the contract asks
+        inbox.post(VOICE_STOP)
+        drive.halt()
+
+    lines = run_shared(drive, inbox, HookedFinder(log, at=3, on_measure=voice_stops))
+    assert lines == [
+        "explore drive accepted: took the drive",
+        "voice stop accepted: halted",
+        "explore drive ended: stopped by voice",
+        "keys resume refused: a stop in the same tick wins",
+        "explore drive refused: a stop in the same tick wins",
+        "explore drive refused: halted",
+    ]
+    after = drive.calls[drive.calls.index(("halt",)) :]
+    assert ("resume",) not in after, "keys' Home did not lift voice's stop"
+    assert all(call == ("halt",) for call in after), "nothing drove after the spoken stop"
+
+
+def test_a_stop_posted_and_halted_between_the_latch_and_the_drain_holds_from_its_event():
+    log = []
+    inbox = Inbox()
+
+    def voice_stops():
+        inbox.post(VOICE_STOP)
+        drive.halt()
+
+    # The runner's latch read on tick 2 (the drive reads none of its own): voice acts just after it.
+    drive = LoggingDrive(log, at=2, on_read=voice_stops)
+    lines = run_shared(drive, inbox)
+    assert lines == [
+        "explore drive accepted: took the drive",
+        "voice stop accepted: halted",
+        "explore drive ended: stopped by voice",
+        "explore drive refused: a stop in the same tick wins",
+        "keys resume refused: held by voice (user)",
+        "explore drive refused: halted",
+    ], "the stop came from its event on the tick the latch missed it, and holds as voice's"
+    assert ("resume",) not in drive.calls
 
 
 # --- Ending --------------------------------------------------------------------------------------

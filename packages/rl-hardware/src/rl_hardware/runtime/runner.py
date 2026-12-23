@@ -5,9 +5,13 @@ Both share one loop. Each tick, in order:
 1. ``now_ns`` is read: the tick's start, before any sensor is read. The step's time and the overrun
    measure count from it; each range finder's :class:`~rl_hardware.range_finder.Reading` keeps its
    own stamp.
-2. The :class:`~rl_hardware.runtime.contract.Inbox` is drained into ``Sensors.events``.
-3. The encoders and the lidar are read, then **one** range finder, in turn (sonars fired together
-   hear each other's echoes), then the drive's halt latch.
+2. The encoders and the lidar are read, then **one** range finder, in turn (sonars fired together
+   hear each other's echoes).
+3. The drive's halt latch is read, and then the :class:`~rl_hardware.runtime.contract.Inbox` is
+   drained into ``Sensors.events``, in that order: a source that halts the drive directly posts its
+   stop first (the contract's rule), so a halt the step sees always comes with its stop, never as a
+   halt nobody ordered that a resume on the same tick could lift. A halt made after the latch is read
+   is seen on the next tick, its stop on this one or the next.
 4. The step is called.
 5. Its outputs are applied: halt, then resume (skipped when halt is set: a stop wins), then the
    command, which a halted drive ignores; lights to their :class:`PatternPlayer`, actuators by name.
@@ -204,7 +208,6 @@ class _Loop:
 
     def _read(self, inbox: Inbox | None) -> Sensors:
         bundle = self._bundle
-        events = () if inbox is None else inbox.drain()
         wheel_travel = None if bundle.encoders is None else bundle.encoders.read()
         scan = None if bundle.lidar is None else bundle.lidar.read()
         ranges = {}
@@ -212,11 +215,15 @@ class _Loop:
             name, finder = self._finders[self._turn % len(self._finders)]
             self._turn += 1
             ranges[name] = finder.measure()
+        drive_halted = bundle.drive.halted
+        # Last, after the latch: a halt seen above was made after its stop was posted (the contract's
+        # rule for a direct halt), so its stop is in this drain.
+        events = () if inbox is None else inbox.drain()
         return Sensors(
             scan=scan,
             wheel_travel=wheel_travel,
             ranges=ranges,
-            drive_halted=bundle.drive.halted,
+            drive_halted=drive_halted,
             events=events,
         )
 

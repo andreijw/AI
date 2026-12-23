@@ -12,8 +12,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   (`runtime.explore.save_exploration_map`). It is refused at parse time without `--explore`, for a name not ending in
   `.npz`, an existing file, a missing folder or a leftover `FILE.npz.partial`, and exits with 4 when the map is not
   saved (a run that lost the robot, or a failed write).
-- `rl_hardware.runtime.arbiter`: `Arbiter`, `ArbiterStep`, `Priority`, `Decision`, `Outcome` and `DRIVE`, several
-  step sources on one drive with the priority stop > reflex > user > autonomy; `rl_hardware.virtual.keys`:
+- `rl_hardware.runtime.arbiter`: `Arbiter`, `ArbiterStep`, `Priority`, `Decision`, `Outcome`, `DRIVE` and
+  `decision_line` (a decision as the command line prints it), several step sources on one drive with the priority
+  stop > reflex > user > autonomy. A halt the arbiter did not order holds as `DRIVE`'s, except one first seen on a
+  stop's tick with the latch clear the tick before, which is that stop's (a source that halts the drive directly
+  posts its stop first); a source that loses the drive to one of its own rank starting or changing its command
+  forfeits it until it asks anew, unless it changed its own command on that tick; a stop from a source whose stop
+  still holds is not recorded again while the drive is halted.
+  `rl_hardware.virtual.keys`:
   `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the
   arbiter's decisions as lines) and `explore(decisions=)`; `rl_hardware.virtual.key_script.KeyQueue`.
 - `rl_hardware.runtime.check_watchdog(watchdog_ns, params)`: refuses a drive watchdog under two of the runner's
@@ -22,7 +28,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_hardware.runtime`, the robot runtime: one step function for the virtual robot, fakes and the robot. The step
   contract (`contract`: `Sensors` with `scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`; `Outputs` with
   `command`, `halt`, `resume`, `lights` and `actuators`; the `RobotStep` protocol; `Inbox`, a thread-safe queue of
-  events drained once a tick), a robot's parts (`hardware`: `HardwareBundle`, only `drive` required; the `Reader`,
+  events drained once a tick, after the sensors and the drive's halt latch are read, so a direct halt that posts
+  its stop first is seen with it), a robot's parts (`hardware`: `HardwareBundle`, only `drive` required; the `Reader`,
   `ScanReader`, `Actuator` and `Ticked` protocols), LED patterns advanced each tick without blocking
   (`lights.PatternPlayer`), and two runners on one loop (`runner`: `run_virtual` on a virtual world, single-threaded,
   and `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit, so Ctrl-Z ends the run rather than
