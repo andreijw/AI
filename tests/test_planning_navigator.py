@@ -468,6 +468,16 @@ def test_an_occupancy_map_refuses_a_box_that_is_not_whole_cells_of_the_grid(box)
         OccupancyMap(_slam_like_grid(), box=box)
 
 
+def test_an_occupancy_maps_box_is_its_window_in_metres_or_the_whole_grid():
+    occupancy = _slam_like_grid()  # 140 x 140 cells of 5 cm from (-1, -1)
+    assert OccupancyMap(occupancy, box=(0.0, 0.5, 5.0, 4.0)).box == (0.0, 0.5, 5.0, 4.0)
+    # -1 + 7 x 0.05 is -0.6499999999999999: the box given, not one rebuilt from its cells
+    assert OccupancyMap(occupancy, box=(-0.65, 0.5, 5.0, 4.0)).box == (-0.65, 0.5, 5.0, 4.0)
+    assert OccupancyMap(occupancy).box == pytest.approx((-1.0, -1.0, 6.0, 6.0))
+    wide = OccupancyGrid(lidar(num_beams=4), (40, 100), RES, LIDAR_LOG_ODDS, origin=(1.0, 2.0))
+    assert OccupancyMap(wide).box == pytest.approx((1.0, 2.0, 6.0, 4.0)), "x spans the columns"
+
+
 def test_an_online_map_update_is_the_grid_update_then_a_refresh():
     sensor = hc_sr04()
     scans = [np.full(sensor.num_readings, d) for d in (2.0, 1.0, 0.7, np.nan, 1.2)]

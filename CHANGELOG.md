@@ -16,6 +16,16 @@ Acrobot-v1) and
 
 ### Added
 
+- **Maps across sessions, PR 1: map persistence** (`feature/saved-maps`; PR 1 of 4 of "Maps and named places across
+  sessions"). `rl_navigation.mapping.SavedMap` saves a SLAM grid to a `.npz` file and loads it in a later session.
+  Format version 1 holds the log-odds, the observed mask, the resolution, origin and log-odds model, the planning box,
+  named places and a JSON meta. Any other file is refused as a `MapFileError`, and nothing is unpickled or inflated
+  past its cap (2048 x 2048 cells, 1000 places; a member compressed other than stored or deflated is refused
+  unopened, since bzip2 and lzma inflate past any cap before Python trims them). A save never overwrites an existing
+  file unless asked to. `python -m rl_hardware.virtual --explore --save-map FILE.npz` saves the explored map; a run
+  that lost the robot saves none and exits with 4. Seed 1, headless: `exploration complete at 41.4 s`, a 140 x 140
+  grid at 0.05 m in a 5.3 kB file. `OccupancyGrid` takes an `observed` mask, `grid_window` moves to `mapping.grid`,
+  and `OccupancyMap` gains `box`.
 - **The command arbiter; the arrow keys drive during `--explore`** (`feature/command-arbiter`; PR 1 of the
   "Behaviour layer"). `rl_hardware.runtime.arbiter.ArbiterStep` puts several step sources on one drive with the
   priority stop > reflex > user > autonomy. A stop wins on its tick and holds until its own source or a higher one
@@ -27,7 +37,7 @@ Acrobot-v1) and
   the explorer and hand it back at zero (the maintainer's decision, 2026-12-22), and who has the drive is printed as
   it changes. `--keys` works with `--explore`; with `--headless` it needs `--seconds`. Seed 1 still ends
   `exploration complete at 41.4 s (412 steps)`; with a 4 s takeover by the keys it ends at 49.6 s (493 steps) without
-  touching the room (one seed). The viewer part of `VR-5` has not been run.
+  touching the room (one seed). The maintainer ran the viewer part of `VR-5` on Windows on 2026-12-22.
 - **The robot runtime's step contract and runners** (`feature/robot-runtime`; PR 1 of 3 of "Robot runtime").
   `rl_hardware.runtime` gives a robot one clock-free step, `step(now_ns, sensors) -> outputs`, that runs unchanged on
   the virtual robot and on the robot. `Sensors` carries a new scan, wheel travel, the range finders read this tick,

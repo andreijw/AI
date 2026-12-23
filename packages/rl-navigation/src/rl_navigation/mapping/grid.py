@@ -111,6 +111,46 @@ LIDAR_LOG_ODDS = LogOddsModel.from_probabilities(0.7, 0.45)
 HC_SR04_LOG_ODDS = LogOddsModel.from_probabilities(0.6, 0.45)
 
 
+def grid_window(
+    shape: tuple[int, int],
+    origin: tuple[float, float],
+    resolution: float,
+    box: tuple[float, float, float, float] | None,
+    *,
+    owner: str = "box",
+) -> tuple[int, int, int, int]:
+    """``(row0, col0, rows, cols)``: the cells of a grid of ``shape`` at ``origin`` and
+    ``resolution`` that ``box``, ``(x_min, y_min, x_max, y_max)`` in metres, covers; the whole grid
+    for None. The planner's walls are a window's edges, so they must lie on the grid's cell lines.
+
+    Raises:
+        ValueError: A box that is empty, outside the grid or not on its cell lines, named as
+            ``owner``.
+    """
+    rows, cols = shape
+    if box is None:
+        return 0, 0, rows, cols
+    x_min, y_min, x_max, y_max = (float(v) for v in box)
+    x0, y0 = origin
+    refusal = ValueError(
+        f"{owner} {box} must be whole, non-empty cells of the {rows} x {cols} grid at origin "
+        f"{origin} and {resolution:g} m"
+    )
+    with np.errstate(over="ignore"):  # a box far outside the grid, or a subnormal resolution
+        edges = np.array([y_min - y0, x_min - x0, y_max - y0, x_max - x0]) / resolution
+    if not np.isfinite(edges).all():
+        raise refusal
+    cells = np.round(edges)
+    first_row, first_col, end_row, end_col = (int(c) for c in cells)
+    if (
+        not np.allclose(edges, cells, rtol=0.0, atol=1e-6)
+        or not 0 <= first_row < end_row <= rows
+        or not 0 <= first_col < end_col <= cols
+    ):
+        raise refusal
+    return first_row, first_col, end_row - first_row, end_col - first_col
+
+
 class OccupancyGrid:
     """A log-odds occupancy grid of one robot's range sensor.
 
@@ -125,10 +165,15 @@ class OccupancyGrid:
         model: The evidence per scan and the clamps.
         origin: ``(x0, y0)``, the grid's lower-left corner in metres.
         log_odds: An initial map of ``shape`` (a saved one), copied and clamped; its non-zero
-            cells count as observed. None starts every cell unknown, at 0.
+            cells count as observed unless ``observed`` is given. None starts every cell unknown,
+            at 0.
+        observed: The initial map's observed cells, ``(rows, cols)`` bool and copied: a saved map's
+            own mask, which also holds the cells seen and left at exactly 0. It must include
+            every non-zero cell. None observes the non-zero cells.
 
     Raises:
-        ValueError: A bad shape, resolution, origin or initial map.
+        ValueError: A bad shape, resolution, origin, initial map or observed mask, or a mask
+            without an initial map.
     """
 
     def __init__(
@@ -139,6 +184,7 @@ class OccupancyGrid:
         model: LogOddsModel,
         origin: tuple[float, float] = (0.0, 0.0),
         log_odds: ArrayLike | None = None,
+        observed: ArrayLike | None = None,
     ) -> None:
         if len(shape) != 2 or not all(int(n) == n and n > 0 for n in shape):
             raise ValueError(f"OccupancyGrid shape must be two positive integers, got {shape}.")
@@ -162,6 +208,21 @@ class OccupancyGrid:
                 )
             self._log_odds = np.clip(start, model.l_min, model.l_max)
         self._observed = self._log_odds != 0.0
+        if observed is not None:
+            if log_odds is None:
+                raise ValueError(
+                    "OccupancyGrid observed needs the initial map, log_odds, it marks."
+                )
+            mask = np.array(observed)
+            if mask.dtype != np.bool_:
+                raise ValueError(f"OccupancyGrid observed must be a bool array, got {mask.dtype}.")
+            if mask.shape != self._shape:
+                raise ValueError(
+                    f"OccupancyGrid observed must be of shape {self._shape}, got {mask.shape}."
+                )
+            if (self._observed & ~mask).any():
+                raise ValueError("OccupancyGrid observed must include every non-zero cell.")
+            self._observed = mask
 
     @property
     def sensor(self) -> RangeSensor:

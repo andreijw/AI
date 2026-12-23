@@ -32,19 +32,23 @@ step's map in between (:class:`~rl_navigation.autonomy.slam_explorer.SlamExplore
 a goal the loop maps and commands zero.
 
 The map frame is the frame of the start pose the loop is given, and the goal is in it.
+:meth:`SlamNavigator.saved_map` copies the grid, with the arena box the planner crops it to, as a
+:class:`~rl_navigation.mapping.saved_map.SavedMap` for a later session.
 
-Imports NumPy, ``rl_navigation.sim`` (geometry, odometry, sensors), ``rl_navigation.planning``
-and the ``slam`` core.
+Imports NumPy, ``rl_navigation.sim`` (geometry, odometry, sensors), ``rl_navigation.mapping``,
+``rl_navigation.planning`` and the ``slam`` core.
 """
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from rl_navigation.mapping.grid import OccupancyGrid
+from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning.follower import Command, FollowerParams
 from rl_navigation.planning.navigator import Navigator, NavigatorParams, OccupancyMap
 from rl_navigation.sim.geometry import Arena, FloatArray
@@ -295,6 +299,12 @@ class SlamNavigator:
     @property
     def navigator(self) -> Navigator:
         return self._navigator
+
+    def saved_map(self, *, meta: Mapping[str, Any] | None = None) -> SavedMap:
+        """A copy of the SLAM grid as it is now, in the box the planner crops it to (the arena),
+        with ``meta``, for :meth:`SavedMap.save`. It says nothing of whether the map is good: a
+        caller refuses a lost run's map itself."""
+        return SavedMap.from_grid(self._slam.grid, self._map.box, meta=meta)
 
     def perceive(self, wheel_travel: ArrayLike, readings: ArrayLike) -> bool:
         """The first half of :meth:`step`: predict, update, the lost check and the map's refresh

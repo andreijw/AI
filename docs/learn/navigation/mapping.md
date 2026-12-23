@@ -61,4 +61,13 @@ field the matcher reads is `rl_navigation.mapping.fields.DistanceField`.
 The planner reads this grid: `rl_navigation.planning.from_occupied` inflates the occupied cells by the robot's radius
 into the cells its centre may not enter (see [Planning and control](planning.md#the-configuration-space)).
 
+## Keeping a map
+
+A map is worth keeping: a robot that knows its room need not explore it again. `rl_navigation.mapping.SavedMap` is a
+frozen copy of a grid, the log-odds and the *observed* mask both, since a cell scanned and left at even odds is not the
+same as one never seen. It holds no sensor, so the next session can map on with another lidar
+(`saved.grid(sensor)`). It is saved as a `.npz` file, and loading one checks it cell by cell against the format's rules,
+because a file may come from anywhere ([docs/usage.md](../../usage.md#exploring-on-the-virtual-robots-lidar),
+`--save-map`).
+
 Continue with [SLAM](slam.md).

@@ -15,6 +15,7 @@ from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
 from rl_hardware.motors import MotorError
 from rl_hardware.runtime import Outputs, Sensors
+from rl_navigation.planning import Command
 
 MS = 1_000_000
 PERIOD_NS = 100 * MS  # the runner's period in these tests
@@ -173,3 +174,21 @@ class RecordingStep:
         if self._respond is None:
             return Outputs()
         return self._respond(index, now_ns, sensors)
+
+
+class EndingSteering:
+    """An exploring step's steering that stands still and whose status turns ``status`` after
+    ``steps`` steps (at once for 0): an exploration that ended without a SLAM map."""
+
+    def __init__(self, status: str, steps: int = 0) -> None:
+        self.ending = status
+        self.steps_to_end = steps
+        self.steps = 0
+
+    @property
+    def status(self) -> str:
+        return self.ending if self.steps >= self.steps_to_end else "starting"
+
+    def step(self, wheel_travel: object, readings: object) -> Command:
+        self.steps += 1
+        return Command(0.0, 0.0)

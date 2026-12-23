@@ -8,6 +8,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- The virtual robot's `--save-map FILE.npz`, with `--explore`: saves the explored SLAM map
+  (`runtime.explore.save_exploration_map`). It is refused at parse time without `--explore`, for a name not ending in
+  `.npz`, an existing file, a missing folder or a leftover `FILE.npz.partial`, and exits with 4 when the map is not
+  saved (a run that lost the robot, or a failed write).
 - `rl_hardware.runtime.arbiter`: `Arbiter`, `ArbiterStep`, `Priority`, `Decision`, `Outcome` and `DRIVE`, several
   step sources on one drive with the priority stop > reflex > user > autonomy; `rl_hardware.virtual.keys`:
   `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the

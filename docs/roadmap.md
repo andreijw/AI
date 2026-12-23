@@ -601,12 +601,23 @@ them:
   - **Needs**: a speaker on the robot, and the maintainer's choice of the cross-platform backend.
   - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
 
-- [ ] **Maps and named places across sessions (proposed)**
+- [~] **Maps and named places across sessions** (picked 2026-12-22)
+  - **Progress**: PR 1 of 4, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap` and
+    `--explore --save-map FILE.npz` (CHANGELOG.md, 2026-12-22). Next: PR 2a, a pure refactor of the goal drive
+    shared with `SlamNavigator`, behind a characterisation test; PR 2b, `MapNavigator` (MCL on a `FrozenGridMap` of the
+    loaded map, with a lost check); PR 3, named places and the two-session check, after the "Behaviour layer"'s
+    PR 1.
+  - **Decisions** (the maintainer's, 2026-12-22): the lost check is accepted when, from the true start on rooms
+    10000-10047 with noise independent of the run that built the map, it reports no false lost and no contact; every
+    wrong-room start and every 1 m start error is lost before any motion over 0.05 m; and a kidnap is lost within 10
+    updates. The two-session check is a CI test plus a 10-room report. The navigation-task modules in
+    `rl_hardware/runtime` (`explore.py`, `localize.py`, a later `navigate.py`) may import `rl_navigation.autonomy`,
+    `planning` and `mapping.saved_map`.
   - **Description**: save and load a SLAM map as `.npz` (no pickle); a localize mode, `MclLocalizer` on a
     `FrozenGridMap` of the loaded map, with a lost check; and named places stored as poses in the map frame. Today
     `SlamNavigator.build` always starts an empty map, and going to a place works only in the session that explored.
     `MclLocalizer` does not fit the `Slam` protocol (it has no `grid`, and its `update` returns an `MclUpdate`), so
-    the plan decides between adapting it and a separate localizer protocol for the navigator.
+    the localize mode gets its own loop, `MapNavigator` (PR 2b), sharing the goal drive with `SlamNavigator` (PR 2a).
   - **Acceptance criteria**: a map saved and loaded is equal cell for cell, with its frame and resolution; a file
     that is not a map, or from another format version, is refused; on the virtual robot, a second session on the
     loaded map localizes from a known start and reaches a named place saved in the first; a lost localizer halts the

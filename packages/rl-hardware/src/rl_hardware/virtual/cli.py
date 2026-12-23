@@ -42,6 +42,13 @@ wheels have stopped (or at ``--seconds``), and print how it ended; the viewer st
 robot. ``--keys`` presses its keys into the same loop (``--headless`` then needs ``--seconds``: a script
 can leave the keys driving); the demo script (``--demo``) is refused, and so is a drive config whose
 watchdog is under 200 ms (:data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`).
+
+``--explore --save-map FILE.npz`` saves the map SLAM built, in the room's box, once the exploration
+has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later session loads it with
+:meth:`rl_navigation.mapping.saved_map.SavedMap.load`). It saves nothing when SLAM lost the robot,
+says why and exits with :data:`MAP_NOT_SAVED_EXIT`, and saves nothing when interrupted. An existing
+file, a missing folder and a ``.partial`` file left by a save that did not finish are refused
+before the robot starts.
 """
 
 from __future__ import annotations
@@ -95,6 +102,8 @@ if TYPE_CHECKING:
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
+MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
+SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 SONAR_PERIOD_NS = 250_000_000
 BLINK = Pattern.blink(5.0, repeat=2)
 
@@ -372,6 +381,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--record", type=Path, metavar="OUT.mp4", help="render to a new MP4 instead of the viewer"
     )
+    parser.add_argument(
+        "--save-map",
+        type=Path,
+        metavar="FILE.npz",
+        help="with --explore: save the map SLAM built to a new file once the exploration stops "
+        "(not when SLAM lost the robot)",
+    )
     parser.add_argument("--fps", type=_positive, default=30.0, help="--record's frames per second")
     parser.add_argument(
         "--size", type=_size, default=(1280, 720), metavar="WxH", help="--record's frame size"
@@ -606,6 +622,8 @@ class _Exploring(NamedTuple):
     hardware: SimHardware
     step: ExploreStep
     inbox: Inbox
+    save_map: Path | None = None
+    seed: int = 0
 
 
 @contextlib.contextmanager
@@ -629,7 +647,7 @@ def _session(args: argparse.Namespace) -> Iterator[tuple[VirtualRobot, _Explorin
         layout.arena, layout.start, params, robot_xml=args.robot_xml, seed=robot_seed
     ) as hardware:
         step = explore_module.exploring_step(hardware, layout.start, layout.arena)
-        yield hardware.robot, _Exploring(hardware, step, Inbox())
+        yield hardware.robot, _Exploring(hardware, step, Inbox(), args.save_map, args.seed)
 
 
 def _drive(
@@ -641,12 +659,13 @@ def _drive(
     *,
     running: Callable[[], bool] = lambda: True,
     until_done: bool = True,
-) -> None:
-    """Drive from the keys (:func:`run`), or explore (:func:`explore`) and print how it ended."""
+) -> int:
+    """Drive from the keys (:func:`run`), or explore (:func:`explore`), print how it ended and save
+    its map if asked; returns the exit status."""
     if exploring is None:
         run(robot, seconds, keys, running=running, out=out)
-        return
-    hardware, step, inbox = exploring
+        return 0
+    hardware, step, inbox, save_map, seed = exploring
     explore(
         hardware,
         step,
@@ -658,6 +677,31 @@ def _drive(
         until_done=until_done,
     )
     print(f"exploration {step.status} at {robot.clock.now_ns() / 1e9:.1f} s ({step.steps} steps)")
+    if save_map is None:
+        return 0
+    return _save_map(step, save_map, seed)
+
+
+def _save_map(step: ExploreStep, path: Path, seed: int) -> int:
+    """``--save-map``: save the exploration's map and say so, or say why not."""
+    from rl_hardware.runtime.explore import save_exploration_map
+
+    meta = {
+        "source": SAVE_MAP_SOURCE,
+        "seed": seed,
+        "explorer_status": step.status,
+        "steps": step.steps,
+    }
+    try:
+        saved = save_exploration_map(step, path, meta)
+    except OSError as error:  # FileExistsError among them: made since the start
+        saved = str(error)
+    if isinstance(saved, str):
+        print(f"map not saved to {path}: {saved}", file=sys.stderr)
+        return MAP_NOT_SAVED_EXIT
+    rows, cols = saved.log_odds.shape
+    print(f"map saved to {path} ({rows} x {cols} cells at {saved.resolution:g} m)")
+    return 0
 
 
 def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
@@ -688,9 +732,9 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
 
                 recorder.slam_map = slam_map(exploring.step)
             recorder.start(args.seconds)
-            _drive(robot, exploring, args.seconds, keys, recorder.out)
+            status = _drive(robot, exploring, args.seconds, keys, recorder.out)
     print(f"wrote {writer.count} frames to {args.record}")
-    return 0
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -707,6 +751,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("--demo", args.demo),
                 ("--explore", args.explore),
                 ("--record", args.record is not None),
+                ("--save-map", args.save_map is not None),
                 ("--seed", args.seed is not None),
                 ("--drive-config", args.drive_config is not None),
             )
@@ -732,6 +777,20 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--record needs --seconds")
         if taken(args.record):
             parser.error(f"--record {args.record} already exists; choose a new file.")
+    if args.save_map is not None:
+        if not args.explore:
+            parser.error("--save-map needs --explore")
+        if args.save_map.suffix.lower() != ".npz":
+            parser.error(f"--save-map {args.save_map}: a map file's name must end in .npz")
+        if taken(args.save_map):
+            parser.error(f"--save-map {args.save_map} already exists; choose a new file.")
+        if not args.save_map.parent.is_dir():
+            parser.error(f"--save-map {args.save_map}: no folder {args.save_map.parent}.")
+        unfinished = args.save_map.with_name(args.save_map.name + ".partial")
+        if taken(unfinished):
+            parser.error(
+                f"--save-map: {unfinished} is left from a save that did not finish; move or delete it."
+            )
     events = _events(parser, args)
     if args.drive_config is not None:
         try:
@@ -775,8 +834,7 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
             play_keys(robot, events, keys if exploring is None else _Posted(exploring.inbox))
             if args.headless:
-                _drive(robot, exploring, args.seconds, keys, sys.stdout)
-                return 0
+                return _drive(robot, exploring, args.seconds, keys, sys.stdout)
             import mujoco.viewer
 
             pressed = keys.put if exploring is None else exploring.inbox.post
@@ -787,7 +845,7 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
                 with viewer.lock():
                     follow(viewer.cam, robot.model)
                 robot.every(FRAME_NS, paced(viewer, robot))
-                _drive(
+                return _drive(
                     robot,
                     exploring,
                     args.seconds,
@@ -801,4 +859,3 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         if args.record is not None and taken(args.record):
             print(f"the recording so far is in {args.record}.", file=sys.stderr)
         return INTERRUPTED
-    return 0
