@@ -624,6 +624,44 @@ drive. A recording's map inset shows SLAM's map as it is built, under the robot'
 
 ![The virtual robot exploring room 1 on its lidar, SLAM's map growing in the inset](images/virtual_explore.gif)
 
+`--save-map FILE.npz` saves the map SLAM built once the exploration has stopped, headless, recorded or in the viewer
+(when the window is closed), so that a later session can load it:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --save-map room1.npz
+```
+
+It prints `map saved to room1.npz (140 x 140 cells at 0.05 m)`: the whole SLAM grid, the 5 m room grown by 1 m on
+every side, with the room's box, which the planner crops it to. The file is a saved map of format version 1
+(`rl_navigation.mapping.saved_map`): the log-odds, the observed cells, the grid's resolution, origin and log-odds
+model, the box, named places (none yet) and a `meta` record of the command, seed, the explorer's status and steps.
+`--save-map` needs `--explore` and a name ending in `.npz`, and before the robot starts it refuses a file that already
+exists, a folder that does not, and a `FILE.npz.partial` left by a save that did not finish. When SLAM lost the robot
+it saves nothing, since the map may hold scans at wrong poses: it prints `map not saved to <path>: SLAM lost the
+robot; ...` and exits with 4, as it does when the save itself fails. Interrupted with Ctrl-C, it saves nothing. In
+code:
+
+```python
+from rl_navigation.mapping import SavedMap
+from rl_navigation.sim import lidar
+
+saved = SavedMap.load("room1.npz")  # MapFileError (a ValueError) for any file that is not one
+grid = saved.grid(lidar(num_beams=360))  # an OccupancyGrid for this session's lidar
+print(saved.planning_box, dict(saved.meta))
+```
+
+`SavedMap.load` refuses every other file with a `MapFileError` that names it, and never unpickles: another archive or
+format version, a damaged or truncated file, a member compressed other than stored or deflated (refused before any
+member is opened, as zipfile cannot bound the others' inflation), a member larger than a saved map allows (2048 x 2048
+cells, 1000 places) or whose header declares more data than it holds, and content that breaks a rule of the format
+(log-odds outside the model's clamps, a place outside the box).
+`SavedMap.from_grid(grid, box, places=..., meta=...)` and `SlamNavigator.saved_map()` make one. `save` refuses an
+existing file unless `overwrite=True`; it writes the map to a `.partial` file beside it, syncs it, then gives it the
+name in one step that refuses a file that appeared meanwhile: a rename on Windows, a hard link elsewhere (on a file
+system without hard links, such as FAT, an exclusive create of the name, then a rename over it), or with
+`overwrite=True` a rename over the old file. On Linux and macOS it then syncs the folder. Once the map has its name,
+a partial that cannot be removed or a folder that cannot be synced is a warning, not an error.
+
 `evaluate_virtual_explorer.py` (repository root) explores seeded rooms the same way, headless, and judges the runs:
 
 ```bash

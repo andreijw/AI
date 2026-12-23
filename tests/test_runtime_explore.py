@@ -21,15 +21,18 @@ from rl_hardware.runtime.explore import (
     ExploreStep,
     ExploreStepParams,
     check_watchdog,
+    save_exploration_map,
     slam_map,
     speed_limits,
 )
+from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning import Command
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
 from rl_navigation.sim.streams import LAYOUT_STREAM
+from tests.runtime_helpers import EndingSteering
 
 MS = 1_000_000
 LAYOUT_SEED = 10007
@@ -188,6 +191,33 @@ def test_slam_map_is_the_map_slam_has_built_and_none_for_another_steering():
     world_map = step.steering.loop.world_map
     assert slam_map(step) == world_map.window_state, "the map SLAM builds, read when called"
     assert slam_map(ExploreStep(SpySteering(), step_params())) is None
+
+
+def test_the_exploration_map_is_saved_in_the_arena_with_its_meta(tmp_path):
+    step = ExploreStep.build(SENSOR, ODOMETRY, step_params())
+    grid = step.steering.loop.slam.grid
+    path = tmp_path / "room.npz"
+    written = save_exploration_map(step, path, {"seed": 4})
+    assert isinstance(written, SavedMap), "the map it saved, not a reason"
+    saved = SavedMap.load(path)
+    np.testing.assert_array_equal(saved.log_odds, grid.log_odds)
+    np.testing.assert_array_equal(written.log_odds, grid.log_odds)
+    assert saved.planning_box == (0.0, 0.0, 3.0, 3.0), "the configured arena"
+    assert dict(saved.meta) == {"seed": 4}
+
+
+@pytest.mark.parametrize(
+    ("steering", "reason"),
+    [
+        (EndingSteering("lost"), "SLAM lost the robot"),
+        (EndingSteering("complete"), "keeps no SLAM map"),
+    ],
+    ids=["lost", "not SLAM"],
+)
+def test_no_map_is_saved_from_a_lost_run_or_a_steering_without_one(tmp_path, steering, reason):
+    path = tmp_path / "room.npz"
+    assert reason in save_exploration_map(ExploreStep(steering, step_params()), path, {})
+    assert not path.exists() and list(tmp_path.iterdir()) == [], "nothing written"
 
 
 # --- Its grid --------------------------------------------------------------------------------------

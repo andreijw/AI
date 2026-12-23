@@ -53,7 +53,7 @@ from typing import Literal, Protocol
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from rl_navigation.mapping.grid import OccupancyGrid
+from rl_navigation.mapping.grid import OccupancyGrid, grid_window
 from rl_navigation.planning.astar import astar
 from rl_navigation.planning.follower import Command, FollowerParams, PurePursuit
 from rl_navigation.planning.grid import (
@@ -146,13 +146,17 @@ class OccupancyMap:
         box: tuple[float, float, float, float] | None = None,
     ) -> None:
         self._occupancy = occupancy
-        self._window = _window(occupancy, box)
-        row0, col0, _, _ = self._window
-        x0, y0 = occupancy.origin
-        self._origin = (
-            x0 + col0 * occupancy.resolution,
-            y0 + row0 * occupancy.resolution,
+        self._window = grid_window(
+            occupancy.shape, occupancy.origin, occupancy.resolution, box, owner="OccupancyMap box"
         )
+        row0, col0, rows, cols = self._window
+        x0, y0 = occupancy.origin
+        res = occupancy.resolution
+        self._origin = (x0 + col0 * res, y0 + row0 * res)
+        if box is None:
+            self._box = (x0, y0, x0 + cols * res, y0 + rows * res)
+        else:  # as given: rebuilt from its cells, an edge can be a rounding error off
+            self._box = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
         self._occupied = self._cropped()
         self._version = 0
         self._grids: dict[float, PlanningGrid] = {}
@@ -166,6 +170,12 @@ class OccupancyMap:
     def origin(self) -> tuple[float, float]:
         """``(x0, y0)``, the window's lower-left corner in metres."""
         return self._origin
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        """``(x_min, y_min, x_max, y_max)``, the window in metres: the box given, or the whole
+        grid."""
+        return self._box
 
     @property
     def resolution(self) -> float:
@@ -209,31 +219,6 @@ class OccupancyMap:
                 self._occupied, self.resolution, inflation, self._origin
             )
         return self._grids[inflation]
-
-
-def _window(
-    occupancy: OccupancyGrid, box: tuple[float, float, float, float] | None
-) -> tuple[int, int, int, int]:
-    """``(row0, col0, rows, cols)`` of ``box`` in ``occupancy``, the whole grid for None."""
-    rows, cols = occupancy.shape
-    if box is None:
-        return 0, 0, rows, cols
-    x_min, y_min, x_max, y_max = (float(v) for v in box)
-    x0, y0 = occupancy.origin
-    res = occupancy.resolution
-    edges = np.array([y_min - y0, x_min - x0, y_max - y0, x_max - x0]) / res
-    cells = np.round(edges)
-    first_row, first_col, end_row, end_col = (int(c) for c in cells)
-    if (
-        not np.allclose(edges, cells, rtol=0.0, atol=1e-6)
-        or not 0 <= first_row < end_row <= rows
-        or not 0 <= first_col < end_col <= cols
-    ):
-        raise ValueError(
-            f"OccupancyMap box {box} must be whole, non-empty cells of the {rows} x {cols} grid "
-            f"at origin {occupancy.origin} and {res:g} m"
-        )
-    return first_row, first_col, end_row - first_row, end_col - first_col
 
 
 class OnlineMap(OccupancyMap):

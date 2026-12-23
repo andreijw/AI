@@ -187,7 +187,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      the HC-SR04; `fields`: `distance_field` and `DistanceField`, the distance from each cell centre to the nearest
      occupied one, sampled bilinearly with its gradient, which the scan matcher minimises, or its value alone;
      `likelihood_field`: `FrozenGridMap`, a snapshot of a grid that MCL localizes on, a `ParticleMap` by structure whose
-     residual is the field at each beam's end point, with a strict `free` and a lenient `passable`). Its core imports
+     residual is the field at each beam's end point, with a strict `free` and a lenient `passable`; `saved_map`:
+     `SavedMap`, a frozen grid with its planning box, named places and a JSON `meta`, saved to a `.npz` of format
+     version 1 and loaded in a later session, every other file refused as a `MapFileError` without unpickling or
+     inflating a member past its cap: only stored or deflated members are opened, and each member's size and
+     `.npy` header are checked before its data is read). Its core imports
      NumPy and `rl_navigation.sim` only, so it runs on the robot without the estimators. `beams` also holds
      `scan_endpoints`, a lidar scan's usable end points, which the scan matcher and the likelihood field share.
      `evaluation`, seeded runs on `run_trial`'s trajectory (recorded by `estimation.runs.record_run`, which it
@@ -370,7 +374,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing outside this repository uses
      `rl_hardware` yet. One module is the exception to that boundary: `runtime/explore.py`, the robot runtime's
      exploring step (the maintainer's decisions, 2026-12-14 and 2026-12-22), also imports `rl_navigation.autonomy` and
-     `rl_navigation.planning`. `rl_hardware.runtime` does not import it, and the virtual robot's CLI imports it, through
+     `rl_navigation.planning`, and `rl_navigation.mapping.saved_map` to save the map it built (`--save-map`).
+     `rl_hardware.runtime` does not import it, and the virtual robot's CLI imports it, through
      `virtual/explore.py`, only for `--explore`.
 
      `spi` is the SPI layer beside `gpio`: the `SpiDevice` protocol (one chip select; `transfer(tx, speed_hz=,

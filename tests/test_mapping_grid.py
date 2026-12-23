@@ -217,6 +217,39 @@ def test_an_initial_map_is_copied_clipped_and_counts_as_observed_where_nonzero()
     np.testing.assert_array_equal(grid.observed, [[True, False, True]])
 
 
+def test_an_initial_map_keeps_a_given_observed_mask_even_where_a_cell_is_at_zero():
+    start = np.array([[0.0, 0.0, -0.5]])
+    observed = np.array([[True, False, True]])
+    grid = OccupancyGrid(BEAM, (1, 3), 1.0, LIDAR_LOG_ODDS, log_odds=start, observed=observed)
+    observed[0, 1] = True
+    np.testing.assert_array_equal(
+        grid.observed, [[True, False, True]], "a copy of the mask: a cell seen at 0 stays seen"
+    )
+
+
+@pytest.mark.parametrize(
+    ("observed", "message"),
+    [
+        (np.array([[True, True]]), "shape"),
+        (np.array([[True]]), "shape"),
+        (np.array([[1, 0, 1]]), "bool"),
+        (np.array([[True, False, False]]), "non-zero"),
+        (np.array([[True, False, True]]), "log_odds"),
+    ],
+    ids=[
+        "another shape",
+        "a shape that broadcasts",
+        "integers",
+        "evidence in an unobserved cell",
+        "no initial map",
+    ],
+)
+def test_an_observed_mask_must_fit_the_initial_map(observed, message):
+    start = None if message == "log_odds" else np.array([[0.0, 0.0, -0.5]])
+    with pytest.raises(ValueError, match=message):
+        OccupancyGrid(BEAM, (1, 3), 1.0, LIDAR_LOG_ODDS, log_odds=start, observed=observed)
+
+
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [

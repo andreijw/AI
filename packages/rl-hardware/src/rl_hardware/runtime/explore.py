@@ -20,18 +20,21 @@ asks for a stop until one comes; once the exploration has ended (complete, timed
 asks for a stop every tick and never steps again.
 
 The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
-recording shows the map SLAM builds (:func:`slam_map`).
+recording shows the map SLAM builds (:func:`slam_map`). :func:`save_exploration_map` saves that map
+for a later session, unless SLAM lost the robot.
 
 One of the two modules of ``rl_hardware`` allowed to import ``rl_navigation.autonomy`` and
-``rl_navigation.planning`` (``tests/test_source_conventions.py``): ``rl_hardware.runtime`` does not
-import it, so a robot's loop loads SLAM and the planner only when it explores.
+``rl_navigation.planning``, and the one allowed ``rl_navigation.mapping.saved_map``
+(``tests/test_source_conventions.py``): ``rl_hardware.runtime`` does not import it, so a robot's loop
+loads SLAM and the planner only when it explores.
 """
 
 import dataclasses
 import math
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -40,8 +43,9 @@ from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
 from rl_hardware.values import check_positive, check_positive_int
 from rl_navigation.autonomy import SlamExplorer
+from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning import Command, ExplorerParams, tuned_params
-from rl_navigation.planning.explorer import EXPLORING, STARTING
+from rl_navigation.planning.explorer import EXPLORING, LOST, STARTING
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
@@ -246,3 +250,27 @@ def slam_map(step: ExploreStep) -> Callable[[], tuple[FloatArray, NDArray[np.boo
     if isinstance(steering, SlamExplorer):
         return steering.loop.world_map.window_state
     return None
+
+
+def save_exploration_map(
+    step: ExploreStep, path: str | os.PathLike[str], meta: Mapping[str, Any]
+) -> SavedMap | str:
+    """Save the map ``step``'s SLAM has built to ``path`` (a new ``.npz``; see
+    :meth:`~rl_navigation.mapping.saved_map.SavedMap.save`), in the configured arena's box, with
+    ``meta``. Returns the map saved, or why nothing was written: a lost run's map may hold scans
+    mapped at wrong poses, and a steering that is not a
+    :class:`~rl_navigation.autonomy.SlamExplorer` keeps no map.
+
+    Raises:
+        ValueError: A name that does not end in ``.npz``, or ``meta`` that is not JSON.
+        FileExistsError: ``path`` exists.
+        OSError: The file cannot be written.
+    """
+    if step.status == LOST:
+        return "SLAM lost the robot; its map may hold scans at wrong poses"
+    steering = step.steering
+    if not isinstance(steering, SlamExplorer):
+        return f"{type(steering).__name__} keeps no SLAM map"
+    saved = steering.loop.saved_map(meta=meta)
+    saved.save(path)
+    return saved

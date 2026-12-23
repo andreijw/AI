@@ -271,6 +271,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_navigation.slam.frames",
         "rl_navigation.mapping.fields",
         "rl_navigation.mapping.likelihood_field",
+        "rl_navigation.mapping.saved_map",
         "rl_navigation.planning",
         "rl_navigation.planning.grid",
         "rl_navigation.planning.astar",
@@ -477,7 +478,8 @@ def test_the_mapping_core_imports_only_the_simulator():
     Gymnasium layer. It is a peer of rl_navigation.estimation, not a layer above it."""
     loaded = _loaded_navigation_packages(
         "rl_navigation.mapping, rl_navigation.mapping.beams, rl_navigation.mapping.grid, "
-        "rl_navigation.mapping.fields, rl_navigation.mapping.likelihood_field"
+        "rl_navigation.mapping.fields, rl_navigation.mapping.likelihood_field, "
+        "rl_navigation.mapping.saved_map"
     )
     assert loaded == ["mapping", "sim"], f"the mapping core loaded rl_navigation.{loaded}"
 

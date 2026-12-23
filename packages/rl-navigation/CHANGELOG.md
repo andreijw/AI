@@ -6,6 +6,21 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `mapping.saved_map`: `SavedMap` (`from_grid`, `grid(sensor)`, `load`, and `save`, which writes and fsyncs a
+  `.partial` file and then names it without ever replacing an existing file unless `overwrite=True`: a rename on
+  Windows, a hard link on POSIX, and where hard links are refused, a name reserved with `O_EXCL` and replaced),
+  `MapFileError` and the format's constants. A loaded file is checked in order: it opens as a zip archive with no
+  repeated member and only stored or deflated members, before any member is opened; then the format, version 1 and
+  exactly the 11 members, each read size-capped with its `.npy` header checked (format 1.0 or 2.0, a type of non-zero
+  width, every dimension within its cap, no more data declared than stored) before its data, never unpickled; then
+  the log-odds model, at most 1000 place names (counted before they are converted), and the meta's length and JSON; and
+  last every rule of `SavedMap`, the grid's cell cap included. Any other file, damaged ones included, is refused as a
+  `MapFileError`.
+- `OccupancyGrid(observed=)`; `mapping.grid.grid_window` (moved from the planning navigator); `OccupancyMap.box`;
+  `SlamNavigator.saved_map(meta=)`.
+
 ## [0.3.1] - 2026-12-21
 
 ### Added
