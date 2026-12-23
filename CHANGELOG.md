@@ -37,7 +37,7 @@ Acrobot-v1) and
   the explorer and hand it back at zero (the maintainer's decision, 2026-12-22), and who has the drive is printed as
   it changes. `--keys` works with `--explore`; with `--headless` it needs `--seconds`. Seed 1 still ends
   `exploration complete at 41.4 s (412 steps)`; with a 4 s takeover by the keys it ends at 49.6 s (493 steps) without
-  touching the room (one seed). The viewer part of `VR-5` has not been run.
+  touching the room (one seed). The maintainer ran the viewer part of `VR-5` on Windows on 2026-12-22.
 - **The robot runtime's step contract and runners** (`feature/robot-runtime`; PR 1 of 3 of "Robot runtime").
   `rl_hardware.runtime` gives a robot one clock-free step, `step(now_ns, sensors) -> outputs`, that runs unchanged on
   the virtual robot and on the robot. `Sensors` carries a new scan, wheel travel, the range finders read this tick,
