@@ -22,9 +22,11 @@ from rl_hardware.runtime.explore import (
 )
 from rl_hardware.virtual import DEFAULT_PARAMS, cli
 from rl_hardware.virtual import explore as explore_module
-from rl_hardware.virtual.explore import KeyedStep, exploring_params, exploring_step, finished
+from rl_hardware.virtual.explore import exploring_params, exploring_step, finished
 from rl_hardware.virtual.hardware import SimHardware
+from rl_hardware.virtual.robot import default_params
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
+from rl_hardware.virtual.world import build_world, robot_geometry
 from rl_navigation.planning import Command
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
@@ -157,7 +159,7 @@ def test_a_still_robot_reads_no_travel():
         )
 
 
-# --- The viewer's keys, around a step -------------------------------------------------------------
+# --- A step for the sonar lines ------------------------------------------------------------------
 
 
 class Constant:
@@ -170,51 +172,6 @@ class Constant:
     def step(self, now_ns, sensors):
         self.seen.append((now_ns, sensors))
         return self.outputs
-
-
-def pressed(*names, extra=()):
-    return Sensors(events=(*(cli.KEYS[name] for name in names), *extra))
-
-
-@pytest.mark.parametrize(
-    ("key", "halt", "resume"),
-    [
-        ("forward", False, False),
-        ("back", False, False),
-        ("left", False, False),
-        ("right", False, False),
-        ("halt", True, False),
-        ("resume", False, True),
-    ],
-)
-def test_a_key_halts_or_resumes_the_drive_and_the_motion_keys_are_ignored(key, halt, resume):
-    inner = Constant()
-    outputs = KeyedStep(inner, cli.BLINK, "status").step(5 * MS, pressed(key))
-    assert (outputs.halt, outputs.resume) == (halt, resume), f"{key}: halt and resume"
-    assert outputs.command == (0.3, 0.0), "the step's own command stands"
-    assert outputs.lights == {}, f"{key} should light nothing"
-    assert inner.seen == [(5 * MS, pressed(key))], "the step sees the tick as it came"
-
-
-def test_blink_plays_the_pattern_on_the_light_while_the_robot_drives_on():
-    outputs = KeyedStep(Constant(), cli.BLINK, "status").step(0, pressed("blink"))
-    assert outputs.lights == {"status": cli.BLINK}
-    assert outputs.command == (0.3, 0.0) and not outputs.halt, "the blink does not stop the robot"
-
-
-def test_blink_on_a_robot_without_a_light_does_nothing():
-    assert KeyedStep(Constant(), cli.BLINK, None).step(0, pressed("blink")) == Outputs(
-        command=(0.3, 0.0)
-    )
-
-
-def test_the_steps_own_outputs_and_other_events_pass_through():
-    own = Outputs(command=(0.1, 0.2), halt=True, lights={"other": True}, actuators={"arm": 1})
-    keyed = KeyedStep(Constant(own), cli.BLINK, "status")
-    assert keyed.step(0, pressed(extra=("a voice intent", 999))) == own
-    both = keyed.step(0, pressed("blink"))
-    assert both.lights == {"other": True, "status": cli.BLINK}, "the blink joins the step's lights"
-    assert both.halt and both.command == (0.1, 0.2) and both.actuators == {"arm": 1}
 
 
 # --- The sonar lines ------------------------------------------------------------------------------
@@ -502,12 +459,49 @@ def test_exploring_drives_on_the_drive_config(scripted_explorers, tmp_path):
     assert hardware.robot.params == load_drive_config(path).params
 
 
-@pytest.mark.parametrize("script", [["--demo"], ["--keys", "keys.txt"]])
-def test_exploring_refuses_a_key_script(script, capsys):
+def test_exploring_refuses_the_demo(capsys):
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(["--headless", "--explore", *script])
+        cli.main(["--headless", "--explore", "--demo"])
     assert exit_info.value.code == 2
-    assert "not allowed with argument" in capsys.readouterr().err
+    assert "argument --demo: not allowed with argument --explore" in capsys.readouterr().err
+
+
+def test_exploring_headless_with_a_key_script_needs_seconds(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "room", None)  # nothing may run: a run would never end
+    script = tmp_path / "drive_on.keys"
+    script.write_text("1 forward*2\n", encoding="utf-8")  # ends with the keys driving
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--headless", "--explore", "--keys", str(script)])
+    assert exit_info.value.code == 2
+    assert "--headless --explore --keys needs --seconds" in capsys.readouterr().err
+
+
+def drive_lines(out):
+    """The arbiter's lines of a run's output."""
+    return [
+        line
+        for line in out.splitlines()
+        if re.match(r" *\d+\.\d\d s  \S+ (drive|stop|resume) ", line)
+    ]
+
+
+@needs_mujoco
+def test_a_headless_run_with_a_key_script_prints_who_has_the_drive(
+    scripted_explorers, tmp_path, capsys
+):
+    scripted_explorers.steering = {"steps": 100}
+    script = tmp_path / "takeover.keys"
+    script.write_text("1.05 left*2\n2.05 right*2\n", encoding="utf-8")
+    argv = ["--headless", "--explore", "--seed", "2", "--keys", str(script), "--seconds", "3"]
+    assert cli.main(argv) == 0
+    assert drive_lines(capsys.readouterr().out) == [
+        "   0.00 s  explore drive accepted: took the drive",
+        "   1.10 s  explore drive ended: taken by keys",
+        "   1.10 s  keys drive accepted: took the drive from explore",
+        "   1.10 s  explore drive refused: keys (user) holds the drive",
+        "   2.10 s  keys drive ended: stopped sending",
+        "   2.10 s  explore drive accepted: took the drive",
+    ]
 
 
 def test_exploring_refuses_a_short_watchdog(tmp_path, monkeypatch, capsys):
@@ -561,3 +555,60 @@ def test_the_robot_explores_a_room_on_its_lidar_without_touching_anything():
         assert step.status == "complete", f"the exploration ended {step.status}"
         assert touches == [], f"the robot touched the room: {touches[:3]}"
         assert sim.robot.drive.duties == (0.0, 0.0), "the motors should be at 0 when it ends"
+
+
+def press(inbox, *names):
+    """A function that posts the keys ``names`` to ``inbox``, as the viewer does when pressed."""
+
+    def pressed():
+        for name in names:
+            inbox.post(cli.KEYS[name])
+
+    return pressed
+
+
+def seed_one():
+    """``--explore --seed 1``'s room, robot seed and drive settings."""
+    layout, robot_seed = cli.room(1, None)
+    drive = default_params(robot_geometry(build_world(cli.CHECK_ROOM, None)))
+    return layout, robot_seed, drive
+
+
+@needs_mujoco
+def test_the_keys_take_the_drive_from_the_explorer_and_hand_it_back():
+    layout, robot_seed, drive = seed_one()
+    with SimHardware.build(layout.arena, layout.start, drive, seed=robot_seed) as sim:
+        bot = sim.robot
+        touches = contacts(bot)
+        step = exploring_step(sim, layout.start, layout.arena)
+        inbox = Inbox()
+        bot.clock.schedule(10_050 * MS, press(inbox, "left", "left"))
+        bot.clock.schedule(14_050 * MS, press(inbox, "right", "right"))
+        speeds = {}
+        bot.clock.schedule(12_000 * MS, lambda: speeds.update(turning=bot.drive.speeds))
+        out = io.StringIO()
+        cli.explore(sim, step, 120.0, inbox=inbox, out=out)
+        assert step.status == "complete", f"the exploration ended {step.status} after the keys"
+        assert touches == [], f"the robot touched the room: {touches[:3]}"
+    left, right = speeds["turning"]
+    assert left < 0.0 < right and left == pytest.approx(-right), "the keys turn it on the spot"
+    lines = drive_lines(out.getvalue())
+    assert "  10.10 s  keys drive accepted: took the drive from explore" in lines
+    assert "  14.10 s  explore drive accepted: took the drive" in lines
+
+
+@needs_mujoco
+def test_without_keys_the_explorer_drives_as_it_would_alone():
+    ended = []
+    for arbitrated in (True, False):
+        layout, robot_seed, drive = seed_one()  # a fresh SeedSequence: spawning from one moves it
+        with SimHardware.build(layout.arena, layout.start, drive, seed=robot_seed) as sim:
+            step = exploring_step(sim, layout.start, layout.arena)
+            if arbitrated:
+                cli.explore(sim, step, 15.0, inbox=Inbox(), out=io.StringIO())
+            else:
+                run_virtual(step, sim.bundle, sim.robot, max_ns=15_000 * MS)
+            ended.append((sim.robot.true_pose(), step.steps))
+    (arbitrated_pose, arbitrated_steps), (alone_pose, alone_steps) = ended
+    assert arbitrated_steps == alone_steps
+    np.testing.assert_array_equal(arbitrated_pose, alone_pose)

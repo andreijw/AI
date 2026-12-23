@@ -403,6 +403,28 @@ def test_exploring_records_slams_map_in_the_inset(mujoco_gl, capsys, tmp_path, m
 
 
 @needs_video
+def test_exploring_with_a_key_script_prints_the_arbiters_decisions_not_in_the_caption(
+    mujoco_gl, capsys, tmp_path, monkeypatch
+):
+    recorders = []
+
+    class Capture(recording.Recorder):
+        def start(self, seconds):
+            recorders.append(self)
+            return super().start(seconds)
+
+    monkeypatch.setattr(recording, "Recorder", Capture)
+    script = tmp_path / "takeover.keys"
+    script.write_text("0.15 left*2\n", encoding="utf-8")
+    path = tmp_path / "explore.mp4"
+    argv = ["--record", str(path), "--seconds", "0.4", "--fps", "10", "--size", "160x120"]
+    assert cli.main([*argv, "--explore", "--seed", "2", "--keys", str(script)]) == 0
+    assert "keys drive accepted: took the drive from explore" in capsys.readouterr().out
+    shown = recorders[0].status()["sonars"]
+    assert " drive " not in shown, f"the caption shows the sonars, not the arbiter: {shown}"
+
+
+@needs_video
 @pytest.mark.parametrize(
     ("extra", "frames"),
     [([], round(key_script.DEMO_SECONDS * 2)), (["--seconds", "18"], 36)],

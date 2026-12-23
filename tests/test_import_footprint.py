@@ -209,6 +209,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.virtual.robot",
         "rl_hardware.virtual.cli",
         "rl_hardware.virtual.key_script",
+        "rl_hardware.virtual.keys",
         "rl_hardware.virtual.recording",
         "rl_hardware.virtual.sensors",
         "rl_hardware.virtual.explore",
@@ -234,6 +235,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime.hardware",
         "rl_hardware.runtime.lights",
         "rl_hardware.runtime.runner",
+        "rl_hardware.runtime.arbiter",
         "rl_hardware.runtime.explore",
         "rl_navigation.video",
         "rl_navigation.stats",
@@ -337,6 +339,7 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         "rl_hardware.virtual.robot",
         "rl_hardware.virtual.cli",
         "rl_hardware.virtual.key_script",
+        "rl_hardware.virtual.keys",
         "rl_hardware.virtual.recording",
         "rl_hardware.virtual.sensors",
         "rl_hardware.virtual.explore",
@@ -873,7 +876,8 @@ def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():
     the step that explores, and the virtual robot (MuJoCo's world) never (a fresh process)."""
     code = (
         "import sys; import rl_hardware.runtime, rl_hardware.runtime.contract, "
-        "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner; "
+        "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner, "
+        "rl_hardware.runtime.arbiter; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
         "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual', "
         "'rl_hardware.runtime.explore')))[:5])"

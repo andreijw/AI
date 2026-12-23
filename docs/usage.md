@@ -590,15 +590,35 @@ scanning the 2D room as the sonars hear it; the encoders read the physics' wheel
 `WheelOdometry` noise. In code they are `VirtualLidar(robot).read()` and `VirtualEncoders(robot).read()`
 (`rl_hardware.virtual.sensors`), each on a stream of its own from the robot's seed. The navigation plans for the
 model's footprint and drives at most at `sqrt(2 max_accel 0.15)` m/s, so that it can stop within 0.15 m, and at
-2 rad/s. The keys only halt (Enter), resume (Home) and blink (End), each read at the next 100 ms tick; while halted
-the exploration waits, its budgets included, and the robot drives on while the LED blinks. Each tick also reads one
-sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms with the packaged robot's
-three). `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
-`--seconds`) and print how it ended (seed 1: `exploration complete at 41.4 s (412 steps)`); the viewer stays open on the
-stopped robot. A Reset in the viewer puts the robot back at its start without telling SLAM, so the exploration
-soon ends as `exploration complete` on a wrong map; restart the command instead. `--explore` refuses `--keys`,
-`--demo` and a `--drive-config` whose watchdog is under 200 ms; without
-`--drive-config` it drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
+2 rad/s.
+
+The keys and the explorer share the drive through the robot runtime's command arbiter (below): the keys are the user
+and the explorer is autonomy, so the user wins. The arrow keys nudge a speed and turn rate, as without `--explore`,
+and take the drive from the explorer while either is not zero; bring both back to zero (Up as often as Down, Left as
+often as Right) and the explorer has the drive again on the next tick, from wherever the robot now is. Enter halts and
+Home resumes: after Home the keys stand still until a new arrow, and the explorer carries on. While halted the
+exploration waits, its budgets included; while the keys drive it keeps mapping and its budgets run. End blinks the LED
+while the robot drives on. Each key is read at the next 100 ms tick, and the terminal prints who has the drive as it
+changes, and every refusal once, with its reason:
+
+```text
+   0.00 s  explore drive accepted: took the drive
+  10.10 s  explore drive ended: taken by keys
+  10.10 s  keys drive accepted: took the drive from explore
+  10.10 s  explore drive refused: keys (user) holds the drive
+  14.10 s  keys drive ended: stopped sending
+  14.10 s  explore drive accepted: took the drive
+```
+
+Each tick also reads one sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms
+with the packaged robot's three). `--headless` and `--record` end once the exploration has ended and the wheels have
+stopped (or at `--seconds`) and print how it ended (seed 1: `exploration complete at 41.4 s (412 steps)`); the
+viewer stays open on the stopped robot. A Reset in the viewer puts the robot back at its start without telling
+SLAM, so the exploration soon ends as `exploration complete` on a wrong map; restart the command instead.
+`--keys FILE` presses its keys into the same loop; with `--headless` it needs `--seconds`, since a script can leave
+the keys driving and the run would not end. `--explore` refuses `--demo` (written for driving by hand) and a
+`--drive-config` whose watchdog is under 200 ms; without `--drive-config` it drives on the built-in settings with the
+model's wheel base. SLAM is told the room's start pose
 and size, in the room's frame, as a robot would be; after that the explorer sees only the lidar, the encoders and the
 drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
 
@@ -659,8 +679,9 @@ ssh -L 8000:127.0.0.1:8000 robot                 # on your machine; then open ht
 #### Key scripts
 
 `--keys FILE` presses keys at set virtual times, as if typed in the viewer. It works with the viewer, `--headless` and
-`--record` alike: a scripted key goes through the same queue as a pressed one, so a `halt` drops the motion keys after
-it until a `resume`, exactly as Enter does. One event per line:
+`--record` alike, and with `--explore`: a scripted key goes through the same queue as a pressed one (with
+`--explore`, the same inbox), so a `halt` drops the motion keys after it until a `resume`, exactly as Enter does. One
+event per line:
 
 ```text
 # <seconds> <key>[*<count>] ... [# caption]       blank lines and lines starting with # are skipped
@@ -855,9 +876,53 @@ with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
     print(step.status, step.steps, report.ticks)  # complete, then its explorer steps and ticks
 ```
 
-`--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which adds the viewer's keys
-(`rl_hardware.virtual.explore.KeyedStep`, read from an `Inbox`) and the sonar lines; `exploring_step(sim, start,
-arena)` in the same module builds the step above from a room's start pose and size.
+`--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which puts it behind the command arbiter
+with the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbox`) and adds the sonar lines and the
+arbiter's; `exploring_step(sim, start, arena)` in `rl_hardware.virtual.explore` builds the step above from a room's
+start pose and size.
+
+#### The command arbiter: several sources, one drive
+
+`rl_hardware.runtime.arbiter.ArbiterStep` is a step over named sources, each a step of its own with a `Priority`
+(`AUTONOMY`, `USER`, `REFLEX`). Every tick it steps each source, reads its `Outputs` as a request (a `command` asks for
+the drive this tick, `halt` is a stop, `resume` asks for a resume), and only its own halt, resume and command reach the
+drive; the sources' lights and actuators pass through.
+
+- **A stop wins**, from any source, on its tick, whatever else was asked for then. It holds until its own source or
+  one of higher priority resumes: the keys lift the explorer's stop, not one of equal rank, and a refused resume
+  lifts no other source's stop, only withdrawing its own (its refusal says so). A halt the arbiter did not order
+  (a direct `drive.halt()`, a run that starts halted) holds as `"drive"`'s, which any user lifts; it is seen only
+  while no stop holds, since the drive's latch cannot show a second halt.
+- **The drive** goes to the highest priority asking for it, held while the source keeps asking; silence hands it
+  back. At equal priority it changes hands only when a source starts asking or changes its command. Nobody asking
+  sends `(0, 0)`, which feeds the watchdog.
+- **Every change is recorded**: `arbiter.decisions()` returns the `Decision`s since its last call (time, source,
+  `"drive"`, `"stop"` or `"resume"`, `Outcome` and reason), each refusal once for a run of it.
+
+```python
+from rl_hardware.runtime import ArbiterStep, Outputs, Priority, Sensors
+
+
+class Constant:
+    def __init__(self, command):
+        self.command = command
+
+    def step(self, now_ns, sensors):
+        return Outputs(command=self.command)
+
+
+arbitrated = ArbiterStep(
+    {
+        "user": (Priority.USER, Constant(None)),  # asks for nothing: the explorer drives
+        "explore": (Priority.AUTONOMY, Constant((0.2, 0.0))),
+    }
+)
+print(arbitrated.step(0, Sensors()))
+# Outputs(command=(0.2, 0.0), halt=False, resume=False, lights={}, actuators={})
+print(arbitrated.arbiter.decisions())
+# (Decision(time_ns=0, source='explore', kind='drive', outcome=<Outcome.ACCEPTED: 'accepted'>,
+#           reason='took the drive'),)
+```
 
 ### Voice commands
 

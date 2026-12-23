@@ -33,11 +33,15 @@ LED blinks (400 ms), so a shorter one stops the motors meanwhile, as it would on
 :mod:`rl_hardware.virtual.explore`): SLAM and the frontier explorer map the room from the robot's lidar
 and wheel encoders and drive to its frontiers, told the room's start pose and size as a robot is. It
 runs on the runtime's 100 ms tick, which reads one sonar a tick in turn; a sonar line is printed once
-every sonar has been read (:class:`SonarLines`). The keys then only halt, resume and blink, and the
-robot drives on while the LED blinks. ``--headless`` and ``--record`` end once the exploration has
-ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the viewer stays open
-on the stopped robot. It refuses a drive config whose watchdog is under 200 ms
-(:data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`), and the key scripts (``--keys``, ``--demo``).
+every sonar has been read (:class:`SonarLines`). The keys and the explorer share the drive through the
+command arbiter (:mod:`rl_hardware.runtime.arbiter`): the arrows take it from the explorer and hand it
+back once speed and turn are both back at zero, Enter halts and Home resumes, and the robot drives on
+while the LED blinks. Who has the drive, and every refusal, is printed as it changes
+(:class:`ArbiterLines`). ``--headless`` and ``--record`` end once the exploration has ended and the
+wheels have stopped (or at ``--seconds``), and print how it ended; the viewer stays open on the stopped
+robot. ``--keys`` presses its keys into the same loop (``--headless`` then needs ``--seconds``: a script
+can leave the keys driving); the demo script (``--demo``) is refused, and so is a drive config whose
+watchdog is under 200 ms (:data:`~rl_hardware.runtime.explore.MIN_WATCHDOG_NS`).
 """
 
 from __future__ import annotations
@@ -65,6 +69,7 @@ from rl_hardware.linux_gpio import exit_on_signals
 from rl_hardware.motors import Commands
 from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import Inbox, Outputs, RobotStep, RunReport, Sensors, run_virtual
+from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority
 from rl_hardware.virtual.drivers import robot_drivers
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -75,6 +80,7 @@ from rl_hardware.virtual.key_script import (
     parse_key_script,
     play_keys,
 )
+from rl_hardware.virtual.keys import KeySource, KeyTarget
 from rl_hardware.virtual.robot import VirtualRobot, default_params
 from rl_hardware.virtual.world import WHEELS, RobotModelError, build_world, robot_geometry
 from rl_navigation.sim.geometry import Arena
@@ -240,6 +246,40 @@ class SonarLines:
         return self._step.step(now_ns, sensors)
 
 
+class ArbiterLines:
+    """A robot step that writes the arbiter's decisions to ``out`` after ``step``, one line each, as
+    they are made (:meth:`~rl_hardware.runtime.arbiter.Arbiter.decisions`).
+
+    Args:
+        step: The step that drives.
+        arbiter: Whose decisions are written.
+        out: Where the lines go.
+    """
+
+    def __init__(self, step: RobotStep, arbiter: Arbiter, out: Lines) -> None:
+        self._step = step
+        self._arbiter = arbiter
+        self._out = out
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """``step``'s outputs, after writing the decisions it made."""
+        outputs = self._step.step(now_ns, sensors)
+        for decision in self._arbiter.decisions():
+            print(
+                f"{decision.time_ns / 1e9:7.2f} s  {decision.source} {decision.kind} "
+                f"{decision.outcome.value}: {decision.reason}",
+                file=self._out,
+            )
+        return outputs
+
+
+class _Posted:
+    """A key script's way into the run's inbox: :func:`play_keys` puts, the inbox is posted to."""
+
+    def __init__(self, inbox: Inbox) -> None:
+        self.put = inbox.post
+
+
 def explore(
     hardware: SimHardware,
     step: ExploreStep,
@@ -248,22 +288,33 @@ def explore(
     inbox: Inbox | None = None,
     running: Callable[[], bool] = lambda: True,
     out: Lines | None = None,
+    decisions: Lines | None = None,
     until_done: bool = True,
 ) -> RunReport:
     """Run the exploring ``step`` on ``hardware`` with
     :func:`~rl_hardware.runtime.runner.run_virtual`, as ``--explore`` does, for ``seconds`` of
     virtual time (None: no limit) while ``running()``.
 
-    The viewer's keys posted to ``inbox`` reach it through
-    :class:`~rl_hardware.virtual.explore.KeyedStep` (End blinks the robot's first LED with
-    :data:`BLINK`); with ``out``, the sonar lines are written to it (:class:`SonarLines`).
+    The viewer's keys posted to ``inbox`` and the exploring step share the drive through an
+    :class:`~rl_hardware.runtime.arbiter.ArbiterStep`: the keys
+    (:class:`~rl_hardware.virtual.keys.KeySource`, End blinking the robot's first LED with
+    :data:`BLINK`) as the user, the step as autonomy. With ``out``, the sonar lines
+    (:class:`SonarLines`) are written to it, and the arbiter's decisions (:class:`ArbiterLines`) to
+    ``decisions``, or to ``out`` when it is None (a recording shows ``out``'s last line as its sonars).
     ``until_done`` ends the run once the exploration has ended and the wheels have stopped
     (:func:`~rl_hardware.virtual.explore.finished`). The run ends with the drive halted.
     """
-    from rl_hardware.virtual.explore import KeyedStep, finished
+    from rl_hardware.virtual.explore import finished
 
     bundle, robot = hardware.bundle, hardware.robot
-    keyed: RobotStep = KeyedStep(step, BLINK, next(iter(bundle.lights), None))
+    keys = KeySource(
+        KeyTarget(max_v=robot.params.max_wheel_speed), BLINK, next(iter(bundle.lights), None)
+    )
+    arbitrated = ArbiterStep({"keys": (Priority.USER, keys), "explore": (Priority.AUTONOMY, step)})
+    keyed: RobotStep = arbitrated
+    decisions = out if decisions is None else decisions
+    if decisions is not None:
+        keyed = ArbiterLines(keyed, arbitrated.arbiter, decisions)
     if out is not None:
         keyed = SonarLines(keyed, out, list(bundle.range_finders))
 
@@ -311,11 +362,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"play the packaged demo key script (seed {DEMO_SEED}, {DEMO_SECONDS:g} s unless given)",
     )
-    script.add_argument(
+    parser.add_argument(
         "--explore",
         action="store_true",
-        help="explore the room on the lidar: SLAM and the frontier explorer drive, the keys only "
-        "halt and resume; --headless runs until the exploration ends unless --seconds is given",
+        help="explore the room on the lidar: SLAM and the frontier explorer drive, the arrow keys "
+        "take over until both are back at zero; --headless runs until the exploration ends unless "
+        "--seconds is given (which it needs with --keys)",
     )
     parser.add_argument(
         "--record", type=Path, metavar="OUT.mp4", help="render to a new MP4 instead of the viewer"
@@ -595,7 +647,16 @@ def _drive(
         run(robot, seconds, keys, running=running, out=out)
         return
     hardware, step, inbox = exploring
-    explore(hardware, step, seconds, inbox=inbox, running=running, out=out, until_done=until_done)
+    explore(
+        hardware,
+        step,
+        seconds,
+        inbox=inbox,
+        running=running,
+        out=out,
+        decisions=sys.stdout,  # not a recording's sonar caption
+        until_done=until_done,
+    )
     print(f"exploration {step.status} at {robot.clock.now_ns() / 1e9:.1f} s ({step.steps} steps)")
 
 
@@ -620,7 +681,8 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
             return NO_DISPLAY_EXIT
         with recorder:
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
-            play_keys(robot, events, keys, partial(setattr, recorder, "caption"))
+            pressed = keys if exploring is None else _Posted(exploring.inbox)
+            play_keys(robot, events, pressed, partial(setattr, recorder, "caption"))
             if exploring is not None:
                 from rl_hardware.runtime.explore import slam_map
 
@@ -657,8 +719,14 @@ def main(argv: list[str] | None = None) -> int:
         args.seed = DEMO_SEED if args.seed is None else args.seed
         args.seconds = DEMO_SECONDS if args.seconds is None else args.seconds
     args.seed = 0 if args.seed is None else args.seed
+    if args.explore and args.demo:
+        parser.error("argument --demo: not allowed with argument --explore")
     if args.headless and args.seconds is None and not args.explore:
         parser.error("--headless needs --seconds")
+    if args.headless and args.explore and args.keys is not None and args.seconds is None:
+        parser.error(
+            "--headless --explore --keys needs --seconds: a key script can leave the keys driving."
+        )
     if args.record is not None:
         if args.seconds is None:
             parser.error("--record needs --seconds")
@@ -705,7 +773,7 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
             return _record(args, events)
         with exit_on_signals(), _session(args) as (robot, exploring):
             keys: queue.SimpleQueue[int] = queue.SimpleQueue()
-            play_keys(robot, events, keys)
+            play_keys(robot, events, keys if exploring is None else _Posted(exploring.inbox))
             if args.headless:
                 _drive(robot, exploring, args.seconds, keys, sys.stdout)
                 return 0
