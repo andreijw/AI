@@ -192,7 +192,8 @@ jobs:
   # Not a required check. Unit Tests has no MuJoCo, so the virtual robot's tests skip there (`needs_mujoco`); this
   # job installs rl-hardware's virtual extra (MuJoCo's prebuilt wheel) and Mesa's OSMesa (software rendering, no
   # GPU or display) and runs them (the maintainer's decision, 2026-12-11). RL_CI_VIRTUAL makes
-  # test_virtual_robot.test_the_virtual_robot_job_has_mujoco_and_rendering fail if they would all skip.
+  # test_virtual_robot.test_the_virtual_robot_job_has_mujoco_and_rendering fail if they would all skip, and
+  # test_ci_policy.test_the_virtual_robot_job_runs_every_test_file_that_needs_mujoco fails if a file is left out.
   virtual-robot:
     name: Virtual Robot
     runs-on: ubuntu-latest
@@ -237,8 +238,8 @@ jobs:
           MUJOCO_GL: osmesa
           RL_CI_VIRTUAL: '1'
         run: >-
-          pytest -q -o addopts="" tests/test_virtual_robot.py tests/test_virtual_robot_model.py
-          tests/test_virtual_recording.py tests/test_virtual_robot_voice.py
+          pytest -q -o addopts="" tests/test_virtual_*.py tests/test_runtime_sim.py
+          tests/test_evaluate_virtual_explorer.py
 
   # Not a required check. Builds every distribution under packages/, installs each wheel in a fresh environment
   # and imports it (scripts/release.py smoke-all: rl-navigation's plain install may load only NumPy), then runs

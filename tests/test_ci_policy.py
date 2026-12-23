@@ -681,3 +681,61 @@ def test_the_block_check_runs_the_script_with_the_isolated_interpreter():
     assert _step("Check Python code blocks in Markdown")["run"].strip() == (
         "python3 -I scripts/check_doc_links.py --python-blocks"
     )
+
+
+# ---------------------------------------------------------------- the Virtual Robot job's test files
+
+# Unit Tests installs no MuJoCo, so a test marked `needs_mujoco` skips there and runs only in the Virtual
+# Robot job, which runs the files its pytest step names. Until 2026-12-23 that was a fixed list of four, and
+# test_virtual_explore.py, test_virtual_save_map.py, test_runtime_sim.py and test_evaluate_virtual_explorer.py
+# had never run in CI.
+VIRTUAL_ROBOT_STEP = "Run the virtual robot's tests"
+_IMPORTS_NEEDS_MUJOCO = re.compile(
+    r"^from tests\.helpers import (?:[^\n(]*|\([^)]*)\bneeds_mujoco\b", re.MULTILINE
+)
+
+
+def _virtual_robot_test_files():
+    """The test files the Virtual Robot job runs: its pytest step's `tests/` arguments, each glob
+    expanded as the runner's shell expands it."""
+    workflow, _ = _load(GITHUB / "workflows" / "ci.yml")
+    found = [
+        step
+        for step in workflow["jobs"]["virtual-robot"]["steps"]
+        if step.get("name") == VIRTUAL_ROBOT_STEP
+    ]
+    assert len(found) == 1, f"expected one `virtual-robot` step named {VIRTUAL_ROBOT_STEP!r}"
+    files = set()
+    for argument in found[0]["run"].split():
+        if argument.startswith("tests/"):
+            matched = sorted(REPO_ROOT.glob(argument))
+            assert matched, f"the Virtual Robot job names {argument}, which matches no file"
+            files.update(path.relative_to(REPO_ROOT).as_posix() for path in matched)
+    return files
+
+
+def test_needs_mujoco_is_found_in_every_form_of_import():
+    assert _IMPORTS_NEEDS_MUJOCO.search(
+        "from tests.helpers import files_under, needs_mujoco, run_main"
+    )
+    assert _IMPORTS_NEEDS_MUJOCO.search(
+        "from tests.helpers import (\n    clear_sdl,\n    needs_mujoco,\n)"
+    )
+    assert not _IMPORTS_NEEDS_MUJOCO.search(
+        "from tests.helpers import needs_simulator\nneeds_mujoco = 1"
+    )
+    assert not _IMPORTS_NEEDS_MUJOCO.search("from tests.helpers import needs_mujoco_env")
+
+
+def test_the_virtual_robot_job_runs_every_test_file_that_needs_mujoco():
+    needing = {
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in sorted((REPO_ROOT / "tests").glob("test_*.py"))
+        if _IMPORTS_NEEDS_MUJOCO.search(path.read_text(encoding="utf-8"))
+    }
+    assert len(needing) >= 8, f"only {sorted(needing)} import needs_mujoco: was it renamed?"
+    missing = sorted(needing - _virtual_robot_test_files())
+    assert not missing, (
+        f"{missing} use needs_mujoco but CI's Virtual Robot job does not run them, so they never run in "
+        "CI: add them to its pytest step in .github/workflows/ci.yml"
+    )

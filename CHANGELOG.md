@@ -12,6 +12,17 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-23
+
+### Fixed
+
+- **CI's Virtual Robot job runs every test that needs MuJoCo** (`fix/ci-virtual-tests`). The job named four test
+  files, so `tests/test_virtual_explore.py`, `tests/test_virtual_save_map.py`, `tests/test_runtime_sim.py` and
+  `tests/test_evaluate_virtual_explorer.py`, whose tests need MuJoCo and skip in Unit Tests, had never run in CI. It
+  now runs `tests/test_virtual_*.py`, `tests/test_runtime_sim.py` and `tests/test_evaluate_virtual_explorer.py`, and
+  `test_ci_policy.test_the_virtual_robot_job_runs_every_test_file_that_needs_mujoco` fails if a test file that
+  imports `needs_mujoco` is left out. The job stays a non-required check.
+
 ## 2026-12-22
 
 ### Added
