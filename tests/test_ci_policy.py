@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers import resolved_imports
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITHUB = REPO_ROOT / ".github"
 WORKFLOWS = sorted((GITHUB / "workflows").glob("*.yml")) + sorted(
@@ -690,9 +692,7 @@ def test_the_block_check_runs_the_script_with_the_isolated_interpreter():
 # test_virtual_explore.py, test_virtual_save_map.py, test_runtime_sim.py and test_evaluate_virtual_explorer.py
 # had never run in CI.
 VIRTUAL_ROBOT_STEP = "Run the virtual robot's tests"
-_IMPORTS_NEEDS_MUJOCO = re.compile(
-    r"^from tests\.helpers import (?:[^\n(]*|\([^)]*)\bneeds_mujoco\b", re.MULTILINE
-)
+NEEDS_MUJOCO = "tests.helpers.needs_mujoco"
 
 
 def _virtual_robot_test_files():
@@ -714,26 +714,35 @@ def _virtual_robot_test_files():
     return files
 
 
-def test_needs_mujoco_is_found_in_every_form_of_import():
-    assert _IMPORTS_NEEDS_MUJOCO.search(
-        "from tests.helpers import files_under, needs_mujoco, run_main"
-    )
-    assert _IMPORTS_NEEDS_MUJOCO.search(
-        "from tests.helpers import (\n    clear_sdl,\n    needs_mujoco,\n)"
-    )
-    assert not _IMPORTS_NEEDS_MUJOCO.search(
-        "from tests.helpers import needs_simulator\nneeds_mujoco = 1"
-    )
-    assert not _IMPORTS_NEEDS_MUJOCO.search("from tests.helpers import needs_mujoco_env")
+def _imports_needs_mujoco(source):
+    """Whether ``source`` imports the ``needs_mujoco`` marker, read from its syntax tree."""
+    return NEEDS_MUJOCO in {module for _, module in resolved_imports(source, ["tests"])}
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("from tests.helpers import files_under, needs_mujoco, run_main", True),
+        ("from tests.helpers import (\n    clear_sdl,  # (one)\n    needs_mujoco,\n)", True),
+        ("from tests.helpers import clear_sdl, \\\n    needs_mujoco", True),
+        ("def test_it():\n    from tests.helpers import needs_mujoco\n", True),
+        ("from tests.helpers import needs_mujoco_env", False),
+        ("from tests.helpers import needs_simulator\nneeds_mujoco = 1", False),
+        ('"""Unlike from tests.helpers import needs_mujoco, this needs nothing."""', False),
+    ],
+)
+def test_needs_mujoco_is_found_however_it_is_imported(source, expected):
+    assert _imports_needs_mujoco(source) is expected
 
 
 def test_the_virtual_robot_job_runs_every_test_file_that_needs_mujoco():
     needing = {
         path.relative_to(REPO_ROOT).as_posix()
         for path in sorted((REPO_ROOT / "tests").glob("test_*.py"))
-        if _IMPORTS_NEEDS_MUJOCO.search(path.read_text(encoding="utf-8"))
+        if _imports_needs_mujoco(path.read_text(encoding="utf-8"))
     }
-    assert len(needing) >= 8, f"only {sorted(needing)} import needs_mujoco: was it renamed?"
+    # The 8 files of 2026-12-23: fewer means the marker or its module was renamed and this test sees nothing.
+    assert len(needing) >= 8, f"only {sorted(needing)} import {NEEDS_MUJOCO}: was it renamed?"
     missing = sorted(needing - _virtual_robot_test_files())
     assert not missing, (
         f"{missing} use needs_mujoco but CI's Virtual Robot job does not run them, so they never run in "
