@@ -14,6 +14,21 @@ Acrobot-v1) and
 
 ## 2026-12-23
 
+### Changed
+
+- **The plain viewer runs on the robot runtime behind the command arbiter** (`feature/plain-viewer-runtime`; PR 2 of
+  the "Behaviour layer"). `python -m rl_hardware.virtual` without `--explore` now runs the viewer's keys as the
+  arbiter's user source through `run_virtual` on `SimHardware` at the runtime's 100 ms tick
+  (`rl_hardware.virtual.cli.run_arbitrated`), the path `--explore` and the robot already take, and prints the
+  arbiter's decisions. On purpose (the maintainer's decisions, 2026-12-23): End blinks the LED and no longer stops
+  the robot; a sonar line comes every 300 ms, the first at 0.20 s; keys are read at the next tick (within about
+  150 ms); a timed run ends halted up to 100 ms before `--seconds` and the world runs on to it, so a recording has
+  `--seconds` times `--fps` frames (up to 3 more frames for `--explore --seconds`); a `--drive-config` whose watchdog
+  is under 200 ms is refused in every mode (`rl_hardware.runtime.check_watchdog`, two ticks). Breaking:
+  `rl_hardware.virtual.cli.Teleop`, `cli.run` and `SONAR_PERIOD_NS` are removed. The demo's timeline moves by at most
+  20 ms and it ends 5.2 mm from where it did (Windows); seed 1's `--explore` still ends
+  `exploration complete at 41.4 s (412 steps)`.
+
 ### Added
 
 - **Maps across sessions, PR 2b: the localize mode** (`feature/map-navigator`; PR 3 of 4 of "Maps and named places

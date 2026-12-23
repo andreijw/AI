@@ -138,7 +138,9 @@ def test_the_demo_drives_its_timeline(built):
 @needs_mujoco
 def test_the_demo_ends_where_it_always_has(built):
     # Measured on Windows (2026-12-22): (1.5765, 3.4582, -1.5205) with the frame loop and
-    # (1.5722, 3.4553, -1.4997) on the robot runtime's 100 ms tick.
+    # (1.5722, 3.4553, -1.4997) on the robot runtime's 100 ms tick; CI's Linux Virtual Robot job
+    # gave the frame loop inside these bounds and the runtime the same (1.5722, 3.4553, -1.4997)
+    # (2026-12-23), so x keeps 5.7 mm of its 10 mm on both.
     assert cli.main(["--demo", "--headless"]) == 0
     end = built.samples[-1]
     assert end.pose[:2] == pytest.approx((1.5765, 3.4582), abs=0.01)
