@@ -12,19 +12,15 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
    end no longer corrects would drive on a wrong pose. There is no relocalisation here.
 3. **Not ready.** Until a scan has been mapped the map is empty, and unknown cells are free to the
    planner, so the loop commands zero rather than plan across a map it has not seen.
-4. **Plan and follow** with a :class:`~rl_navigation.planning.navigator.Navigator` on an
+4. **Plan and follow** with a :class:`~rl_navigation.autonomy.driving.GoalDrive` on an
    :class:`~rl_navigation.planning.navigator.OccupancyMap` of the SLAM grid cropped to the arena
    (the grid is the arena grown by :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`, so a drifting
    pose stays inside it; the crop keeps the arena's edges as the planner's walls).
-5. **Pose jumps.** The follower projects the robot onto its path within ``[progress, progress +
-   lookahead + v_max dt]`` (0.20 m with the defaults), where ``progress`` is the projection of the
-   pose it was last given: the estimate before this step. When the new estimate lies more than
-   ``lookahead + v_max dt`` from that one, the robot may have left the window, and the follower's
-   progress would lag behind it, so that it turned back; the loop replans from the new pose
-   instead (:meth:`~rl_navigation.planning.navigator.Navigator.invalidate`). The distance is
-   measured from the last estimate, not from this step's prediction, which is already up to
-   ``v_max dt`` ahead of it: a correction of 0.16 m on top of a 0.05 m prediction leaves the
-   window too. A heading correction moves no projection and replans nothing.
+5. **Pose jumps and arrival.** The drive replans when the estimate moves farther in one step than
+   the follower's projection window, measured from the estimate before this step (which
+   :meth:`~SlamNavigator.perceive` hands to
+   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts), and, with a ``goal_radius``, commands zero once arrived (see
+   :mod:`rl_navigation.autonomy.driving`).
 
 :meth:`SlamNavigator.step` is :meth:`~SlamNavigator.perceive` (steps 1 to 3) then
 :meth:`~SlamNavigator.command` (steps 4 and 5), so that a caller can set the goal from this
@@ -36,10 +32,9 @@ The map frame is the frame of the start pose the loop is given, and the goal is 
 :class:`~rl_navigation.mapping.saved_map.SavedMap` for a later session.
 
 Imports NumPy, ``rl_navigation.sim`` (geometry, odometry, sensors), ``rl_navigation.mapping``,
-``rl_navigation.planning`` and the ``slam`` core.
+``rl_navigation.planning``, the ``slam`` core and :mod:`rl_navigation.autonomy.driving`.
 """
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -47,6 +42,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
+from rl_navigation.autonomy.driving import STOP, GoalDrive, check_goal_radius
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning.follower import Command, FollowerParams
@@ -60,8 +56,6 @@ from rl_navigation.slam.scan_matching import ScanMatchingSlam, ScanMatchSettings
 #: The start pose's covariance :meth:`SlamNavigator.build` gives the front end: 5 cm, 5 cm and
 #: 0.05 rad of standard deviation, ``run_trial``'s start error, under which ``SLAM-4`` was judged.
 START_COVARIANCE = np.diag(np.square([0.05, 0.05, 0.05]))
-
-_STOP = Command(0.0, 0.0)
 
 
 def _check_count(value: object, name: str) -> int:
@@ -96,11 +90,7 @@ class SlamNavigatorParams:
 
     def __post_init__(self) -> None:
         _check_count(self.lost_after, "SlamNavigatorParams lost_after")
-        radius = self.goal_radius
-        if radius is not None and not (math.isfinite(radius) and radius > 0.0):
-            raise ValueError(
-                f"SlamNavigatorParams goal_radius must be positive and finite or None, got {radius}."
-            )
+        check_goal_radius(self.goal_radius, "SlamNavigatorParams goal_radius")
 
 
 class LostDetector:
@@ -134,12 +124,22 @@ class LostDetector:
         return self._lost
 
     def observe(self, update: ScanMatchUpdate) -> bool:
-        """Count one update; whether the robot is now lost."""
+        """Count one front-end update by the rules above; whether the robot is now lost."""
+        ok: bool | None = None
+        if update.match is not None and update.match.accepted:
+            ok = True
+        elif update.match is not None or not update.mapped:
+            ok = False
+        return self.record(ok)
+
+    def record(self, ok: bool | None) -> bool:
+        """Count one update by its outcome, whatever made it: True a good one (the count resets),
+        False a bad one (it counts), None one that does neither; whether the robot is now lost."""
         if self._lost:
             return True
-        if update.match is not None and update.match.accepted:
+        if ok:
             self._count = 0
-        elif update.match is not None or not update.mapped:
+        elif ok is not None:
             self._count += 1
         self._lost = self._count >= self.after
         return self._lost
@@ -193,16 +193,13 @@ class SlamNavigator:
         self.params = SlamNavigatorParams() if params is None else params
         self._slam = slam
         self._map = OccupancyMap(slam.grid, box=planning_box)
-        self._navigator = Navigator(goal, navigator_params, follower)
+        self._drive = GoalDrive(
+            goal, navigator_params, follower, slam.pose, goal_radius=self.params.goal_radius
+        )
         self._detector = LostDetector(self.params.lost_after)
-        self._jump = follower.lookahead + follower.v_max * follower.dt
         self._first = True
-        self._previous = slam.pose
         self._ready = False
         self._last: ScanMatchUpdate | None = None
-        # The navigator's goal array the estimate arrived at, if any: kept by identity, since a
-        # retarget makes a new array, so that even the same goal sent again clears the latch.
-        self._reached: FloatArray | None = None
 
     @classmethod
     def build(
@@ -283,8 +280,7 @@ class SlamNavigator:
         """Whether the estimate has arrived within ``goal_radius`` of the navigator's current goal
         (always False without a ``goal_radius``): the loop commands zero until the navigator is
         retargeted, to another goal or the same one."""
-        goal = self._navigator.goal
-        return goal is not None and goal is self._reached
+        return self._drive.reached
 
     @property
     def last_update(self) -> ScanMatchUpdate | None:
@@ -298,7 +294,7 @@ class SlamNavigator:
 
     @property
     def navigator(self) -> Navigator:
-        return self._navigator
+        return self._drive.navigator
 
     def saved_map(self, *, meta: Mapping[str, Any] | None = None) -> SavedMap:
         """A copy of the SLAM grid as it is now, in the box the planner crops it to (the arena),
@@ -317,7 +313,7 @@ class SlamNavigator:
         """
         if self._detector.lost:
             return False
-        self._previous = self._slam.pose  # the estimate the navigator was last given
+        self._drive.remember(self._slam.pose)  # the estimate the navigator was last given
         if not self._first:
             self._slam.predict(wheel_travel)
         self._first = False
@@ -334,22 +330,8 @@ class SlamNavigator:
         step's estimate (steps 4 and 5); zero when the loop is lost or has mapped nothing, and,
         with a ``goal_radius``, once the estimate has arrived at the goal."""
         if self._detector.lost or not self._ready:
-            return _STOP
-        pose = self._slam.pose
-        if self._arrived(pose):
-            return _STOP
-        if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:
-            self._navigator.invalidate()
-        return self._navigator.command(pose, self._map)
-
-    def _arrived(self, pose: FloatArray) -> bool:
-        """Whether the loop has reached its goal, latching the arrival at ``pose``."""
-        radius, goal = self.params.goal_radius, self._navigator.goal
-        if radius is None or goal is None:
-            return False
-        if not self.reached and math.hypot(*(pose[:2] - goal)) < radius:
-            self._reached = goal
-        return self.reached
+            return STOP
+        return self._drive.command(self._slam.pose, self._map)
 
     def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
         """This control period's command from the encoders' ``(left, right)`` travel since the
@@ -359,4 +341,4 @@ class SlamNavigator:
         Raises:
             ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
         """
-        return self.command() if self.perceive(wheel_travel, readings) else _STOP
+        return self.command() if self.perceive(wheel_travel, readings) else STOP

@@ -261,18 +261,23 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      good when `LostDetector` sees `lost_after` updates in a row without an accepted match (with an opt-in
      `goal_radius` it latches `reached` and commands zero until a new goal is given; `SlamExplorer` refuses one),
      and replans when the estimate moves farther from the last one than the follower's projection window,
-     `lookahead + v_max dt`. The front end comes in through a seam (`Slam`, a protocol; `SlamNavigator.build` makes a
-     `ScanMatchingSlam` on the `slam.frames` grid). It loads only the robot cores (`sim`, `estimation`, `mapping`,
-     `planning`, `slam`, `stats`), never the Gymnasium layer or a desk tool that scores against the simulator's truth
-     (`tests/test_import_footprint.py`), so nothing in it can read the simulator's state. `SlamNavigator.step` is
-     `perceive` (predict, update, the lost check, the map's refresh) then `command` (the jump check, the navigator's
-     command), so that `SlamExplorer`, the same loop built without a goal, sets the goal from this step's map in
-     between and drives to a new target on the step it is chosen:
+     `lookahead + v_max dt`. The replan and the arrival latch, with the `Navigator` itself, are `GoalDrive`
+     (`autonomy.driving`), the command half of a loop on its own estimate, whatever made the estimate;
+     `LostDetector.record(ok)` is the lost
+     rule on an update's outcome, which `observe` reads off a scan match. The front end comes in through a seam
+     (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the `slam.frames` grid). It loads only
+     the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`), never the Gymnasium layer or a
+     desk tool that scores against the simulator's truth (`tests/test_import_footprint.py`), so nothing in it can read
+     the simulator's state. `SlamNavigator.step` is `perceive` (predict, update, the lost check, the map's refresh)
+     then `command` (`GoalDrive`'s arrival latch, jump check and navigator's command), so that `SlamExplorer`, the
+     same loop built without a goal, sets the goal from this step's map in between and drives to a new target on the
+     step it is chosen:
 
      ```mermaid
      sequenceDiagram
          participant Explorer as SlamExplorer.step
          participant Loop as SlamNavigator
+         participant Drive as GoalDrive
          participant Frontier as FrontierExplorer
          participant Nav as Navigator
          alt status complete, timeout or lost
@@ -291,8 +296,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          end
          Frontier->>Nav: retarget(goal or None, squeeze) when the target changes
          Explorer->>Loop: command()
-         Loop->>Nav: command(pose, world_map)
-         Nav-->>Loop: Command
+         Loop->>Drive: command(pose, world_map)
+         Drive->>Nav: command(pose, world_map), after invalidate() on a jump
+         Nav-->>Drive: Command
+         Drive-->>Loop: Command
          Loop-->>Explorer: Command
      ```
 
@@ -784,7 +791,7 @@ flowchart TD
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
         NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers, FrontierExplorer (NumPy + sim + mapping)"]
-        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, and SlamExplorer, frontier exploration on it (robot cores only)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, GoalDrive, its command half, and SlamExplorer, frontier exploration on it (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end

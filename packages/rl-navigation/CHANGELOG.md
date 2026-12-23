@@ -21,6 +21,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   the grid's cell cap included. Any other file, damaged ones included, is refused as a `MapFileError`.
 - `OccupancyGrid(observed=)`; `mapping.grid.grid_window` (moved from the planning navigator); `OccupancyMap.box`;
   `SlamNavigator.saved_map(meta=)`.
+- `rl_navigation.autonomy.GoalDrive` (`autonomy.driving`): the navigator, the arrival latch and the replan after a pose
+  jump, moved out of `SlamNavigator`, which drives through it with the same commands; and `LostDetector.record(ok)`,
+  the lost rule on an update's outcome, which `observe` calls.
 
 ## [0.3.1] - 2026-12-21
 
