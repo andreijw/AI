@@ -90,6 +90,14 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Maps across sessions, PR 2a: `GoalDrive`** (`feature/goal-drive`; a pure refactor before PR 2b's localize mode).
+  The command half of `SlamNavigator` (the `Navigator`, the replan after a pose jump and the arrival latch) moves
+  into `rl_navigation.autonomy.GoalDrive` (`autonomy.driving`), so a loop on another estimate, such as a localizer
+  on a loaded map, can reuse it; `LostDetector.record(ok)` gives the lost rule an update's outcome. `SlamNavigator`'s
+  public API is unchanged. A characterisation test, committed first, pins every command of `SlamExplorer` on three
+  tuning layouts and of `SlamNavigator` on two (`tests/data/slam_navigation_characterisation.npz`, at rtol 1e-12);
+  the refactor reproduces them bit for bit on Windows, and seed 1's `--explore --headless` still ends
+  `exploration complete at 41.4 s (412 steps)`.
 - **`--explore` runs on the robot runtime; `Explorer` is gone** (`feature/robot-runtime-explore`; PR 3 of 3,
   completes "Robot runtime"). `python -m rl_hardware.virtual --explore` and `evaluate_virtual_explorer.py` run
   `ExploreStep` on `SimHardware` with `run_virtual`, told the room's start pose and size rather than the robot's true

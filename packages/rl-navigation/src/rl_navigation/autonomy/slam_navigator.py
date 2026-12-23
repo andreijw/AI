@@ -18,8 +18,8 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
    pose stays inside it; the crop keeps the arena's edges as the planner's walls).
 5. **Pose jumps and arrival.** The drive replans when the estimate moves farther in one step than
    the follower's projection window, measured from the estimate before this step (which
-   :meth:`~SlamNavigator.perceive` hands to :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember`
-   before it predicts), and, with a ``goal_radius``, commands zero once arrived (see
+   :meth:`~SlamNavigator.perceive` hands to
+   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts), and, with a ``goal_radius``, commands zero once arrived (see
    :mod:`rl_navigation.autonomy.driving`).
 
 :meth:`SlamNavigator.step` is :meth:`~SlamNavigator.perceive` (steps 1 to 3) then

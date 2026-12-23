@@ -261,8 +261,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      good when `LostDetector` sees `lost_after` updates in a row without an accepted match (with an opt-in
      `goal_radius` it latches `reached` and commands zero until a new goal is given; `SlamExplorer` refuses one),
      and replans when the estimate moves farther from the last one than the follower's projection window,
-     `lookahead + v_max dt`. Those last two, with the `Navigator` itself, are `GoalDrive` (`autonomy.driving`), the
-     command half of a loop on its own estimate, whatever made the estimate; `LostDetector.record(ok)` is the lost
+     `lookahead + v_max dt`. The replan and the arrival latch, with the `Navigator` itself, are `GoalDrive`
+     (`autonomy.driving`), the command half of a loop on its own estimate, whatever made the estimate;
+     `LostDetector.record(ok)` is the lost
      rule on an update's outcome, which `observe` reads off a scan match. The front end comes in through a seam
      (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the `slam.frames` grid). It loads only
      the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`), never the Gymnasium layer or a
@@ -790,7 +791,7 @@ flowchart TD
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
         NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers, FrontierExplorer (NumPy + sim + mapping)"]
-        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, and SlamExplorer, frontier exploration on it (robot cores only)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, GoalDrive, its command half, and SlamExplorer, frontier exploration on it (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end

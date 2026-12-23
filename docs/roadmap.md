@@ -602,11 +602,14 @@ them:
   - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
 
 - [~] **Maps and named places across sessions** (picked 2026-12-22)
-  - **Progress**: PR 1 of 4, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap` and
-    `--explore --save-map FILE.npz` (CHANGELOG.md, 2026-12-22). Next: PR 2a, a pure refactor of the goal drive
-    shared with `SlamNavigator`, behind a characterisation test; PR 2b, `MapNavigator` (MCL on a `FrozenGridMap` of the
-    loaded map, with a lost check); PR 3, named places and the two-session check, after the "Behaviour layer"'s
-    PR 1.
+  - **Progress**: PRs 1 and 2a of 4. PR 1, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap`
+    and `--explore --save-map FILE.npz`; PR 2a, the goal drive shared with `SlamNavigator` (`feature/goal-drive`):
+    `rl_navigation.autonomy.GoalDrive` and `LostDetector.record` (CHANGELOG.md, 2026-12-22). Next: PR 2b,
+    `MapNavigator` (MCL on a `FrozenGridMap` of the loaded map, with a lost check); PR 3, named places and the
+    two-session check (the "Behaviour layer"'s PR 1, which it needed, has landed). For PR 2b: `LostDetector` still
+    lives in `slam_navigator.py`, so `MapNavigator` would import the SLAM module for the lost rule (move it beside
+    `GoalDrive`); the order "remember the pose, then predict" is held only by docstrings, and the characterisation
+    never reaches the jump replan or the lost halt, so 2b's loop needs its own jump and lost tests.
   - **Decisions** (the maintainer's, 2026-12-22): the lost check is accepted when, from the true start on rooms
     10000-10047 with noise independent of the run that built the map, it reports no false lost and no contact; every
     wrong-room start and every 1 m start error is lost before any motion over 0.05 m; and a kidnap is lost within 10
