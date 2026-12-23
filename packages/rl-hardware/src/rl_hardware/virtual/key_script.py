@@ -8,9 +8,9 @@ A key script has one event per line, ``<seconds> <key>[*<count>] ... [# caption]
     4.5  left*3            # curve to the left
 
 The keys are the names in :data:`KEYS`. Events at the same time apply in the order written; a time
-earlier than the line before is refused. :func:`play_keys` puts each event's keys on the queue the
-viewer's keyboard feeds (under ``--explore``, the run's inbox), so a scripted key takes the path of a
-pressed one. Standard library only.
+earlier than the line before is refused. :func:`play_keys` puts each event's keys where the viewer's
+keyboard puts them (the run's :class:`~rl_hardware.runtime.contract.Inbox`), so a scripted key takes
+the path of a pressed one. Standard library only.
 """
 
 from __future__ import annotations
@@ -94,7 +94,8 @@ def parse_key_script(text: str) -> list[KeyEvent]:
 
 
 class KeyQueue(Protocol):
-    """Where :func:`play_keys` puts the keys: a :class:`queue.SimpleQueue` is one."""
+    """Where :func:`play_keys` puts the keys: the command line hands it one that posts them to the
+    run's :class:`~rl_hardware.runtime.contract.Inbox`."""
 
     def put(self, key: int, /) -> None: ...
 
@@ -106,7 +107,7 @@ def play_keys(
     on_caption: Callable[[str], None] | None = None,
 ) -> None:
     """Put each event's keys on ``keys`` at its time from now on the robot's clock, and pass its
-    caption to ``on_caption``. The keys are read on the drive loop's next pass, as pressed ones are."""
+    caption to ``on_caption``. The keys are read at the run's next tick, as pressed ones are."""
     start = robot.clock.now_ns()
     for event in events:
 

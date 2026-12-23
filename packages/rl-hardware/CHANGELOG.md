@@ -16,6 +16,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   step sources on one drive with the priority stop > reflex > user > autonomy; `rl_hardware.virtual.keys`:
   `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the
   arbiter's decisions as lines) and `explore(decisions=)`; `rl_hardware.virtual.key_script.KeyQueue`.
+- `rl_hardware.runtime.check_watchdog(watchdog_ns, params)`: refuses a drive watchdog under two of the runner's
+  periods (200 ms at the default 100 ms). `rl_hardware.virtual.cli.run_arbitrated`: the command line's one run, the
+  viewer's keys behind the command arbiter as its user, with any other sources after them, on `run_virtual`.
 - `rl_hardware.runtime`, the robot runtime: one step function for the virtual robot, fakes and the robot. The step
   contract (`contract`: `Sensors` with `scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`; `Outputs` with
   `command`, `halt`, `resume`, `lights` and `actuators`; the `RobotStep` protocol; `Inbox`, a thread-safe queue of
@@ -48,6 +51,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `python -m rl_hardware.virtual` without `--explore` runs on the robot runtime (`cli.run_arbitrated`): the viewer's
+  keys go through the command arbiter at a 100 ms tick, read at the next tick, and the arbiter's decisions are printed
+  on stdout (Home when not halted prints `keys resume ignored: not halted`); End blinks the LED while the robot drives
+  on (with a 250 ms watchdog it stopped for about 0.16 s); a sonar line comes every 300 ms with three sonars and every
+  tick with one (it was every 250 ms); a run ends with the drive halted and the LEDs dark, and a run cut by
+  `--seconds`, `--explore`'s included, has its world run on to `--seconds`, halted, so a recording still has
+  `--seconds` times `--fps` frames. A `--drive-config` whose watchdog is under 200 ms is refused with exit status 2
+  in every mode (it stuttered at 100 ms). The demo's timeline moves by up to 20 ms.
 - `--explore` lets the arrow keys take the drive from the explorer and hands it back at zero speed and turn, prints
   who has the drive as it changes, and accepts `--keys` (with `--headless`, only with `--seconds`).
   `key_script.play_keys` accepts any object with `put(key)` (compatible).
@@ -62,7 +73,6 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `speed_limits`, `check_watchdog` and `Steering` moved from
   `rl_hardware.virtual.explore` to `rl_hardware.runtime.explore`. `check_watchdog`'s message no longer names the
   CLI's sonars.
-- `rl_hardware.virtual.cli.run` drives from the keys only: it no longer takes `source` or `until_done`.
 - `Led.play` and `Led.start` schedule a pattern through `Pattern.step_at`: as before, a step that ended during a
   stall is skipped and the pattern's phase is kept.
 
@@ -71,6 +81,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `rl_hardware.virtual.explore.Explorer`, `explorer_for` and `slam_steering`, which read the simulator's true pose
   (`--explore` runs the runtime's `ExploreStep`), and `rl_hardware.virtual.cli.CommandSource` with `Teleop.done`.
   `rl_hardware.virtual.explore` no longer imports `rl_navigation.autonomy` or `planning`.
+- `rl_hardware.virtual.cli.Teleop`, `run` and `SONAR_PERIOD_NS`, the plain viewer's own loop: every mode runs
+  through `cli.run_arbitrated`, with the keys as `rl_hardware.virtual.keys.KeySource`.
 
 ### Fixed
 

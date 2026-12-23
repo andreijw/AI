@@ -505,7 +505,7 @@ def test_a_headless_run_with_a_key_script_prints_who_has_the_drive(
 
 
 def test_exploring_refuses_a_short_watchdog(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "VirtualRobot", None)  # nothing may run
+    monkeypatch.setattr(cli.SimHardware, "build", None)  # nothing may run
     path = tmp_path / "robot.toml"
     path.write_text(
         documented_drive_settings().replace("watchdog_ms = 250", "watchdog_ms = 150"), "utf-8"
@@ -608,6 +608,7 @@ def test_without_keys_the_explorer_drives_as_it_would_alone():
                 cli.explore(sim, step, 15.0, inbox=Inbox(), out=io.StringIO())
             else:
                 run_virtual(step, sim.bundle, sim.robot, max_ns=15_000 * MS)
+                sim.robot.advance(15_000 * MS - sim.robot.clock.now_ns())  # as explore() ends
             ended.append((sim.robot.true_pose(), step.steps))
     (arbitrated_pose, arbitrated_steps), (alone_pose, alone_steps) = ended
     assert arbitrated_steps == alone_steps

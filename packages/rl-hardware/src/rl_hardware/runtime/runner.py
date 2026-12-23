@@ -79,6 +79,31 @@ class RunParams:
         check_positive_int("RunParams", "period_ns", self.period_ns)
 
 
+def check_watchdog(watchdog_ns: int, params: RunParams | None = None) -> None:
+    """Refuse a drive watchdog shorter than two of the runner's periods.
+
+    The runner commands the drive once a tick, after the tick's sensors are read; a range finder's
+    reading can take half a period, so two commands may be up to about one and a half periods apart.
+    A watchdog shorter than two periods would stop the robot between them.
+
+    Args:
+        watchdog_ns: The drive's watchdog
+            (:attr:`DriveParams.watchdog_ns <rl_hardware.drive.DriveParams.watchdog_ns>`).
+        params: The run's settings; None for :class:`RunParams` defaults.
+
+    Raises:
+        ValueError: The watchdog is too short, with the shortest one accepted.
+    """
+    params = RunParams() if params is None else params
+    floor = 2 * params.period_ns
+    if watchdog_ns < floor:
+        raise ValueError(
+            f"a step run every {params.period_ns / 1e6:g} ms needs a drive watchdog of at least "
+            f"{floor / 1e6:g} ms, got {watchdog_ns / 1e6:g} ms: a tick delayed by a sensor's "
+            "reading would let it stop the robot between two commands."
+        )
+
+
 @dataclass(frozen=True)
 class Overrun:
     """A tick that ended after the next deadline.

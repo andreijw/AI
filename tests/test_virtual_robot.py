@@ -7,11 +7,9 @@ body follows the drive's own speeds within the actuator's lag), not tuned trajec
 
 import dataclasses
 import importlib.util
-import io
 import itertools
 import math
 import os
-import queue
 
 import numpy as np
 import pytest
@@ -44,10 +42,12 @@ from tests.virtual_helpers import (
     ROOM,
     START,
     drive_for,
+    hardware,
     led_colour,
     model_robot,
     mujoco,
     params,
+    posted,
     robot,
     sonar,
     wrapped,
@@ -728,9 +728,11 @@ def without_a_display(monkeypatch):
 
 @pytest.fixture
 def ran(monkeypatch):
-    """The robots the command line ran, as ``run`` got them; nothing is driven."""
+    """The robots the command line ran, as ``run_arbitrated`` got them; nothing is driven."""
     robots = []
-    monkeypatch.setattr(cli, "run", lambda bot, *args, **kwargs: robots.append(bot))
+    monkeypatch.setattr(
+        cli, "run_arbitrated", lambda sim, *args, **kwargs: robots.append(sim.robot)
+    )
     return robots
 
 
@@ -769,7 +771,7 @@ def test_a_drive_config_with_another_wheel_base_is_reported_and_driven(drive_con
 def test_a_bad_drive_config_is_refused_before_anything_runs(
     monkeypatch, capsys, tmp_path, content, message, mode
 ):
-    monkeypatch.setattr(cli, "VirtualRobot", None)  # nothing may run
+    monkeypatch.setattr(cli.SimHardware, "build", None)  # nothing may run
     without_a_display(monkeypatch)  # the file is named, not the display
     path = tmp_path / "bad.toml"
     if content is not None:
@@ -781,81 +783,69 @@ def test_a_bad_drive_config_is_refused_before_anything_runs(
     assert "--drive-config: " in err and "bad.toml" in err and message in err
 
 
-def keys(*names):
-    pressed = queue.SimpleQueue()
-    for name in names:
-        pressed.put(cli.KEYS[name])
-    return pressed
+def speeds_while(bot, samples):
+    """Collect the drive's left wheel speed into ``samples`` every 20 ms, with the time."""
+    bot.every(20 * MS, lambda: samples.append((bot.clock.now_ns() / 1e9, bot.drive.speeds[0])))
+
+
+def at(samples, seconds):
+    return min(samples, key=lambda sample: abs(sample[0] - seconds))[1]
 
 
 @needs_mujoco
-def test_keys_on_the_queue_drive_the_robot():
-    with robot() as bot:
-        cli.run(bot, 1.0, keys("forward", "forward", "forward", "forward"))
-        assert bot.true_pose()[0] > START[0] + 0.1
+def test_keys_in_the_inbox_drive_the_robot():
+    with hardware() as sim:
+        cli.run_arbitrated(sim, 1.0, inbox=posted("forward", "forward", "forward", "forward"))
+        assert sim.robot.true_pose()[0] > START[0] + 0.1
 
 
 @needs_mujoco
 def test_the_keys_stop_at_the_drives_own_top_speed():
-    # 10 presses up reach the 0.2 m/s limit and 2 down leave 0.1; past the limit they would leave 0.4
-    with robot(params=params(max_wheel_speed=0.2)) as bot:
-        cli.run(bot, 0.5, keys(*["forward"] * 10, *["back"] * 2))
-        assert bot.drive.speeds == pytest.approx((0.1, 0.1))
+    # 10 presses up reach the 0.2 m/s limit and 2 down leave 0.1; past the limit they would leave
+    # 0.4, which the drive clips to 0.2. The run ends halted, so the speed is read while it runs.
+    with hardware(drive=params(max_wheel_speed=0.2)) as sim:
+        inbox = posted(*["forward"] * 10)
+        sim.robot.clock.schedule(300 * MS, lambda: [inbox.post(cli.KEYS["back"]) for _ in "ab"])
+        samples = []
+        speeds_while(sim.robot, samples)
+        cli.run_arbitrated(sim, 1.0, inbox=inbox)
+    assert at(samples, 0.25) == pytest.approx(0.2), "the limit"
+    assert at(samples, 0.8) == pytest.approx(0.1), "two steps down from the limit"
 
 
 @needs_mujoco
 def test_turn_keys_turn_the_robot_counter_clockwise_for_left():
-    with robot() as bot:
-        cli.run(bot, 1.0, keys("left", "left", "left"))
-        assert bot.true_pose()[2] > 0.3
+    with hardware() as sim:
+        cli.run_arbitrated(sim, 1.0, inbox=posted("left", "left", "left"))
+        assert sim.robot.true_pose()[2] > 0.3
 
 
 @needs_mujoco
 def test_the_halt_key_stops_the_robot_until_resumed():
-    with robot() as bot:
-        cli.run(bot, 0.5, keys("forward", "forward", "forward", "halt"))
-        np.testing.assert_allclose(bot.true_pose(), START, atol=1e-3)
-        cli.run(bot, 0.5, keys("resume", "forward", "forward"))
+    # One run: the run ends halted, so a second run would start halted. Enter on the first tick
+    # with the arrows; Home and the arrows again at 0.5 s.
+    with hardware() as sim:
+        bot = sim.robot
+        inbox = posted("forward", "forward", "forward", "halt")
+        later = [cli.KEYS[name] for name in ("resume", "forward", "forward")]
+        bot.clock.schedule(500 * MS, lambda: [inbox.post(key) for key in later])
+        halted = []
+        bot.every(450 * MS, lambda: halted.append((bot.true_pose(), bot.drive.halted)))
+        cli.run_arbitrated(sim, 1.0, inbox=inbox)
+        pose, was_halted = halted[0]
+        np.testing.assert_allclose(pose, START, atol=1e-3)
+        assert was_halted
         assert bot.true_pose()[0] > START[0] + 0.02
 
 
 @needs_mujoco
 def test_the_blink_key_plays_the_led():
-    with robot() as bot:
+    with hardware() as sim:
+        bot = sim.robot
         offset = bot.led_pins["status"]
-        cli.run(bot, 0.5, keys("blink"))
+        cli.run_arbitrated(sim, 0.5, inbox=posted("blink"))
         lit = [write.value for write in bot.chip.writes if write.offset == offset]
         assert lit.count(True) >= 2
-
-
-def test_teleop_nudges_its_target_and_ignores_other_keys():
-    sent = []
-
-    class Drive:
-        def command(self, v, omega):
-            sent.append((v, omega))
-
-        def halt(self):
-            sent.append("halt")
-
-        def resume(self):
-            sent.append("resume")
-
-    teleop = cli.Teleop(Drive(), step_v=0.1, step_omega=0.5)
-    teleop.press(cli.KEYS["forward"])
-    teleop.press(cli.KEYS["forward"])
-    teleop.press(cli.KEYS["right"])
-    teleop.press(ord("Q"))
-    assert (teleop.v, teleop.omega) == (pytest.approx(0.2), pytest.approx(-0.5))
-    teleop.feed()
-    assert sent[-1] == (pytest.approx(0.2), pytest.approx(-0.5))
-    assert teleop.press(cli.KEYS["halt"]) == "halt"
-    assert (teleop.v, teleop.omega) == (0.0, 0.0), (
-        "a halt also drops the target, so resume is still"
-    )
-    assert sent[-1] == "halt"
-    teleop.press(cli.KEYS["resume"])
-    assert sent[-1] == "resume"
 
 
 def test_the_keys_avoid_the_viewers_own_shortcuts():
@@ -907,45 +897,6 @@ def test_time_cannot_run_backward_nor_repeat_without_a_period():
         assert not bot.closed, "a refused call leaves the robot running"
 
 
-def test_keys_pressed_during_a_halt_do_not_move_the_robot_on_resume():
-    sent = []
-
-    class Drive:
-        def command(self, v, omega):
-            sent.append((v, omega))
-
-        def halt(self):
-            sent.append("halt")
-
-        def resume(self):
-            sent.append("resume")
-
-    teleop = cli.Teleop(Drive())
-    teleop.press(cli.KEYS["halt"])
-    for _ in range(5):
-        teleop.press(cli.KEYS["forward"])
-        teleop.press(cli.KEYS["left"])
-    teleop.press(cli.KEYS["resume"])
-    teleop.feed()
-    assert sent[-1] == (0.0, 0.0), "a stop wins: what was pressed while halted is dropped"
-    teleop.press(cli.KEYS["forward"])
-    assert teleop.v > 0, "after resume the keys drive again"
-
-
-@needs_mujoco
-def test_blinking_while_driving_keeps_the_watchdog_fed():
-    # In an open room each sonar waits out its timeout, so a reading takes about 150 ms of the frame
-    # before the blink; the blink itself plays for 400 ms.
-    with robot(arena=Arena(12.0, 12.0), start=(6.0, 6.0, 0.0)) as bot:
-        pressed = keys("forward", "forward", "forward", "forward")
-        speeds = []
-        bot.every(PERIOD_NS, lambda: speeds.append(bot.drive.speeds[0]))
-        bot.every(510 * MS, lambda: pressed.put(cli.KEYS["blink"]))
-        cli.run(bot, 1.5, pressed, out=io.StringIO())  # the sonar readings take their time too
-    moving = speeds[speeds.index(max(speeds)) :]
-    assert min(moving) > 0.0, "the drive never stopped while the LED played"
-
-
 @needs_mujoco
 def test_the_same_seed_gives_the_same_sonar_readings():
     def readings(seed):
@@ -964,10 +915,13 @@ def test_a_stop_during_the_run_surfaces_as_itself_with_the_robot_closed(stop):
     def interrupt():
         raise stop
 
-    with robot() as bot:
+    with hardware() as sim:
+        bot = sim.robot
         bot.every(300 * MS, interrupt)
         with pytest.raises(stop):
-            cli.run(bot, 1.0, keys("forward"))  # the stop lands in advance(), between frames
+            cli.run_arbitrated(
+                sim, 1.0, inbox=posted("forward")
+            )  # lands in advance(), between ticks
         assert bot.closed
 
 
@@ -1017,13 +971,14 @@ def test_the_viewer_session_waits_for_the_viewers_thread_before_returning():
 def test_ctrl_c_ends_the_command_line_quietly_with_the_motors_stopped(monkeypatch, capsys):
     stopped = []
 
-    def interrupted(bot, *args, **kwargs):
+    def interrupted(sim, *args, **kwargs):
+        bot = sim.robot
         bot.drive.command(0.3, 0.0)
         bot.advance(100 * MS)
         stopped.append(bot)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "run", interrupted)
+    monkeypatch.setattr(cli, "run_arbitrated", interrupted)
     assert cli.main(["--headless", "--seconds", "1"]) == 130
     err = capsys.readouterr().err
     assert "interrupted" in err and "Traceback" not in err
