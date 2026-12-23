@@ -19,12 +19,8 @@ Imports NumPy, ``rl_navigation.sim``, ``rl_navigation.planning`` and the ``slam`
 
 from numpy.typing import ArrayLike
 
-from rl_navigation.autonomy.driving import STOP
-from rl_navigation.autonomy.slam_navigator import (
-    START_COVARIANCE,
-    SlamNavigator,
-    SlamNavigatorParams,
-)
+from rl_navigation.autonomy.driving import START_COVARIANCE, STOP
+from rl_navigation.autonomy.slam_navigator import SlamNavigator, SlamNavigatorParams
 from rl_navigation.planning.explorer import EXPLORING, STARTING, ExplorerParams, FrontierExplorer
 from rl_navigation.planning.follower import Command, FollowerParams
 from rl_navigation.planning.navigator import NavigatorParams

@@ -332,6 +332,14 @@ def test_the_rows_are_slam4s_and_the_settings_are_the_tuned_ones():
     assert (settings.model_std, settings.max_beams, settings.skip_distance) == (0.10, 16, 0.2)
 
 
+def test_the_filters_settings_live_in_the_mcl_core_under_the_desk_tools_old_name_too():
+    """A robot's localize loop uses them without importing this desk tool."""
+    from rl_navigation.estimation.mcl import GRID_MAP_SETTINGS, MclSettings
+
+    assert MclSettings(model_std=0.10, max_beams=16, skip_distance=0.2) == GRID_MAP_SETTINGS
+    assert _module().FROZEN_MAP_SETTINGS is GRID_MAP_SETTINGS
+
+
 # A short run, end to end -------------------------------------------------------------------------
 
 

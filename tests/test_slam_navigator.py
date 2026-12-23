@@ -491,3 +491,51 @@ def test_a_new_goal_after_arrival_drives_again():
 def test_the_params_refuse_a_goal_radius_that_is_not_positive_and_finite(radius):
     with pytest.raises(ValueError, match="goal_radius"):
         SlamNavigatorParams(goal_radius=radius)
+
+
+# ---------------------------------------------------------------------------
+# status and go_to
+# ---------------------------------------------------------------------------
+
+
+def test_the_status_is_starting_until_a_scan_is_mapped_then_the_drives():
+    loop = _arriving(0.2, [[3.81, 2.5, 0.0]])
+    assert loop.status == "starting"
+    loop.step(TRAVEL, SCAN)
+    assert loop.status == "driving"
+    loop.step(TRAVEL, SCAN)
+    assert loop.status == "reached"
+
+
+def test_a_lost_loop_says_lost_even_before_a_scan_is_mapped():
+    loop = _navigator(ScriptedSlam([_none(mapped=False)] * 3), lost_after=3)
+    for _ in range(3):
+        loop.step(TRAVEL, SCAN)
+    assert loop.halted and loop.status == "lost"
+
+
+def _scanned_slam():
+    """A scripted front end whose grid is all observed and free."""
+    slam = ScriptedSlam([])
+    grid = slam.grid
+    slam.grid = OccupancyGrid(
+        grid.sensor,
+        grid.shape,
+        grid.resolution,
+        grid.model,
+        grid.origin,
+        log_odds=np.full(grid.shape, grid.model.l_min),
+        observed=np.ones(grid.shape, dtype=bool),
+    )
+    return slam
+
+
+def test_go_to_checks_the_place_on_the_slam_grid_and_keeps_the_goal_when_refused():
+    loop = _navigator(ScriptedSlam([]))
+    assert loop.go_to([4.0, 2.0]) == "unobserved", "nothing is scanned yet"
+    np.testing.assert_array_equal(loop.navigator.goal, GOAL)
+    scanned = _navigator(_scanned_slam())
+    assert scanned.go_to([5.5, 2.0]) == "off_map", "the planner's box is the 5 m arena"
+    assert scanned.go_to([0.05, 2.0]) == "too_close", "within the footprint of the box's edge"
+    assert scanned.go_to([4.0, 2.0]) is None
+    np.testing.assert_array_equal(scanned.navigator.goal, [4.0, 2.0])

@@ -58,7 +58,7 @@ from rl_navigation.estimation.evaluation import (
 )
 from rl_navigation.estimation.kalman import symmetrized
 from rl_navigation.estimation.maps import ParticleMap
-from rl_navigation.estimation.mcl import MclLocalizer, MclSettings
+from rl_navigation.estimation.mcl import GRID_MAP_SETTINGS, MclLocalizer, MclSettings
 from rl_navigation.estimation.poses import pose_difference
 from rl_navigation.mapping.beams import beam_endpoints, require_single_rays
 from rl_navigation.mapping.grid import OccupancyGrid
@@ -76,12 +76,9 @@ LOCALIZATION_PASS = 0xB0C
 # Steps of a run left out of its RMSE and NEES: the filter settling from its noisy start.
 SETTLE_STEPS = 50
 
-# The filter on every map. Tuned on seeds 1 to 50 of row 360 (frozen-map PR 2 and 3 probes,
-# 2026-12-01): model_std 0.15, 0.10, 0.05 and 0.03 m with 16 beams, 0.05 m with 32, and 0.05 m
-# without beam skip. 0.10 m with 16 beams and skip at 0.2 m lost no run, and its SLAM-map RMSE and
-# NEES matched the true-map baseline's (18.0 against 18.3 mm, NEES ratio 1.02); 0.03 m and no skip
-# each lost a run, and 32 beams doubled the time for no gain on the SLAM map.
-FROZEN_MAP_SETTINGS = MclSettings(model_std=0.10, max_beams=16, skip_distance=0.2)
+# The filter on every map: the MCL core's GRID_MAP_SETTINGS (its comment says how they were tuned),
+# under the name this tool has always given them.
+FROZEN_MAP_SETTINGS = GRID_MAP_SETTINGS
 
 # The rows: SLAM-4's 5 m rooms (360 beams, its 30 % dropout, 64 beams) and 10 m arena.
 FROZEN_MAP_ROWS: dict[str, Row] = {

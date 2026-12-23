@@ -191,7 +191,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `SavedMap`, a frozen grid with its planning box, named places and a JSON `meta`, saved to a `.npz` of format
      version 1 and loaded in a later session, every other file refused as a `MapFileError` without unpickling or
      inflating a member past its cap: only stored or deflated members are opened, and each member's size and
-     `.npy` header are checked before its data is read). Its core imports
+     `.npy` header are checked before its data is read; and `place_problem`, why a robot of a given footprint
+     cannot be sent to a place on a map: `"off_map"`, `"unobserved"`, `"occupied"` or `"too_close"`). Its core imports
      NumPy and `rl_navigation.sim` only, so it runs on the robot without the estimators. `beams` also holds
      `scan_endpoints`, a lidar scan's usable end points, which the scan matcher and the likelihood field share.
      `evaluation`, seeded runs on `run_trial`'s trajectory (recorded by `estimation.runs.record_run`, which it
@@ -235,7 +236,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
    - `rl_navigation.planning` plans and follows on a map: `grid` (the configuration space), `astar`, `smoothing`,
      `follower` (`PurePursuit` and the environment's action mappings), `navigator` (`Navigator`, which replans on a
      margin ladder, and its maps: `TrueMap`, the arena as an oracle; `OccupancyMap`, a view of a log-odds grid another
-     object writes, optionally cropped to the arena's box, whose edges are then the walls; and `OnlineMap`, an
+     object writes, optionally cropped to the arena's box, whose edges are then the walls, and with
+     `unknown_blocked` blocking the cells no scan reached, for a frozen map that will not grow; and `OnlineMap`, an
      `OccupancyMap` that its own `update` writes from the robot's scans) and `frontiers`. `Navigator.invalidate` makes
      the next command plan again. `frontiers.find_frontiers`, for exploration, finds where the seen free space of an
      `OccupancyMap`'s window meets the unknown and which of those frontiers the robot can reach, on the navigator's
@@ -262,9 +264,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `goal_radius` it latches `reached` and commands zero until a new goal is given; `SlamExplorer` refuses one),
      and replans when the estimate moves farther from the last one than the follower's projection window,
      `lookahead + v_max dt`. The replan and the arrival latch, with the `Navigator` itself, are `GoalDrive`
-     (`autonomy.driving`), the command half of a loop on its own estimate, whatever made the estimate;
-     `LostDetector.record(ok)` is the lost
-     rule on an update's outcome, which `observe` reads off a scan match. The front end comes in through a seam
+     (`autonomy.driving`), the command half of a loop on its own estimate, whatever made the estimate, with
+     `go_to(goal, problem)` (no goal when the loop's place check, `place_problem_on`, found a problem), `halt` and
+     `status`, one of the statuses defined there (`"starting"`, `"settling"`, `"idle"`, `"driving"`, `"reached"`,
+     `"no_path"`, `"lost"`), which an executive maps one to one onto a task's outcome. `LostDetector`
+     (`autonomy.lost`) is the lost rule both loops halt by: `record(ok)` on an update's outcome, which `observe`
+     reads off a scan match. The front end comes in through a seam
      (`Slam`, a protocol; `SlamNavigator.build` makes a `ScanMatchingSlam` on the `slam.frames` grid). It loads only
      the robot cores (`sim`, `estimation`, `mapping`, `planning`, `slam`, `stats`), never the Gymnasium layer or a
      desk tool that scores against the simulator's truth (`tests/test_import_footprint.py`), so nothing in it can read
@@ -318,6 +323,33 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      and the map's precision and recall with `mapping.evaluation`; it imports NumPy, the robot cores and two desk
      tools (`mapping.evaluation`, which imports `estimation`, and `slam.scan_evaluation`, for `BIG_ARENA`), never
      Gymnasium or `rl_core` (`tests/test_import_footprint.py`).
+
+     `MapNavigator` (`autonomy.map_navigator`) is the localize loop, for a map saved in an earlier session: MCL
+     (`MclLocalizer` at `estimation.mcl.GRID_MAP_SETTINGS`) on a `FrozenGridMap` of the `SavedMap`, and the same
+     `GoalDrive` on an `OccupancyMap` of it with `unknown_blocked`. It does not fit the `Slam` seam (MCL owns no grid
+     and its update is no scan match), so it is a loop of its own, and it imports no SLAM module. Its
+     `LocalizationCheck` trusts the estimate only while the scan agrees with the map there: the share of the scan's
+     usable beams the map explains at the estimate (`explained_share`) must be at least `settle_min` for
+     `settle_after` updates in a row before it drives (lost if not within `settle_budget`; the robot stands still
+     meanwhile, so a wrong start ends lost, or settled wherever the filter's injection finds a pose the scan agrees
+     with, before it moves: the true pose in the rooms probed, a look-alike in a symmetric room, which the check
+     cannot tell apart), and it is lost after
+     `lost_after` updates in a row under `track_min`, or when the estimate jumps past the follower's window plus
+     `jump_margin` in one update (an injection's takeover, a global relocalisation it does not trust). On
+     `"no_path"` it commands zero instead of the navigator's rescan turn, since the map will not change. Both loops'
+     `go_to(xy)` check the place on their own grid, the footprint being the navigator's `robot_radius`.
+
+     `LocalizationCheck`'s states, one update at a time (the robot commands exactly zero until `tracking`):
+
+     ```mermaid
+     stateDiagram-v2
+         [*] --> settling
+         settling --> tracking: share >= settle_min, settle_after updates in a row
+         settling --> lost: not settled within settle_budget updates
+         tracking --> lost: lost_after updates under track_min, or a jump past the window + jump_margin
+         lost --> [*]: latched, the filter runs no more
+     ```
+
    - `rl_hardware` (the distribution `rl-hardware`, which requires `rl-navigation`) is the robot's side of the sensors
      and motors: code that talks to pins and boards, run against a fake before any wire is connected. `gpio` holds the
      protocols a driver is written against (`Clock`, `OutputLine`, `InputLine`, `GpioChip`; `Edge`, `EdgeEvent`;
@@ -791,7 +823,7 @@ flowchart TD
         NavMap["rl_navigation.mapping: log-odds OccupancyGrid, its DistanceField and FrozenGridMap (core: NumPy + sim)"]
         NavSlam["rl_navigation.slam: landmark EKF-SLAM and scan matching (core: NumPy + sim + stats + estimation and mapping cores)"]
         NavPlan["rl_navigation.planning: A*, pure pursuit, Navigator on TrueMap, OnlineMap or OccupancyMap, frontiers, FrontierExplorer (NumPy + sim + mapping)"]
-        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, GoalDrive, its command half, and SlamExplorer, frontier exploration on it (robot cores only)"]
+        NavAuto["rl_navigation.autonomy: SlamNavigator, the planner on SLAM's own pose and map, MapNavigator, MCL on a saved map, GoalDrive, their command half, and SlamExplorer, frontier exploration on SLAM (robot cores only)"]
         NavStats["rl_navigation.stats: chi-square and t quantiles, Wilson interval (stdlib only)"]
         NavVideo["rl_navigation.video: VideoWriter, H.264 MP4s frame by frame (NumPy; imageio-ffmpeg at the first frame)"]
     end
