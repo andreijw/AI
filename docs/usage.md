@@ -727,7 +727,7 @@ another room, `--seed 10009` on the same map prints `note: the map was saved in 
 tells the go-to a start that far from the truth (metres and radians); with `--start-error 1,0,0` on seed 10008 it
 ends lost the same way. A negative first number needs the `=` form, `--start-error=-1,0,0`, or the command line takes
 it for a flag. The maintainer's rule for a 1 m start error is that the go-to either ends lost or settles within 0.1 m
-of the true pose before any motion over 5 cm (docs/roadmap.md, Maps and named places across sessions). On rooms
+of the true pose before any motion over 5 cm (CHANGELOG.md, 2026-12-23). On rooms
 10000 to 10009 (2026-12-23), each saving `dock=here` and going back to it in a second session, every go-to reached its
 place, 0.04 to 0.14 m from it, without touching anything; every wrong room (the next seed) and every 1 m start error
 (nine rooms) ended lost before the robot moved.

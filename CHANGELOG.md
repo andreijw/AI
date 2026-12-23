@@ -41,6 +41,30 @@ Acrobot-v1) and
 
 ### Added
 
+- **Maps across sessions, PR 3: named places and the two-session check** (`feature/named-places`; PR 4 of 4, which
+  completes "Maps and named places across sessions"). `--explore --save-map FILE --place NAME=X,Y[,THETA]`, or
+  `NAME=here`, saves named places in the map's frame with the map, each checked before the file is written: a place
+  off the map, unobserved, occupied, too close for the footprint or with no path from where the robot stands is
+  refused with exit status 4 and no file. `here` is where the robot came to rest after exploring; it is refused as
+  stale once either wheel has turned more than 0.05 m since rest, or rolled more than 0.20 m from the end of the
+  exploration to rest (`ROLL_OUT_LIMIT`, the drive's stopping distance plus 0.05 m: the dev team's bound, for the
+  maintainer to confirm). `--map FILE --go-to NAME` localizes with `MapNavigator` behind the arbiter in a second
+  session and drives to the place (`rl_hardware.runtime.localize.go_to_step`, `rl_hardware.virtual.localize`): exit
+  status 0 when it is reached, 5 when lost, refused or with no path, 2 for an unknown name; `--start-error
+  DX,DY,DTHETA` tells it a start that far wrong. The settings the navigation steps share moved to
+  `rl_hardware.runtime.navigation`. On rooms 10000 to 10009, each saving `dock=here` and going back to it in a second
+  session: 10 of 10 reached, 0.04 to 0.14 m from the place, with no contact; 10 of 10 wrong rooms (the next seed) lost
+  with 0.0 m moved; 9 of 9 1 m start errors lost before moving. With no keys pressed, no room of 10000 to 10047 had
+  its `here` refused as stale, and of 65 maps 3 had it refused at save time (10018, 10020 and 10021: too close or no
+  path). `tests/test_virtual_places.py` runs the two-session check on room 10008 in CI's Virtual Robot job. The
+  maintainer's decisions (2026-12-22, amended 2026-12-23): the lost check is accepted when, from the true start on
+  rooms 10000 to 10047 with noise independent of the mapping run, it reports no false lost and no contact; every
+  wrong-room start is lost before any motion over 0.05 m; every 1 m start error is lost, or settles within 0.1 m of
+  the true pose, before any motion over 0.05 m; a kidnap is lost within 10 updates; a `here` the map cannot reach is
+  reported at save time; and the navigation-task modules in `rl_hardware/runtime` may import
+  `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. Left open: `SlamNavigator.go_to` refuses an
+  unobserved goal, which a navigate mode on SLAM may need (the "Behaviour layer").
+
 - **Maps across sessions, PR 2b: the localize mode** (`feature/map-navigator`; PR 3 of 4 of "Maps and named places
   across sessions"). `rl_navigation.autonomy.MapNavigator` runs MCL on a `FrozenGridMap` of a `SavedMap` and drives
   with the same `GoalDrive` as `SlamNavigator`, planning with the cells no scan reached blocked (`OccupancyMap`'s new
