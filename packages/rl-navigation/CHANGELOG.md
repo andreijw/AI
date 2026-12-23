@@ -37,6 +37,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `mapping.saved_map.place_problem` and `SavedMap.place_problem(xy, clearance)`: `"off_map"`, `"unobserved"`,
   `"occupied"` or `"too_close"` (an occupied cell or the box's edge within the footprint), or None.
 - `OccupancyMap(unknown_blocked=True)`: the cells no scan reached are obstacles too.
+- `autonomy.map_navigator.place_refusal(saved, sensor, start, xy, navigator_params, follower)`: why a
+  `MapNavigator` told it starts at `start` would not go to `xy`, a place problem or `UNREACHABLE` (its drive's first
+  command finds no path), else None; and `planning_map(saved, sensor)`, the map it plans on.
+  `mapping.saved_map.check_place_name`, the rule for a place's name. `SlamNavigator.saved_map(places=)`.
 - `estimation.mcl.GRID_MAP_SETTINGS`, the filter on a grid map, with the values `FROZEN_MAP_SETTINGS` had.
 
 ### Changed

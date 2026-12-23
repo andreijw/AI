@@ -719,7 +719,7 @@ def _places(places: Mapping[str, ArrayLike], box: tuple[float, ...]) -> dict[str
     x_min, y_min, x_max, y_max = box
     checked: dict[str, Pose] = {}
     for name, pose in places.items():
-        _check_name(name)
+        check_place_name(name)
         values = np.asarray(pose, dtype=np.float64)
         if values.shape != (3,):
             raise ValueError(f"SavedMap place {name!r} must be 3 numbers, got {pose!r}.")
@@ -733,7 +733,14 @@ def _places(places: Mapping[str, ArrayLike], box: tuple[float, ...]) -> dict[str
     return checked
 
 
-def _check_name(name: object) -> None:
+def check_place_name(name: object) -> None:
+    """Refuse a place name :class:`SavedMap` would not hold: one that is not non-empty text of at
+    most :data:`MAX_NAME_LENGTH` printable characters without a leading or trailing space, or that
+    holds ``=`` or ``,`` (a command line's ``NAME=X,Y``).
+
+    Raises:
+        ValueError: The rule ``name`` breaks.
+    """
     if not isinstance(name, str) or not name:
         raise ValueError(f"SavedMap place name must be non-empty text, got {name!r}.")
     if len(name) > MAX_NAME_LENGTH:

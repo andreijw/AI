@@ -6,7 +6,8 @@ and wheel encoders.
 pose (:class:`LocalizeStepParams`), never from a simulator's truth, so the same step runs on the
 virtual robot and on the robot, and runs it on a :class:`~rl_hardware.runtime.steering.SteeringStep`
 on the explorer's period. The step ends once the loop has reached the place, is lost or finds no
-path on the frozen map, or at once when the map refuses the place (``"refused:<problem>"``, see
+path on the frozen map, after ``max_steps`` steps (:data:`TIMEOUT`), or at once when the map
+refuses the place (``"refused:<problem>"``, see
 :func:`~rl_navigation.mapping.saved_map.place_problem`); then it asks for a stop every tick. While
 the loop settles it commands zero.
 
@@ -41,8 +42,13 @@ from rl_navigation.planning import Command
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
+#: A go-to's status once it has not ended within its step budget.
+TIMEOUT = "timeout"
 #: The ends of a go-to besides a refused place.
-ENDS = (REACHED, LOST, NO_PATH)
+ENDS = (REACHED, LOST, NO_PATH, TIMEOUT)
+#: The most steps a go-to takes by default: 300 s at the explorer's period, more than any go-to of
+#: the saved-maps probe needed (at most 241 steps; the dev team's call).
+GO_TO_MAX_STEPS = 3000
 #: The prefix of a refused place's status, before the map's problem with it.
 REFUSED = "refused:"
 
@@ -61,6 +67,7 @@ class LocalizeStepParams:
             (:func:`~rl_hardware.runtime.explore.check_watchdog`).
         period_ns: The loop's grid, which the follower is tuned for.
         scan_timeout_ns: How long without a new scan before the step asks for a stop.
+        max_steps: Steps of the loop before the go-to ends :data:`TIMEOUT`.
 
     Raises:
         ValueError: A start that is not three finite numbers, a value that is not positive, or a
@@ -72,6 +79,7 @@ class LocalizeStepParams:
     drive: DriveParams
     period_ns: int = EXPLORE_PERIOD_NS
     scan_timeout_ns: int = DEFAULT_SCAN_TIMEOUT_NS
+    max_steps: int = GO_TO_MAX_STEPS
 
     def __post_init__(self) -> None:
         if len(self.start_pose) != 3 or not all(math.isfinite(v) for v in self.start_pose):
@@ -81,6 +89,7 @@ class LocalizeStepParams:
         check_positive("LocalizeStepParams", "robot_radius", self.robot_radius)
         check_positive_int("LocalizeStepParams", "period_ns", self.period_ns)
         check_positive_int("LocalizeStepParams", "scan_timeout_ns", self.scan_timeout_ns)
+        check_positive_int("LocalizeStepParams", "max_steps", self.max_steps)
         check_watchdog(self.drive)
 
 
@@ -92,10 +101,15 @@ class GoTo:
         loop: The localize loop; this steering is its only caller.
         goal: ``(x, y)`` or a place's ``(x, y, theta)``, in the map's frame: the heading is not
             driven to.
+        max_steps: Steps before the go-to ends :data:`TIMEOUT`, if it has not ended by then.
     """
 
-    def __init__(self, loop: MapNavigator, goal: ArrayLike) -> None:
+    def __init__(
+        self, loop: MapNavigator, goal: ArrayLike, max_steps: int = GO_TO_MAX_STEPS
+    ) -> None:
         self._loop = loop
+        self._max_steps = max_steps
+        self._steps = 0
         problem = loop.go_to(np.asarray(goal, dtype=np.float64).reshape(-1)[:2])
         self._refused = None if problem is None else f"{REFUSED}{problem}"
 
@@ -107,16 +121,23 @@ class GoTo:
     @property
     def status(self) -> str:
         """``"refused:<problem>"``, else the loop's: ``"settling"``, ``"driving"``, then
-        ``"reached"``, ``"lost"`` or ``"no_path"``."""
-        return self._loop.status if self._refused is None else self._refused
+        ``"reached"``, ``"lost"`` or ``"no_path"``; :data:`TIMEOUT` once ``max_steps`` steps have
+        not ended it."""
+        if self._refused is not None:
+            return self._refused
+        status = self._loop.status
+        if status not in ENDS and self._steps >= self._max_steps:
+            return TIMEOUT
+        return status
 
     @property
     def ended(self) -> bool:
-        """Whether the go-to has ended: reached, lost, no path or refused."""
-        return self._refused is not None or self._loop.status in ENDS
+        """Whether the go-to has ended: reached, lost, no path, timed out or refused."""
+        return self._refused is not None or self.status in ENDS
 
     def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
         """The loop's command this period."""
+        self._steps += 1
         return self._loop.step(wheel_travel, readings)
 
 
@@ -150,4 +171,6 @@ def go_to_step(
     loop = MapNavigator.build(
         saved, sensor, odometry, params.start_pose, navigator, follower, rng=rng
     )
-    return SteeringStep(GoTo(loop, goal), params.period_ns, params.scan_timeout_ns)
+    return SteeringStep(
+        GoTo(loop, goal, params.max_steps), params.period_ns, params.scan_timeout_ns
+    )

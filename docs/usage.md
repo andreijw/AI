@@ -641,12 +641,11 @@ drive. A recording's map inset shows SLAM's map as it is built, under the robot'
 It prints `map saved to room1.npz (140 x 140 cells at 0.05 m)`: the whole SLAM grid, the 5 m room grown by 1 m on
 every side, with the room's box, which the planner crops it to. The file is a saved map of format version 1
 (`rl_navigation.mapping.saved_map`): the log-odds, the observed cells, the grid's resolution, origin and log-odds
-model, the box, named places (none yet) and a `meta` record of the command, seed, the explorer's status and steps.
-`--save-map` needs `--explore` and a name ending in `.npz`, and before the robot starts it refuses a file that already
-exists, a folder that does not, and a `FILE.npz.partial` left by a save that did not finish. When SLAM lost the robot
-it saves nothing, since the map may hold scans at wrong poses: it prints `map not saved to <path>: SLAM lost the
-robot; ...` and exits with 4, as it does when the save itself fails. Interrupted with Ctrl-C, it saves nothing. In
-code:
+model, the box, named places (`--place`, below) and a `meta` record of the command, seed, the explorer's status and
+steps. `--save-map` needs `--explore` and a name ending in `.npz`, and before the robot starts it refuses a file that
+already exists, a folder that does not, and a `FILE.npz.partial` left by a save that did not finish. When SLAM lost the
+robot it saves nothing, since the map may hold scans at wrong poses: it prints `map not saved to <path>: SLAM lost the
+robot; ...` and exits with 4, as it does when the save itself fails. Interrupted with Ctrl-C, it saves nothing. In code:
 
 ```python
 from rl_navigation.mapping import SavedMap
@@ -685,6 +684,72 @@ gates registered for the judged runs (TESTING.md `VR-6`): no contact, at least 9
 coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on rooms 91000 to 91099, with SLAM's
 2.5 cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). Rooms
 10000 to 10047 are the tuning rooms; never play the judged ones again.
+
+#### Saving a map and going to a named place
+
+A map saved with named places lets a later session go to one of them. `--place NAME=here` saves where the robot came
+to rest after exploring (below), and `--place NAME=X,Y` or `NAME=X,Y,THETA` a position in the room's frame,
+in metres and radians (heading 0 by default); give `--place` once per place. Then `--map FILE.npz --go-to NAME` starts
+a new session in the same room, which localizes on the saved map and drives to the place:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 10008 --save-map dock.npz --place dock=here
+.venv/bin/python -m rl_hardware.virtual --map dock.npz --go-to dock --headless --seed 10008   # or in the viewer
+```
+
+The first prints `exploration complete at 51.9 s (518 steps)`, `map saved to dock.npz (140 x 140 cells at 0.05 m)`
+and `place dock at (1.07, 3.81) m, heading -3.13 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
+its sonar lines, and `went to dock: reached at 5.2 s (53 steps); 0.06 m from the place (true pose)`, exit status 0.
+The distance is the simulator's, from where the wheels stopped; the robot's own estimate never sees the truth.
+
+The go-to session runs the robot runtime's go-to step (`go_to_step` in `rl_hardware.runtime.localize`; the localize
+loop, `MapNavigator`: [learn/navigation/estimation.md](learn/navigation/estimation.md#on-a-map-the-robot-built)) as an
+autonomy source after the keys, as `--explore` runs the explorer: the arrow keys take the drive from it, Enter halts it
+and Home resumes it. It is told the room's start pose, as a robot would be, spreads the filter's particles around it,
+and commands zero while the estimate settles; once the scan fits the map it plans a path on the saved map and drives it,
+until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its own
+(`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again.
+`--headless` and `--record` end once the go-to has ended and the wheels have stopped, or at `--seconds`; the viewer
+stays open. A go-to that does not reach its place exits with 5 and says why:
+
+| Line | When |
+| :--- | :--- |
+| `cannot go to dock: the map refuses the place (too_close)` | the place is off the map, unseen, in or too close to a wall |
+| `cannot go to dock: the robot cannot localize from its start: ...` | the filter has no room for its particles there |
+| `localization lost at 4.9 s: the drive is stopped` | the scan stopped fitting the map, or never did |
+| `no path to dock at ... s: the drive is stopped` | the planner finds no way through the saved map |
+| `went to dock: not there after 3000 steps, at ... s: the drive is stopped` | five minutes of steps, and still not there |
+
+The estimate is trusted only while it explains the scan, so a wrong start is refused rather than driven on. In
+another room, `--seed 10009` on the same map prints `note: the map was saved in the room of seed 10008; this is seed
+10009` before the run and ends `localization lost at 4.9 s`, the robot not having moved. `--start-error DX,DY,DTHETA`
+tells the go-to a start that far from the truth (metres and radians); with `--start-error 1,0,0` on seed 10008 it
+ends lost the same way. A negative first number needs the `=` form, `--start-error=-1,0,0`, or the command line takes
+it for a flag. The maintainer's rule for a 1 m start error is that the go-to either ends lost or settles within 0.1 m
+of the true pose before any motion over 5 cm (docs/roadmap.md, Maps and named places across sessions). On rooms
+10000 to 10009 (2026-12-23), each saving `dock=here` and going back to it in a second session, every go-to reached its
+place, 0.04 to 0.14 m from it, without touching anything; every wrong room (the next seed) and every 1 m start error
+(nine rooms) ended lost before the robot moved.
+
+The save checks each place a later session would go to, from the room's start with the go-to's own settings, and
+saves nothing when one fails: it prints `map not saved to <path>: place 'dock' at (4.21, 1.72) is where no path
+reaches from the start` (seed 10020), or `... is closer to a wall than the robot's footprint`, and exits with 4, as
+it does for a place outside the box, in a cell no scan reached or in an occupied one.
+
+The exploration can end while the robot drives, and the drive's stop then rolls it on a few centimetres (at most 0.06 m
+on rooms 10000 to 10047). SLAM is not stepped after the end, so `here` is SLAM's estimate at the end advanced over that
+roll-out, tick by tick, by the drive's own wheel odometry, as SLAM itself would predict it: the pose where the robot
+came to rest. The robot is at rest from the first tick after the end on which the encoders read neither wheel turning
+faster than 1 cm/s (`REST_SPEED` in `rl_hardware.runtime.steering`); a headless run, which ends once the drive reports
+its wheels stopped, can end a tick before that, and then `here` is the roll-out so far. `here` is refused as stale once
+either wheel has turned more than 5 cm since rest, for instance after the keys drove the robot on in the viewer (`the
+robot moved ... m since it came to rest after exploring; 'here' would be stale`), or rolled more than 20 cm before rest,
+more than the drive's stop from its top speed takes (15 cm) and those 5 cm, as when the keys were already driving as the
+exploration ended (`... before it came to rest after exploring, more than its stop takes; ...`). A place that is not
+`NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that does not
+load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map` with
+`--explore` or `--demo`, and `--go-to` or `--start-error` without `--map` each exit with 2 before the robot starts. In
+code, a saved map's places are `SavedMap.load(path).places`, a name to `(x, y, theta)`.
 
 #### Recording the virtual robot
 

@@ -891,20 +891,22 @@ def test_importing_rl_ros_loads_none_of_its_modules():
 
 
 def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
-    """Only ``--explore`` needs them, so its module is imported only then: driving by the keys
-    loads neither (a fresh process, as this session has imported both)."""
+    """Only ``--explore`` and ``--map`` need them, so their modules are imported only then: driving
+    by the keys loads none (a fresh process, as this session has imported them)."""
     code = (
         "import sys; import rl_hardware.virtual, rl_hardware.virtual.cli; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
-        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual.explore', "
-        "'rl_hardware.runtime.explore')))[:5])"
+        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_navigation.mapping.saved_map', "
+        "'rl_hardware.virtual.explore', 'rl_hardware.virtual.localize', "
+        "'rl_hardware.runtime.explore', 'rl_hardware.runtime.localize')))[:5])"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", (
-        f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore may."
+        f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore and "
+        "--map may."
     )
 
 

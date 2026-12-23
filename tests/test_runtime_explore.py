@@ -20,10 +20,12 @@ from rl_hardware.runtime.explore import (
     EXPLORE_PERIOD_NS,
     HERE,
     HERE_STALE_TRAVEL,
+    ROLL_OUT_LIMIT,
     ExploreStep,
     ExploreStepParams,
     check_watchdog,
     navigation_params,
+    parse_place,
     save_exploration_map,
     slam_map,
     speed_limits,
@@ -245,8 +247,23 @@ def explored_step(max_steps=8):
 
 
 def drive_after_the_end(step, tick, left, right):
-    """One tick of the keys turning the wheels by ``left`` and ``right`` metres."""
+    """One tick of the wheels turning by ``left`` and ``right`` metres (rolling out, or the keys)."""
     step.step(tick * EXPLORE_PERIOD_NS, Sensors(wheel_travel=travel(left, right)))
+
+
+def roll_out(step, tick, travels):
+    """The wheels' travel tick by tick after the end; returns the next tick."""
+    for left, right in travels:
+        drive_after_the_end(step, tick, left, right)
+        tick += 1
+    return tick
+
+
+def advanced(pose, distance, turn=0.0):
+    """``pose`` moved ``distance`` along its heading, then turned on the spot by ``turn``."""
+    x, y, theta = pose
+    heading = (theta + turn + math.pi) % (2.0 * math.pi) - math.pi
+    return (x + distance * math.cos(theta), y + distance * math.sin(theta), heading)
 
 
 def test_here_is_saved_at_slams_estimate_when_exploring_ended(tmp_path):
@@ -274,20 +291,66 @@ def test_a_place_given_by_its_pose_is_saved_as_given(tmp_path):
         (HERE_STALE_TRAVEL, -HERE_STALE_TRAVEL, False),
         (HERE_STALE_TRAVEL + 0.01, 0.0, True),
         (0.0, -(HERE_STALE_TRAVEL + 0.01), True),
+        (0.06, 0.06, True),  # the approved plan's 5 cm, in numbers
     ],
 )
 def test_here_is_refused_once_either_wheel_has_turned_too_far_since_the_end(
     tmp_path, left, right, stale
 ):
+    """The keys drive after the robot came to rest: past ``HERE_STALE_TRAVEL`` on either wheel
+    ``here`` is stale."""
     step, _, tick = explored_step()
+    tick = roll_out(step, tick, [(0.03, 0.03), (0.0, 0.0)])
+    assert step.at_rest
     drive_after_the_end(step, tick, left, right)
     path = tmp_path / "room.npz"
     result = save_exploration_map(step, path, {}, places={"dock": HERE})
     if stale:
-        assert isinstance(result, str) and "would be stale" in result and "0.06 m" in result
+        moved = f"{HERE_STALE_TRAVEL + 0.01:.2f} m"
+        assert isinstance(result, str) and "would be stale" in result and moved in result
         assert list(tmp_path.iterdir()) == [], "nothing written"
     else:
         assert isinstance(result, SavedMap)
+
+
+def test_here_is_where_the_robot_came_to_rest_after_rolling_out(tmp_path):
+    """The exploration may end while the robot drives (rooms 10001, 10040 and 10044 rolled 0.05 to
+    0.06 m): the roll-out to rest is not stale, and ``here`` is SLAM's end estimate advanced over it
+    by the drive's own odometry, tick by tick. The encoders here are noise-free and the travel is
+    straight, then a spin on the spot, so the rest pose is exact (1e-9)."""
+    step, _, tick = explored_step()
+    end = tuple(step.steering.loop.pose)
+    spin = 0.05 * math.pi * ODOMETRY.wheel_base  # each wheel's travel for a 0.1 pi turn
+    roll_out(step, tick, [(0.03, 0.03), (0.03, 0.03), (-spin, spin), (-spin, spin), (0.0, 0.0)])
+    assert step.at_rest
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.06, 0.2 * math.pi), abs=1e-9)
+
+
+def test_here_is_the_latest_pose_when_the_robot_has_not_come_to_rest_yet(tmp_path):
+    """A run that ends as the drive reports its wheels stopped can end a tick before the encoders
+    read nothing: the roll-out so far is the robot's pose."""
+    step, _, tick = explored_step()
+    end = tuple(step.steering.loop.pose)
+    roll_out(step, tick, [(0.03, 0.03), (0.03, 0.03)])
+    assert not step.at_rest
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.06), abs=1e-9)
+
+
+@pytest.mark.parametrize("rest", [True, False], ids=["then at rest", "still rolling"])
+def test_a_roll_out_longer_than_the_stop_takes_is_stale(tmp_path, rest):
+    """Past ``ROLL_OUT_LIMIT`` the keys were driving as exploring ended: dead reckoning that far is
+    not the map's estimate."""
+    step, _, tick = explored_step()
+    third = ROLL_OUT_LIMIT / 3 + 0.01
+    roll_out(step, tick, [(third, third)] * 3 + [(0.0, 0.0)] * rest)
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(step, path, {}, places={"dock": HERE})
+    assert isinstance(result, str) and "more than its stop takes" in result, result
+    assert "would be stale" in result and not path.exists()
 
 
 def test_a_pose_given_place_is_not_stale_after_driving(tmp_path):
@@ -340,6 +403,40 @@ def test_each_place_is_checked_as_the_go_to_step_will_plan_it_from_the_maps_star
     assert start == step.params.start_pose and xy == pytest.approx((x, y))
     assert sensor is step.steering.loop.slam.grid.sensor
     np.testing.assert_array_equal(saved.log_odds, step.steering.loop.slam.grid.log_odds)
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("dock=here", ("dock", HERE)),
+        ("dock=1.5,2", ("dock", (1.5, 2.0, 0.0))),
+        ("charging bay=1,-2.5,3.1", ("charging bay", (1.0, -2.5, 3.1))),
+        ("here=0,0", ("here", (0.0, 0.0, 0.0))),
+    ],
+)
+def test_a_place_is_a_name_and_here_or_a_position_with_an_optional_heading(text, place):
+    assert parse_place(text) == place
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("dock", "NAME=here or NAME=X,Y"),
+        ("dock=", "NAME=here or NAME=X,Y"),
+        ("dock=1", "NAME=here or NAME=X,Y"),
+        ("dock=1,2,3,4", "NAME=here or NAME=X,Y"),
+        ("dock=a,2", "NAME=here or NAME=X,Y"),
+        ("dock=nan,2", "finite"),
+        ("dock=1,inf", "finite"),
+        ("=1,2", "non-empty"),
+        (" dock=1,2", "leading or trailing space"),
+        ("d" * 65 + "=1,2", "longer than 64"),
+        ("dock=HERE", "NAME=here or NAME=X,Y"),
+    ],
+)
+def test_a_place_that_is_not_well_formed_is_refused_with_the_rule(text, complaint):
+    with pytest.raises(ValueError, match=complaint):
+        parse_place(text)
 
 
 def test_a_lost_run_is_refused_before_its_places_are_looked_at(tmp_path):

@@ -8,6 +8,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- The virtual robot's `--map FILE.npz --go-to NAME`: a session that loads a saved map and goes to one of its places,
+  the go-to step behind the keys at autonomy's priority (Enter halts it, the arrows outrank it), localizing from the
+  room's start moved by `--start-error DX,DY,DTHETA`. It prints how it ended, with the distance from the place where
+  the wheels stopped, and a note when the map was saved with another seed; it exits with 0 on reaching the place and
+  with 5 (`TASK_FAILED_EXIT`) when the map refuses the place, the filter cannot start, or the go-to ends lost,
+  without a path or out of steps. `--place NAME=here` or `NAME=X,Y[,THETA]` with `--explore --save-map` saves named
+  places (`runtime.explore.parse_place`); a stale `here` or a place a later session could not go to exits with 4
+  and writes nothing. Unknown names, maps that do not load and misplaced flags exit with 2 before the robot starts.
+  `rl_hardware.virtual.localize`: `localize_stream(seed)`, the session's own noise stream, `going_to`, `Timed` and
+  `outcome`.
+- `rl_hardware.runtime.localize`: `load_saved_map`, `LocalizeStepParams`, `GoTo` and `go_to_step`, a step that
+  localizes on a saved map with `MapNavigator` and drives to a place, ending `reached`, `lost`, `no_path`,
+  `refused:<problem>` or `timeout` (after `max_steps`, `GO_TO_MAX_STEPS` = 3000 by default);
+  `rl_hardware.runtime.steering.SteeringStep`, the step clock `ExploreStep` now wraps, with `ExploreStep.params`,
+  `steps` and `travel_since_end`, and rest after the end (`at_rest`, `roll_out`, `travel_since_rest`: rest is the
+  first tick on which neither wheel turns faster than `REST_SPEED`, 1 cm/s); `runtime.explore.navigation_params`.
+  `save_exploration_map(places=)` saves named places; `here` is where the robot came to rest, SLAM's end estimate
+  advanced over the roll-out by the drive's odometry (`rest_pose`), refused once a wheel has turned more than 5 cm
+  since rest (`HERE_STALE_TRAVEL`) or 20 cm before it (`ROLL_OUT_LIMIT`). Any place `place_refusal` rejects is
+  refused (`PLACE_REFUSALS`).
 - The virtual robot's `--save-map FILE.npz`, with `--explore`: saves the explored SLAM map
   (`runtime.explore.save_exploration_map`). It is refused at parse time without `--explore`, for a name not ending in
   `.npz`, an existing file, a missing folder or a leftover `FILE.npz.partial`, and exits with 4 when the map is not

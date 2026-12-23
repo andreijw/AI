@@ -165,3 +165,24 @@ def test_the_step_takes_a_places_pose_and_goes_to_its_position(saved):
     goal = free_place(saved, room.start)
     step = step_for(saved, (*goal, 1.0))
     np.testing.assert_array_equal(step.steering.loop.navigator.goal, goal)
+
+
+def test_a_go_to_that_has_not_ended_within_its_step_budget_times_out_and_stops(saved):
+    room = layout(MAP_SEED)
+    step = go_to_step(
+        saved,
+        free_place(saved, room.start, distance=2.0),
+        SENSOR,
+        WheelOdometry(),
+        params(room.start, max_steps=10),
+        np.random.default_rng(0),
+    )
+    session = Session(room, SENSOR, MAP_SEED)
+    commands = run(step, session, 30)
+    assert step.status == "timeout" and step.ended and step.steps == 10
+    assert commands[-1] == STOP
+
+
+def test_the_step_budget_must_be_a_positive_whole_number():
+    with pytest.raises(ValueError, match="max_steps"):
+        params((1.0, 1.0, 0.0), max_steps=0)

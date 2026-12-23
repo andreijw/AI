@@ -11,7 +11,8 @@ is, never from a simulator's truth, so the same step runs on the virtual robot a
 period, its last command sent every tick, nothing sent and no step while the drive is halted (the
 exploration's budgets wait), a stop after ``scan_timeout_ns`` without a scan, and a stop every tick
 once the exploration has ended (complete, timed out or lost). The wheels' travel after that is
-:attr:`ExploreStep.travel_since_end`.
+:attr:`ExploreStep.travel_since_end`: the roll-out to rest, then the keys'
+(:attr:`ExploreStep.roll_out`, :attr:`ExploreStep.at_rest`, :attr:`ExploreStep.travel_since_rest`).
 
 The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
 recording shows the map SLAM builds (:func:`slam_map`). :func:`save_exploration_map` saves that map
@@ -39,7 +40,14 @@ from rl_hardware.runtime.steering import SteeringStep
 from rl_hardware.values import check_positive, check_positive_int
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator
 from rl_navigation.autonomy.map_navigator import UNREACHABLE, place_refusal
-from rl_navigation.mapping.saved_map import OCCUPIED, OFF_MAP, TOO_CLOSE, UNOBSERVED, SavedMap
+from rl_navigation.mapping.saved_map import (
+    OCCUPIED,
+    OFF_MAP,
+    TOO_CLOSE,
+    UNOBSERVED,
+    SavedMap,
+    check_place_name,
+)
 from rl_navigation.planning import (
     Command,
     ExplorerParams,
@@ -48,6 +56,7 @@ from rl_navigation.planning import (
     tuned_params,
 )
 from rl_navigation.planning.explorer import EXPLORING, LOST, STARTING
+from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
@@ -65,11 +74,17 @@ STOPPING_DISTANCE = 0.15
 MAX_TURN_RATE = 2.0
 #: How long without a scan before the step asks for a stop: ``rl_ros``'s ``scan_timeout``.
 DEFAULT_SCAN_TIMEOUT_NS = 300_000_000
-#: The place name's stand-in for SLAM's estimate when exploring ended (:func:`save_exploration_map`).
+#: The place name's stand-in for where the robot came to rest after exploring: SLAM's estimate when
+#: exploring ended, advanced over the roll-out by the drive's odometry (:func:`save_exploration_map`).
 HERE = "here"
-#: How far in metres either wheel may have turned since exploring ended for :data:`HERE` to be
-#: saved: past it the keys have driven the robot away from the estimate (the dev team's call).
+#: How far in metres either wheel may have turned since the robot came to rest after exploring for
+#: :data:`HERE` to be saved: past it the keys have driven the robot away (the dev team's call).
 HERE_STALE_TRAVEL = 0.05
+#: How far in metres either wheel may roll from the end of the exploration to rest for :data:`HERE`
+#: to be saved: the drive's stop from its top speed (:data:`STOPPING_DISTANCE`) and
+#: :data:`HERE_STALE_TRAVEL` more. Past it the keys were driving as exploring ended, and dead
+#: reckoning that far is no longer the map's estimate (rooms 10000 to 10047 rolled at most 0.06 m).
+ROLL_OUT_LIMIT = STOPPING_DISTANCE + HERE_STALE_TRAVEL
 #: Why a place is refused, by :func:`~rl_navigation.autonomy.map_navigator.place_refusal`'s answer.
 PLACE_REFUSALS = {
     OFF_MAP: "outside the map's box",
@@ -244,6 +259,23 @@ class ExploreStep:
         far SLAM's last estimate is behind the robot, as the keys may drive it afterwards."""
         return self._clock.travel_since_end
 
+    @property
+    def at_rest(self) -> bool:
+        """Whether the robot has come to rest since the exploration ended (see
+        :class:`~rl_hardware.runtime.steering.SteeringStep`)."""
+        return self._clock.at_rest
+
+    @property
+    def roll_out(self) -> FloatArray:
+        """``(N, 2)``: each tick's wheel travel from the end of the exploration to rest (so far,
+        before rest): SLAM is not stepped after the end, so its estimate is behind by this."""
+        return self._clock.roll_out
+
+    @property
+    def travel_since_rest(self) -> FloatArray:
+        """``(left, right)`` wheel travel in metres since the robot came to rest; zero before."""
+        return self._clock.travel_since_rest
+
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
         """This tick's command (see the module docstring)."""
         return self._clock.step(now_ns, sensors)
@@ -278,6 +310,63 @@ def slam_map(step: ExploreStep) -> Callable[[], tuple[FloatArray, NDArray[np.boo
     return None
 
 
+def rest_pose(end: ArrayLike, roll_out: ArrayLike, odometry: WheelOdometry) -> FloatArray:
+    """The pose ``end`` advanced tick by tick over ``roll_out``'s ``(N, 2)`` wheel travel by
+    ``odometry``'s increments, as SLAM's motion model predicts one (a unicycle arc a tick)."""
+    pose = np.array(end, dtype=np.float64).reshape(3)
+    for wheel_travel in np.asarray(roll_out, dtype=np.float64).reshape(-1, 2):
+        distance, turn = odometry.increments(wheel_travel)
+        pose = unicycle_step(pose, distance, turn, 1.0)
+    return pose
+
+
+def _stale_here(step: ExploreStep) -> str | None:
+    """Why :data:`HERE` would be stale (:func:`save_exploration_map`), or None."""
+    rolled = float(np.max(np.sum(np.abs(step.roll_out), axis=0)))
+    if rolled > ROLL_OUT_LIMIT:
+        return (
+            f"the robot moved {rolled:.2f} m before it came to rest after exploring, more than "
+            f"its stop takes; {HERE!r} would be stale"
+        )
+    moved = float(np.max(np.abs(step.travel_since_rest)))
+    if moved > HERE_STALE_TRAVEL:
+        return (
+            f"the robot moved {moved:.2f} m since it came to rest after exploring; {HERE!r} "
+            "would be stale"
+        )
+    return None
+
+
+def parse_place(text: str) -> tuple[str, tuple[float, float, float] | str]:
+    """A place as a command line gives it, ``NAME=here`` (:data:`HERE`) or ``NAME=X,Y[,THETA]``
+    (metres and radians in the map's frame; the heading 0 when left out), as ``(name, place)`` for
+    :func:`save_exploration_map`. Only the form and the name are checked here; where the place is,
+    when the map is saved.
+
+    Raises:
+        ValueError: Text of another form, a number that is not finite, or a name a saved map would
+            not hold (:func:`~rl_navigation.mapping.saved_map.check_place_name`).
+    """
+    name, equals, value = text.partition("=")
+    form = f"a place is NAME=here or NAME=X,Y[,THETA], got {text!r}"
+    if not equals:
+        raise ValueError(form)
+    check_place_name(name)
+    if value == HERE:
+        return name, HERE
+    parts = value.split(",")
+    if len(parts) not in (2, 3):
+        raise ValueError(form)
+    try:
+        numbers = [float(part) for part in parts]
+    except ValueError:
+        raise ValueError(form) from None
+    if not all(math.isfinite(number) for number in numbers):
+        raise ValueError(f"a place's numbers must be finite, got {text!r}")
+    x, y, theta = (*numbers, 0.0)[:3]
+    return name, (x, y, theta)
+
+
 def save_exploration_map(
     step: ExploreStep,
     path: str | os.PathLike[str],
@@ -286,12 +375,12 @@ def save_exploration_map(
 ) -> SavedMap | str:
     """Save the map ``step``'s SLAM has built to ``path`` (a new ``.npz``; see
     :meth:`~rl_navigation.mapping.saved_map.SavedMap.save`), in the configured arena's box, with
-    ``places`` (name to ``(x, y, theta)`` or :data:`HERE`, SLAM's estimate when exploring ended)
-    and ``meta``. Returns the map saved, or why nothing was written: a lost run's map may hold
-    scans mapped at wrong poses, a steering that is not a
-    :class:`~rl_navigation.autonomy.SlamExplorer` keeps no map, :data:`HERE` is stale once either
-    wheel has turned more than :data:`HERE_STALE_TRAVEL` since exploring ended
-    (:attr:`ExploreStep.travel_since_end`), and a place a later session could not go to is refused
+    ``places`` (name to ``(x, y, theta)`` or :data:`HERE`, where the robot came to rest) and
+    ``meta``. Returns the map saved, or why nothing was written: a lost run's map may hold scans
+    mapped at wrong poses, a steering that is not a :class:`~rl_navigation.autonomy.SlamExplorer`
+    keeps no map, :data:`HERE` is stale once either wheel has turned more than
+    :data:`HERE_STALE_TRAVEL` since rest or more than :data:`ROLL_OUT_LIMIT` before it, and a
+    place a later session could not go to is refused
     (:func:`~rl_navigation.autonomy.map_navigator.place_refusal` from the configured start, with
     the go-to step's :func:`navigation_params`; :data:`PLACE_REFUSALS` says why).
 
@@ -324,9 +413,13 @@ def _checked_places(
     """``places`` checked for a later session that goes to them on the map ``loop`` has built
     (:func:`save_exploration_map`); or why one is refused, in order:
 
-    - :data:`HERE` stands for SLAM's estimate when exploring ended, refused as stale once either
-      wheel has turned more than :data:`HERE_STALE_TRAVEL` since
-      (:attr:`ExploreStep.travel_since_end`);
+    - :data:`HERE` stands for where the robot came to rest: SLAM's estimate when exploring ended
+      (SLAM is not stepped after it), advanced tick by tick over :attr:`ExploreStep.roll_out` by
+      the drive's odometry, as SLAM predicts a pose; before rest, over the roll-out so far (a run
+      can end as the drive reports its wheels stopped, a tick before the encoders read nothing).
+      It is refused as stale once either wheel has turned more than :data:`HERE_STALE_TRAVEL`
+      since rest (:attr:`ExploreStep.travel_since_rest`), or more than :data:`ROLL_OUT_LIMIT`
+      in the roll-out;
     - every place, :data:`HERE` included, goes through
       :func:`~rl_navigation.autonomy.map_navigator.place_refusal` from the configured start, with
       the go-to step's :func:`navigation_params`: the map refuses it, or no path reaches it.
@@ -344,12 +437,10 @@ def _checked_places(
                 raise ValueError(
                     f"place {name!r} must be {HERE!r} or (x, y, theta), got {place!r}."
                 )
-            moved = float(np.max(np.abs(step.travel_since_end)))
-            if moved > HERE_STALE_TRAVEL:
-                return (
-                    f"the robot moved {moved:.2f} m since exploring ended; {HERE!r} would be stale"
-                )
-            values = np.array(loop.pose, dtype=np.float64)
+            stale = _stale_here(step)
+            if stale is not None:
+                return stale
+            values = rest_pose(loop.pose, step.roll_out, params.drive.odometry)
         else:
             values = np.asarray(place, dtype=np.float64)
             if values.shape != (3,):

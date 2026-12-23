@@ -54,7 +54,20 @@ has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later 
 :meth:`rl_navigation.mapping.saved_map.SavedMap.load`). It saves nothing when SLAM lost the robot,
 says why and exits with :data:`MAP_NOT_SAVED_EXIT`, and saves nothing when interrupted. An existing
 file, a missing folder and a ``.partial`` file left by a save that did not finish are refused
-before the robot starts.
+before the robot starts. ``--place NAME=here`` or ``--place NAME=X,Y[,THETA]`` saves named places
+with it (:func:`~rl_hardware.runtime.explore.parse_place`); a place a later session could not go to,
+and a ``here`` the keys have driven away from, are refused at the save, with the reason, and nothing
+is written (:data:`MAP_NOT_SAVED_EXIT`).
+
+``--map FILE.npz --go-to NAME`` loads a saved map and goes to one of its places, in a session of
+its own: the go-to step (:func:`~rl_hardware.runtime.localize.go_to_step`;
+:mod:`rl_hardware.virtual.localize`) is a source at autonomy's priority after the keys, so the keys
+outrank it and Enter halts it. It localizes on the map from the room's start pose (moved by
+``--start-error DX,DY,DTHETA``, to see a wrong start refused), then drives to the place. A run on a
+map saved with another seed prints a note. A place the map refuses, a start the filter cannot draw
+particles around, and a go-to lost, without a path or out of steps end with
+:data:`TASK_FAILED_EXIT`; a reached place exits with 0. ``--headless`` and ``--record`` end once the
+go-to has ended and the wheels have stopped (or at ``--seconds``).
 """
 
 from __future__ import annotations
@@ -110,10 +123,13 @@ if TYPE_CHECKING:
     import mujoco
 
     from rl_hardware.runtime.explore import ExploreStep
+    from rl_hardware.runtime.localize import SavedMap  # the go-to step's: mapping stays its own
+    from rl_hardware.virtual.localize import Timed
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
+TASK_FAILED_EXIT = 5  # --go-to: the place refused, or the go-to lost, without a path or timed out
 SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 BLINK = Pattern.blink(5.0, repeat=2)
 #: The runner's settings for every run of the command line: its 100 ms tick, which the drive's
@@ -346,11 +362,48 @@ def _parser() -> argparse.ArgumentParser:
         help="with --explore: save the map SLAM built to a new file once the exploration stops "
         "(not when SLAM lost the robot)",
     )
+    parser.add_argument(
+        "--place",
+        action="append",
+        default=[],
+        metavar="NAME=X,Y[,THETA]",
+        help="with --explore --save-map: save a named place with the map, at X,Y (metres; THETA "
+        "radians, default 0) or NAME=here, where the exploration ended; repeatable",
+    )
+    parser.add_argument(
+        "--map",
+        type=Path,
+        metavar="FILE.npz",
+        help="localize on a map saved by --save-map and drive to a place on it (needs --go-to)",
+    )
+    parser.add_argument("--go-to", metavar="NAME", help="with --map: the place to go to")
+    parser.add_argument(
+        "--start-error",
+        type=_start_error,
+        default=None,
+        metavar="DX,DY,DTHETA",
+        help="with --map: tell the robot it starts this far (metres, radians) from the room's start",
+    )
     parser.add_argument("--fps", type=_positive, default=30.0, help="--record's frames per second")
     parser.add_argument(
         "--size", type=_size, default=(1280, 720), metavar="WxH", help="--record's frame size"
     )
     return parser
+
+
+def _start_error(text: str) -> tuple[float, float, float]:
+    """``--start-error``: three finite numbers."""
+    parts = text.split(",")
+    try:
+        numbers = tuple(float(part) for part in parts)
+    except ValueError:
+        numbers = ()
+    if len(numbers) != 3:
+        raise argparse.ArgumentTypeError(f"DX,DY,DTHETA: three numbers, got {text!r}")
+    if not all(math.isfinite(number) for number in numbers):
+        raise argparse.ArgumentTypeError(f"DX,DY,DTHETA must be finite, got {text!r}")
+    dx, dy, dtheta = numbers
+    return dx, dy, dtheta
 
 
 MIN_FRAME_SIDE = 64  # pixels: room for the map inset (a third of the shorter side) and its margins
@@ -575,37 +628,71 @@ def check_model(robot_xml: str | Path | None, out: Lines) -> None:
 
 
 class _Exploring(NamedTuple):
-    """``--explore``'s parts: the exploring step, and where to save its map (``--save-map``)."""
+    """``--explore``'s parts: the exploring step, and where to save its map (``--save-map``) with
+    which places (``--place``)."""
 
     step: ExploreStep
     save_map: Path | None = None
     seed: int = 0
+    places: Mapping[str, tuple[float, float, float] | str] | None = None
+
+
+class CannotStartError(Exception):
+    """A task that cannot start on the robot as it was built: the command line says why and exits
+    with :data:`TASK_FAILED_EXIT`."""
+
+
+class _GoingTo(NamedTuple):
+    """``--map``'s parts: the go-to step, and the place's name and pose."""
+
+    step: Timed
+    name: str
+    place: tuple[float, float, float]
 
 
 @contextlib.contextmanager
-def _session(args: argparse.Namespace) -> Iterator[tuple[SimHardware, _Exploring | None]]:
+def _session(
+    args: argparse.Namespace,
+) -> Iterator[tuple[SimHardware, _Exploring | _GoingTo | None]]:
     """The robot's hardware the arguments ask for, in the room its seed draws, and with
-    ``--explore`` its exploring parts (imported only then: SLAM and the planner), closed together."""
+    ``--explore`` its exploring parts, with ``--map`` its go-to parts (each imported only then:
+    SLAM, MCL and the planner), closed together. A session on a saved map draws the robot's noise
+    from its own stream (:func:`~rl_hardware.virtual.localize.localize_stream`)."""
     layout, robot_seed = room(args.seed, args.robot_xml)
     if args.drive_config is None:
         params = default_params(robot_geometry(build_world(CHECK_ROOM, args.robot_xml)))
     else:
         params = args.drive_config.params
+    if args.map is not None:
+        from rl_hardware.virtual import localize
+
+        robot_seed = localize.localize_stream(args.seed)
     with SimHardware.build(
         layout.arena, layout.start, params, robot_xml=args.robot_xml, seed=robot_seed
     ) as hardware:
+        if args.map is not None:
+            place = args.saved_map.places[args.go_to]
+            told = np.asarray(layout.start, dtype=float) + np.asarray(args.start_error or (0, 0, 0))
+            try:
+                going = localize.going_to(hardware, args.saved_map, place, told)
+            except ValueError as error:  # the filter's: no room for its particles at the start
+                raise CannotStartError(
+                    f"cannot go to {args.go_to}: the robot cannot localize from its start: {error}"
+                ) from error
+            yield hardware, _GoingTo(going, args.go_to, place)
+            return
         if not args.explore:
             yield hardware, None
             return
         from rl_hardware.virtual import explore as explore_module
 
         step = explore_module.exploring_step(hardware, layout.start, layout.arena)
-        yield hardware, _Exploring(step, args.save_map, args.seed)
+        yield hardware, _Exploring(step, args.save_map, args.seed, args.place)
 
 
 def _drive(
     hardware: SimHardware,
-    exploring: _Exploring | None,
+    exploring: _Exploring | _GoingTo | None,
     seconds: float | None,
     inbox: Inbox,
     out: Lines,
@@ -613,9 +700,13 @@ def _drive(
     running: Callable[[], bool] = lambda: True,
     until_done: bool = True,
 ) -> int:
-    """Drive from the keys (:func:`run_arbitrated`), or explore (:func:`explore`), print how it
-    ended and save its map if asked; returns the exit status. The arbiter's decisions go to stdout,
-    not to a recording's sonar caption."""
+    """Drive from the keys (:func:`run_arbitrated`), explore (:func:`explore`) or go to a place
+    (:func:`_go_to`), print how it ended and save its map if asked; returns the exit status. The
+    arbiter's decisions go to stdout, not to a recording's sonar caption."""
+    if isinstance(exploring, _GoingTo):
+        return _go_to(
+            hardware, exploring, seconds, inbox, out, running=running, until_done=until_done
+        )
     if exploring is None:
         run_arbitrated(
             hardware,
@@ -627,7 +718,7 @@ def _drive(
             decisions=sys.stdout,
         )
         return 0
-    step, save_map, seed = exploring
+    step, save_map, seed, places = exploring
     explore(
         hardware,
         step,
@@ -643,11 +734,61 @@ def _drive(
     print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
     if save_map is None:
         return 0
-    return _save_map(step, save_map, seed)
+    return _save_map(step, save_map, seed, places)
 
 
-def _save_map(step: ExploreStep, path: Path, seed: int) -> int:
-    """``--save-map``: save the exploration's map and say so, or say why not."""
+def _go_to(
+    hardware: SimHardware,
+    going: _GoingTo,
+    seconds: float | None,
+    inbox: Inbox,
+    out: Lines,
+    *,
+    running: Callable[[], bool] = lambda: True,
+    until_done: bool = True,
+) -> int:
+    """``--go-to``: run the go-to step as autonomy, after the keys (:func:`run_arbitrated`), until
+    it has ended and the wheels have stopped (with ``until_done``); print how it ended (the
+    distance from the place is the simulator's, where the wheels stopped). A place the map refuses
+    ends it before the robot starts. Returns 0 when it reached the place, else
+    :data:`TASK_FAILED_EXIT`."""
+    from rl_hardware.virtual.explore import finished
+    from rl_hardware.virtual.localize import outcome
+
+    step, name, place = going
+    robot = hardware.robot
+    stopped: list[np.ndarray] = []
+
+    def done() -> bool:
+        if not stopped and finished(step, robot.drive):
+            stopped.append(robot.true_pose())
+        return until_done and bool(stopped)
+
+    if not step.ended:  # refused: nothing to run
+        run_arbitrated(
+            hardware,
+            seconds,
+            sources={"go_to": (Priority.AUTONOMY, step)},
+            params=RUN_PARAMS,
+            inbox=inbox,
+            running=running,
+            out=out,
+            decisions=sys.stdout,
+            until=done,
+        )
+    true_pose = stopped[0] if stopped else robot.true_pose()
+    line, reached = outcome(step, name, place, true_pose, robot.clock.now_ns())
+    print(line)
+    return 0 if reached else TASK_FAILED_EXIT
+
+
+def _save_map(
+    step: ExploreStep,
+    path: Path,
+    seed: int,
+    places: Mapping[str, tuple[float, float, float] | str] | None = None,
+) -> int:
+    """``--save-map``: save the exploration's map with its places and say so, or say why not."""
     from rl_hardware.runtime.explore import save_exploration_map
 
     meta = {
@@ -657,7 +798,7 @@ def _save_map(step: ExploreStep, path: Path, seed: int) -> int:
         "steps": step.steps,
     }
     try:
-        saved = save_exploration_map(step, path, meta)
+        saved = save_exploration_map(step, path, meta, places)
     except OSError as error:  # FileExistsError among them: made since the start
         saved = str(error)
     if isinstance(saved, str):
@@ -665,6 +806,8 @@ def _save_map(step: ExploreStep, path: Path, seed: int) -> int:
         return MAP_NOT_SAVED_EXIT
     rows, cols = saved.log_odds.shape
     print(f"map saved to {path} ({rows} x {cols} cells at {saved.resolution:g} m)")
+    for name, (x, y, theta) in saved.places.items():
+        print(f"place {name} at ({x:.2f}, {y:.2f}) m, heading {theta:.2f} rad")
     return 0
 
 
@@ -691,7 +834,7 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         with recorder:
             inbox = Inbox()
             play_keys(robot, events, _Posted(inbox), partial(setattr, recorder, "caption"))
-            if exploring is not None:
+            if isinstance(exploring, _Exploring):
                 from rl_hardware.runtime.explore import slam_map
 
                 recorder.slam_map = slam_map(exploring.step)
@@ -716,6 +859,10 @@ def main(argv: list[str] | None = None) -> int:
                 ("--explore", args.explore),
                 ("--record", args.record is not None),
                 ("--save-map", args.save_map is not None),
+                ("--place", bool(args.place)),
+                ("--map", args.map is not None),
+                ("--go-to", args.go_to is not None),
+                ("--start-error", args.start_error is not None),
                 ("--seed", args.seed is not None),
                 ("--drive-config", args.drive_config is not None),
             )
@@ -730,11 +877,13 @@ def main(argv: list[str] | None = None) -> int:
     args.seed = 0 if args.seed is None else args.seed
     if args.explore and args.demo:
         parser.error("argument --demo: not allowed with argument --explore")
-    if args.headless and args.seconds is None and not args.explore:
+    _check_go_to(parser, args)
+    task = "--explore" if args.explore else "--map" if args.map is not None else None
+    if args.headless and args.seconds is None and task is None:
         parser.error("--headless needs --seconds")
-    if args.headless and args.explore and args.keys is not None and args.seconds is None:
+    if args.headless and task is not None and args.keys is not None and args.seconds is None:
         parser.error(
-            "--headless --explore --keys needs --seconds: a key script can leave the keys driving."
+            f"--headless {task} --keys needs --seconds: a key script can leave the keys driving."
         )
     if args.record is not None:
         if args.seconds is None:
@@ -755,19 +904,22 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(
                 f"--save-map: {unfinished} is left from a save that did not finish; move or delete it."
             )
+    args.place = _places(parser, args.place)
     events = _events(parser, args)
+    if args.map is not None:
+        args.saved_map = _saved_map(parser, args)
     if args.drive_config is not None:
         try:
             args.drive_config = load_drive_config(args.drive_config)
         except (ValueError, OSError) as error:
             parser.error(f"--drive-config: {error}")
-        if args.explore:
+        if task is not None:
             from rl_hardware.runtime import explore as exploring
 
             try:
                 exploring.check_watchdog(args.drive_config.params)
             except ValueError as error:
-                parser.error(f"--explore with this --drive-config: {error}")
+                parser.error(f"{task} with this --drive-config: {error}")
         try:
             check_watchdog(args.drive_config.params.watchdog_ns, RUN_PARAMS)
         except ValueError as error:
@@ -783,14 +935,74 @@ def main(argv: list[str] | None = None) -> int:
     return _refused_or(partial(_run, args, events))
 
 
+def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """The go-to and place flags' company: ``--map`` with ``--go-to`` and neither ``--explore`` nor
+    ``--demo``; ``--start-error`` with ``--map``; ``--place`` with ``--explore --save-map``."""
+    if args.map is not None:
+        for flag, given in (("--explore", args.explore), ("--demo", args.demo)):
+            if given:
+                parser.error(f"argument --map: not allowed with argument {flag}")
+        if args.go_to is None:
+            parser.error("--map needs --go-to: the place to go to")
+    elif args.go_to is not None:
+        parser.error("--go-to needs --map")
+    if args.start_error is not None and args.map is None:
+        parser.error("--start-error needs --map")
+    if args.place and (not args.explore or args.save_map is None):
+        parser.error("--place needs --explore --save-map")
+
+
+def _places(
+    parser: argparse.ArgumentParser, given: list[str]
+) -> dict[str, tuple[float, float, float] | str]:
+    """``--place``'s places by name, each well formed (its form and name; where it is, at save
+    time), and no name twice."""
+    if not given:
+        return {}
+    from rl_hardware.runtime.explore import parse_place
+
+    places: dict[str, tuple[float, float, float] | str] = {}
+    for text in given:
+        try:
+            name, place = parse_place(text)
+        except ValueError as error:
+            parser.error(f"--place {text}: {error}")
+        if name in places:
+            parser.error(f"--place {name} is given twice")
+        places[name] = place
+    return places
+
+
+def _saved_map(parser: argparse.ArgumentParser, args: argparse.Namespace) -> SavedMap:
+    """``--map``'s map, loaded now, holding ``--go-to``'s place; a note when it was saved in
+    another seed's room."""
+    from rl_hardware.runtime.localize import load_saved_map
+
+    try:
+        saved = load_saved_map(args.map)
+    except ValueError as error:
+        parser.error(f"--map {args.map}: {error}")
+    if args.go_to not in saved.places:
+        names = ", ".join(repr(name) for name in saved.places) or "none"
+        parser.error(f"--go-to {args.go_to}: the map has no place {args.go_to!r}; it has {names}")
+    seed = saved.meta.get("seed")
+    if seed is not None and seed != args.seed:
+        print(f"note: the map was saved in the room of seed {seed}; this is seed {args.seed}")
+    return saved
+
+
 def _refused_or(action: Callable[[], int | None]) -> int:
     """Run ``action`` and return its exit status (0 for None), or print why the robot model was
-    refused and return :data:`MODEL_REFUSED_EXIT`."""
+    refused and return :data:`MODEL_REFUSED_EXIT`, or why its task could not start and return
+    :data:`TASK_FAILED_EXIT`."""
     try:
         return action() or 0
     except RobotModelError as error:
         print(f"the robot model was refused:\n{error}", file=sys.stderr)
         return MODEL_REFUSED_EXIT
+    except CannotStartError as error:
+        print(error, file=sys.stderr)
+        return TASK_FAILED_EXIT
 
 
 def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
