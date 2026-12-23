@@ -3,8 +3,11 @@ saved with the map of the first (``--explore --save-map FILE.npz --place NAME=..
 that map with its own noise (:mod:`rl_hardware.virtual.localize`).
 
 The two-session check runs on room 10008, with room 10009 as the wrong room and a 1 m start error
-in 10008; room 10020 leaves a "here" the save refuses (no path, as the saved-maps probe found it),
-and a place 5 cm from the room's edge is always too close to it (CHANGELOG.md, 2026-12-23)."""
+in 10008. A place 5 cm from the room's edge is too close to it however the exploration ends, so it
+stands for every place the save refuses (CHANGELOG.md, 2026-12-23): a "here" with no path (room
+10020 on Windows) is not tested here, since where a long exploration ends differs between machines
+(on Linux room 10020's ends where the start reaches it); ``tests/test_runtime_explore.py`` tests
+the save's refusal of a place with no path."""
 
 import dataclasses
 import math
@@ -401,18 +404,6 @@ def test_a_go_to_can_be_recorded(first_session, mujoco_gl, tmp_path, capsys):
 
 
 # --- Places the save refuses ---------------------------------------------------------------------
-
-
-@needs_mujoco
-def test_a_here_a_later_session_could_not_go_to_is_refused_and_nothing_written(tmp_path, capsys):
-    """Room 10020's ``here`` has no path from the start (the saved-maps probe). Where a long
-    exploration ends moves by millimetres between machines, and a few perturbed ends come out too
-    close to a wall instead (review, 2026-12-23): the test holds only that the save refuses it."""
-    path = tmp_path / "m.npz"
-    argv = ["--explore", "--headless", "--seed", "10020", "--save-map", str(path)]
-    assert cli.main([*argv, "--place", "dock=here"]) == cli.MAP_NOT_SAVED_EXIT
-    assert f"map not saved to {path}: place 'dock' at (" in capsys.readouterr().err
-    assert list(tmp_path.iterdir()) == []
 
 
 @needs_mujoco

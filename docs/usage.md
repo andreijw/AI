@@ -734,8 +734,9 @@ place, 0.04 to 0.14 m from it, without touching anything; every wrong room (the 
 
 The save checks each place a later session would go to, from the room's start with the go-to's own settings, and
 saves nothing when one fails: it prints `map not saved to <path>: place 'dock' at (4.21, 1.72) is where no path
-reaches from the start` (seed 10020), or `... is closer to a wall than the robot's footprint`, and exits with 4, as
-it does for a place outside the box, in a cell no scan reached or in an occupied one.
+reaches from the start` (seed 10020 on Windows; where a long exploration ends differs between machines, and on
+Linux that room's ends where the start reaches it), or `... is closer to a wall than the robot's footprint`, and
+exits with 4, as it does for a place outside the box, in a cell no scan reached or in an occupied one.
 
 The exploration can end while the robot drives, and the drive's stop then rolls it on a few centimetres (at most 0.06 m
 on rooms 10000 to 10047). SLAM is not stepped after the end, so `here` is SLAM's estimate at the end advanced over that
