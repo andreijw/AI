@@ -604,10 +604,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      that stop's (a direct halt posts its stop first); a resume behind its back while a stop holds is halted again.
      A source holds the drive while it keeps asking, so silence hands it back on the same tick; at equal priority the
      drive changes hands only when a source starts asking or changes its command, and the holder that lost it so
-     forfeits it until it asks anew. Idle, it sends `(0, 0)` every tick. Every change and every refusal, with its
-     reason, is a `Decision`, drained by `Arbiter.decisions()` and written as a line by `decision_line`; a run of one
-     refusal is recorded once, and a stop that still holds is not recorded again. It counts ticks, not time, and
-     imports no SLAM.
+     forfeits it until it asks anew (not if it changed its own command on that tick). Idle, it sends `(0, 0)` every
+     tick. Every change and every refusal, with its reason, is a `Decision`, drained by `Arbiter.decisions()` and
+     written as a line by `decision_line`; a run of one refusal is recorded once, and a stop that still holds is not
+     recorded again while the drive is halted. It counts ticks, not time, and imports no SLAM.
      `runner` holds both runners on one loop: `run_virtual` waits by advancing a `VirtualWorld` (the `VirtualRobot`),
      single-threaded; `run_robot` waits on the wall clock (`MonotonicClock`) inside `exit_on_signals(MOTOR_SIGNALS)`,
      so Ctrl-Z, like Ctrl-C and SIGTERM, ends the run rather than suspending it. Each tick, in this order:

@@ -17,7 +17,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   stop > reflex > user > autonomy. A halt the arbiter did not order holds as `DRIVE`'s, except one first seen on a
   stop's tick with the latch clear the tick before, which is that stop's (a source that halts the drive directly
   posts its stop first); a source that loses the drive to one of its own rank starting or changing its command
-  forfeits it until it asks anew; a stop from a source whose stop still holds is not recorded again.
+  forfeits it until it asks anew, unless it changed its own command on that tick; a stop from a source whose stop
+  still holds is not recorded again while the drive is halted.
   `rl_hardware.virtual.keys`:
   `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the
   arbiter's decisions as lines) and `explore(decisions=)`; `rl_hardware.virtual.key_script.KeyQueue`.

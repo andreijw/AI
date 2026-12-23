@@ -761,9 +761,11 @@ anything with a `clock` and `advance`), advanced from one tick to the next. `run
 wall clock, from the main thread. Each tick, in order, the runner:
 
 1. takes the tick's time, before reading any sensor;
-2. drains the run's `Inbox` into `Sensors.events` (another thread's `post` is seen by the next tick's step);
-3. reads the encoders, the lidar, **one** range finder in turn (sonars fired together hear each other's echoes) and
-   the drive's halt latch;
+2. reads the encoders, the lidar and **one** range finder in turn (sonars fired together hear each other's echoes);
+3. reads the drive's halt latch, then drains the run's `Inbox` into `Sensors.events` last: a source that halts the
+   drive itself posts its stop first, so a halt the step sees comes with its stop. Another thread's `post` made
+   before the drain, during this tick's sensor reads included, is seen by this tick's step; one made after it, by
+   the next tick's;
 4. calls the step;
 5. applies its outputs: halt, then resume (skipped when halt is set too, so a stop wins), then the command, which a
    halted drive ignores; then each light (a `Pattern` starts on it, True or False sets it steady) and each actuator by
@@ -947,11 +949,12 @@ drive; the sources' lights and actuators pass through.
 - **The drive** goes to the highest priority asking for it, held while the source keeps asking; silence hands it
   back. At equal priority it changes hands only when a source starts asking or changes its command, and the source
   that lost it so forfeits it: asking the same again does not take it back, even once the other lets go, until it
-  asks anew. Nobody asking sends `(0, 0)`, which feeds the watchdog.
+  asks anew. A holder that changed its own command on that tick does not forfeit: its new command takes the drive
+  once the other lets go. Nobody asking sends `(0, 0)`, which feeds the watchdog.
 - **Every change is recorded**: `arbiter.decisions()` returns the `Decision`s since its last call (time, source,
   `"drive"`, `"stop"` or `"resume"`, `Outcome` and reason), each refusal once for a run of it, and a stop that still
-  holds is not recorded again; `rl_hardware.runtime.arbiter.decision_line(decision)` writes one as the command
-  line prints it.
+  holds is not recorded again while the drive is halted; `rl_hardware.runtime.arbiter.decision_line(decision)`
+  writes one as the command line prints it.
 
 ```python
 from rl_hardware.runtime import ArbiterStep, Outputs, Priority, Sensors

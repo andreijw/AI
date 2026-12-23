@@ -13,7 +13,8 @@ sources' lights and actuators pass through, merged (on one name, the later sourc
 1. **A stop wins.** A stop from any source halts the drive on this tick and ends the holder's drive;
    every resume and drive asked for in the same tick is refused, whatever the order. The stop holds
    under its source's name, even when the drive was already halted; a source whose stop still holds
-   adds nothing by stopping again, and is not recorded again (a listener that lags stops every frame).
+   adds nothing by stopping again while the drive is halted, and is not recorded again (a listener
+   that lags stops every frame).
 2. **A halt the arbiter did not order** (a direct :meth:`~rl_hardware.drive.DifferentialDrive.halt`, an
    e-stop, a run that starts halted) holds as :data:`DRIVE`'s, ranked as autonomy, and ends the
    holder's drive, as a stop does. The exception: a latch that rose since the last tick, with no stop
@@ -37,8 +38,10 @@ sources' lights and actuators pass through, merged (on one name, the later sourc
    the later in the order. **A holder that loses the drive so, to one of its own rank, forfeits it**:
    asking the same again does not take it back, even once that source has let go, until it starts
    asking anew or changes its command (a voice lease the keys took over does not drive again when the
-   keys let go). Losing the drive to a higher rank or to a stop is no forfeit. Resumes come before
-   drives, so a resume and a command on one tick drive.
+   keys let go). A holder that changed its own command on the tick it lost does not forfeit: its new
+   command counts as its edge, and takes the drive once the other lets go. Losing the drive to a
+   higher rank or to a stop is no forfeit. Resumes come before drives, so a resume and a command on
+   one tick drive.
 6. **What is sent.** Nothing while halted; otherwise the holder's command, or ``(0, 0)`` when nobody
    holds the drive, which ramps it down and keeps its watchdog fed.
 
@@ -182,18 +185,8 @@ class Arbiter:
         halt = resume = False
         halted = drive_halted
         refusal = "halted"
-        # A latch that rose since last tick, with no stop holding and a stop on this tick, is that
-        # stop's: a direct halt posts its stop first (the contract), and the runners read the latch
-        # before the inbox. Any other halt nobody ordered holds as the drive's, a run that starts
-        # halted included.
-        claimed = bool(stops) and self._latch_was is False and not self._holds
-        if halted and not self._holds and not claimed:
-            self._hold_for_the_drive()
-        self._latch_was = drive_halted
-        for name in [
-            name for name in self._forfeited if self._last.get(name) != commands.get(name)
-        ]:
-            del self._forfeited[name]  # an edge, or silence, ends a forfeit
+        claimed = self._attribute_latch(drive_halted, bool(stops))
+        self._expire_forfeits(commands)
         if stops:
             self._stop(stops, halted and not claimed)
             halt = halted = True
@@ -218,6 +211,27 @@ class Arbiter:
         self._last = commands
         self._refused = self._refusing
         return Outputs(command=command, halt=halt, resume=resume)
+
+    def _attribute_latch(self, drive_halted: bool, stopping: bool) -> bool:
+        """Hold a halt nobody ordered as :data:`DRIVE`'s; returns whether this tick's stop claims it.
+
+        A latch that rose since the last tick, with no stop holding and a stop on this tick, is that
+        stop's: a direct halt posts its stop first (the contract), and the runners read the latch
+        before the inbox. Any other halt nobody ordered holds as the drive's, a run that starts
+        halted included.
+        """
+        claimed = stopping and self._latch_was is False and not self._holds
+        if drive_halted and not self._holds and not claimed:
+            self._hold_for_the_drive()
+        self._latch_was = drive_halted
+        return claimed
+
+    def _expire_forfeits(self, commands: Mapping[str, tuple[float, float]]) -> None:
+        """An edge, or silence, ends a forfeit: a command other than last tick's, or none."""
+        for name in [
+            name for name in self._forfeited if self._last.get(name) != commands.get(name)
+        ]:
+            del self._forfeited[name]
 
     def _record(self, source: str, kind: Kind, outcome: Outcome, reason: str) -> None:
         self._decisions.append(Decision(self._now, source, kind, outcome, reason))
@@ -297,8 +311,12 @@ class Arbiter:
         else:
             chosen = tied[-1]
         if chosen != holder:
-            if holder is not None and self._priority[holder] == top:
-                self._forfeited[holder] = chosen  # lost to a peer's edge, still asking
+            if (
+                holder is not None
+                and self._priority[holder] == top
+                and self._last.get(holder) == commands[holder]
+            ):
+                self._forfeited[holder] = chosen  # lost to a peer's edge, asking the same
             self._end_holder(f"taken by {chosen}")
             taken = "took the drive" if holder is None else f"took the drive from {holder}"
             self._record(chosen, "drive", Outcome.ACCEPTED, taken)

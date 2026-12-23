@@ -98,7 +98,8 @@ class Inbox:
         self._events: list[object] = []
 
     def post(self, event: object) -> None:
-        """Add ``event``; the next tick's step sees it."""
+        """Add ``event``; the step after the next drain sees it (the runners drain last in a tick's
+        reads, so a post during a tick's sensor reads is seen on that tick)."""
         with self._lock:
             self._events.append(event)
 

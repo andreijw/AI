@@ -484,18 +484,27 @@ def run_shared(drive, inbox, finder=None):
     return [decision_line(d).split("s  ", 1)[1] for d in step.arbiter.decisions()]
 
 
-def test_the_latch_is_read_after_the_sensors_and_the_inbox_drained_last():
+class LoggingReader:
+    """An encoder or a lidar that logs each read under ``name`` and has nothing new."""
+
+    def __init__(self, name, log):
+        self._name, self._log = name, log
+
+    def read(self):
+        self._log.append(self._name)
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_the_latch_is_read_after_the_sensors_and_the_inbox_drained_last(runner):
     log = []
-    drive = LoggingDrive(log)
-    run_virtual(
-        RecordingStep(),
-        HardwareBundle(drive=drive, range_finders={"s": HookedFinder(log)}),
-        ClockWorld(),
-        PARAMS,
-        inbox=LoggingInbox(log),
-        max_ns=ticks(2),
+    bundle = HardwareBundle(
+        drive=LoggingDrive(log),
+        encoders=LoggingReader("encoders", log),
+        lidar=LoggingReader("lidar", log),
+        range_finders={"s": HookedFinder(log)},
     )
-    assert log == ["finder", "latch", "drain"] * 2
+    run(runner, RecordingStep(), bundle, ClockWorld(), inbox=LoggingInbox(log), max_ns=ticks(2))
+    assert log == ["encoders", "lidar", "finder", "latch", "drain"] * 2
 
 
 def test_a_stop_posted_and_halted_during_a_sonar_read_comes_with_its_halt():

@@ -479,6 +479,13 @@ def test_a_source_that_lost_the_drive_to_a_peers_edge_does_not_get_it_back_unask
         ("explore", "drive", Outcome.ACCEPTED, "took the drive"),
     ], "voice's refusal is recorded once for its run"
     assert ticks.tick(("voice", ask(FAST))).command == IDLE, "alone, it still is not driven"
+    assert ticks.reasons() == [("explore", "drive", Outcome.ENDED, "stopped sending")], (
+        "alone, voice's refusal is still the same run: not recorded again"
+    )
+    assert ticks.tick(("explore", ask(TURN)), ("voice", ask(FAST))).command == TURN
+    assert ticks.reasons() == [("explore", "drive", Outcome.ACCEPTED, "took the drive")], (
+        "the explorer takes the drive again; voice's refusal is still the same run"
+    )
 
 
 def test_a_new_command_takes_a_forfeited_drive_back():
@@ -529,12 +536,38 @@ def test_of_three_peers_each_that_lost_the_drive_to_an_edge_waits_for_a_new_comm
     assert ticks.tick(("a", ask(TURN)), ("b", ask(FAST))).command == TURN, "a new command does"
 
 
+def test_a_bystander_that_never_held_the_drive_does_not_forfeit_it():
+    ticks = Ticks({"a": Priority.USER, "b": Priority.USER, "c": Priority.USER})
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)))  # both start: b, the later, takes it
+    ticks.tick(("a", ask(SLOW)), ("b", ask(FAST)), ("c", ask(TURN)))  # c takes it from b
+    assert ticks.tick(("a", ask(SLOW)), ("b", ask(FAST))).command == SLOW, (
+        "c let go: b lost the drive to c's edge, but a never held it, so a takes it"
+    )
+    assert ("b", "drive", Outcome.REFUSED, "forfeited to c: a new command takes it back") in (
+        ticks.reasons()
+    )
+
+
 def test_a_non_holder_that_changes_takes_the_drive_even_when_the_holder_changes_too():
     ticks = Ticks()
     ticks.tick(("voice", ask(FAST)))
     assert ticks.tick(("keys", ask(TURN)), ("voice", ask(SLOW))).command == TURN, (
         "voice held the drive: keys, not holding it, changed"
     )
+
+
+def test_a_holder_that_changed_its_command_on_the_tick_it_lost_the_drive_does_not_forfeit():
+    ticks = Ticks()
+    ticks.tick(("voice", ask(FAST)))
+    ticks.tick(("keys", ask(TURN)), ("voice", ask(SLOW)))  # keys take it; voice changed too
+    ticks.decisions()
+    assert ticks.tick(("voice", ask(SLOW))).command == SLOW, (
+        "voice's new command was an edge of its own: it takes the drive once the keys let go"
+    )
+    assert ticks.reasons() == [
+        ("keys", "drive", Outcome.ENDED, "stopped sending"),
+        ("voice", "drive", Outcome.ACCEPTED, "took the drive"),
+    ]
 
 
 def test_after_a_resume_those_that_asked_the_same_through_the_stop_have_no_edge():
