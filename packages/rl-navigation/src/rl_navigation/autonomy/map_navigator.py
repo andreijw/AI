@@ -59,6 +59,7 @@ Imports NumPy, ``rl_navigation.sim``'s types, the ``estimation`` and ``mapping``
 
 import math
 from dataclasses import dataclass
+from typing import Final, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -87,6 +88,8 @@ from rl_navigation.sim.sensors import RangeSensor
 #: The arrival radius of a go-to, in metres: the simulator's goal radius, which ``rl_ros``'s
 #: navigate mode uses too (decided 2026-12-09).
 ARRIVAL_RADIUS = 0.2
+#: Why :func:`place_refusal` refuses a place the map allows: no plan reaches it from the start.
+UNREACHABLE: Final = "unreachable"
 
 
 def _check_share(value: float, name: str) -> None:
@@ -277,8 +280,9 @@ class MapNavigator:
         localizer = MclLocalizer(
             frozen, odometry, start, start_covariance, rng=rng, settings=settings
         )
-        world_map = OccupancyMap(grid, box=saved.planning_box, unknown_blocked=True)
-        return cls(localizer, world_map, navigator_params, follower, params=params)
+        return cls(
+            localizer, planning_map(saved, sensor), navigator_params, follower, params=params
+        )
 
     @property
     def localizer(self) -> MclLocalizer:
@@ -387,3 +391,35 @@ class MapNavigator:
             ValueError: A bad encoder reading or scan (see :class:`MclLocalizer`).
         """
         return self.command() if self.perceive(wheel_travel, readings) else STOP
+
+
+def planning_map(saved: SavedMap, sensor: RangeSensor) -> OccupancyMap:
+    """What :meth:`MapNavigator.build`'s planner plans on: ``saved``'s grid for ``sensor`` in its
+    planning box, with ``unknown_blocked``."""
+    return OccupancyMap(saved.grid(sensor), box=saved.planning_box, unknown_blocked=True)
+
+
+def place_refusal(
+    saved: SavedMap,
+    sensor: RangeSensor,
+    start: ArrayLike,
+    xy: ArrayLike,
+    navigator_params: NavigatorParams,
+    follower: FollowerParams,
+    *,
+    goal_radius: float = ARRIVAL_RADIUS,
+) -> PlaceProblem | Literal["unreachable"] | None:
+    """Why a :class:`MapNavigator` built on ``saved`` with these settings and told it starts at
+    ``start`` ``(x, y, theta)`` would not go to ``xy``, or None: the problem :meth:`MapNavigator.go_to`
+    would return, else :data:`UNREACHABLE` when its drive's first command from ``start`` finds no
+    path (the same :class:`~rl_navigation.autonomy.driving.GoalDrive`, ladder and map). A place
+    within ``goal_radius`` of the start is reached at once. For a place saved for a later session,
+    checked before it is written."""
+    world_map = planning_map(saved, sensor)
+    pose = np.array(start, dtype=np.float64).reshape(3)
+    drive = GoalDrive(None, navigator_params, follower, pose, goal_radius=goal_radius)
+    problem = drive.go_to(xy, place_problem_on(world_map, xy, navigator_params.robot_radius))
+    if problem is not None:
+        return problem
+    drive.command(pose, world_map)
+    return UNREACHABLE if drive.status == NO_PATH else None

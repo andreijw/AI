@@ -256,11 +256,17 @@ class SlamNavigator:
     def navigator(self) -> Navigator:
         return self._drive.navigator
 
-    def saved_map(self, *, meta: Mapping[str, Any] | None = None) -> SavedMap:
+    def saved_map(
+        self,
+        *,
+        places: Mapping[str, ArrayLike] | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> SavedMap:
         """A copy of the SLAM grid as it is now, in the box the planner crops it to (the arena),
-        with ``meta``, for :meth:`SavedMap.save`. It says nothing of whether the map is good: a
-        caller refuses a lost run's map itself."""
-        return SavedMap.from_grid(self._slam.grid, self._map.box, meta=meta)
+        with ``places`` (see :meth:`SavedMap.from_grid`) and ``meta``, for :meth:`SavedMap.save`.
+        It says nothing of whether the map or a place is good: a caller refuses a lost run's map
+        and checks its places itself."""
+        return SavedMap.from_grid(self._slam.grid, self._map.box, places=places, meta=meta)
 
     def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
         """Drive to ``goal`` ``(x, y)`` in the map frame, unless the SLAM grid as it is now
