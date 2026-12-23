@@ -31,6 +31,7 @@ from rl_navigation.mapping.saved_map import (
     MAP_FORMAT_VERSION,
     MAX_CELLS,
     MAX_META_CHARS,
+    MAX_META_DEPTH,
     MAX_NAME_LENGTH,
     MAX_PLACES,
     MapFileError,
@@ -416,18 +417,61 @@ def test_a_member_whose_header_declares_more_data_than_it_holds_is_refused(saved
     )
 
 
+def nested(depth: int) -> str:
+    """A JSON object ``depth`` levels deep, alternating objects and arrays."""
+    return '{"a":[' * (depth // 2) + ('{"a":1}' if depth % 2 else "1") + "]}" * (depth // 2)
+
+
 @pytest.mark.parametrize(
     "meta",
     [
-        # 54,001 characters, under the length cap, and deep enough to exhaust the parser's recursion
+        # Just past the cap: no platform's recursion limit is near it, so only the cap refuses it
+        nested(MAX_META_DEPTH + 1),
+        # 54,001 characters, under the length cap; Windows' C parser runs out of stack, Linux's does not
         '{"a":' * 9_000 + "1" + "}" * 9_000,
         json.dumps({"notes": "x" * MAX_META_CHARS}),
     ],
-    ids=["deeply nested", "too long"],
+    ids=["one level too deep", "deeply nested", "too long"],
 )
 def test_meta_that_is_nested_too_deep_or_too_long_is_refused(saved, tmp_path, meta):
     arrays = file_arrays(saved) | {"meta": np.array(meta)}
     refused(write_npz(tmp_path / "meta.npz", arrays), "'meta'")
+
+
+@pytest.mark.parametrize("key", ["format", "meta", "place_names"])
+def test_text_holding_a_code_point_beyond_unicode_is_refused(saved, tmp_path, key):
+    """NumPy stores text as 4-byte code points and reads any value back; Python refuses one past
+    U+10FFFF with a SystemError, which must not escape the loader."""
+    beyond = np.frombuffer(np.array([0x110000], "<u4").tobytes(), dtype="<U1")
+    arrays = file_arrays(saved) | {key: beyond if key == "place_names" else beyond.reshape(())}
+    if key == "place_names":
+        arrays["place_poses"] = np.zeros((1, 3))
+    refused(write_npz(tmp_path / "beyond.npz", arrays), "beyond Unicode")
+
+
+def test_big_endian_text_loads(saved, tmp_path):
+    meta = {"note": "é, ü and 中"}
+    text = np.array(json.dumps(meta, ensure_ascii=False))
+    arrays = file_arrays(saved) | {"meta": text.astype(text.dtype.newbyteorder(">"))}
+    assert SavedMap.load(write_npz(tmp_path / "big.npz", arrays)).meta == meta
+
+
+def deep(depth: int, leaf: object) -> dict:
+    """``leaf`` inside ``depth`` objects and arrays, alternating, the outermost an object."""
+    value = leaf
+    for level in range(depth):
+        value = {"a": value} if level % 2 else [value]
+    assert isinstance(value, dict), "an even depth ends on an object"
+    return value
+
+
+def test_meta_nested_to_the_cap_with_brackets_in_its_strings_loads(saved, tmp_path):
+    # At the cap, a string whose quoted brackets would count as 6 more levels if strings were not
+    # skipped, or if its escaped quotes ended it; and a sibling 31 deep, so that more than the cap
+    # opens in all only fits if closing brackets count.
+    meta = deep(MAX_META_DEPTH, 'say "[[[{{{" here') | {"b": deep(MAX_META_DEPTH - 2, 0)}
+    arrays = file_arrays(saved) | {"meta": np.array(json.dumps(meta))}
+    assert SavedMap.load(write_npz(tmp_path / "meta.npz", arrays)).meta == meta
 
 
 def cut(raw: bytes, where: str) -> bytes:
@@ -716,6 +760,10 @@ BAD_BUILDS = {
     ),
     "meta not serialisable": (
         lambda grid: SavedMap.from_grid(grid, BOX, meta={"when": object()}),
+        "meta",
+    ),
+    "meta too deep": (
+        lambda grid: SavedMap.from_grid(grid, BOX, meta=json.loads(nested(MAX_META_DEPTH + 1))),
         "meta",
     ),
     "meta too long": (

@@ -14,10 +14,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `MapFileError` and the format's constants. A loaded file is checked in order: it opens as a zip archive with no
   repeated member and only stored or deflated members, before any member is opened; then the format, version 1 and
   exactly the 11 members, each read size-capped with its `.npy` header checked (format 1.0 or 2.0, a type of non-zero
-  width, every dimension within its cap, no more data declared than stored) before its data, never unpickled; then
-  the log-odds model, at most 1000 place names (counted before they are converted), and the meta's length and JSON; and
-  last every rule of `SavedMap`, the grid's cell cap included. Any other file, damaged ones included, is refused as a
-  `MapFileError`.
+  width, every dimension within its cap, no more data declared than stored) before its data, never unpickled, text
+  holding only Unicode code points; then
+  the log-odds model, at most 1000 place names (counted before they are converted), and the meta's length, depth
+  (at most 32, counted without recursion, so alike on every platform) and JSON; and last every rule of `SavedMap`,
+  the grid's cell cap included. Any other file, damaged ones included, is refused as a `MapFileError`.
 - `OccupancyGrid(observed=)`; `mapping.grid.grid_window` (moved from the planning navigator); `OccupancyMap.box`;
   `SlamNavigator.saved_map(meta=)`.
 

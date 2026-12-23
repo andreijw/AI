@@ -32,9 +32,10 @@ checks, in order:
 3. each member as it is read: its stored size against its cap, then its ``.npy`` header (format
    1.0 or 2.0, a type of non-zero width, every dimension within the member's cap, and no more
    data declared than is stored), all before its data is read, then its data, unpickling
-   refused, then its type and shape;
+   refused, text holding only Unicode code points, then its type and shape;
 4. the log-odds model, the place count (before the names are read one by one), names and poses
-   paired and the names unique, then ``meta``'s length, depth and JSON;
+   paired and the names unique, then ``meta``'s length, depth (:data:`MAX_META_DEPTH`, counted
+   without recursion, so alike on every platform) and JSON;
 5. last the rules a :class:`SavedMap` built in memory keeps too: the cell count, finite log-odds
    within the clamps, the observed mask, resolution, origin, the planning box on the grid's cell
    lines, the places and ``meta``.
@@ -75,6 +76,8 @@ MAX_PLACES = 1000
 MAX_NAME_LENGTH = 64
 #: The longest ``meta`` record, in characters of its JSON text.
 MAX_META_CHARS = 65536
+#: The deepest ``meta`` record: how many objects and arrays may enclose a value.
+MAX_META_DEPTH = 32
 
 _KEYS = (
     "format",
@@ -123,6 +126,7 @@ _PAYLOAD_CAPS = {
     "meta": 4 * MAX_META_CHARS,
 }
 _FLOAT, _BOOL, _TEXT = "f8", "b1", "U"
+_LAST_CODE_POINT = 0x10FFFF
 # Each content member's dtype, its shape (None: any length) and the words for both.
 _TYPES: dict[str, tuple[str, tuple[int | None, ...], str]] = {
     "log_odds": (_FLOAT, (None, None), "a 2-D float64 array"),
@@ -165,7 +169,8 @@ class SavedMap:
             :data:`MAX_NAME_LENGTH` printable characters, without a leading or trailing space,
             ``=`` or ``,``; each position inside ``planning_box`` (its edges included), each
             heading in ``[-pi, pi)``. At most :data:`MAX_PLACES`.
-        meta: A JSON-serialisable mapping, at most :data:`MAX_META_CHARS` characters as JSON.
+        meta: A JSON-serialisable mapping, at most :data:`MAX_META_CHARS` characters as JSON and
+            nested at most :data:`MAX_META_DEPTH` deep.
 
     Raises:
         ValueError: Content that breaks one of these rules, naming the field.
@@ -497,7 +502,16 @@ def _read_member(
             if "allow_pickle" in str(exc):
                 raise MapFileError(f"{source}: {key!r} holds pickled data") from exc
             raise
+    if array.dtype.kind == "U" and _code_points(array).max(initial=0) > _LAST_CODE_POINT:
+        # NumPy keeps any 4-byte value; Python refuses one past U+10FFFF with a SystemError
+        raise MapFileError(f"{source}: {key!r} holds a character beyond Unicode")
     return array
+
+
+def _code_points(array: NDArray[Any]) -> NDArray[np.uint32]:
+    """The raw 4-byte code points of a text array, in its own byte order."""
+    order = array.dtype.byteorder if array.dtype.byteorder in "<>" else "="
+    return np.frombuffer(np.ascontiguousarray(array).tobytes(), dtype=np.dtype(f"{order}u4"))
 
 
 def _declared_bytes(source: Path, member: IO[bytes], key: str) -> int:
@@ -559,10 +573,10 @@ def _from_arrays(source: Path, arrays: dict[str, NDArray[Any]]) -> SavedMap:
     text = str(arrays["meta"])
     if len(text) > MAX_META_CHARS:
         raise MapFileError(f"{source}: 'meta' is longer than {MAX_META_CHARS} characters")
+    if _json_depth(text) > MAX_META_DEPTH:
+        raise MapFileError(f"{source}: 'meta' is nested more than {MAX_META_DEPTH} deep")
     try:
         meta = json.loads(text)
-    except RecursionError as exc:
-        raise MapFileError(f"{source}: 'meta' is nested too deeply") from exc
     except ValueError as exc:  # JSONDecodeError, or an integer too long to convert
         raise MapFileError(f"{source}: 'meta' is not JSON ({exc})") from exc
     box, origin = arrays["planning_box"], arrays["origin"]
@@ -658,8 +672,34 @@ def _meta(meta: object) -> dict[str, Any]:
         raise ValueError(
             f"SavedMap meta is {len(text)} characters as JSON; at most {MAX_META_CHARS}."
         )
+    if _json_depth(text) > MAX_META_DEPTH:
+        raise ValueError(f"SavedMap meta is nested more than {MAX_META_DEPTH} deep.")
     copy: dict[str, Any] = json.loads(text)
     return copy
+
+
+def _json_depth(text: str) -> int:
+    """How deep the objects and arrays of JSON ``text`` nest, counted in one pass without recursion,
+    so the cap holds alike on every platform (whether ``json`` runs out of stack before it depends
+    on the platform's C stack). Brackets inside strings are skipped."""
+    depth = deepest = 0
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif char in "]}":
+            depth -= 1
+    return deepest
 
 
 def _meta_text(meta: Mapping[str, Any]) -> str:
