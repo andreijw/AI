@@ -8,6 +8,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_hardware.runtime.arbiter`: `Arbiter`, `ArbiterStep`, `Priority`, `Decision`, `Outcome` and `DRIVE`, several
+  step sources on one drive with the priority stop > reflex > user > autonomy; `rl_hardware.virtual.keys`:
+  `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the
+  arbiter's decisions as lines) and `explore(decisions=)`; `rl_hardware.virtual.key_script.KeyQueue`.
 - `rl_hardware.runtime`, the robot runtime: one step function for the virtual robot, fakes and the robot. The step
   contract (`contract`: `Sensors` with `scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`; `Outputs` with
   `command`, `halt`, `resume`, `lights` and `actuators`; the `RobotStep` protocol; `Inbox`, a thread-safe queue of
@@ -30,9 +34,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   at time 0 to run on (a `PacedClock` keeps it to the wall clock).
 - `rl_hardware.runtime.explore.slam_map` (moved from `rl_hardware.virtual.explore`, now on an `ExploreStep`);
   `rl_hardware.virtual.explore.exploring_params` and `exploring_step` (the step on a `SimHardware`, told a room's
-  start pose and size), `KeyedStep` (the viewer's keys, read from `Sensors.events`, as halt, resume and a blink) and
-  `finished`; `rl_hardware.virtual.cli.explore` (`--explore`'s run) and `SonarLines` (a sonar line once every sonar
-  has been read); `rl_hardware.virtual.robot.default_params`, `DEFAULT_PARAMS` with a model's wheel base.
+  start pose and size) and `finished`; `rl_hardware.virtual.cli.explore` (`--explore`'s run) and `SonarLines` (a
+  sonar line once every sonar has been read); `rl_hardware.virtual.robot.default_params`, `DEFAULT_PARAMS` with a
+  model's wheel base.
 - `rl_hardware.led.Pattern.step_at`: the step in force a given time after a pattern started, and how long it has
   left.
 - `rl_hardware.linux_gpio.EXIT_SIGNALS`: what `exit_on_signals()` takes by default, SIGTERM and SIGHUP on POSIX (as
@@ -40,6 +44,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `--explore` lets the arrow keys take the drive from the explorer and hands it back at zero speed and turn, prints
+  who has the drive as it changes, and accepts `--keys` (with `--headless`, only with `--seconds`).
+  `key_script.play_keys` accepts any object with `put(key)` (compatible).
 - `python -m rl_hardware.virtual --explore` runs `ExploreStep` on `SimHardware` with `run_virtual`, told the room's
   start pose and size rather than the robot's true pose. A step that comes late is skipped to the 100 ms grid rather
   than caught up; the keys are read at the next tick; the robot drives on while the LED blinks (it stopped for the

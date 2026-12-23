@@ -83,7 +83,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands, Vosk speech recognition and the robot runtime (one step, two runners)"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands, Vosk speech recognition and the robot runtime (one step, two runners, a command arbiter)"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -505,11 +505,13 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `exploring_params`, never the robot's true pose. Every 100 ms tick the runner reads `sensors.VirtualEncoders`
      (the wheels' travel since the last read, from the physics' wheel angles, with `WheelOdometry.noisy`),
      `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as the sonars are) and one
-     sonar in turn. The viewer posts its key codes to an `Inbox`: `explore.KeyedStep` turns Enter and Home into the
-     tick's halt and resume and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the
-     robot drives on, and `cli.SonarLines` prints a sonar line once every sonar has been read. The run ends once
-     `explore.finished` (the exploration has ended and the wheels have stopped), at `--seconds`, or when the window
-     closes:
+     sonar in turn. The viewer posts its key codes to an `Inbox` (a `--keys` script too). The keys and the explorer
+     share the drive through `runtime.arbiter.ArbiterStep` (below): `keys.KeySource`, at user priority, turns the
+     arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a stop and a resume,
+     and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot drives on; the
+     `ExploreStep`, at autonomy priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's
+     decisions and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once `explore.finished`
+     (the exploration has ended and the wheels have stopped), at `--seconds`, or when the window closes:
 
      ```mermaid
      flowchart LR
@@ -517,11 +519,14 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Robot["VirtualRobot: wheel angles, true pose"] --> Sensors["sensors.VirtualEncoders, VirtualLidar, a sonar"]
          Inbox -- "events" --> Runner["runtime.run_virtual, every 100 ms"]
          Sensors -- "travel, scan, range" --> Runner
-         Runner -- "Sensors" --> Keyed["cli.SonarLines, explore.KeyedStep"]
-         Keyed --> Step["runtime.explore.ExploreStep"]
+         Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
+         Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
+         Arbiter -- "Sensors" --> Step["runtime.explore.ExploreStep (autonomy)"]
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
          Slam -- "Command" --> Step
-         Keyed -- "Outputs: command, halt, resume, blink" --> Runner
+         Keys -- "request: command, halt, resume, blink" --> Arbiter
+         Step -- "request: command" --> Arbiter
+         Arbiter -- "Outputs: the one command, halt, resume, blink" --> Runner
          Runner --> Drive["DifferentialDrive, LED"]
      ```
 
@@ -543,6 +548,15 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`) and `actuators` (`Actuator`)
      by name), and `Ticked`, a part that advances each tick. `lights.PatternPlayer` plays a `led.Pattern` one tick at
      a time through `Pattern.step_at`, writing only on a change, so a pattern never blocks or needs a thread.
+     `arbiter` puts several command sources on one drive: `ArbiterStep({name: (Priority, step)})` steps each source,
+     itself a `RobotStep` whose `Outputs` are its request, and its `Arbiter` decides, with the priority stop >
+     `REFLEX` > `USER` > `AUTONOMY`. A stop wins on its tick in any order and holds under its source's name until that
+     source or a higher one resumes; a halt it did not order (a direct `halt()`, a run that starts halted), seen
+     while no stop holds, holds as `DRIVE`'s, at autonomy rank; a resume behind its back while a stop holds is
+     halted again. A source holds the drive while it keeps asking, so silence hands it back on the same tick; at
+     equal priority the drive changes hands only when a source starts asking or changes its command. Idle, it sends
+     `(0, 0)` every tick. Every change and every refusal, with its reason, is a `Decision`, drained by
+     `Arbiter.decisions()`; a run of one refusal is recorded once. It counts ticks, not time, and imports no SLAM.
      `runner` holds both runners on one loop: `run_virtual` waits by advancing a `VirtualWorld` (the `VirtualRobot`),
      single-threaded; `run_robot` waits on the wall clock (`MonotonicClock`) inside `exit_on_signals(MOTOR_SIGNALS)`,
      so Ctrl-Z, like Ctrl-C and SIGTERM, ends the run rather than suspending it. Each tick, in this order:

@@ -9,17 +9,17 @@ A key script has one event per line, ``<seconds> <key>[*<count>] ... [# caption]
 
 The keys are the names in :data:`KEYS`. Events at the same time apply in the order written; a time
 earlier than the line before is refused. :func:`play_keys` puts each event's keys on the queue the
-viewer's keyboard feeds, so a scripted key takes the path of a pressed one. Standard library only.
+viewer's keyboard feeds (under ``--explore``, the run's inbox), so a scripted key takes the path of a
+pressed one. Standard library only.
 """
 
 from __future__ import annotations
 
 import math
-import queue
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import resources
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from rl_hardware.virtual.robot import VirtualRobot
@@ -93,10 +93,16 @@ def parse_key_script(text: str) -> list[KeyEvent]:
     return events
 
 
+class KeyQueue(Protocol):
+    """Where :func:`play_keys` puts the keys: a :class:`queue.SimpleQueue` is one."""
+
+    def put(self, key: int, /) -> None: ...
+
+
 def play_keys(
     robot: VirtualRobot,
     events: list[KeyEvent],
-    keys: queue.SimpleQueue[int],
+    keys: KeyQueue,
     on_caption: Callable[[str], None] | None = None,
 ) -> None:
     """Put each event's keys on ``keys`` at its time from now on the robot's clock, and pass its

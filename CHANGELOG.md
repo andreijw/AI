@@ -16,6 +16,18 @@ Acrobot-v1) and
 
 ### Added
 
+- **The command arbiter; the arrow keys drive during `--explore`** (`feature/command-arbiter`; PR 1 of the
+  "Behaviour layer"). `rl_hardware.runtime.arbiter.ArbiterStep` puts several step sources on one drive with the
+  priority stop > reflex > user > autonomy. A stop wins on its tick and holds until its own source or a higher one
+  resumes (the maintainer's decision, 2026-12-22); a refused resume still withdraws its own source's stop, so two
+  stops of one rank are lifted one by one. A halt the arbiter did not order, even on the tick of a source's stop,
+  holds as the drive's own, ranked as autonomy. A source holds the drive while it keeps asking for it; at equal
+  priority the drive changes hands only when a source starts asking or changes its command; every refusal is
+  recorded with its reason. In `--explore` the keys (`rl_hardware.virtual.keys.KeySource`, user) take the drive from
+  the explorer and hand it back at zero (the maintainer's decision, 2026-12-22), and who has the drive is printed as
+  it changes. `--keys` works with `--explore`; with `--headless` it needs `--seconds`. Seed 1 still ends
+  `exploration complete at 41.4 s (412 steps)`; with a 4 s takeover by the keys it ends at 49.6 s (493 steps) without
+  touching the room (one seed). The viewer part of `VR-5` has not been run.
 - **The robot runtime's step contract and runners** (`feature/robot-runtime`; PR 1 of 3 of "Robot runtime").
   `rl_hardware.runtime` gives a robot one clock-free step, `step(now_ns, sensors) -> outputs`, that runs unchanged on
   the virtual robot and on the robot. `Sensors` carries a new scan, wheel travel, the range finders read this tick,

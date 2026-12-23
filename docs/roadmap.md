@@ -22,7 +22,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out, maps across sessions, step times on the Orin |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (proposed); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (in progress); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
@@ -317,16 +317,30 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     layouts not read yet. A judged run on fresh layouts (82000 to 82499) is the maintainer's decision.
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
-- [ ] **Behaviour layer (proposed)**
+- [~] **Behaviour layer** (picked 2026-12-22)
+  - **Progress**: PR 1 of 6, the command arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep`
+    and the keys as a user source in `--explore`. Next: the plain viewer on the runtime (retiring `Teleop`, whose
+    nudge logic `KeyTarget` repeats until then); voice behind the arbiter (`VoiceDispatcher` stops commanding the
+    drive; mind the order in which the latch is read); the executive state machine (the safe state after a failed
+    task is a decision for its plan); go to a pose and return to the start; named places (once "Maps and named
+    places across sessions" has them). For voice behind the arbiter, where keys and voice share the user priority:
+    the arbiter forgets which source held the drive across a pre-emption or a stop, so after a reflex or a stop the
+    drive goes to the later source in the order, not back to the one that held it; and a halt from outside the
+    arbiter (voice's direct `drive.halt()`, a GPIO e-stop) made while a source's stop holds is invisible on the
+    drive's latch, so it is lifted with that stop: give the latch a generation count, with an interleaving test.
+  - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
+    higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take
+    the drive and hand it back at zero.
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
     and stop. Named places are saved poses on the map (the "Maps and named places across sessions" item). Commands come
     from a plain interface, so the voice module, a keyboard or ROS 2 can drive it.
   - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
     language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and
-    only the arbiter commands the drive. Today two sources command it: `VoiceDispatcher` on a move intent and its
-    lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check) and the robot runtime's `ExploreStep` on every
-    tick (`rl_hardware.runtime.explore`). It runs in a runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22),
+    only the arbiter commands the drive. Since PR 1, `--explore`'s explorer and keys go through `ArbiterStep`
+    (`rl_hardware.runtime.arbiter`); two sources still command the drive directly: `VoiceDispatcher` on a move intent
+    and its lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check) and the plain viewer's `Teleop`
+    (`rl_hardware.virtual.cli`). The arbiter runs in a runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22),
     on its clock; the `Inbox` may need a bound once events have priorities.
   - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
     reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
