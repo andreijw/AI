@@ -142,7 +142,7 @@ class Recorder:
         self.caption = ""
         #: None for the room in the inset, or a function giving the map to draw instead.
         self.slam_map: Callable[[], MapState] | None = None
-        self.out = LastLine()  # give it to cli.run's out: the latest sonar line is shown
+        self.out = LastLine()  # give it to cli.run_arbitrated's out: the latest sonar line is shown
         width, height = size
         model = robot.model
         model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)

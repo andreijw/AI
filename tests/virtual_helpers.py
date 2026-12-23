@@ -1,15 +1,17 @@
 """Shared setup of the virtual robot's tests (tests/test_virtual_robot*.py): the room, the start, the
-drive's settings, the two robot models, driving with the watchdog fed, a sonar's driver and an LED's
-colour."""
+drive's settings, the two robot models, the robot as the runtime's hardware and keys posted to it,
+driving with the watchdog fed, a sonar's driver and an LED's colour."""
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import numpy as np
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.hcsr04 import HcSr04, HcSr04Settings
+from rl_hardware.runtime import Inbox
 from rl_hardware.virtual import VirtualRobot
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.odometry import WheelOdometry
@@ -55,6 +57,29 @@ def params(**overrides):
 def robot(arena=ROOM, start=START, **kwargs):
     kwargs.setdefault("params", params())
     return VirtualRobot(arena, np.array(start), **kwargs)
+
+
+def hardware(arena=ROOM, start=START, drive=None, **kwargs):
+    """The robot of :func:`robot` as the robot runtime's hardware (``SimHardware``), on
+    :func:`params` unless given ``drive``."""
+    from rl_hardware.virtual.hardware import SimHardware
+
+    return SimHardware.build(arena, np.array(start), params() if drive is None else drive, **kwargs)
+
+
+def posted(*names):
+    """An inbox holding the key codes of ``names``, as the viewer posts them."""
+    from rl_hardware.virtual.key_script import KEYS
+
+    inbox = Inbox()
+    for name in names:
+        inbox.post(KEYS[name])
+    return inbox
+
+
+def into(inbox):
+    """Where ``key_script.play_keys`` puts a script's keys so that they reach ``inbox``."""
+    return SimpleNamespace(put=inbox.post)
 
 
 def drive_for(bot, v, omega, duration_ns, refresh_ns=100 * MS):

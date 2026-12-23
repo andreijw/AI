@@ -478,8 +478,10 @@ and CI does not; by hand:
 .venv/bin/python -m rl_hardware.virtual --headless --seconds 2      # no window: 2 s of virtual time, then exit
 ```
 
-`--seed` draws the room, as the navigation simulator draws its layouts, and the sonars' noise. In the viewer the
-keys nudge a target that is sent to the drive every frame, which keeps its watchdog fed:
+`--seed` draws the room, as the navigation simulator draws its layouts, and the sonars' noise. The command runs on the
+robot runtime (below, The robot runtime), every 100 ms of virtual time, with the viewer's keys as the command
+arbiter's user (`KeySource`, read from an `Inbox`): each key is read at the next tick, and the keys nudge a target
+that is sent to the drive every tick, which keeps its watchdog fed:
 
 | Key | Does |
 | :--- | :--- |
@@ -487,12 +489,17 @@ keys nudge a target that is sent to the drive every frame, which keeps its watch
 | Left / Right | Turn more to the left / right by 0.25 rad/s |
 | Enter | `halt()`: both motors to 0 at once; commands, and the motion keys pressed while halted, are ignored |
 | Home | `resume()`: the robot stays still until the next motion key |
-| End | Blink the LED on top of the robot (`Led.play`, 5 Hz, twice) |
+| End | Blink the LED on top of the robot (5 Hz, twice) while it drives on |
 
-Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87 m, left 4.00 m (no_echo), ...`).
-The viewer's camera follows the robot (the mouse still orbits and zooms) and is paced to the wall clock at 60 frames a
-second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM, Ctrl-C and, on
-Windows, Ctrl-Break all stop the motors and end the command; Ctrl-C exits with 130, Ctrl-Break with 149. One quirk:
+Each tick reads one sonar, in turn, and once every sonar has been read the terminal prints their ranges
+(`front 1.87 m, left 4.00 m (no_echo), ...`): every 300 ms with the packaged robot's three, every tick with one. It
+also prints the arbiter's lines as the drive changes hands (`0.50 s  keys drive accepted: took the drive`, then
+`keys stop accepted: halted` at Enter, and so on; below, The command arbiter). A run ends with the robot halted and
+the LEDs dark; a run given `--seconds` runs the world on to it with the drive halted if the run ends a
+tick before it, so a recording has `--seconds` times `--fps` frames. The viewer's camera follows the robot (the mouse
+still orbits and zooms) and is paced to the wall clock at 60 frames a second; `--headless` runs as fast as it can.
+Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM, Ctrl-C and, on Windows, Ctrl-Break all stop the motors and
+end the command; Ctrl-C exits with 130, Ctrl-Break with 149. One quirk:
 the viewer itself still steps a paused simulation on Left and Right (its wheels' turn is not counted). The viewer's
 Reset (its Simulation panel) puts the robot back at its start pose; its wheel angles carry on, so the encoders count
 no travel for the jump, and a robot that was driving drives on from there. The viewer's own time restarts at 0; the
@@ -567,10 +574,10 @@ The virtual wheels are wired as the file says: with `right_inverted = true` the 
 would write on the robot, and the virtual right wheel turns forward for them. So the file drives straight here even if
 it is wrong about the real motors; `MOT-2` (TESTING.md) checks that on the robot. The Up and Down keys stop at the
 file's `max_wheel_speed`. The `[motorplate]` section is checked but has no effect: the virtual robot has its own motor
-board. The watchdog is the file's too, and the keyboard loop sends no command while the sonars are read (up to about
-0.13 s with three) or the LED blinks (0.4 s): with `watchdog_ms = 250`, pressing End while driving stops the motors for
-about 0.16 s, and at 100 ms the drive stutters. A robot running the same loop would do the same. `--check-model`, which
-runs nothing, refuses `--drive-config`.
+board. The watchdog is the file's too. The run sends a command every 100 ms tick, so a watchdog under two ticks,
+200 ms, is refused in every mode (`rl_hardware.runtime.check_watchdog`; exit status 2, before the robot starts): a
+tick delayed by a sensor's reading would let it stop the robot between two commands. With `watchdog_ms = 250` the
+drive never stops on its own, End's blink included. `--check-model`, which runs nothing, refuses `--drive-config`.
 
 #### Exploring on the virtual robot's lidar
 
@@ -616,9 +623,9 @@ stopped (or at `--seconds`) and print how it ended (seed 1: `exploration complet
 viewer stays open on the stopped robot. A Reset in the viewer puts the robot back at its start without telling
 SLAM, so the exploration soon ends as `exploration complete` on a wrong map; restart the command instead.
 `--keys FILE` presses its keys into the same loop; with `--headless` it needs `--seconds`, since a script can leave
-the keys driving and the run would not end. `--explore` refuses `--demo` (written for driving by hand) and a
-`--drive-config` whose watchdog is under 200 ms; without `--drive-config` it drives on the built-in settings with the
-model's wheel base. SLAM is told the room's start pose
+the keys driving and the run would not end. `--explore` refuses `--demo` (written for driving by hand), and its
+`--drive-config` is held to the explorer's own 200 ms floor as well as the run's (above); without `--drive-config` it
+drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
 and size, in the room's frame, as a robot would be; after that the explorer sees only the lidar, the encoders and the
 drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:
 
@@ -914,10 +921,13 @@ with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
     print(step.status, step.steps, report.ticks)  # complete, then its explorer steps and ticks
 ```
 
-`--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which puts it behind the command arbiter
-with the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbox`) and adds the sonar lines and the
-arbiter's; `exploring_step(sim, start, arena)` in `rl_hardware.virtual.explore` builds the step above from a room's
-start pose and size.
+The command line runs every mode through `rl_hardware.virtual.cli.run_arbitrated(sim, seconds, sources=...)`, which
+puts the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbox`) behind the command arbiter as its
+user, with any other sources after them, and adds the sonar lines and the arbiter's. Without `--explore` the keys are
+its only source; `--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which adds it as autonomy.
+`exploring_step(sim, start, arena)` in `rl_hardware.virtual.explore` builds the step above from a room's start pose
+and size. `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
+runner's periods, the rule the command line holds every `--drive-config` to.
 
 #### The command arbiter: several sources, one drive
 

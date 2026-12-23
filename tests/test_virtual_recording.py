@@ -5,17 +5,19 @@ The key script and the GL backend rule need no MuJoCo; the key timing needs MuJo
 frames need an offscreen GL context (the ``mujoco_gl`` fixture, which skips without one).
 """
 
-import queue
+import io
 import sys
 
 import numpy as np
 import pytest
 
+from rl_hardware.runtime import Inbox
 from rl_hardware.virtual import cli, key_script, recording
 from rl_hardware.virtual.key_script import KeyEvent, parse_key_script
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.render import FREE_COLOUR, OBSTACLE_COLOUR, ROBOT_COLOUR
 from tests.helpers import needs_mujoco, needs_video
+from tests.virtual_helpers import into
 
 MS = 1_000_000
 ROOM = Arena(3.0, 3.0)
@@ -26,6 +28,21 @@ def robot():
     from rl_hardware.virtual import VirtualRobot
 
     return VirtualRobot(ROOM, np.array(START), seed=0)
+
+
+def hardware():
+    """The robot of :func:`robot` as the runtime's hardware, on the built-in drive settings."""
+    from rl_hardware.virtual.hardware import SimHardware
+    from rl_hardware.virtual.robot import DEFAULT_PARAMS
+
+    return SimHardware.build(ROOM, np.array(START), DEFAULT_PARAMS, seed=0)
+
+
+def scripted(bot, text, on_caption=None):
+    """An inbox that ``text``'s keys reach at their times on ``bot``'s clock."""
+    inbox = Inbox()
+    key_script.play_keys(bot, parse_key_script(text), into(inbox), on_caption)
+    return inbox
 
 
 # --- The key script ------------------------------------------------------------------------------
@@ -110,31 +127,50 @@ def test_last_line_keeps_the_latest_complete_line():
     assert out.last == "fourth"
 
 
+def sampled(bot):
+    """``(time s, left speed, halted)`` every 20 ms of ``bot``'s run: the run ends halted, so the
+    drive is read while it runs."""
+    samples = []
+    bot.every(
+        20 * MS,
+        lambda: samples.append((bot.clock.now_ns() / 1e9, bot.drive.speeds[0], bot.drive.halted)),
+    )
+    return samples
+
+
 @needs_mujoco
 def test_scripted_keys_reach_the_drive_at_their_times():
-    events = parse_key_script("0.2 forward*4 # go")
     captions = []
-    with robot() as bot:
-        keys = queue.SimpleQueue()
-        key_script.play_keys(bot, events, keys, captions.append)
-        cli.run(bot, 0.19, keys)
-        assert bot.drive.speeds == (0.0, 0.0), "nothing before its time"
-        assert captions == []
-        cli.run(bot, 0.5, keys)
-        left, right = bot.drive.speeds
-        assert left == pytest.approx(0.2) and right == pytest.approx(0.2)
-        assert captions == ["go"]
+    with hardware() as sim:
+        bot = sim.robot
+        inbox = scripted(
+            bot, "0.2 forward*4 # go", lambda text: captions.append((bot.clock.now_ns(), text))
+        )
+        samples = sampled(bot)
+        cli.run_arbitrated(sim, 0.7, inbox=inbox)
+    assert all(speed == 0.0 for time_s, speed, _ in samples if time_s < 0.2), (
+        "nothing before its time"
+    )
+    window = [speed for time_s, speed, _ in samples if 0.55 <= time_s <= 0.6]
+    assert window, "sampled while driving"
+    assert window == pytest.approx([0.2] * len(window))
+    assert captions == [(200 * MS, "go")]
 
 
 @needs_mujoco
 def test_scripted_keys_take_the_pressed_keys_path_halt_drops_motion():
-    events = parse_key_script("0.1 halt\n0.2 forward*4\n0.3 resume")
-    with robot() as bot:
-        keys = queue.SimpleQueue()
-        key_script.play_keys(bot, events, keys)
-        cli.run(bot, 1.0, keys)
-        assert bot.drive.speeds == (0.0, 0.0)
-        assert not bot.drive.halted
+    with hardware() as sim:
+        bot = sim.robot
+        inbox = scripted(bot, "0.1 halt\n0.2 forward*4\n0.3 resume")
+        samples = sampled(bot)
+        cli.run_arbitrated(sim, 1.0, inbox=inbox)
+    assert all(speed == 0.0 for _, speed, _ in samples), (
+        "the arrows pressed while halted are dropped"
+    )
+    assert all(halted for time_s, _, halted in samples if 0.15 <= time_s <= 0.25), "Enter halted it"
+    assert not any(halted for time_s, _, halted in samples if 0.35 <= time_s <= 0.85), (
+        "Home resumed"
+    )
 
 
 # --- Frames --------------------------------------------------------------------------------------
@@ -143,7 +179,8 @@ def test_scripted_keys_take_the_pressed_keys_path_halt_drops_motion():
 @pytest.mark.parametrize(("fps", "seconds", "count"), [(30, 0.5, 15), (24, 0.5, 12)])
 def test_frames_come_at_exact_times_of_the_size_asked(mujoco_gl, fps, seconds, count):
     times, shapes = [], []
-    with robot() as bot:
+    with hardware() as sim:
+        bot = sim.robot
 
         def sink(image):
             times.append(bot.clock.now_ns())
@@ -152,7 +189,7 @@ def test_frames_come_at_exact_times_of_the_size_asked(mujoco_gl, fps, seconds, c
         with recording.Recorder(bot, ROOM, sink, size=(160, 120), fps=fps) as recorder:
             start = bot.clock.now_ns()
             assert recorder.start(seconds) == count
-            cli.run(bot, seconds, queue.SimpleQueue())
+            cli.run_arbitrated(sim, seconds, inbox=Inbox())
     assert times == [start + round(k * 1e9 / fps) for k in range(count)]
     assert set(shapes) == {((120, 160, 3), np.dtype(np.uint8))}
 
@@ -168,13 +205,11 @@ def test_a_frame_larger_than_mujocos_offscreen_default_is_rendered_whole(mujoco_
 def test_the_map_inset_shows_the_robot_and_its_path(mujoco_gl):
     frames = []
     with (
-        robot() as bot,
-        recording.Recorder(bot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
+        hardware() as sim,
+        recording.Recorder(sim.robot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
     ):
-        keys = queue.SimpleQueue()
-        key_script.play_keys(bot, parse_key_script("0 forward*6"), keys)
         recorder.start(2.0)
-        cli.run(bot, 2.0, keys)
+        cli.run_arbitrated(sim, 2.0, inbox=scripted(sim.robot, "0 forward*6"))
     side = 240 // 3
     inset = frames[-1][: side + 20, -side - 20 :]
     assert (inset == ROBOT_COLOUR).all(axis=-1).sum() > 4
@@ -208,14 +243,12 @@ def test_the_inset_draws_slams_map_under_the_robot_and_its_path(mujoco_gl):
     frames = []
     unseen = (np.zeros((60, 60)), np.zeros((60, 60), dtype=bool))  # the room at 0.05 m
     with (
-        robot() as bot,
-        recording.Recorder(bot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
+        hardware() as sim,
+        recording.Recorder(sim.robot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
     ):
         recorder.slam_map = lambda: unseen
-        keys = queue.SimpleQueue()
-        key_script.play_keys(bot, parse_key_script("0 forward*6"), keys)
         recorder.start(2.0)
-        cli.run(bot, 2.0, keys)
+        cli.run_arbitrated(sim, 2.0, inbox=scripted(sim.robot, "0 forward*6"))
     side = 240 // 3
     inset = frames[-1][: side + 20, -side - 20 :]
     unknown = (inset == recording.UNKNOWN_COLOUR).all(axis=-1).sum()
@@ -237,14 +270,12 @@ def test_without_slams_map_the_inset_draws_the_room(mujoco_gl):
 def test_the_state_shows_the_wheels_the_drive_the_led_and_the_sonars(mujoco_gl):
     states = []
     with (
-        robot() as bot,
-        recording.Recorder(bot, ROOM, lambda image: None, size=(160, 120)) as rec,
+        hardware() as sim,
+        recording.Recorder(sim.robot, ROOM, lambda image: None, size=(160, 120)) as rec,
     ):
-        keys = queue.SimpleQueue()
-        script = "0.1 forward*4 right*2\n1.2 blink\n2.5 halt"
-        key_script.play_keys(bot, parse_key_script(script), keys)
-        bot.every(20 * MS, lambda: states.append(rec.status()))
-        cli.run(bot, 3.0, keys, out=rec.out)
+        inbox = scripted(sim.robot, "0.1 forward*4 right*2\n1.2 blink\n2.5 halt")
+        sim.robot.every(20 * MS, lambda: states.append(rec.status()))
+        cli.run_arbitrated(sim, 3.0, inbox=inbox, out=rec.out, decisions=io.StringIO())
     assert states[0] == {
         "time": "0.02 s",
         "wheels": "+0.00 / +0.00 m/s",
@@ -469,8 +500,11 @@ def test_keys_drive_the_headless_robot_too(capsys, tmp_path):
 
 
 def test_sonar_lines_go_to_the_recorder_not_the_terminal(mujoco_gl, capsys):
-    with robot() as bot, recording.Recorder(bot, ROOM, lambda image: None, size=(160, 120)) as rec:
-        cli.run(bot, 0.3, queue.SimpleQueue(), out=rec.out)
+    with (
+        hardware() as sim,
+        recording.Recorder(sim.robot, ROOM, lambda image: None, size=(160, 120)) as rec,
+    ):
+        cli.run_arbitrated(sim, 0.3, inbox=Inbox(), out=rec.out)
         assert " m" in rec.out.last
     assert capsys.readouterr().out == ""
 
@@ -479,13 +513,13 @@ def test_sonar_lines_go_to_the_recorder_not_the_terminal(mujoco_gl, capsys):
 def test_an_interrupted_recording_names_the_partial_file_it_kept(
     mujoco_gl, capsys, tmp_path, monkeypatch
 ):
-    real_run = cli.run
+    real_run = cli.run_arbitrated
 
-    def interrupted(bot, seconds, keys, **kwargs):
-        real_run(bot, 0.3, keys, **kwargs)
+    def interrupted(sim, seconds, **kwargs):
+        real_run(sim, 0.3, **kwargs)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "run", interrupted)
+    monkeypatch.setattr(cli, "run_arbitrated", interrupted)
     path = tmp_path / "cut.mp4"
     argv = ["--record", str(path), "--seconds", "2", "--fps", "10", "--size", "160x120"]
     assert cli.main(argv) == cli.INTERRUPTED

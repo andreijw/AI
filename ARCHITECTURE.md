@@ -523,20 +523,20 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Chip -- "lit or dark" --> Geom["led_* geom colour"]
      ```
 
-     `cli` is `python -m rl_hardware.virtual`: one loop, `run`, reads key codes from a queue and sends the target to
-     the drive every frame. MuJoCo's viewer puts pressed keys on that queue, and `key_script.play_keys` schedules a key
-     script's events (`parse_key_script`; the packaged `demo.keys` for `--demo`) to put theirs on it at their virtual
-     times, so a scripted key takes the path of a pressed one (standard library only). With `--record`,
-     `recording.Recorder` renders a frame offscreen at each exact virtual time k/fps, reading only the robot (pose,
-     drive, LED), the sonar lines the run prints and, with `--explore`, SLAM's map for its inset (`Recorder.slam_map`,
-     set from `runtime.explore.slam_map`), and pushes it to `rl_navigation.video.VideoWriter`; it imports
-     MuJoCo inside its functions, and `gl_backend` picks `MUJOCO_GL` (EGL on Linux) before MuJoCo is imported:
+     `cli` is `python -m rl_hardware.virtual`: every mode runs on the robot runtime (below) through one function,
+     `cli.run_arbitrated`, on `SimHardware`. MuJoCo's viewer posts pressed keys to the run's `runtime.Inbox`, and
+     `key_script.play_keys` schedules a key script's events (`parse_key_script`; the packaged `demo.keys` for `--demo`)
+     to post theirs at their virtual times, so a scripted key takes the path of a pressed one (standard library only).
+     With `--record`, `recording.Recorder` renders a frame offscreen at each exact virtual time k/fps, reading only the
+     robot (pose, drive, LED), the sonar lines the run prints and, with `--explore`, SLAM's map for its inset
+     (`Recorder.slam_map`, set from `runtime.explore.slam_map`), and pushes it to `rl_navigation.video.VideoWriter`; it
+     imports MuJoCo inside its functions, and `gl_backend` picks `MUJOCO_GL` (EGL on Linux) before MuJoCo is imported:
 
      ```mermaid
      flowchart LR
-         Viewer["MuJoCo viewer: pressed keys"] --> Queue["key queue"]
-         Script["key_script.play_keys: scripted keys"] -- "clock.schedule, at their times" --> Queue
-         Queue --> Run["cli.run: target to DifferentialDrive"]
+         Viewer["MuJoCo viewer: pressed keys"] --> Inbox["runtime.Inbox"]
+         Script["key_script.play_keys: scripted keys"] -- "clock.schedule, at their times" --> Inbox
+         Inbox --> Run["cli.run_arbitrated: run_virtual every 100 ms"]
          Run --> Robot["VirtualRobot and its VirtualClock"]
          Run -- "sonar lines" --> Recorder["recording.Recorder"]
          Robot -- "every 1/fps virtual s" --> Recorder
@@ -544,18 +544,21 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
      ```
 
-     With `--explore`, `run` is not used: `cli.explore` runs `runtime/explore.py`'s `ExploreStep` (below) on
-     `SimHardware` with `run_virtual`, the step told the room's start pose and size by `virtual/explore.py`'s
-     `exploring_params`, never the robot's true pose. Every 100 ms tick the runner reads `sensors.VirtualEncoders`
-     (the wheels' travel since the last read, from the physics' wheel angles, with `WheelOdometry.noisy`),
-     `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as the sonars are) and one
-     sonar in turn. The viewer posts its key codes to an `Inbox` (a `--keys` script too). The keys and the explorer
-     share the drive through `runtime.arbiter.ArbiterStep` (below): `keys.KeySource`, at user priority, turns the
-     arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a stop and a resume,
-     and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot drives on; the
-     `ExploreStep`, at autonomy priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's
-     decisions and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once `explore.finished`
-     (the exploration has ended and the wheels have stopped), at `--seconds`, or when the window closes:
+     `run_arbitrated` runs `run_virtual` with the viewer's keys behind `runtime.arbiter.ArbiterStep` (below) as its
+     user, and any other sources after them. Without `--explore` the keys are its only source; with it, `cli.explore`
+     adds `runtime/explore.py`'s `ExploreStep` (below) as autonomy, the step told the room's start pose and size by
+     `virtual/explore.py`'s `exploring_params`, never the robot's true pose. Every 100 ms tick the runner reads
+     `sensors.VirtualEncoders` (the wheels' travel since the last read, from the physics' wheel angles, with
+     `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as
+     the sonars are) and one sonar in turn. `keys.KeySource`, at user priority, turns the arrows into a speed and turn
+     rate it asks for while either is not zero, Enter and Home into a stop and a resume, and End into a blink of the
+     first LED, which the runner's `PatternPlayer` plays while the robot drives on; the `ExploreStep`, at autonomy
+     priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the
+     recording's caption) and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once
+     `explore.finished` (the exploration has ended and the wheels have stopped), at `--seconds`, or when the window
+     closes, with the drive halted; a run cut by `--seconds` has its world advanced to `--seconds`, halted, so a
+     recording has `--seconds` times `--fps` frames. `runtime.check_watchdog` refuses a `--drive-config` whose watchdog
+     is under two ticks, in every mode:
 
      ```mermaid
      flowchart LR
@@ -565,7 +568,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Sensors -- "travel, scan, range" --> Runner
          Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
          Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
-         Arbiter -- "Sensors" --> Step["runtime.explore.ExploreStep (autonomy)"]
+         Arbiter -. "Sensors, with --explore" .-> Step["runtime.explore.ExploreStep (autonomy)"]
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
          Slam -- "Command" --> Step
          Keys -- "request: command, halt, resume, blink" --> Arbiter
