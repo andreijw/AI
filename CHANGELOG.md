@@ -87,6 +87,15 @@ Acrobot-v1) and
   (`docs/images/virtual_explore.gif`) is remade from the new run. `VR-7` (a paced explore in the viewer) is new, not
   run yet.
 
+### Fixed
+
+- **The virtual robot's viewer Reset** (`fix/viewer-reset`). Simulation -> Reset in `python -m rl_hardware.virtual`
+  put the robot at the room's corner, where the model's base sits, and zeroed its wheel angles, a false backward
+  roll for the encoders. `VirtualRobot` now makes its start pose the model's own (`model.qpos0`) and keeps its wheel
+  angles across a reset, so the robot is set down at its start and drives on. In `--explore` SLAM is not told of the
+  jump: a headless probe (seed 1, a reset at 5, 15 and 30 s) ended `exploration complete` at 6.1, 18.6 and 30.5 s,
+  against 41.4 s without one, on a wrong map; `VR-5` records it as a known limit.
+
 ## 2026-12-21
 
 ### Fixed

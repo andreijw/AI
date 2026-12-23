@@ -493,7 +493,10 @@ Every 250 ms of virtual time the terminal prints each sonar's range (`front 1.87
 The viewer's camera follows the robot (the mouse still orbits and zooms) and is paced to the wall clock at 60 frames a
 second; `--headless` runs as fast as it can. Closing the window, the viewer's Quit (Ctrl+Q), SIGTERM, Ctrl-C and, on
 Windows, Ctrl-Break all stop the motors and end the command; Ctrl-C exits with 130, Ctrl-Break with 149. One quirk:
-the viewer itself still steps a paused simulation on Left and Right.
+the viewer itself still steps a paused simulation on Left and Right (its wheels' turn is not counted). The viewer's
+Reset (its Simulation panel) puts the robot back at its start pose; its wheel angles carry on, so the encoders count
+no travel for the jump, and a robot that was driving drives on from there. The viewer's own time restarts at 0; the
+terminal's does not.
 
 Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
 `sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
@@ -592,7 +595,9 @@ the exploration waits, its budgets included, and the robot drives on while the L
 sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms with the packaged robot's
 three). `--headless` and `--record` end once the exploration has ended and the wheels have stopped (or at
 `--seconds`) and print how it ended (seed 1: `exploration complete at 41.4 s (412 steps)`); the viewer stays open on the
-stopped robot. `--explore` refuses `--keys`, `--demo` and a `--drive-config` whose watchdog is under 200 ms; without
+stopped robot. A Reset in the viewer puts the robot back at its start without telling SLAM, so the exploration
+soon ends as `exploration complete` on a wrong map; restart the command instead. `--explore` refuses `--keys`,
+`--demo` and a `--drive-config` whose watchdog is under 200 ms; without
 `--drive-config` it drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
 and size, in the room's frame, as a robot would be; after that the explorer sees only the lidar, the encoders and the
 drive. A recording's map inset shows SLAM's map as it is built, under the robot's true path and pose:

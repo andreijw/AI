@@ -63,6 +63,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Fixed
 
+- The viewer's Simulation -> Reset (`mj_resetData`) put the virtual robot at the room's corner, the model's own base
+  pose, and zeroed its wheel angles, which the encoders read as a backward roll. `VirtualRobot` now makes its start
+  pose the model's (`model.qpos0`), and `wheel_angles()` carries on across a reset.
 - `rl_hardware.linux_gpio` imports on Windows, and with it `python -m rl_hardware.virtual` and `python -m
   rl_hardware.voice`: `MOTOR_SIGNALS` and `exit_on_signals`' default read SIGHUP and the job-control signals at import,
   which Windows lacks. Both lists now hold the signals the platform has, Windows' SIGBREAK (Ctrl-Break) included.
