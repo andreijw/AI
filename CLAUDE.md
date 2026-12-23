@@ -124,8 +124,10 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
   `rl_core.environments.missing_simulator`, with its install hint as the reason). CI's separate Virtual Robot job (not a
   required check; maintainer's decision, 2026-12-11) installs the `virtual` extra and OSMesa and runs the virtual
   robot's tests with rendering (`MUJOCO_GL=osmesa`); `test_the_virtual_robot_job_has_mujoco_and_rendering` fails there
-  if they would skip. The Vosk model and recorded clips are fetched separately: `needs_vosk_model` runs where
-  `RL_VOSK_MODEL` names the model's directory, `needs_voice_clips` where `RL_VOICE_CLIPS` names a folder of clips, and
+  if they would skip; in Unit Tests, `test_the_virtual_robot_job_runs_every_test_file_that_needs_mujoco` fails if a
+  test file that imports `needs_mujoco` is not in that job. The Vosk model and recorded clips are fetched separately:
+  `needs_vosk_model` runs where `RL_VOSK_MODEL` names the model's directory, `needs_voice_clips` where
+  `RL_VOICE_CLIPS` names a folder of clips, and
   `test_ci_has_no_vosk_model` fails if CI ever installs Vosk or sets either. The C export tests (`needs_cc`) skip on
   Windows and where no `CC`, `cc`, `gcc` or `clang` is found; CI's Linux runner has gcc, and `test_ci_has_a_c_compiler`
   fails there if it ever does not. CI's test job installs the `onnx` extra (maintainer's decision, 2026-11-02), so the
