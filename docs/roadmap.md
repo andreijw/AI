@@ -602,20 +602,21 @@ them:
   - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
 
 - [~] **Maps and named places across sessions** (picked 2026-12-22)
-  - **Progress**: PRs 1 and 2a of 4. PR 1, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap`
+  - **Progress**: PRs 1, 2a and 2b of 4. PR 1, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap`
     and `--explore --save-map FILE.npz`; PR 2a, the goal drive shared with `SlamNavigator` (`feature/goal-drive`):
-    `rl_navigation.autonomy.GoalDrive` and `LostDetector.record` (CHANGELOG.md, 2026-12-22). Next: PR 2b,
-    `MapNavigator` (MCL on a `FrozenGridMap` of the loaded map, with a lost check); PR 3, named places and the
-    two-session check (the "Behaviour layer"'s PR 1, which it needed, has landed). For PR 2b: `LostDetector` still
-    lives in `slam_navigator.py`, so `MapNavigator` would import the SLAM module for the lost rule (move it beside
-    `GoalDrive`); the order "remember the pose, then predict" is held only by docstrings, and the characterisation
-    never reaches the jump replan or the lost halt, so 2b's loop needs its own jump and lost tests.
+    `rl_navigation.autonomy.GoalDrive` and `LostDetector.record` (CHANGELOG.md, 2026-12-22); PR 2b, the localize mode
+    (`feature/map-navigator`): `rl_navigation.autonomy.MapNavigator`, `go_to` and `status`, `place_problem`
+    (CHANGELOG.md, 2026-12-23). Next: PR 3, named places and the two-session check (the "Behaviour layer"'s PR 1, which
+    it needed, has landed). For PR 3: a "here" place can be refused or unreachable (in 3 of 68 probe runs a goal where
+    the robot stood was `too_close` on the saved map or had no path to it), so `--place dock=here` must report that; and
+    `SlamNavigator.go_to` refuses an unobserved goal, which a later navigate mode on SLAM may need.
   - **Decisions** (the maintainer's, 2026-12-22): the lost check is accepted when, from the true start on rooms
     10000-10047 with noise independent of the run that built the map, it reports no false lost and no contact; every
-    wrong-room start and every 1 m start error is lost before any motion over 0.05 m; and a kidnap is lost within 10
-    updates. The two-session check is a CI test plus a 10-room report. The navigation-task modules in
-    `rl_hardware/runtime` (`explore.py`, `localize.py`, a later `navigate.py`) may import `rl_navigation.autonomy`,
-    `planning` and `mapping.saved_map`.
+    wrong-room start is lost before any motion over 0.05 m; every 1 m start error is lost, or settles within 0.1 m of
+    the true pose, before any motion over 0.05 m (amended 2026-12-23, when room 10039 found its true pose before
+    moving); and a kidnap is lost within 10 updates. The two-session check is a CI test plus a 10-room report. The
+    navigation-task modules in `rl_hardware/runtime` (`explore.py`, `localize.py`, a later `navigate.py`) may import
+    `rl_navigation.autonomy`, `planning` and `mapping.saved_map`.
   - **Description**: save and load a SLAM map as `.npz` (no pickle); a localize mode, `MclLocalizer` on a
     `FrozenGridMap` of the loaded map, with a lost check; and named places stored as poses in the map frame. Today
     `SlamNavigator.build` always starts an empty map, and going to a place works only in the session that explored.
