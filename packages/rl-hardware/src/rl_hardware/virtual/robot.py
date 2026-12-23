@@ -168,6 +168,7 @@ class VirtualRobot:
             for scale, motor in zip(self.geometry.wheel_scale, self._motors, strict=True)
         ]
         self._place(np.asarray(start, dtype=float))
+        self._wheels_stepped = self.data.qpos[self._wheel_qpos].copy()
 
         self.clock = VirtualClock() if clock is None else clock
         self.chip = FakeChip(self.clock)
@@ -204,6 +205,10 @@ class VirtualRobot:
         i = self._base_qpos
         qpos[i : i + 2] = (x, y)
         qpos[i + 3 : i + 7] = (math.cos(theta / 2), 0.0, 0.0, math.sin(theta / 2))
+        # The viewer's Simulation -> Reset (mj_resetData) restores qpos0, where the model's base sits
+        # at the arena's corner: make the start pose the model's own, so a reset returns there. Each
+        # robot compiles its own model, so no other robot shares this.
+        self.model.qpos0[i : i + 7] = qpos[i : i + 7]
         mujoco.mj_forward(self.model, self.data)
 
     def _wire_sonars(self, seed: int | np.random.SeedSequence, echo_model: TransducerModel) -> None:
@@ -305,9 +310,19 @@ class VirtualRobot:
             self.close()
             raise
 
+    def _keep_wheel_angles(self) -> None:
+        """Put back the wheel angles the last physics step left, if the viewer changed them: its Reset
+        zeroes them, and the steps it takes itself on a paused simulation (Left, Right) are not
+        counted either. A reset moves the robot, not its encoders' count, which must not read it as a
+        backward roll. Their angles touch no contact or sensor, so no ``mj_forward`` is needed."""
+        wheels = self._wheel_qpos
+        if not np.array_equal(self.data.qpos[wheels], self._wheels_stepped):
+            self.data.qpos[wheels] = self._wheels_stepped
+
     def _step_physics(self) -> None:
         import mujoco
 
+        self._keep_wheel_angles()
         radius = self.geometry.wheel_radius
         for wheel, channel, actuator, scale in zip(
             self.wheels,
@@ -321,6 +336,7 @@ class VirtualRobot:
             self.data.ctrl[actuator] = scale * speed / radius  # RobotGeometry's rule
         mujoco.mj_step(self.model, self.data)
         self._steps += 1
+        self._wheels_stepped = self.data.qpos[self._wheel_qpos].copy()
 
     # --- Ground truth --------------------------------------------------------------------------
 
@@ -345,13 +361,10 @@ class VirtualRobot:
         return touches
 
     def wheel_angles(self) -> NDArray[np.float64]:
-        """The ``(left, right)`` wheel angles in radians, forward positive, since the start."""
-        return np.array(
-            [
-                sign * self.data.qpos[i]
-                for sign, i in zip(self._wheel_forward, self._wheel_qpos, strict=True)
-            ]
-        )
+        """The ``(left, right)`` wheel angles in radians, forward positive, since the start: they carry
+        on across the viewer's Reset, which puts the robot back at its start. They are the angles
+        the last physics step left, so a read changes nothing."""
+        return np.array(self._wheel_forward) * self._wheels_stepped
 
     def wheel_rim_speeds(self) -> NDArray[np.float64]:
         """The ``(left, right)`` wheels' rim speeds in m/s, forward positive, from the physics."""

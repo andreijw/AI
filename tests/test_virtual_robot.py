@@ -31,6 +31,7 @@ from rl_hardware.virtual import (
     cli,
     robot_geometry,
 )
+from rl_hardware.virtual.sensors import VirtualEncoders
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
@@ -241,6 +242,100 @@ def test_the_robot_starts_at_its_pose_in_the_arenas_frame():
         origin, axis = bot.sonar_pose("front")
         np.testing.assert_allclose(origin, [1.0, 0.6], atol=1e-9)
         assert axis == pytest.approx(math.pi / 2)
+
+
+# --- The viewer's Reset (mj_resetData) -------------------------------------------------------------
+
+EXACT_ENCODERS = WheelOdometry(wheel_base=0.2, noise_per_metre=0.0)
+
+
+@needs_mujoco
+def test_a_reset_puts_each_robot_back_at_its_own_start():
+    starts = [(1.0, 1.5, 0.0), (2.0, 0.5, math.pi / 2)]
+    with robot(start=starts[0]) as first, robot(start=starts[1]) as second:
+        for bot, start in zip((first, second), starts, strict=True):
+            drive_for(bot, 0.3, 0.5, 1000 * MS)
+            mujoco().mj_resetData(bot.model, bot.data)
+            np.testing.assert_allclose(
+                bot.true_pose(),
+                start,
+                atol=1e-9,
+                err_msg="The viewer's Reset should put the robot back at its start, not at (0, 0).",
+            )
+
+
+@needs_mujoco
+def test_the_wheel_angles_do_not_jump_across_a_reset():
+    with robot() as bot:
+        drive_for(bot, 0.3, 0.0, 1000 * MS)
+        before = bot.wheel_angles()
+        assert np.all(before > 1.0), "The wheels should have rolled before the reset."
+        mujoco().mj_resetData(bot.model, bot.data)
+        np.testing.assert_array_equal(
+            bot.wheel_angles(),
+            before,
+            err_msg="A reset moves the robot, not its wheels' count: read straight after it.",
+        )
+
+
+@needs_mujoco
+@pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
+def test_noise_free_encoders_never_count_a_reset_as_travel(model):
+    with model_robot(model) as bot:
+        encoders = VirtualEncoders(
+            bot, dataclasses.replace(EXACT_ENCODERS, wheel_base=model.wheel_base)
+        )
+        drive_for(bot, 0.3, 0.0, 1000 * MS)
+        encoders.read()
+        mujoco().mj_resetData(bot.model, bot.data)
+        np.testing.assert_array_equal(encoders.read(), [0.0, 0.0])
+        drive_for(bot, 0.3, 0.0, 200 * MS)
+        travel = encoders.read()
+    assert np.all(travel >= 0.0), f"Driving forward, no wheel may read backward travel: {travel}."
+
+
+@needs_mujoco
+def test_a_robot_still_commanded_drives_on_from_its_start_after_a_reset():
+    with robot() as bot:
+        drive_for(bot, 0.3, 0.0, 1000 * MS)
+        mujoco().mj_resetData(bot.model, bot.data)
+        drive_for(bot, 0.3, 0.0, 1000 * MS)
+        pose = bot.true_pose()
+    # 0.3 m in 1 s, less what the drive's ramp and the wheels' lag cost from standing (1.6 cm)
+    assert pose[0] - START[0] == pytest.approx(0.3, abs=0.05), (
+        f"After a reset the robot should drive on from its start at 0.3 m/s, got {pose}."
+    )
+    assert pose[1] == pytest.approx(START[1], abs=0.01), f"It should drive on straight, got {pose}."
+
+
+@needs_mujoco
+def test_the_viewers_reset_inside_sync_returns_the_robot_to_its_start():
+    class ResettingViewer:
+        """MuJoCo's passive viewer applies Simulation -> Reset inside ``sync()``."""
+
+        def __init__(self, bot, at_frame):
+            self.bot, self.at_frame, self.frames = bot, at_frame, 0
+
+        def sync(self):
+            self.frames += 1
+            if self.frames == self.at_frame:
+                mujoco().mj_resetData(self.bot.model, self.bot.data)
+
+    with robot() as bot:
+        encoders = VirtualEncoders(bot, EXACT_ENCODERS)
+        viewer = ResettingViewer(bot, at_frame=60)  # one second in, at 60 frames a second
+        bot.every(cli.FRAME_NS, cli.paced(viewer, bot, monotonic=lambda: 0.0, sleep=lambda _: None))
+        drive_for(bot, 0.3, 0.0, 900 * MS)
+        encoders.read()  # the count so far, so the next read spans the reset
+        drive_for(bot, 0.3, 0.0, 100 * MS + cli.FRAME_NS // 2)
+        assert bot.true_pose()[0] == pytest.approx(START[0], abs=0.01), "The reset should have run."
+        readings = [encoders.read()]
+        for _ in range(5):
+            drive_for(bot, 0.3, 0.0, 100 * MS)
+            readings.append(encoders.read())
+        pose = bot.true_pose()
+    assert np.all(np.array(readings) >= 0.0), f"No reading may count the reset: {readings}."
+    assert pose[0] > START[0] + 0.05, f"The robot should drive on from its start, got {pose}."
 
 
 @needs_mujoco
