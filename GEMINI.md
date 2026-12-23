@@ -183,12 +183,12 @@ To optimize token usage and context window limits:
     (`run_virtual` on a virtual world, `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit;
     `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted and the lights
     dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py` (`ArbiterStep`,
-    `Arbiter`, `Priority`, `Decision`, `Outcome`: several step sources on one drive, stop > reflex > user > autonomy,
-    every refusal recorded with its reason); `explore.py` (`ExploreStep`, `ExploreStepParams`, `explore_steering`,
-    `slam_map`: a step that explores with SLAM from a configured start pose and arena on its own 100 ms grid; imported
-    only explicitly, it is the one module of `rl_hardware` that imports `rl_navigation.autonomy` and `planning`). The
-    `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
-    `robot.xml`
+    `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
+    user > autonomy, every refusal recorded with its reason); `explore.py` (`ExploreStep`, `ExploreStepParams`,
+    `explore_steering`, `slam_map`: a step that explores with SLAM from a configured start pose and arena on its own
+    100 ms grid; imported only explicitly, it is the one module of `rl_hardware` that imports
+    `rl_navigation.autonomy` and `planning`). The `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual`
+    extra, imported only inside its functions): `robot.xml`
     (the packaged two-wheeled base, package data), `world.py` (the robot model contract in its docstring;
     `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a
     `RobotModelError`; `robot_geometry`), `robot.py` (`VirtualRobot`:

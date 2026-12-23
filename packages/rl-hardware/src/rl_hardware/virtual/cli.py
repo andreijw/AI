@@ -88,7 +88,7 @@ from rl_hardware.runtime import (
     check_watchdog,
     run_virtual,
 )
-from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority
+from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -184,11 +184,7 @@ class ArbiterLines:
         """``step``'s outputs, after writing the decisions it made."""
         outputs = self._step.step(now_ns, sensors)
         for decision in self._arbiter.decisions():
-            print(
-                f"{decision.time_ns / 1e9:7.2f} s  {decision.source} {decision.kind} "
-                f"{decision.outcome.value}: {decision.reason}",
-                file=self._out,
-            )
+            print(decision_line(decision), file=self._out)
         return outputs
 
 

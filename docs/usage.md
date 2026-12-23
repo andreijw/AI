@@ -940,12 +940,18 @@ drive; the sources' lights and actuators pass through.
   one of higher priority resumes: the keys lift the explorer's stop, not one of equal rank, and a refused resume
   lifts no other source's stop, only withdrawing its own (its refusal says so). A halt the arbiter did not order
   (a direct `drive.halt()`, a run that starts halted) holds as `"drive"`'s, which any user lifts; it is seen only
-  while no stop holds, since the drive's latch cannot show a second halt.
+  while no stop holds, since the drive's latch cannot show a second halt. A source that halts the drive itself
+  rather than wait for a tick (voice, later) posts its stop to the `Inbox` first: the runner reads the latch after
+  the sensors and drains the inbox last, so that halt comes with its stop and holds as that source's, which a user
+  of equal rank cannot lift.
 - **The drive** goes to the highest priority asking for it, held while the source keeps asking; silence hands it
-  back. At equal priority it changes hands only when a source starts asking or changes its command. Nobody asking
-  sends `(0, 0)`, which feeds the watchdog.
+  back. At equal priority it changes hands only when a source starts asking or changes its command, and the source
+  that lost it so forfeits it: asking the same again does not take it back, even once the other lets go, until it
+  asks anew. Nobody asking sends `(0, 0)`, which feeds the watchdog.
 - **Every change is recorded**: `arbiter.decisions()` returns the `Decision`s since its last call (time, source,
-  `"drive"`, `"stop"` or `"resume"`, `Outcome` and reason), each refusal once for a run of it.
+  `"drive"`, `"stop"` or `"resume"`, `Outcome` and reason), each refusal once for a run of it, and a stop that still
+  holds is not recorded again; `rl_hardware.runtime.arbiter.decision_line(decision)` writes one as the command
+  line prints it.
 
 ```python
 from rl_hardware.runtime import ArbiterStep, Outputs, Priority, Sensors

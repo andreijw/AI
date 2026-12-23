@@ -589,7 +589,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `ranges`, the halt latch as `drive_halted`, and `events`); `Outputs` are this tick's requests, not state
      (`command`, `halt`, `resume`, `lights` by name, `actuators` by name). `Inbox` is the one place another thread
      reaches the loop: `post` and `drain` under one lock, drained once a tick into `Sensors.events` (a stop that must
-     not wait for a tick, voice's, still halts the drive directly). `hardware` is what a robot's parts are to the
+     not wait for a tick, voice's, still halts the drive directly, after posting its stop: the runner drains the inbox
+     after reading the latch, so a halt a step sees comes with its stop). `hardware` is what a robot's parts are to the
      runner: the `HardwareBundle` dataclass, where only `drive` (a `motors.DriveLike`) is required and the rest are
      optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a `Reader`,
      moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`) and `actuators` (`Actuator`)
@@ -599,20 +600,24 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      itself a `RobotStep` whose `Outputs` are its request, and its `Arbiter` decides, with the priority stop >
      `REFLEX` > `USER` > `AUTONOMY`. A stop wins on its tick in any order and holds under its source's name until that
      source or a higher one resumes; a halt it did not order (a direct `halt()`, a run that starts halted), seen
-     while no stop holds, holds as `DRIVE`'s, at autonomy rank; a resume behind its back while a stop holds is
-     halted again. A source holds the drive while it keeps asking, so silence hands it back on the same tick; at
-     equal priority the drive changes hands only when a source starts asking or changes its command. Idle, it sends
-     `(0, 0)` every tick. Every change and every refusal, with its reason, is a `Decision`, drained by
-     `Arbiter.decisions()`; a run of one refusal is recorded once. It counts ticks, not time, and imports no SLAM.
+     while no stop holds, holds as `DRIVE`'s, at autonomy rank, unless the latch rose on a stop's tick, when it is
+     that stop's (a direct halt posts its stop first); a resume behind its back while a stop holds is halted again.
+     A source holds the drive while it keeps asking, so silence hands it back on the same tick; at equal priority the
+     drive changes hands only when a source starts asking or changes its command, and the holder that lost it so
+     forfeits it until it asks anew. Idle, it sends `(0, 0)` every tick. Every change and every refusal, with its
+     reason, is a `Decision`, drained by `Arbiter.decisions()` and written as a line by `decision_line`; a run of one
+     refusal is recorded once, and a stop that still holds is not recorded again. It counts ticks, not time, and
+     imports no SLAM.
      `runner` holds both runners on one loop: `run_virtual` waits by advancing a `VirtualWorld` (the `VirtualRobot`),
      single-threaded; `run_robot` waits on the wall clock (`MonotonicClock`) inside `exit_on_signals(MOTOR_SIGNALS)`,
      so Ctrl-Z, like Ctrl-C and SIGTERM, ends the run rather than suspending it. Each tick, in this order:
 
      ```mermaid
      flowchart LR
-         Now["now_ns: the tick's start"] --> Inbox["Inbox.drain: events"]
-         Inbox --> Read["encoders, lidar, one range finder in turn, drive.halted"]
-         Read --> Step["RobotStep.step(now_ns, Sensors)"]
+         Now["now_ns: the tick's start"] --> Read["encoders, lidar, one range finder in turn"]
+         Read --> Latch["drive.halted"]
+         Latch --> Inbox["Inbox.drain: events, last"]
+         Inbox --> Step["RobotStep.step(now_ns, Sensors)"]
          Step -- "Outputs" --> Drive["halt, else resume; then command"]
          Drive --> Named["lights to PatternPlayer, actuators by name; a missing name dropped and counted"]
          Named --> Tick["PatternPlayer.tick, Ticked.tick"]
