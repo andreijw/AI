@@ -58,7 +58,9 @@ or every problem with it; `--drive-config ROBOT.toml` drives with your robot's s
 it says; `--explore` runs the robot runtime's SLAM session, in which SLAM and the frontier explorer map the room from
 the robot's lidar and wheel encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`;
 `rl_hardware.virtual.explore`) and drive to its frontiers, and `--explore --go-to X,Y[,THETA] ... --go-to start` then
-drives to poses on the map SLAM built, headless until the exploration (or its last leg) ends (it refuses `--demo`);
+drives to poses on the map SLAM built, headless until the exploration (or its last leg) ends (it refuses `--demo`); the
+viewer's Reset re-anchors SLAM at the start pose and Insert explores again on the map so far (`reset` and `explore` in a
+key script);
 [Driving your robot's model](https://github.com/andreijw/AI/blob/develop/docs/external-robot-model.md) walks
 through writing, exporting, checking and driving one. MuJoCo is imported only when a world is built or a frame
 rendered, so the package imports without it.

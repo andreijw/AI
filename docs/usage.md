@@ -490,6 +490,7 @@ that is sent to the drive every tick, which keeps its watchdog fed:
 | Enter | `halt()`: both motors to 0 at once; commands, and the motion keys pressed while halted, are ignored |
 | Home | `resume()`: the robot stays still until the next motion key |
 | End | Blink the LED on top of the robot (5 Hz, twice) while it drives on |
+| Insert | With `--explore`: explore again, from where the robot is, on the map so far (below, Reset and exploring again) |
 
 Each tick reads one sonar, in turn, and once every sonar has been read the terminal prints their ranges
 (`front 1.87 m, left 4.00 m (no_echo), ...`): every 300 ms with the packaged robot's three, every tick with one. It
@@ -503,7 +504,7 @@ end the command; Ctrl-C exits with 130, Ctrl-Break with 149. One quirk:
 the viewer itself still steps a paused simulation on Left and Right (its wheels' turn is not counted). The viewer's
 Reset (its Simulation panel) puts the robot back at its start pose; its wheel angles carry on, so the encoders count
 no travel for the jump, and a robot that was driving drives on from there. The viewer's own time restarts at 0; the
-terminal's does not.
+terminal's does not. With `--explore`, SLAM is told (below, Reset and exploring again).
 
 `--voice FILE` speaks a voice script's phrases to the robot at their times, through the virtual microphone and voice's
 listener, with voice as a source at user priority after the keys (below, Voice on the virtual robot's command line).
@@ -630,10 +631,11 @@ executive's first task, its one without `--go-to` (`rl_hardware.runtime.executiv
 whose end is printed as it comes (seed 1: `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`),
 then how it ended (`exploration complete at 41.4 s (412 steps)`). An exploration that times out on its budget or is
 lost asks for `(0, 0)` from then on, as one that completes does: it does not halt the drive. The viewer stays open
-on the stopped robot. A Reset in the viewer puts the robot back at its start without telling
-SLAM, so the exploration soon ends as `exploration complete` on a wrong map; restart the command instead.
-`--keys FILE` presses its keys into the same loop; with `--headless` it needs `--seconds`, since a script can leave
-the keys driving and the run would not end. `--explore` refuses `--demo` (written for driving by hand), and its
+on the stopped robot. A Reset in the viewer puts SLAM's estimate back at the start pose too, and Insert explores
+again (below, Reset and exploring again). `--keys FILE` presses its keys into the same loop; with `--headless` it
+needs `--seconds`, since a script can leave the keys driving and the run would not end, and the run does not end
+before the tick after the script's last key, so that a `reset` or `explore` there is acted on.
+`--explore` refuses `--demo` (written for driving by hand), and its
 `--drive-config` is held to the explorer's own 200 ms floor as well as the run's (above); without `--drive-config` it
 drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
 and size, in the room's frame, as a robot would be; after that the explorer sees only the lidar, the encoders and the
@@ -654,8 +656,9 @@ every side, with the room's box, which the planner crops it to. The file is a sa
 model, the box, named places (`--place`, below) and a `meta` record of the command, seed, the explorer's status and
 steps. `--save-map` needs `--explore` and a name ending in `.npz`, and before the robot starts it refuses a file that
 already exists, a folder that does not, and a `FILE.npz.partial` left by a save that did not finish. When SLAM lost the
-robot it saves nothing, since the map may hold scans at wrong poses: it prints `map not saved to <path>: SLAM lost the
-robot; ...` and exits with 4, as it does when the save itself fails. Interrupted with Ctrl-C, it saves nothing. In code:
+robot it saves nothing, even if a Reset found the robot again later, since the map may hold scans at wrong poses: it
+prints `map not saved to <path>: SLAM lost the robot; ...` and exits with 4, as it does when the save itself fails.
+Interrupted with Ctrl-C, it saves nothing. In code:
 
 ```python
 from rl_navigation.mapping import SavedMap
@@ -812,6 +815,40 @@ How the legs go when something fails (the maintainer's decisions, 2026-12-24):
   voice's "robot resume" lifts it, skips the legs after it and exits with 5, as a failed leg on a saved map does. A run
   ended by `--seconds` or by closing the window reports its legs `unfinished: the run ended` and exits with 5.
 
+#### Reset and exploring again (Insert)
+
+With `--explore`, the viewer's Reset tells SLAM that the robot stands at its start pose again: on the next tick SLAM's
+estimate is put there, the map so far is kept and the next scan is matched against it, and a robot that SLAM had lost
+is found again (`SlamNavigator.reanchor`). Insert asks for an exploration without moving the robot. What follows
+depends on what the run is doing (the maintainer's decisions, 2026-12-24):
+
+- **Exploring**: the same exploration carries on, from the start pose. With seed 1 and a Reset at 20 s it prints
+  `44.40 s  explore task 1 of 1 (room) succeeded: complete (445 steps)` (412 steps without the Reset).
+- **Going to a pose** (`--go-to`): the leg carries on, from the start pose. On room 10008 with a Reset at 56 s, during
+  the first leg, the robot reaches the centre at 61.10 s and the start at 66.90 s, 0.04 m from it.
+- **Ended** (the exploration complete, timed out or lost, or the last leg ended): the Reset adds a new exploration to
+  the executive's list, which starts at once on the map so far. With seed 1 and a Reset at 45 s it prints `45.20 s
+  explore task 2 of 2 (room) succeeded: complete (3 steps)`: the room was already mapped.
+- **Insert** adds an exploration after whatever is still to run, unless one is running or waiting; on an ended list it
+  starts at once, from where the robot is.
+
+A new exploration has a budget of its own and forgets the banned targets of the one before. Neither key lifts a halt:
+after Enter, or the halt of a failed leg, Home (or voice's "robot resume") is still needed before the explorer drives.
+A task line printed after an exploration was added counts the longer list (`task 2 of 2`). Voice's phrase for "explore
+again" comes with tasks from voice (the roadmap's Behaviour layer, PR 6).
+
+In a key script `reset` does what the viewer's Reset does and `explore` presses Insert (below, Key scripts), so this
+runs headless. With a key script `explore.keys` holding the line `45 reset`:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --keys explore.keys --seconds 120
+```
+
+It prints `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`, then `45.20 s  explore task 2 of 2
+(room) succeeded: complete (3 steps)` and `exploration complete at 45.2 s (3 steps)`, exit status 0. With a key script
+that last line gives the time the latest exploration ended; the run itself ends at the tick after the script's last key
+at the earliest.
+
 #### Recording the virtual robot
 
 `--record OUT.mp4` renders the run offscreen to an H.264 MP4 instead of opening the viewer, so it needs no display.
@@ -861,11 +898,14 @@ event per line:
 8.5   halt                 # Enter: halt
 ```
 
-The keys are `forward`, `back`, `left`, `right`, `halt`, `resume` and `blink` (Up, Down, Left, Right, Enter, Home and
-End in the viewer); `*<count>` presses a key that many times. Events at the same time apply in the order written. The
+The keys are `forward`, `back`, `left`, `right`, `halt`, `resume`, `blink` and `explore` (Up, Down, Left, Right, Enter,
+Home, End and Insert in the viewer); `*<count>` presses a key that many times. `reset` (without a count) puts the robot
+back at its start pose, as the viewer's Reset does (`VirtualRobot.reset_to_start`). Only `--explore` acts on
+`explore` and tells localization of a `reset`: without it `explore` does nothing, and `reset` moves the robot alone.
+Events at the same time apply in the order written. The
 caption after `#` is what a recording shows from that time on; without one it shows the keys as written. A line is
-refused, naming its number, for an unknown key, a bad count, a negative or non-numeric time, a time earlier than the
-line before, or no key; a key later than `--seconds` is refused too.
+refused, naming its number, for an unknown key, a bad count (or any count after `reset`), a negative or non-numeric
+time, a time earlier than the line before, or no key; a key later than `--seconds` is refused too.
 
 `--demo` plays the packaged demo script (`packages/rl-hardware/src/rl_hardware/virtual/demo.keys`, which presses
 every key at least once) with seed 3 for 19.5 s; `--seed` and `--seconds` override either, and `--keys` cannot be
@@ -1054,9 +1094,12 @@ puts the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbo
 user, with any other sources after them, and adds the sonar lines and the arbiter's. Its sources are the keys, voice
 with `--voice`, then the task: `--explore` adds, as autonomy, the task executive over a SLAM session
 (`rl_hardware.runtime.explore.SlamSession`, the step above's SLAM kept for the whole run), running its exploration and
-then any `--go-to` legs (`rl_hardware.virtual.cli.explore` runs the exploration the same way from Python, without voice
-or legs), and without a task the keys and voice are its only sources. `exploring_session(sim, start, arena)` in
-`rl_hardware.virtual.explore` builds the session from a room's start pose and size.
+then any `--go-to` legs, and the explorations a Reset or Insert adds (`rl_hardware.runtime.explore.exploring_events`,
+the executive's `event_tasks`; the events are `rl_hardware.runtime.events.AtStart` and `ExploreAgain`, which the
+command line posts from `VirtualRobot.on_reset` and the Insert key). `rl_hardware.virtual.cli.explore` runs the
+exploration the same way from Python, without voice or legs. Without a task the keys and voice are its only sources.
+`exploring_session(sim, start, arena)` in `rl_hardware.virtual.explore` builds the session from a room's start pose
+and size.
 `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
 runner's periods, the rule the command line holds every `--drive-config` to.
 
@@ -1568,9 +1611,9 @@ the explorer at 2.00 s and hands it back at 4.00 s; `8.00 s  voice stop accepted
 drive ended: stopped by voice`, the keys' Home is refused at 8.50 s, and after `9.00 s  voice resume accepted: resumed`
 the explorer takes the drive again at 9.10 s. The keys take voice's second turn over at 12.50 s and hand the drive back
 to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end lease over`, and the run ends
-`41.10 s  explore task 1 of 1 (room) succeeded: complete (401 steps)` and `exploration complete at 41.5 s (401
-steps)`. SLAM maps the scans of the halted second too (the explorer waits), so the run differs from one without the
-stop.
+`41.10 s  explore task 1 of 1 (room) succeeded: complete (401 steps)` and `exploration complete at 41.1 s (401
+steps)` (with a key script the closing line gives the exploration's own end, not the run's). SLAM maps the scans of
+the halted second too (the explorer waits), so the run differs from one without the stop.
 
 #### WAV clips
 
