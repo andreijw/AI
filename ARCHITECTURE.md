@@ -538,6 +538,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      flowchart LR
          Viewer["MuJoCo viewer: pressed keys"] --> Inbox["runtime.Inbox"]
          Script["key_script.play_keys: scripted keys"] -- "clock.schedule, at their times" --> Inbox
+         Voice["voice.speaking: scripted phrases, listener in the runner's wait"] -- "VoiceHalt, Heard" --> Inbox
          Inbox --> Run["cli.run_arbitrated: run_virtual every 100 ms"]
          Run --> Robot["VirtualRobot and its VirtualClock"]
          Run -- "sonar lines" --> Recorder["recording.Recorder"]
@@ -547,19 +548,27 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      ```
 
      `run_arbitrated` runs `run_virtual` with the viewer's keys behind `runtime.arbiter.ArbiterStep` (below) as its
-     user, and any other sources after them. Without `--explore` or `--map` the keys are its only source; with
-     `--explore`, `cli.explore` adds `runtime/explore.py`'s `ExploreStep` (below) as autonomy, the step told the room's
-     start pose and size by `virtual/explore.py`'s `exploring_params`, never the robot's true pose; with `--map FILE
-     --go-to NAME`, the CLI adds `runtime/localize.py`'s go-to step (below), built by `virtual/localize.py`'s `going_to`
-     from the room's start pose (moved by `--start-error`), the saved map and the place, with the robot's noise on a
-     stream of its own (`localize_stream`), and ends once it has ended and the wheels have stopped. Every 100 ms tick
-     the runner reads `sensors.VirtualEncoders` (the wheels' travel since the last read, from the physics' wheel angles,
-     with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true
-     pose, as the sonars are) and one sonar in turn. `keys.KeySource`, at user priority, turns the arrows into a speed
-     and turn rate it asks for while either is not zero, Enter and Home into a stop and a resume, and End into a blink
-     of the first LED, which the runner's `PatternPlayer` plays while the robot drives on; the `ExploreStep`, at
-     autonomy priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's decisions (to stdout,
-     beside the recording's caption) and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once
+     user, and any other sources after them; the command line's one run (`_drive`) is its one caller there. With
+     `--voice FILE`, `virtual/voice.py` parses the voice script and `speaking` builds voice's parts as the run starts: a
+     `ScriptedRecognizer` of the phrases, a `VirtualMicrophone` without noise, the `VoiceListener` in the runner's wait
+     (`listening_world`, inside a `ClosingWorld` that closes the robot on any error there, as the microphone's read runs
+     the clock and with it the physics and the recorder) and the `VoiceSource`, a second user source after the keys
+     (`cli.arbitrated_sources`: the keys, voice, then the task), so voice wins a same-tick tie; `VoiceLines` prints its
+     records (`voice.lines`, shared with `python -m rl_hardware.voice listen`) before the arbiter's lines. The voice
+     modules are imported only with `--voice`. Without `--explore` or `--map` the keys (and voice) are its only sources;
+     with `--explore`, the command line's one run (`_drive`) adds `runtime/explore.py`'s `ExploreStep` (below) as
+     autonomy, as `cli.explore` does from Python without voice, the step told the room's start pose and size by
+     `virtual/explore.py`'s `exploring_params`, never the robot's true pose; with `--map FILE --go-to NAME`, the CLI
+     adds `runtime/localize.py`'s go-to step (below), built by `virtual/localize.py`'s `going_to` from the room's start
+     pose (moved by `--start-error`), the saved map and the place, with the robot's noise on a stream of its own
+     (`localize_stream`), and ends once it has ended and the wheels have stopped. Every 100 ms tick the runner reads
+     `sensors.VirtualEncoders` (the wheels' travel since the last read, from the physics' wheel angles, with
+     `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as
+     the sonars are) and one sonar in turn. `keys.KeySource`, at user priority, turns the arrows into a speed and turn
+     rate it asks for while either is not zero, Enter and Home into a stop and a resume, and End into a blink of the
+     first LED, which the runner's `PatternPlayer` plays while the robot drives on; the `ExploreStep`, at autonomy
+     priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the
+     recording's caption) and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once
      `explore.finished` (the exploration or the go-to has ended and the wheels have stopped), at `--seconds`, or when
      the window closes, with the drive halted; a run cut by `--seconds` has its world advanced to `--seconds`, halted,
      so a recording has `--seconds` times `--fps` frames. `runtime.check_watchdog` refuses a `--drive-config` whose
@@ -577,6 +586,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
          Slam -- "Command" --> Step
          Keys -- "request: command, halt, resume, blink" --> Arbiter
+         Arbiter -. "Sensors, with --voice" .-> VoiceSource["voice.source.VoiceSource (user, after the keys)"]
+         VoiceSource -- "request: command, halt, resume, lights" --> Arbiter
          Step -- "request: command" --> Arbiter
          Arbiter -. "Sensors, with --map" .-> GoTo["runtime.localize go-to step (autonomy)"]
          GoTo -- "travel, scan" --> Mcl["rl_navigation.autonomy.MapNavigator on the saved map"]

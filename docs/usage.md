@@ -505,6 +505,9 @@ Reset (its Simulation panel) puts the robot back at its start pose; its wheel an
 no travel for the jump, and a robot that was driving drives on from there. The viewer's own time restarts at 0; the
 terminal's does not.
 
+`--voice FILE` speaks a voice script's phrases to the robot at their times, through the virtual microphone and voice's
+listener, with voice as a source at user priority after the keys (below, Voice on the virtual robot's command line).
+
 Without a display (over SSH, say) the command says so and exits with 2. The viewer can still run on a virtual screen:
 `sudo apt install xvfb`, start `Xvfb :99 -screen 0 1280x800x24 +extension GLX &`, then run the command with
 `DISPLAY=:99`. It renders in software there; `xdotool` (`xdotool search --name MuJoCo`, `xdotool key --window <id> Up`)
@@ -995,8 +998,9 @@ with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
 
 The command line runs every mode through `rl_hardware.virtual.cli.run_arbitrated(sim, seconds, sources=...)`, which
 puts the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbox`) behind the command arbiter as its
-user, with any other sources after them, and adds the sonar lines and the arbiter's. Without `--explore` the keys are
-its only source; `--explore` runs the same step through `rl_hardware.virtual.cli.explore`, which adds it as autonomy.
+user, with any other sources after them, and adds the sonar lines and the arbiter's. Its sources are the keys, voice
+with `--voice`, then the task: `--explore` adds the same step as autonomy (`rl_hardware.virtual.cli.explore` runs the
+explorer the same way from Python, without voice), and without a task the keys and voice are its only sources.
 `exploring_step(sim, start, arena)` in `rl_hardware.virtual.explore` builds the step above from a room's start pose
 and size. `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
 runner's periods, the rule the command line holds every `--drive-config` to.
@@ -1179,14 +1183,16 @@ stream from the robot's seed each call; the sonars' streams are spawned first, s
 
 The recogniser is still scripted, so the audio is measured, not understood: in the demo of Voice through the command
 arbiter, below, the robot hears "robot lights on", then "robot forward", and halts on an unsure, partial "stop",
-with its motors' noise in every frame. There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
-`VOICE-1b` is the procedure.
+with its motors' noise in every frame. `TESTING.md` `VOICE-1b` is the procedure; `python -m rl_hardware.virtual
+--voice FILE` speaks a script of phrases to the virtual robot from its command line (Voice on the virtual robot's
+command line, below).
 
 #### Voice through the command arbiter
 
 Voice is a source of the command arbiter (The command arbiter, above), so it shares the robot with the keys, a planner
-or the explorer, and `python -m rl_hardware.voice listen` runs it so (The voice tool, below). The listen side
-decides and the robot's loop drives:
+or the explorer, and `python -m rl_hardware.voice listen` runs it so (The voice tool, below), as does the virtual
+robot's `--voice` (Voice on the virtual robot's command line, below). The listen side decides and the robot's loop
+drives:
 
 - **`rl_hardware.voice.listener.VoiceListener(drive, clock, settings, post=inbox.post)`** applies rule 1 unchanged
   (`VoiceSettings.intent_of`) and posts `rl_hardware.voice.events` to the run's `Inbox`. On every stop word heard it
@@ -1359,6 +1365,155 @@ at the time the slow listener heard them. The listener reports a failure on ever
 too once it is more than the microphone's 1 s buffer behind, but halts only for the first; the move, heard at 1.68 s
 while it fails, is posted with no intent, so it is ignored. The stop, heard at 3.51 s, is spoken: it holds as voice's,
 and only "robot resume" lifts it, so it is recorded although the drive was already halted.
+
+#### Voice on the virtual robot's command line (--voice)
+
+`python -m rl_hardware.virtual --voice FILE` speaks a voice script to the virtual robot (`rl_hardware.virtual.voice`):
+a scripted recogniser returns each phrase at its time, voice's listener hears it through the virtual microphone in the
+runner's wait, and voice's step is a source of the command arbiter beside the keys and the task. It needs no
+microphone, model or display. One phrase per line:
+
+```text
+# <seconds> <phrase> [@<confidence>] [@partial] [# caption]    blank lines and lines starting with # are skipped
+0.5  robot lights on
+1    robot forward          # a comment is the recording's caption
+2.5  stop @0.3 @partial     # an unsure, partial stop still halts
+7.5  robot forward @0.4     # under the gate's 0.6: not confident enough
+```
+
+A phrase's time is when the recogniser returns it, from the run's start, as a key's time is when it is pressed; not
+when the speech started (Vosk returns a final 0.5 to 1 s after the speech ends). The options come after the phrase: a
+number from 0 to 1 is the confidence (0.9 without one), and `@partial` makes it a partial transcript. A phrase is free
+text, read with the default settings (the wake word "robot"; Voice commands, above), so a misspelt command prints
+`ignore    no command`. A line is refused, naming its number, for a time a key script would refuse, no phrase, an
+unknown option, a confidence outside 0 to 1, a second confidence or `@partial` twice; a phrase later than `--seconds`,
+a file that cannot be read and one that is not UTF-8 are refused too, each with exit status 2 before the robot starts.
+So is a phrase acted on after the run's last tick (below): that tick is due before `--seconds` (`--demo`'s 19.5 s
+included), at 5.9 s in a 6 s run, and the world runs on to `--seconds` without voice, so `5.95 stop` in a 6 s run is
+refused with `a phrase at 5.95 s is acted on at 6 s, after the run's last tick at 5.9 s.`
+
+The microphone starts with the run, so its 20 ms frames end on the 100 ms ticks. A phrase is heard with the first frame
+that ends at or after its time, and acted on at the next tick at or after that:
+
+| Phrase at | Heard | Acted on | What happens |
+| :--- | :--- | :--- | :--- |
+| 1.00 s | 1.00 s | 1.00 s | The forward lease runs from 1.00 to 4.00 s |
+| 1.05 s | 1.06 s | 1.10 s | The lease runs from 1.10 to 4.10 s |
+| "stop" at 5.03 s | 5.04 s | 5.10 s | The listener halts the drive at 5.04 s; `voice stop accepted: halted` at 5.10 s |
+| "stop" at 5.03 s, "robot resume" at 5.07 s | 5.04 s, 5.08 s | 5.10 s | `ignore    a stop heard in the same tick`: the stop holds |
+
+So a move starts at most 100 ms after its time, and a stop halts the wheels within 20 ms of its time, without waiting
+for a tick.
+
+The arbiter's sources are, in order, the keys and voice at user priority, then the task (`--explore`'s explorer or
+`--go-to`'s go-to) at autonomy's. Holds are per source: voice's stop holds until "robot resume", and the keys' Home
+cannot lift it (`keys resume refused: held by voice (user)`). At equal priority the later source takes the drive when
+both start asking or change on one tick, so voice wins a tie with the keys in the same tick (the maintainer's
+decision, 2026-12-23); otherwise the newer command takes the drive, and a lease taken over is forfeited (`voice drive
+refused: forfeited to keys: a new command takes it back`): it does not drive again, a new phrase does. "Lights on" and
+"lights off" switch the robot's first LED, the one End blinks.
+
+Voice's lines are printed as `python -m rl_hardware.voice listen` prints them, without its duties column
+(`rl_hardware.voice.lines`), before the arbiter's lines of their tick; a sonar line is printed at the start of a tick,
+so it can come before a voice line heard earlier in that tick. A recording's caption shows each phrase from its time:
+its comment, or the phrase in quotes. `--voice` works with every mode:
+
+| Mode | With `--voice` |
+| :--- | :--- |
+| The viewer | The phrases play at their times, paced to the wall clock as the keys are; the keys work as before |
+| `--headless` | Needs `--seconds`, as without voice |
+| `--keys FILE`, `--demo` | Both play: the keys from the key script, the phrases from the voice script; with `--demo` they must fit its 19.5 s |
+| `--record OUT.mp4` | As `--headless`, with the captions |
+| `--explore`, `--map FILE --go-to NAME` | Voice outranks the task, as the keys do; `--headless` needs `--seconds` |
+| `--check-model` | Refused, as every flag that runs something is |
+
+Once the script has ended voice listens to silence until the run ends. A lease ends on its own, at most 3 s after its
+move (`lease_end lease over`, and `voice drive ended: stopped sending` if it still held the drive). A stop still holding
+stays voice's, which only voice's resume lifts, so a script that ends on a stop is noted before the run:
+
+```text
+note: the voice script ends on a stop at 5 s; only voice's resume lifts it, so the keys cannot.
+```
+
+The explorer or a go-to would then never move again, so with a task `--headless` needs `--seconds` (the maintainer's
+decisions, 2026-12-23). **An error in the runner's wait ends the run:** voice listens inside it, where the physics and a
+recording's frame writes run too, so a listener's error cannot be told from the world's (a full disk under `--record`,
+a MuJoCo error). The robot is closed, its motors released, and the error comes out with its traceback (the
+maintainer's decision, 2026-12-23); on the robot, where the listener has a thread of its own, the run goes on for the
+other sources (above). Ctrl-C exits with 130, as without voice. The scripted recogniser takes no time and every wait
+reads every frame due, so no lag, lost audio or failure halt happens here: `VOICE-1b` and the tests cover those.
+
+`TESTING.md` `VR-12` runs these four scripts. `share.voice` and `share.keys`:
+
+```text
+0.5  robot lights on
+1    robot forward
+2.5  robot turn left
+5    stop
+5.5  robot forward
+6    robot resume
+6.5  robot back
+7.5  robot forward @0.4
+9    robot forward
+11   robot lights off
+```
+
+```text
+5.3  resume       # Home: refused, voice's stop holds
+7    forward*2    # the keys take the drive from voice
+8    back*2       # and let go: voice's lease is forfeited
+```
+
+With `--headless --seconds 12 --seed 3 --keys share.keys --voice share.voice` it prints, besides the sonar lines, and
+exits with 0:
+
+```text
+   0.50 s  lights    on  ("robot lights on" conf 0.90)
+   1.00 s  move      forward for 3 s  ("robot forward" conf 0.90)
+   1.00 s  voice drive accepted: took the drive
+   2.50 s  move      left for 2 s  ("robot turn left" conf 0.90)
+   4.50 s  lease_end lease over
+   4.50 s  voice drive ended: stopped sending
+   5.00 s  halt      stop heard  ("stop" conf 0.90)
+   5.00 s  voice stop accepted: halted
+   5.30 s  keys resume refused: held by voice (user)
+   5.50 s  ignore    halted: say "robot resume" first  ("robot forward" conf 0.90)
+   6.00 s  resume    asked  ("robot resume" conf 0.90)
+   6.00 s  voice resume accepted: resumed
+   6.50 s  move      back for 3 s  ("robot back" conf 0.90)
+   6.50 s  voice drive accepted: took the drive
+   7.00 s  voice drive ended: taken by keys
+   7.00 s  keys drive accepted: took the drive from voice
+   7.00 s  voice drive refused: forfeited to keys: a new command takes it back
+   7.50 s  ignore    not confident enough  ("robot forward" conf 0.40)
+   8.00 s  keys drive ended: stopped sending
+   9.00 s  move      forward for 3 s  ("robot forward" conf 0.90)
+   9.00 s  voice drive accepted: took the drive
+  11.00 s  lights    off  ("robot lights off" conf 0.90)
+```
+
+The 2.5 s turn replaces the forward lease and runs to 4.5 s. Between 8 and 9 s nobody drives: voice's back lease was
+forfeited to the keys, and the keys let go. `explore.voice` and `explore.keys`:
+
+```text
+2    robot turn left
+8    stop
+9    robot resume
+12   robot turn left
+```
+
+```text
+8.5   resume
+12.5  forward
+13    back
+```
+
+With `--explore --headless --seed 1 --seconds 120 --keys explore.keys --voice explore.voice` voice takes the drive from
+the explorer at 2.00 s and hands it back at 4.00 s; `8.00 s  voice stop accepted: halted` comes with `8.00 s  explore
+drive ended: stopped by voice`, the keys' Home is refused at 8.50 s, and after `9.00 s  voice resume accepted: resumed`
+the explorer takes the drive again at 9.10 s. The keys take voice's second turn over at 12.50 s and hand the drive back
+to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end lease over`, and the run ends
+`exploration complete at 39.1 s (380 steps)`.
 
 #### WAV clips
 

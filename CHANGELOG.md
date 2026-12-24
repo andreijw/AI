@@ -12,6 +12,29 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-24
+
+### Added
+
+- **Voice on the virtual robot's command line, `--voice FILE`** (`feature/virtual-voice`; PR 3c of the "Behaviour
+  layer", which completes PR 3, voice behind the arbiter). `python -m rl_hardware.virtual --voice FILE` plays a voice
+  script, one phrase per line as `<seconds> <phrase> [@confidence] [@partial]`, through a scripted recogniser and the
+  real `VoiceListener` and `VoiceSource`, so voice shares the robot with the keys and the explorer or a go-to through
+  the command arbiter, in every mode but `--check-model` (the viewer, `--headless`, `--keys`, `--demo`, `--record`,
+  `--explore`, `--save-map`, `--map --go-to`). A phrase is heard at the first 20 ms frame that ends at or after its time
+  and acted on at the next 100 ms tick; a stop halts the drive within its frame. Voice's lines are `listen`'s, shared
+  through the new portable `rl_hardware.voice.lines`, and `listen` prints what it printed. The maintainer's decisions
+  (2026-12-23): `--voice FILE`; `--headless` with `--explore` or `--map` and `--voice` needs `--seconds`, and a note is
+  printed before a run whose script ends with voice's stop holding (only voice lifts it); the sources go keys, voice,
+  then the task, so voice wins a same-tick tie with the keys; and a listener error ends a virtual run, closed and
+  halted, as an exception to "a run with the keys goes on after a listener error", since in the one-thread wait voice's
+  errors cannot be told from the world's (physics, a recording). A silent script prints byte for byte what no `--voice`
+  prints (`--demo`, and seed 1's `--explore`) while voice hears every frame; seed 1's `--explore` with `VR-12`'s scripts
+  ends `exploration complete at 39.1 s (380 steps)`. `virtual.cli._drive` is now the one caller of `run_arbitrated`, and
+  a caller's source may not be named `voice`. A script is refused (exit status 2) with a phrase that would be acted on
+  after the run's last tick (one in the last 100 ms before `--seconds`) or a line that repeats an option. `VR-12` in
+  TESTING.md (its viewer steps not run yet).
+
 ## 2026-12-23
 
 ### Changed
