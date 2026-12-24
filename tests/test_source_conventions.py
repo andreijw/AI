@@ -237,6 +237,8 @@ PORTABLE_HARDWARE_MODULES = (
     "voice/fake_speech.py",
     "voice/intents.py",
     "voice/dispatcher.py",
+    "voice/events.py",
+    "voice/listener.py",
 )
 # Full module names: a subpackage's portable module does not make its siblings portable. A package's
 # __init__ is scanned but is not a name to import through.
@@ -385,6 +387,84 @@ def test_a_module_that_runs_processes_imports_linux_modules_only_when_opening(na
     assert {"subprocess", *linux_only} <= imported, "the scan found the imports"
     top = {m for _, m in _module_level_imports(path)}
     assert top.isdisjoint(linux_only), "Linux modules only when opening"
+
+
+# Only the runner reaches a drive: every source asks through its step's outputs, and the command
+# arbiter decides. The scan matches a receiver *named* drive (``drive.halt()``,
+# ``self._bundle.drive.command``, ``self._drive.resume``), called or not, so a drive under another
+# name slips past it: it is a convention, not a proof. The voice listener halts at once, from its own
+# thread, after posting its stop; the old dispatcher drives until it is removed.
+DRIVE_METHODS = frozenset({"command", "halt", "resume"})
+DRIVE_RECEIVERS = {
+    "runtime/runner.py": DRIVE_METHODS,
+    "voice/listener.py": frozenset({"halt"}),
+    "voice/dispatcher.py": DRIVE_METHODS,
+}
+
+
+def drive_receivers(source: str) -> list[tuple[int, str]]:
+    """``(line, method)`` of each ``command``, ``halt`` or ``resume`` read off a name ``drive``
+    (or ``_drive``) in ``source``."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Attribute) or node.attr not in DRIVE_METHODS:
+            continue
+        receiver = node.value
+        name = receiver.attr if isinstance(receiver, ast.Attribute) else getattr(receiver, "id", "")
+        if name.lstrip("_") == "drive":
+            found.append((node.lineno, node.attr))
+    return sorted(found)
+
+
+def drive_offenders(sources: dict[str, str]) -> list[str]:
+    """``name:line method`` of each drive reached by a module, by its name under ``rl_hardware``,
+    that :data:`DRIVE_RECEIVERS` does not allow it."""
+    return [
+        f"{name}:{line} {method}"
+        for name, source in sources.items()
+        for line, method in drive_receivers(source)
+        if method not in DRIVE_RECEIVERS.get(name, ())
+    ]
+
+
+def test_only_the_runner_reaches_a_drive_and_the_voice_listener_only_halts_it():
+    sources = {
+        path.relative_to(HARDWARE_SRC).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(HARDWARE_SRC.rglob("*.py"))
+    }
+    offenders = drive_offenders(sources)
+    assert offenders == [], f"a source asks the arbiter, it does not drive: {offenders}"
+
+
+def test_the_drive_receiver_filter_flags_a_module_not_allowed_and_a_method_not_allowed():
+    planted = {
+        "virtual/new_source.py": "drive.command(0.1, 0.0)\n",
+        "voice/listener.py": "self._drive.halt()\nself._drive.command(0.0, 0.0)\n",
+        "runtime/runner.py": "drive.halt()\ndrive.resume()\ndrive.command(0.0, 0.0)\n",
+    }
+    assert drive_offenders(planted) == [
+        "virtual/new_source.py:1 command",
+        "voice/listener.py:2 command",
+    ]
+
+
+def test_the_drive_receiver_scan_sees_each_spelling():
+    source = """
+drive.command(0.1, 0.0)
+self._drive.halt()
+self._bundle.drive.resume()
+stop = robot.drive.halt
+self.drives.halt()
+drive.halted
+"""
+    assert drive_receivers(source) == [(2, "command"), (3, "halt"), (4, "resume"), (5, "halt")]
+
+
+@pytest.mark.parametrize("name", sorted(DRIVE_RECEIVERS))
+def test_the_drive_receiver_exemptions_are_still_needed(name):
+    path = HARDWARE_SRC / name
+    used = {method for _, method in drive_receivers(path.read_text(encoding="utf-8"))}
+    assert used == DRIVE_RECEIVERS[name], f"{name} uses {sorted(used)}"
 
 
 # A Bandit waiver names the checks it waives (``# nosec B603``), never all of them (``# nosec``).

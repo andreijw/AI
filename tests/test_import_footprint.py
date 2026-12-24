@@ -228,6 +228,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.voice.fake_speech",
         "rl_hardware.voice.intents",
         "rl_hardware.voice.dispatcher",
+        "rl_hardware.voice.events",
+        "rl_hardware.voice.listener",
+        "rl_hardware.voice.source",
         "rl_hardware.voice.vosk_recognizer",
         "rl_hardware.voice.cli",
         "rl_hardware.runtime",
@@ -375,6 +378,8 @@ def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
     "module",
     [
         "rl_hardware.voice",
+        "rl_hardware.voice.listener",
+        "rl_hardware.voice.source",
         "rl_hardware.voice.vosk_recognizer",
         "rl_hardware.voice.cli",
         "rl_hardware.voice.__main__",
