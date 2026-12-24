@@ -16,6 +16,29 @@ Acrobot-v1) and
 
 ### Added
 
+- **One SLAM session: explore, then go to poses and back to the start** (`feature/slam-session`; PR 5a of the
+  "Behaviour layer"). `--explore` now runs one SLAM for the whole run (`rl_hardware.runtime.explore.SlamSession`): it
+  explores first, then keeps mapping and tracking the robot, through the drive's stop, the keys' driving and halted
+  ticks alike (`SteeringStep(perceive=)` hands a halted tick's scan to SLAM, as `SlamNavigator.perceive(halted=True)`,
+  after which the pose-jump replan measures from the pose last commanded from, so motion while halted adds up).
+  `--explore --go-to X,Y[,THETA] ... --go-to start` then drives to each pose in turn on the map SLAM has built, as tasks
+  after the exploration's
+  (`slam_legs`, `GoToTask` over the session's `goals`), arriving within 0.2 m of SLAM's estimate (`go_to(goal_radius=)`
+  on `GoalDrive` and `SlamNavigator`); `start` is the room's start pose and is reserved as a place name. A timed-out
+  exploration still runs the legs (`TaskResult.goes_on`), a lost one skips them and asks for `(0, 0)` without a halt;
+  a leg fails when the map refuses its pose at its start, when SLAM loses the robot, after 300 s of running time, or
+  when no path is found for longer than a rescan turn (32 steps), and a failed leg halts the drive and skips the rest
+  (exit 5): the halt is now each task's (`Task.halt_on_failure`), not the executive's. `--place NAME=here` is SLAM's
+  pose when the map is saved, so the stale-`here` refusal and the roll-out to rest (`REST_SPEED`, `roll_out`,
+  `at_rest`, `travel_since_rest`, `rest_pose`, `HERE_STALE_TRAVEL`, `ROLL_OUT_LIMIT`) are removed;
+  `virtual.explore.exploring_step` is now `exploring_session`. The maintainer's decisions (2026-12-24): SLAM for the
+  whole run; a failed exploration asks for `(0, 0)`, no halt; a timed-out one still runs the legs; in PR 5b, the
+  viewer's Reset re-anchors SLAM and carries exploring on when it had ended, and a continue command does the same
+  without moving the robot. Measured on ten rooms (seeds 10000 to 10009, each explored, then sent to a free place near
+  its middle and back to the start in the same session): 10 of 10 explored, 20 of 20 legs reached, every run ending
+  0.04 to 0.06 m from the start by the simulator's pose. `VR-5`'s and `VR-10`'s outputs are unchanged; `VR-12`'s
+  exploration, whose second of voice's stop SLAM now maps, ends at 41.5 s after 401 steps (was 39.1 s, 380). `VR-14`
+  in TESTING.md, the explore-and-go route (its viewer step not run yet).
 - **The task executive, and routes on a saved map** (`feature/task-executive`; PR 4 of the "Behaviour layer").
   `rl_hardware.runtime.executive.Executive` runs a list of tasks in order over one body, the step that drives, stepped
   once every tick; each task is a goal over it (`start`, `poll`, `abandon`) with a timeout on running time, the ticks

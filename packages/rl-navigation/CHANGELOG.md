@@ -33,7 +33,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   a sensor with cones.
 - `GoalDrive.go_to(goal, problem)`, `halt`, `halted`, `status` and `window`; the statuses `STARTING`, `SETTLING`,
   `IDLE`, `DRIVING`, `REACHED`, `NO_PATH` and `LOST` and `place_problem_on` in `autonomy.driving`;
-  `SlamNavigator.go_to(xy)` and `SlamNavigator.status`.
+  `SlamNavigator.go_to(xy)` and `SlamNavigator.status`. `go_to(..., goal_radius=)` on both: an arrival radius for that
+  one goal, which a loop built without one (SLAM's) arrives within, and which lapses with the goal. `GoalDrive.command`
+  keeps the pose it commanded from as the next jump's reference, and `SlamNavigator.perceive(halted=True)` leaves it
+  there through the next step's command, so motion perceived while halted (a robot pushed on) adds up to a jump that
+  replans; any other perceive measures from the estimate before its step, as before.
 - `mapping.saved_map.place_problem` and `SavedMap.place_problem(xy, clearance)`: `"off_map"`, `"unobserved"`,
   `"occupied"` or `"too_close"` (an occupied cell or the box's edge within the footprint), or None.
 - `OccupancyMap(unknown_blocked=True)`: the cells no scan reached are obstacles too.

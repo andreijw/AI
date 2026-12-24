@@ -587,7 +587,9 @@ drive never stops on its own, End's blink included. `--check-model`, which runs 
 `--explore` hands the drive to SLAM and the frontier explorer (`SlamExplorer`; how it explores:
 [learn/navigation/exploration.md](learn/navigation/exploration.md)): every 100 ms of virtual time they get the wheel
 encoders' travel and a lidar scan, map the room and drive to its frontiers, until none is left. It runs the robot
-runtime's exploring step on the virtual robot's hardware, as a robot would (`ExploreStep` on `SimHardware`, below).
+runtime's SLAM session on the virtual robot's hardware, as a robot would (`SlamSession` on `SimHardware`, below): one
+SLAM for the whole run, which explores first and keeps tracking the robot after the exploration has ended, so that the
+robot can then go to poses on the map it built (`--go-to`, below).
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --explore --seed 1                  # in the viewer
@@ -607,7 +609,8 @@ and the explorer is autonomy, so the user wins. The arrow keys nudge a speed and
 and take the drive from the explorer while either is not zero; bring both back to zero (Up as often as Down, Left as
 often as Right) and the explorer has the drive again on the next tick, from wherever the robot now is. Enter halts and
 Home resumes: after Home the keys stand still until a new arrow, and the explorer carries on. While halted the
-exploration waits, its budgets included; while the keys drive it keeps mapping and its budgets run. End blinks the LED
+exploration waits, its budgets included, and SLAM still maps each scan; while the keys drive it keeps mapping and its
+budgets run. End blinks the LED
 while the robot drives on. Each key is read at the next 100 ms tick, and the terminal prints who has the drive as it
 changes, and every refusal once, with its reason:
 
@@ -622,7 +625,8 @@ changes, and every refusal once, with its reason:
 
 Each tick also reads one sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms
 with the packaged robot's three). `--headless` and `--record` end once the exploration has ended and the wheels have
-stopped (or at `--seconds`). The exploration runs as the task executive's one task (`rl_hardware.runtime.executive`),
+stopped (with `--go-to`, once the last leg has ended; below), or at `--seconds`. The exploration runs as the task
+executive's first task, its one without `--go-to` (`rl_hardware.runtime.executive`),
 whose end is printed as it comes (seed 1: `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`),
 then how it ended (`exploration complete at 41.4 s (412 steps)`). An exploration that times out on its budget or is
 lost asks for `(0, 0)` from then on, as one that completes does: it does not halt the drive. The viewer stays open
@@ -693,8 +697,8 @@ coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on
 
 #### Saving a map and going to a named place
 
-A map saved with named places lets a later session go to one of them. `--place NAME=here` saves where the robot came
-to rest after exploring (below), and `--place NAME=X,Y` or `NAME=X,Y,THETA` a position in the room's frame,
+A map saved with named places lets a later session go to one of them. `--place NAME=here` saves where SLAM has the
+robot when the map is saved (below), and `--place NAME=X,Y` or `NAME=X,Y,THETA` a position in the room's frame,
 in metres and radians (heading 0 by default); give `--place` once per place. Then `--map FILE.npz --go-to NAME` starts
 a new session in the same room, which localizes on the saved map and drives to the place. Give `--go-to` again for
 a route: the places are visited in that order, on the one localization (below):
@@ -760,20 +764,53 @@ reaches from the start` (seed 10020 on Windows; where a long exploration ends di
 Linux that room's ends where the start reaches it), or `... is closer to a wall than the robot's footprint`, and
 exits with 4, as it does for a place outside the box, in a cell no scan reached or in an occupied one.
 
-The exploration can end while the robot drives, and the drive's stop then rolls it on a few centimetres (at most 0.06 m
-on rooms 10000 to 10047). SLAM is not stepped after the end, so `here` is SLAM's estimate at the end advanced over that
-roll-out, tick by tick, with the wheel odometry SLAM reads the encoders with, as SLAM would predict it: the pose where
-the robot came to rest. The robot is at rest from the first tick after the end on which the encoders read neither wheel
-turning faster than 1 cm/s (`REST_SPEED` in `rl_hardware.runtime.steering`); a headless run, which ends once the drive
-reports its wheels stopped, can end a tick before that, and then `here` is the roll-out so far. `here` is refused as
-stale once either wheel has turned more than 5 cm since rest, for instance after the keys drove the robot on in the
-viewer (`the robot moved ... m since it came to rest after exploring; 'here' would be stale`), or rolled more than 20 cm
-before rest, more than the drive's stop from its top speed takes (15 cm) and those 5 cm, as when the keys were already
-driving as the exploration ended (`... before it came to rest after exploring, more than its stop takes; ...`). A place
-that is not `NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that
-does not load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map`
-with `--explore` or `--demo`, and `--go-to` or `--start-error` without `--map` each exit with 2 before the robot starts.
+SLAM runs for the whole run (the maintainer's decision, 2026-12-24): after the exploration has ended it keeps mapping
+and tracking the robot, through the drive's stop, any driving by the keys and halted ticks alike. So `here` is SLAM's
+estimate when the map is saved, wherever the robot has been driven since, and it is never refused as stale. `start` is
+reserved (`--go-to start` goes back to the start pose, below), so `--place start=...` is refused. A place that is not
+`NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that does not
+load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map` with
+`--explore` or `--demo`, `--go-to` with neither `--map` nor `--explore`, and `--start-error` without `--map` each exit
+with 2 before the robot starts.
 In code, a saved map's places are `SavedMap.load(path).places`, a name to `(x, y, theta)`.
+
+#### Exploring, then going to poses (--explore --go-to)
+
+`--explore` takes `--go-to X,Y[,THETA]`, a pose in the room's frame in metres and radians (heading 0 by default), and
+`--go-to start`, the room's start pose; give `--go-to` once per leg. Once the exploration has ended, the same SLAM
+session drives to each pose in turn on the map it has built, without saving it or starting another session. Each leg is
+a task after the exploration's under the task executive, so the keys, voice, Enter and Home share the drive with it as
+with a go-to on a saved map:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 10008 --go-to 2.75,2.75 --go-to start
+```
+
+It prints `51.70 s  explore task 1 of 3 (room) succeeded: complete (518 steps)`, `60.40 s  explore task 2 of 3
+(2.75,2.75) succeeded: reached (87 steps)` and `66.10 s  explore task 3 of 3 (start) succeeded: reached (57 steps)`,
+then `exploration complete at 51.7 s (518 steps)` and `went to start: reached at 66.1 s (57 steps); 0.06 m from the
+place (true pose)`, exit status 0. A leg's pose is checked against SLAM's map as it is when the leg starts; the plan
+follows the map as it grows, and the leg arrives once SLAM's estimate is within 0.2 m of the pose, as a go-to on a saved
+map does. With legs, the exploration's line gives the time the exploration ended, and the last line says how the last
+leg that started ended, as with `--map`. `--headless` and `--record` end once the last leg has ended and the wheels have
+stopped (66.5 s in the run above), or at `--seconds`. On rooms 10000 to 10009, each explored and then sent to a free
+place near its middle and back to the start, every one of the 20 legs reached its pose, and every run ended 0.04 to 0.06
+m from the start by the simulator's pose (CHANGELOG.md, 2026-12-24).
+
+How the legs go when something fails (the maintainer's decisions, 2026-12-24):
+
+- An exploration that runs out of its budget (`explore task 1 of 3 (room) timed out: the explorer's budget ran out`)
+  still runs the legs: its map is still of use. One that SLAM lost (`failed: SLAM lost the robot`) skips them, asks for
+  `(0, 0)` without halting the drive, and exits with 5.
+- A leg whose pose the map refuses when the leg starts (off the map, unseen, in or too close to a wall) fails at once:
+  with `--go-to 9,9`, `51.80 s  explore task 2 of 3 (9,9) failed: the map refuses the place (off_map)`, then `cannot go
+  to 9,9: the map refuses the place (off_map)`. A pose is checked when its leg starts, not before the robot moves,
+  since the map is built on the way.
+- A leg fails when the planner finds no path for longer than one rescan turn, a full turn at the top turn rate (32
+  steps, 3.2 s), during which SLAM may see the way open; when SLAM loses the robot; or after 300 s of running time.
+- A failed leg halts the drive, held as the session's stop (`explore stop accepted: halted`) until the keys' Home or
+  voice's "robot resume" lifts it, skips the legs after it and exits with 5, as a failed leg on a saved map does. A run
+  ended by `--seconds` or by closing the window reports its legs `unfinished: the run ended` and exits with 5.
 
 #### Recording the virtual robot
 
@@ -1015,10 +1052,12 @@ with SimHardware.build(layout.arena, layout.start, drive, seed=1) as sim:
 The command line runs every mode through `rl_hardware.virtual.cli.run_arbitrated(sim, seconds, sources=...)`, which
 puts the viewer's keys (`rl_hardware.virtual.keys.KeySource`, read from an `Inbox`) behind the command arbiter as its
 user, with any other sources after them, and adds the sonar lines and the arbiter's. Its sources are the keys, voice
-with `--voice`, then the task: `--explore` adds the same step as autonomy (`rl_hardware.virtual.cli.explore` runs the
-explorer the same way from Python, without voice), and without a task the keys and voice are its only sources.
-`exploring_step(sim, start, arena)` in `rl_hardware.virtual.explore` builds the step above from a room's start pose
-and size. `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
+with `--voice`, then the task: `--explore` adds, as autonomy, the task executive over a SLAM session
+(`rl_hardware.runtime.explore.SlamSession`, the step above's SLAM kept for the whole run), running its exploration and
+then any `--go-to` legs (`rl_hardware.virtual.cli.explore` runs the exploration the same way from Python, without voice
+or legs), and without a task the keys and voice are its only sources. `exploring_session(sim, start, arena)` in
+`rl_hardware.virtual.explore` builds the session from a room's start pose and size.
+`rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
 runner's periods, the rule the command line holds every `--drive-config` to.
 
 #### The command arbiter: several sources, one drive
@@ -1529,8 +1568,9 @@ the explorer at 2.00 s and hands it back at 4.00 s; `8.00 s  voice stop accepted
 drive ended: stopped by voice`, the keys' Home is refused at 8.50 s, and after `9.00 s  voice resume accepted: resumed`
 the explorer takes the drive again at 9.10 s. The keys take voice's second turn over at 12.50 s and hand the drive back
 to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end lease over`, and the run ends
-`39.00 s  explore task 1 of 1 (room) succeeded: complete (380 steps)` and `exploration complete at 39.1 s (380
-steps)`.
+`41.10 s  explore task 1 of 1 (room) succeeded: complete (401 steps)` and `exploration complete at 41.5 s (401
+steps)`. SLAM maps the scans of the halted second too (the explorer waits), so the run differs from one without the
+stop.
 
 #### WAV clips
 
