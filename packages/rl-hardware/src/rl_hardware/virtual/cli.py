@@ -48,9 +48,12 @@ file's too, and one under two of the runner's periods (200 ms) is refused
 (:func:`~rl_hardware.runtime.runner.check_watchdog`): a tick's sonar reading delays its command.
 
 ``--explore`` adds the robot runtime's exploring step as a second source (:func:`explore`;
-:mod:`rl_hardware.virtual.explore`): SLAM and the frontier explorer map the room from the robot's lidar
-and wheel encoders and drive to its frontiers, told the room's start pose and size as a robot is. The
-keys are the user and the explorer autonomy: the arrows take the drive from the explorer and hand it
+:mod:`rl_hardware.virtual.explore`), run by the task executive (:mod:`rl_hardware.runtime.executive`)
+as a list of one task: SLAM and the frontier explorer map the room from the robot's lidar and wheel
+encoders and drive to its frontiers, told the room's start pose and size as a robot is. The task's
+end is printed as it comes (:class:`ExecutiveLines`); an exploration that times out or is lost asks
+for ``(0, 0)`` from then on, as one that completes does. The keys are the user and the explorer
+autonomy: the arrows take the drive from the explorer and hand it
 back once speed and turn are both back at zero. ``--headless`` and ``--record`` end once the
 exploration has ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the
 viewer stays open on the stopped robot. ``--keys`` presses its keys into the same loop
@@ -69,14 +72,20 @@ and a ``here`` the keys have driven away from, are refused at the save, with the
 is written (:data:`MAP_NOT_SAVED_EXIT`).
 
 ``--map FILE.npz --go-to NAME`` loads a saved map and goes to one of its places, in a session of
-its own: the go-to step (:func:`~rl_hardware.runtime.localize.go_to_step`;
-:mod:`rl_hardware.virtual.localize`) is a source at autonomy's priority after the keys, so the keys
-outrank it and Enter halts it. It localizes on the map from the room's start pose (moved by
-``--start-error DX,DY,DTHETA``, to see a wrong start refused), then drives to the place. A run on a
-map saved with another seed prints a note. A place the map refuses, a start the filter cannot draw
-particles around, and a go-to lost, without a path or out of steps end with
-:data:`TASK_FAILED_EXIT`; a reached place exits with 0. ``--headless`` and ``--record`` end once the
-go-to has ended and the wheels have stopped (or at ``--seconds``).
+its own; ``--go-to`` given again makes a route, visited in order on the one localize session
+(:class:`~rl_hardware.runtime.localize.MapSession`; :mod:`rl_hardware.virtual.localize`). The
+executive runs one leg a place (:class:`~rl_hardware.runtime.localize.GoToTask`) and is a source at
+autonomy's priority after the keys, so the keys outrank it and Enter halts it: a stop pauses the
+leg and its timeout, and the resume carries on. It localizes on the map from the room's start pose
+(moved by ``--start-error DX,DY,DTHETA``, to see a wrong start refused), then drives to each place.
+Each leg's end is printed as it comes (:class:`ExecutiveLines`), and after the run how the last leg
+run ended. A run on a map saved with another seed prints a note. A route with a place the map
+refuses is refused before the robot moves; a start the filter cannot draw particles around ends it
+too. A leg that is lost, finds no path or runs out of time halts the drive, held as the go-to's
+stop (Home or voice's resume lifts it), and skips the rest; each of these, and a route the run cut
+short, exits with :data:`TASK_FAILED_EXIT`, and a route whose every place was reached with 0.
+``--headless`` and ``--record`` end once the route has ended and the wheels have stopped (or at
+``--seconds``).
 """
 
 from __future__ import annotations
@@ -112,6 +121,7 @@ from rl_hardware.runtime import (
     run_virtual,
 )
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
+from rl_hardware.runtime.executive import Executive, task_line
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -133,14 +143,19 @@ if TYPE_CHECKING:
     import mujoco
 
     from rl_hardware.runtime.explore import ExploreStep
-    from rl_hardware.runtime.localize import SavedMap  # the go-to step's: mapping stays its own
-    from rl_hardware.virtual.localize import Timed
+    from rl_hardware.runtime.localize import (  # the go-to step's: mapping stays its own
+        GoToTask,
+        MapSession,
+        SavedMap,
+    )
     from rl_hardware.virtual.voice import Phrase, Speaking  # loads voice: only with --voice
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
-TASK_FAILED_EXIT = 5  # --go-to: the place refused, or the go-to lost, without a path or timed out
+TASK_FAILED_EXIT = (
+    5  # --go-to: a place refused, or a leg lost, without a path, timed out or cut short
+)
 SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 BLINK = Pattern.blink(5.0, repeat=2)
 #: The runner's settings for every run of the command line: its 100 ms tick, which the drive's
@@ -213,6 +228,38 @@ class ArbiterLines:
         for decision in self._arbiter.decisions():
             print(decision_line(decision), file=self._out)
         return outputs
+
+
+class ExecutiveLines:
+    """A robot step that steps ``executive`` and writes each task's end to ``out`` as it comes
+    (:func:`~rl_hardware.runtime.executive.task_line`, under the arbiter source's name
+    ``source``).
+
+    Args:
+        executive: The executive, stepped as this step.
+        source: Its name among the arbiter's sources.
+        out: Where the lines go.
+    """
+
+    def __init__(self, executive: Executive, source: str, out: Lines) -> None:
+        self.executive = executive
+        self._source = source
+        self._out = out
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """The executive's outputs, after writing the ends it reported."""
+        outputs = self.executive.step(now_ns, sensors)
+        self._write()
+        return outputs
+
+    def finish(self, now_ns: int) -> None:
+        """The run has ended: report what it cut short (:meth:`Executive.finish`) and write it."""
+        self.executive.finish(now_ns)
+        self._write()
+
+    def _write(self) -> None:
+        for report in self.executive.reports():
+            print(task_line(self._source, report), file=self._out)
 
 
 class _Posted:
@@ -341,9 +388,10 @@ def explore(
     """Run the exploring ``step`` on ``hardware`` as ``--explore`` does, without voice:
     :func:`run_arbitrated` with the step as autonomy, after the keys, for ``seconds`` of virtual time
     (None: no limit) while ``running()``. ``until_done`` ends the run once the exploration has ended
-    and the wheels have stopped (:func:`~rl_hardware.virtual.explore.finished`).
+    and the wheels have stopped (:func:`~rl_hardware.virtual.explore.finished`). The step runs as the
+    executive's one task (:func:`_exploring`), whose end is written to ``decisions`` (or ``out``).
     """
-    sources, done = _exploring(hardware, step, until_done)
+    sources, done, _ = _exploring(hardware, step, until_done, decisions or out)
     return run_arbitrated(
         hardware,
         seconds,
@@ -358,16 +406,23 @@ def explore(
 
 
 def _exploring(
-    hardware: SimHardware, step: ExploreStep, until_done: bool
-) -> tuple[Sources, Callable[[], bool]]:
-    """``--explore``'s sources (the step as autonomy) and its end: the exploration ended and the
-    wheels stopped, with ``until_done``."""
+    hardware: SimHardware, step: ExploreStep, until_done: bool, out: Lines | None
+) -> tuple[Sources, Callable[[], bool], ExecutiveLines | None]:
+    """``--explore``'s sources (the executive running the step as its one task,
+    :class:`~rl_hardware.runtime.explore.ExploreTask`, as autonomy), its end (the exploration ended
+    and the wheels stopped, with ``until_done``) and, with ``out``, the lines the task's end is
+    written with. A failed exploration does not halt: it asks for ``(0, 0)``, as an ended one does."""
+    from rl_hardware.runtime.explore import ExploreTask
     from rl_hardware.virtual.explore import finished
 
-    def done() -> bool:
-        return until_done and finished(step, hardware.robot.drive)
+    executive = Executive(step, [ExploreTask(step)], halt_on_failure=False)
+    lines = None if out is None else ExecutiveLines(executive, "explore", out)
 
-    return {"explore": (Priority.AUTONOMY, step)}, done
+    def done() -> bool:
+        return until_done and finished(executive, hardware.robot.drive)
+
+    source: RobotStep = executive if lines is None else lines
+    return {"explore": (Priority.AUTONOMY, source)}, done, lines
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -446,7 +501,12 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE.npz",
         help="localize on a map saved by --save-map and drive to a place on it (needs --go-to)",
     )
-    parser.add_argument("--go-to", metavar="NAME", help="with --map: the place to go to")
+    parser.add_argument(
+        "--go-to",
+        action="append",
+        metavar="NAME",
+        help="with --map: the place to go to; again for a route, visited in order",
+    )
     parser.add_argument(
         "--start-error",
         type=_start_error,
@@ -763,11 +823,12 @@ class CannotStartError(Exception):
 
 
 class _GoingTo(NamedTuple):
-    """``--map``'s parts: the go-to step, and the place's name and pose."""
+    """``--map``'s parts: the localize session, a leg for each place, and why the map refuses the
+    route (None when it does not)."""
 
-    step: Timed
-    name: str
-    place: tuple[float, float, float]
+    session: MapSession
+    tasks: list[GoToTask]
+    refusal: str | None
 
 
 @contextlib.contextmanager
@@ -791,17 +852,18 @@ def _session(
         layout.arena, layout.start, params, robot_xml=args.robot_xml, seed=robot_seed
     ) as hardware:
         if args.map is not None:
-            place = args.saved_map.places[args.go_to]
+            places = [(name, args.saved_map.places[name]) for name in args.go_to]
             told = np.asarray(layout.start, dtype=float) + np.asarray(args.start_error or (0, 0, 0))
             try:
-                going = localize.going_to(hardware, args.saved_map, place, told)
+                session, tasks = localize.going_to(hardware, args.saved_map, places, told)
             except (
                 ValueError
             ) as error:  # the filter's (no room for its particles there), or another
                 raise CannotStartError(
-                    f"cannot start the go-to to {args.go_to}: {error}"
+                    f"cannot start the go-to to {', '.join(args.go_to)}: {error}"
                 ) from error
-            yield hardware, _GoingTo(going, args.go_to, place)
+            refusal = localize.route_refusal(session, places)
+            yield hardware, _GoingTo(session, tasks, refusal)
             return
         if not args.explore:
             yield hardware, None
@@ -870,12 +932,23 @@ def _drive(
 def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool) -> _Task:
     """``--explore``: the exploring step as autonomy (:func:`_exploring`); after the run, how it
     ended, and its map saved if asked."""
+    from rl_hardware.runtime.executive import TaskEnd
+
     step, save_map, seed, places = exploring
-    sources, done = _exploring(hardware, step, until_done)
+    sources, done, lines = _exploring(hardware, step, until_done, sys.stdout)
+    assert lines is not None  # written to stdout
 
     def after() -> int:
         now = hardware.robot.clock.now_ns()
-        print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
+        lines.finish(now)
+        report = lines.executive.results[0]
+        if report.result.end is TaskEnd.TIMED_OUT and not step.ended:  # the executive's backstop
+            print(
+                f"exploration stopped at {report.ended_ns / 1e9:.1f} s ({step.steps} steps): "
+                f"{report.result.reason}"
+            )
+        else:
+            print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
         if save_map is None:
             return 0
         return _save_map(step, save_map, seed, places)
@@ -884,30 +957,45 @@ def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool
 
 
 def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Task:
-    """``--go-to``: the go-to step as autonomy, until it has ended and the wheels have stopped
-    (with ``until_done``); after the run, how it ended (the distance from the place is the
-    simulator's, where the wheels stopped). A place the map refuses ends it before the robot
-    starts: nothing runs. The exit status is 0 when it reached the place, else
-    :data:`TASK_FAILED_EXIT`."""
+    """``--go-to``: the executive running a leg for each place over the localize session, as
+    autonomy, until the route has ended and the wheels have stopped (with ``until_done``); a failed
+    leg halts the drive and skips the rest. After the run, how the last leg run ended (the distance
+    from the place is the simulator's, where the wheels stopped). A route with a place the map
+    refuses ends before the robot starts: nothing runs. The exit status is 0 when every leg reached
+    its place, else :data:`TASK_FAILED_EXIT`."""
+    from rl_hardware.runtime.executive import TaskEnd
     from rl_hardware.virtual.explore import finished
     from rl_hardware.virtual.localize import outcome
 
-    step, name, place = going
+    session, tasks, refusal = going
+    if refusal is not None:
+
+        def refused() -> int:
+            print(refusal)
+            return TASK_FAILED_EXIT
+
+        return _Task(None, None, refused, runs=False)
     robot = hardware.robot
+    lines = ExecutiveLines(Executive(session, tasks), "go_to", sys.stdout)
     stopped: list[np.ndarray] = []
 
     def done() -> bool:
-        if not stopped and finished(step, robot.drive):
+        if not stopped and finished(lines.executive, robot.drive):
             stopped.append(robot.true_pose())
         return until_done and bool(stopped)
 
     def after() -> int:
+        lines.finish(robot.clock.now_ns())
+        results = lines.executive.results
+        ran = [report for report in results if report.started_ns is not None] or results[:1]
+        last = ran[-1]
         true_pose = stopped[0] if stopped else robot.true_pose()
-        line, reached = outcome(step, name, place, true_pose, robot.clock.now_ns())
+        line, _ = outcome(tasks[last.index - 1], last, true_pose)
         print(line)
-        return 0 if reached else TASK_FAILED_EXIT
+        succeeded = all(report.result.end is TaskEnd.SUCCEEDED for report in results)
+        return 0 if succeeded else TASK_FAILED_EXIT
 
-    return _Task({"go_to": (Priority.AUTONOMY, step)}, done, after, runs=not step.ended)
+    return _Task({"go_to": (Priority.AUTONOMY, lines)}, done, after)
 
 
 def _save_map(
@@ -1119,7 +1207,7 @@ def _places(
 
 
 def _saved_map(parser: argparse.ArgumentParser, args: argparse.Namespace) -> SavedMap:
-    """``--map``'s map, loaded now, holding ``--go-to``'s place; a note when it was saved in
+    """``--map``'s map, loaded now, holding every ``--go-to`` place; a note when it was saved in
     another seed's room."""
     from rl_hardware.runtime.localize import load_saved_map
 
@@ -1127,9 +1215,10 @@ def _saved_map(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Sav
         saved = load_saved_map(args.map)
     except ValueError as error:
         parser.error(f"--map {args.map}: {error}")
-    if args.go_to not in saved.places:
-        names = ", ".join(repr(name) for name in saved.places) or "none"
-        parser.error(f"--go-to {args.go_to}: the map has no place {args.go_to!r}; it has {names}")
+    for name in args.go_to:
+        if name not in saved.places:
+            names = ", ".join(repr(place) for place in saved.places) or "none"
+            parser.error(f"--go-to {name}: the map has no place {name!r}; it has {names}")
     seed = saved.meta.get("seed")
     if seed is not None and seed != args.seed:
         print(f"note: the map was saved in the room of seed {seed}; this is seed {args.seed}")

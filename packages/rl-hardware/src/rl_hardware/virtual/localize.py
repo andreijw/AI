@@ -1,15 +1,17 @@
-"""The virtual robot goes to a place on a saved map (``python -m rl_hardware.virtual --map FILE.npz
---go-to NAME``): the robot runtime's go-to step (:func:`~rl_hardware.runtime.localize.go_to_step`)
-on the virtual robot's hardware (:class:`~rl_hardware.virtual.hardware.SimHardware`), run by
-:func:`~rl_hardware.runtime.runner.run_virtual` behind the command arbiter, so ``--map`` runs the
-step a robot runs.
+"""The virtual robot goes to places on a saved map (``python -m rl_hardware.virtual --map FILE.npz
+--go-to NAME [--go-to NAME ...]``): the robot runtime's localize session and go-to legs
+(:mod:`rl_hardware.runtime.localize`) on the virtual robot's hardware
+(:class:`~rl_hardware.virtual.hardware.SimHardware`), run by the executive
+(:mod:`~rl_hardware.runtime.executive`) behind the command arbiter, so ``--map`` runs the steps a
+robot runs.
 
-:func:`going_to` builds the step from the start pose the robot is told (the room's, plus
-``--start-error``), never from the simulator's truth. The session's noise is its own
-(:func:`localize_stream`): a second session on a map is not a replay of the first, whose robot drew
-from the room's second stream. MCL draws from a stream the robot spawns for it
-(:meth:`~rl_hardware.virtual.robot.VirtualRobot.spawn_rng`). :class:`Timed` keeps when the go-to
-ended, and :func:`outcome` is the line the command line prints.
+:func:`going_to` builds the session from the start pose the robot is told (the room's, plus
+``--start-error``), never from the simulator's truth, with one leg for each place. The session's
+noise is its own (:func:`localize_stream`): a second session on a map is not a replay of the first,
+whose robot drew from the room's second stream. MCL draws from a stream the robot spawns for it
+(:meth:`~rl_hardware.virtual.robot.VirtualRobot.spawn_rng`). :func:`route_refusal` refuses a route
+whose place the map refuses before the robot moves, and :func:`outcome` is the line the command line
+prints for the last leg run.
 
 Imports :mod:`rl_hardware.runtime.localize`, and with it MCL and the planner: the command line imports
 this module only for ``--map``.
@@ -17,31 +19,32 @@ this module only for ``--map``.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from rl_hardware.runtime.executive import TaskEnd
 from rl_hardware.runtime.localize import (
-    LOST,
     NO_PATH,
-    REACHED,
     REFUSED,
-    TIMEOUT,
-    GoTo,
+    REFUSED_STATUS,
+    GoToTask,
     LocalizeStepParams,
-    go_to_step,
+    MapSession,
+    go_to_session,
+    go_to_tasks,
 )
 
 # The go-to step's types come through it: autonomy and mapping stay its own imports
 # (tests/test_source_conventions.py).
 if TYPE_CHECKING:
-    from rl_hardware.runtime.contract import Outputs, Sensors
-    from rl_hardware.runtime.localize import MapNavigator, SavedMap
-    from rl_hardware.runtime.steering import SteeringStep
+    from rl_hardware.runtime.executive import TaskReport
+    from rl_hardware.runtime.localize import SavedMap
     from rl_hardware.virtual.hardware import SimHardware
 
-__all__ = ["Timed", "going_params", "going_to", "localize_stream", "outcome"]
+__all__ = ["going_params", "going_to", "localize_stream", "outcome", "route_refusal"]
 
 
 def localize_stream(seed: int) -> np.random.SeedSequence:
@@ -61,85 +64,56 @@ def going_params(hardware: SimHardware, start: ArrayLike) -> LocalizeStepParams:
     )
 
 
-def going_to(hardware: SimHardware, saved: SavedMap, place: ArrayLike, start: ArrayLike) -> Timed:
-    """The go-to step to ``place`` on ``saved``, on ``hardware``'s lidar and encoders, told
-    :func:`going_params`; MCL's generator is a new stream of the robot's."""
-    step = go_to_step(
+def going_to(
+    hardware: SimHardware,
+    saved: SavedMap,
+    places: Sequence[tuple[str, ArrayLike]],
+    start: ArrayLike,
+) -> tuple[MapSession, list[GoToTask]]:
+    """The session on ``saved``, on ``hardware``'s lidar and encoders, told :func:`going_params`
+    (MCL's generator is a new stream of the robot's), and a leg for each ``(name, place)`` in order.
+
+    Raises:
+        ValueError: The filter's: no room for its particles around ``start``.
+    """
+    session = go_to_session(
         saved,
-        place,
         hardware.lidar.sensor,
         hardware.encoders.odometry,
         going_params(hardware, start),
         hardware.robot.spawn_rng(),
     )
-    return Timed(step)
+    return session, go_to_tasks(session, places)
 
 
-class Timed:
-    """A go-to step that keeps the time of the first tick at which it had ended.
-
-    Args:
-        inner: The step (read it; :meth:`step` is its only caller).
-    """
-
-    def __init__(self, inner: SteeringStep) -> None:
-        self.inner = inner
-        self.ended_ns: int | None = None
-
-    @property
-    def loop(self) -> MapNavigator:
-        """The localize loop the go-to drives (read it)."""
-        steering = self.inner.steering
-        if not isinstance(steering, GoTo):
-            raise TypeError(f"Timed steps a go-to, got {type(steering).__name__}")
-        return steering.loop
-
-    @property
-    def status(self) -> str:
-        """The go-to's status."""
-        return self.inner.status
-
-    @property
-    def ended(self) -> bool:
-        """Whether the go-to has ended."""
-        return self.inner.ended
-
-    @property
-    def steps(self) -> int:
-        """How many times the loop has been stepped."""
-        return self.inner.steps
-
-    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
-        """The step's outputs this tick, noting the time once it has ended."""
-        outputs = self.inner.step(now_ns, sensors)
-        if self.ended_ns is None and self.inner.ended:
-            self.ended_ns = now_ns
-        return outputs
+def route_refusal(session: MapSession, places: Sequence[tuple[str, ArrayLike]]) -> str | None:
+    """The line refusing the route, for its first place the map refuses (the map is frozen, so this
+    is known before the robot moves), or None."""
+    for name, place in places:
+        problem = session.problem(place)
+        if problem is not None:
+            return f"cannot go to {name}: {REFUSED} ({problem})"
+    return None
 
 
-def outcome(
-    go_to: Timed, name: str, place: ArrayLike, true_pose: ArrayLike, now_ns: int
-) -> tuple[str, bool]:
-    """The line that says how the go-to to ``name`` ended, and whether it reached the place:
-    reached, with how far ``true_pose`` (where the robot stopped, by the simulator) is from
-    ``place``; lost; no path; timed out; refused; or still under way when the run ended at
-    ``now_ns``."""
-    status = go_to.status
-    at = (now_ns if go_to.ended_ns is None else go_to.ended_ns) / 1e9
-    if status == REACHED:
-        distance = float(np.hypot(*(np.asarray(true_pose)[:2] - np.asarray(place)[:2])))
+def outcome(task: GoToTask, report: TaskReport, true_pose: ArrayLike) -> tuple[str, bool]:
+    """The line that says how the leg ``task`` ended (its ``report``), and whether it reached its
+    place: reached, with how far ``true_pose`` (where the robot stopped, by the simulator) is from
+    the place; refused; lost; no path; timed out; or still under way when the run ended."""
+    name, at, result = task.name, report.ended_ns / 1e9, report.result
+    if result.end is TaskEnd.SUCCEEDED:
+        distance = float(np.hypot(*(np.asarray(true_pose)[:2] - task.goal[:2])))
         return (
-            f"went to {name}: reached at {at:.1f} s ({go_to.steps} steps); {distance:.2f} m from "
+            f"went to {name}: reached at {at:.1f} s ({task.steps} steps); {distance:.2f} m from "
             "the place (true pose)",
             True,
         )
-    if status.startswith(REFUSED):
-        return f"cannot go to {name}: the map refuses the place ({status[len(REFUSED) :]})", False
-    endings = {
-        LOST: f"localization lost at {at:.1f} s: the drive is stopped",
-        NO_PATH: f"no path to {name} at {at:.1f} s: the drive is stopped",
-        TIMEOUT: f"went to {name}: not there after {go_to.steps} steps, at {at:.1f} s: the drive "
-        "is stopped",
-    }
-    still = f"went to {name}: still {status} when the run ended at {at:.1f} s"
-    return endings.get(status, still), False
+    if result.end is TaskEnd.UNFINISHED:
+        return f"went to {name}: still {task.status} when the run ended at {at:.1f} s", False
+    if task.status == REFUSED_STATUS:
+        return f"cannot go to {name}: {result.reason}", False
+    if result.end is TaskEnd.TIMED_OUT:
+        return f"went to {name}: {result.reason}, at {at:.1f} s: the drive is halted", False
+    if task.status == NO_PATH:
+        return f"no path to {name} at {at:.1f} s: the drive is halted", False
+    return f"{result.reason} at {at:.1f} s: the drive is halted", False

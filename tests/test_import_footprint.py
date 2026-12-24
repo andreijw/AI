@@ -241,6 +241,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime.lights",
         "rl_hardware.runtime.runner",
         "rl_hardware.runtime.arbiter",
+        "rl_hardware.runtime.executive",
         "rl_hardware.runtime.explore",
         "rl_hardware.runtime.localize",
         "rl_hardware.runtime.navigation",
@@ -950,7 +951,7 @@ def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():
     code = (
         "import sys; import rl_hardware.runtime, rl_hardware.runtime.contract, "
         "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner, "
-        "rl_hardware.runtime.arbiter, rl_hardware.runtime.steering; "
+        "rl_hardware.runtime.arbiter, rl_hardware.runtime.executive, rl_hardware.runtime.steering; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
         "'rl_navigation.slam', 'rl_navigation.planning', 'rl_navigation.mapping', "
         "'rl_hardware.virtual', 'rl_hardware.runtime.explore', 'rl_hardware.runtime.localize')))"

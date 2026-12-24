@@ -16,12 +16,14 @@ import pytest
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
 from rl_hardware.runtime import explore as runtime_explore
+from rl_hardware.runtime.executive import TaskEnd, TaskResult
 from rl_hardware.runtime.explore import (
     HERE,
     HERE_STALE_TRAVEL,
     ROLL_OUT_LIMIT,
     ExploreStep,
     ExploreStepParams,
+    ExploreTask,
     parse_place,
     save_exploration_map,
     slam_map,
@@ -644,3 +646,32 @@ def test_a_steps_outputs_are_a_pure_function_of_its_time_and_sensors(monkeypatch
     replay = ExploreStep.build(SENSOR, ODOMETRY, params)
     for now_ns, sensors, outputs in tape:
         assert replay.step(now_ns, sensors) == outputs, f"the replay differs at {now_ns / 1e6} ms"
+
+
+# --- The exploring task ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "result"),
+    [
+        ("complete", TaskResult(TaskEnd.SUCCEEDED, "complete (2 steps)")),
+        ("timeout", TaskResult(TaskEnd.TIMED_OUT, "the explorer's budget ran out (2 steps)")),
+        ("lost", TaskResult(TaskEnd.FAILED, "SLAM lost the robot (2 steps)")),
+    ],
+)
+def test_the_exploring_task_ends_as_the_exploration_did(status, result):
+    step = ExploreStep(EndingSteering(status, steps=2), step_params())
+    task = ExploreTask(step)
+    assert task.name == "room" and task.start(0) is None
+    scan = np.full(ROBOT_LIDAR_BEAMS, 1.0)
+    for tick in range(3):
+        step.step(tick * EXPLORE_PERIOD_NS, Sensors(scan=scan))
+        if tick < 1:
+            assert task.poll() is None, "exploring"
+    assert task.poll() == result
+    task.abandon()  # the step stops itself: nothing to let go of
+
+
+def test_the_exploring_tasks_timeout_is_twice_its_budget_of_running_time():
+    step = ExploreStep(EndingSteering("complete", steps=99), step_params(max_steps=50))
+    assert ExploreTask(step).timeout_ns == 2 * 50 * EXPLORE_PERIOD_NS

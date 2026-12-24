@@ -192,6 +192,7 @@ def test_keys_voice_and_the_explorer_share_the_robot_from_the_command_line(tmp_p
     assert cli.main([*argv, "--keys", keys, "--voice", say]) == 0
     assert lines(capsys.readouterr().out) == [
         *EXPLORE_LINES,
+        "  15.00 s  explore task 1 of 1 (room) unfinished: the run ended",
         "exploration exploring at 15.0 s (139 steps)",
     ]
 

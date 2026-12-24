@@ -12,16 +12,18 @@ the save's refusal of a place with no path."""
 import dataclasses
 import math
 import re
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from rl_hardware.runtime.executive import TaskEnd, TaskReport, TaskResult
 from rl_hardware.runtime.explore import ExploreStep
 from rl_hardware.virtual import cli
 from rl_hardware.virtual import explore as explore_module
 from rl_hardware.virtual import localize as localize_module
 from rl_hardware.virtual.explore import exploring_params
-from rl_hardware.virtual.localize import Timed, going_params, localize_stream, outcome
+from rl_hardware.virtual.localize import going_params, localize_stream, outcome
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS
 from rl_navigation.mapping.saved_map import SavedMap
 from tests.helpers import needs_mujoco, needs_video
@@ -69,6 +71,7 @@ def refused(argv, capsys):
     ("argv", "complaint"),
     [
         (["--go-to", "dock"], "--go-to needs --map"),
+        (["--go-to", "dock", "--go-to", "desk"], "--go-to needs --map"),
         (["--map", "{map}"], "--map needs --go-to"),
         (["--map", "{map}", "--go-to", "dock", "--explore"], "not allowed with argument --explore"),
         (["--map", "{map}", "--go-to", "dock", "--demo"], "not allowed with argument --demo"),
@@ -86,6 +89,7 @@ def refused(argv, capsys):
     ],
     ids=[
         "go-to without map",
+        "route without map",
         "map without go-to",
         "with explore",
         "with demo",
@@ -155,6 +159,15 @@ def test_a_map_that_does_not_load_is_refused_with_why(
     assert complaint.format(path=path) in err
 
 
+def test_a_routes_later_name_the_map_does_not_hold_is_refused_before_the_robot_starts(
+    tmp_path, monkeypatch, capsys
+):
+    nothing_may_run(monkeypatch)
+    path = small_map(tmp_path / "m.npz", {"dock": (1.0, 1.0, 0.0)})
+    argv = ["--headless", "--map", str(path), "--go-to", "dock", "--go-to", "door"]
+    assert "--go-to door: the map has no place 'door'; it has 'dock'" in refused(argv, capsys)
+
+
 def test_a_name_the_map_does_not_hold_is_refused_naming_those_it_does(
     tmp_path, monkeypatch, capsys
 ):
@@ -185,50 +198,54 @@ def test_the_go_to_is_told_the_start_the_footprint_and_the_drive():
         assert params.drive is sim.robot.params
 
 
-class Ending:
-    """A go-to step's stand-in, ended ``status`` after ``steps`` steps (or still under way)."""
+def leg(status, steps=40):
+    """A go-to leg's stand-in to ``dock`` at (1, 1), ended on ``status`` after ``steps`` steps."""
+    return SimpleNamespace(name="dock", goal=np.array([1.0, 1.0, 0.0]), status=status, steps=steps)
 
-    def __init__(self, status, ended=True, steps=40):
-        self.status, self.ended, self.steps = status, ended, steps
+
+def ended(end, reason, at_ns=4_000_000_000):
+    return TaskReport(1, 1, "dock", TaskResult(end, reason), 0, at_ns)
 
 
 @pytest.mark.parametrize(
-    ("status", "ended", "line"),
+    ("status", "report", "line"),
     [
-        ("lost", True, "localization lost at 4.0 s: the drive is stopped"),
-        ("no_path", True, "no path to dock at 4.0 s: the drive is stopped"),
-        ("timeout", True, "went to dock: not there after 40 steps, at 4.0 s: the drive is stopped"),
-        ("refused:unobserved", True, "cannot go to dock: the map refuses the place (unobserved)"),
-        ("driving", False, "went to dock: still driving when the run ended at 9.0 s"),
+        (
+            "lost",
+            ended(TaskEnd.FAILED, "localization lost"),
+            "localization lost at 4.0 s: the drive is halted",
+        ),
+        (
+            "no_path",
+            ended(TaskEnd.FAILED, "no path"),
+            "no path to dock at 4.0 s: the drive is halted",
+        ),
+        (
+            "driving",
+            ended(TaskEnd.TIMED_OUT, "not done after 300 s of running time"),
+            "went to dock: not done after 300 s of running time, at 4.0 s: the drive is halted",
+        ),
+        (
+            "refused",
+            ended(TaskEnd.FAILED, "the map refuses the place (unobserved)"),
+            "cannot go to dock: the map refuses the place (unobserved)",
+        ),
+        (
+            "driving",
+            ended(TaskEnd.UNFINISHED, "the run ended", 9_000_000_000),
+            "went to dock: still driving when the run ended at 9.0 s",
+        ),
     ],
 )
-def test_a_go_to_that_did_not_reach_its_place_says_how_it_ended(status, ended, line):
-    timed = Timed(Ending(status, ended))
-    timed.ended_ns = 4_000_000_000 if ended else None
-    assert outcome(timed, "dock", (1.0, 1.0, 0.0), (3.0, 3.0, 0.0), 9_000_000_000) == (line, False)
+def test_a_go_to_that_did_not_reach_its_place_says_how_it_ended(status, report, line):
+    assert outcome(leg(status), report, (3.0, 3.0, 0.0)) == (line, False)
 
 
 def test_a_go_to_that_reached_its_place_says_when_and_how_far_from_it_the_robot_stopped():
-    timed = Timed(Ending("reached", steps=53))
-    timed.ended_ns = 5_200_000_000
-    line, reached = outcome(timed, "dock", (1.0, 1.0, 0.0), (1.03, 1.04, 2.0), 7_000_000_000)
+    report = ended(TaskEnd.SUCCEEDED, "reached (53 steps)", 5_200_000_000)
+    line, reached = outcome(leg("reached", steps=53), report, (1.03, 1.04, 2.0))
     assert reached
     assert line == "went to dock: reached at 5.2 s (53 steps); 0.05 m from the place (true pose)"
-
-
-def test_the_timed_step_keeps_the_first_tick_at_which_it_had_ended():
-    class Inner(Ending):
-        def __init__(self):
-            super().__init__("driving", ended=False)
-
-        def step(self, now_ns, sensors):
-            self.ended = now_ns >= 200
-            return None
-
-    timed = Timed(Inner())
-    for now in (0, 100, 200, 300):
-        timed.step(now, None)
-    assert timed.ended_ns == 200 and timed.ended
 
 
 # --- Two sessions on the virtual robot ------------------------------------------------------------
@@ -252,7 +269,7 @@ def watching(monkeypatch):
     def run(sim, seconds, **kwargs):
         robot = sim.robot
         start = robot.true_pose()[:2].copy()
-        loop = kwargs["sources"]["go_to"][1].loop
+        loop = kwargs["sources"]["go_to"][1].executive.tasks[0].session.loop
 
         def look():
             truth = robot.true_pose()
@@ -319,9 +336,33 @@ def test_in_another_room_the_go_to_is_lost_without_moving(first_session, monkeyp
     argv = ["--map", str(first_session), "--go-to", "dock", "--headless", "--seed", str(WRONG_ROOM)]
     assert cli.main(argv) == cli.TASK_FAILED_EXIT == 5
     out = capsys.readouterr().out
-    assert re.search(r"localization lost at [\d.]+ s: the drive is stopped", out), out
+    assert re.search(r"localization lost at [\d.]+ s: the drive is halted", out), out
     assert f"note: the map was saved in the room of seed {SEED}; this is seed {WRONG_ROOM}" in out
     assert watch.moved < START_MOTION and not watch.contact
+
+
+@needs_mujoco
+def test_a_route_goes_to_each_place_in_turn_and_says_so(first_session, capsys):
+    """The same place twice: the second leg is reached on its first step, from where the first
+    left the robot."""
+    argv = ["--map", str(first_session), "--go-to", "dock", "--go-to", "dock", "--headless"]
+    assert cli.main([*argv, "--seed", str(SEED)]) == 0
+    out = capsys.readouterr().out
+    first = re.search(r"go_to task 1 of 2 \(dock\) succeeded: reached \((\d+) steps\)", out)
+    assert first, out
+    assert "go_to task 2 of 2 (dock) succeeded: reached (1 steps)" in out
+    assert REACHED_LINE.search(out), out
+
+
+@needs_mujoco
+def test_a_lost_leg_halts_the_drive_and_skips_the_rest_of_the_route(first_session, capsys):
+    argv = ["--map", str(first_session), "--go-to", "dock", "--go-to", "dock", "--headless"]
+    assert cli.main([*argv, "--seed", str(WRONG_ROOM)]) == cli.TASK_FAILED_EXIT
+    out = capsys.readouterr().out
+    assert re.search(r"go_to task 1 of 2 \(dock\) failed: localization lost", out), out
+    assert re.search(r"go_to stop accepted", out), out
+    assert re.search(r"go_to task 2 of 2 \(dock\) skipped: an earlier task failed", out), out
+    assert re.search(r"localization lost at [\d.]+ s: the drive is halted", out), out
 
 
 @needs_mujoco
@@ -351,6 +392,19 @@ def test_a_place_the_map_refuses_at_the_go_to_ends_the_run_before_it_moves(
     argv = ["--map", str(path), "--go-to", "dock", "--headless", "--seed", str(SEED)]
     assert cli.main(argv) == cli.TASK_FAILED_EXIT
     assert "cannot go to dock: the map refuses the place (too_close)" in capsys.readouterr().out
+
+
+@needs_mujoco
+def test_a_route_whose_later_place_the_map_refuses_ends_before_the_robot_moves(
+    tmp_path, monkeypatch, capsys
+):
+    """The map is frozen, so every place of a route is checked before the robot starts."""
+    places = {"dock": (2.5, 2.5, 0.0), "wall": (0.05, 2.5, 0.0)}
+    path = small_map(tmp_path / "m.npz", places, size=5)
+    monkeypatch.setattr(cli, "run_arbitrated", None)  # nothing runs
+    argv = ["--map", str(path), "--go-to", "dock", "--go-to", "wall", "--headless"]
+    assert cli.main([*argv, "--seed", str(SEED)]) == cli.TASK_FAILED_EXIT
+    assert "cannot go to wall: the map refuses the place (too_close)" in capsys.readouterr().out
 
 
 @needs_mujoco
