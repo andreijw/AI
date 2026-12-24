@@ -1263,6 +1263,180 @@ pose at 4 s: x 1.284 m, y 1.500 m; halted: True
 It needs the `virtual` extra (MuJoCo). There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
 `VOICE-1` is the procedure.
 
+#### Voice through the command arbiter
+
+`VoiceDispatcher` drives the drive itself, so voice cannot share a robot with another source. The same rules run as a
+source of the command arbiter (The command arbiter, above), beside the dispatcher, which `python -m rl_hardware.voice
+listen` still uses for now. The listen side decides and the robot's loop drives:
+
+- **`rl_hardware.voice.listener.VoiceListener(drive, clock, settings, post=inbox.post)`** applies rule 1 unchanged
+  (`VoiceSettings.intent_of`) and posts `rl_hardware.voice.events` to the run's `Inbox`. On every stop word heard it
+  posts a `VoiceHalt` and **then** halts the drive itself, without waiting for a tick: the runner reads the latch before
+  it drains the inbox, so the halt comes with its stop. The drive halts as soon as the stop is heard, but a halt can
+  still be undone for at most one tick: one that lands between a tick's drain and a resume decided on that tick (a keys
+  Home lifting the explorer's stop, say) is lifted by that resume, and the next tick drains the stop and halts again.
+  A failure's halt undone so is not made again (the trade-offs, below).
+  **Its own failures are not stops** (the maintainer's decisions, 2026-12-23): lag, lost audio, an error, a frame on
+  another clock or no frame done for `max_lag_ns` (a deaf listener) posts a `VoiceFault` each time, and only the first
+  of a run of them halts the drive (posted first). The run ends, and voice counts as **recovered**, only after
+  `recover_ns` (1 s) of frames heard whole and in time, so a listener hovering at `max_lag_ns` halts once, not on every
+  other frame. No source asks for that halt, so the arbiter holds it as the drive's (`drive stop accepted: halted
+  outside the arbiter`): the keys' Home lifts it and the keys drive on while voice still fails, where a spoken stop
+  holds as voice's. While it is failing, a resume or a move it hears is posted with no intent (`heard while the listener
+  is failing`), after the frame's failure, so nothing voice heard can lift the halt, whatever tick drains what; once
+  it has recovered, voice's own "robot resume" lifts it, as the keys' Home does. A stop and the lights still count.
+  Every other final transcript is a `Heard`, with its intent or why there is none, and each frame ends with a
+  `Listened`. Its drive is a `motors.Halts`: it can only halt it.
+- **`listen(mic, recognizer, listener)`** is one frame, as the dispatcher's `listen` without the re-send. On the robot
+  `start_listening(mic, recognizer, listener, reopen=...)` runs it on a daemon thread that owns the microphone from then
+  on (open the first one before, so a device error comes first), reopens it after lost audio and closes it when it ends;
+  its error, a failure (a halt, unless the listener was failing already), is posted as a `ListenFailed`, which does
+  not end the run: the other sources go on. A second thread, its watch, checks every `watch_s` (50 ms) that a frame was
+  done within `max_lag_ns` (`VoiceListener.check_listening`), so a listener stuck in its recogniser or its microphone
+  halts the drive once (`not listening: no frame in N ms`), whoever drives it; a halt that fails there is posted as a
+  `ListenFailed` too, and the thread ends after its frame. `Listening.stop()` asks both to end and
+  joins them with a timeout (2 s by default), returning whether the thread ended: one stuck in the recogniser is left
+  as a daemon. A run with voice alone passes `until=lambda: not listening.alive` to the runner, so it ends with the
+  thread. After the run, call `stop()`, check `listening.error` (a run that has ended no longer drains its
+  `ListenFailed`), and treat `False` as a thread still running with its microphone open. On the virtual robot and in
+  tests a thread cannot share the virtual clock, so the runner's wait listens: `listening_world(robot, mic, recognizer,
+  listener)` for `run_virtual`, `listening_clock(clock, ...)` for `run_robot`. Both hear only the frames that end by the
+  wait's deadline and then wait out the rest, so the ticks stay on their grid.
+- **`rl_hardware.voice.source.VoiceSource(settings, light=None, start_halted=False, stale_ns=None)`** is the loop's
+  step, at user priority in an `ArbiterStep`. Each tick it folds its events in order into one request. **A stop in the
+  tick wins, whatever the order**: it asks for a halt, even when the drive is already halted, so the arbiter holds the
+  stop as voice's, which only "robot resume" or a source of higher priority lifts; a resume or a move heard in the same
+  tick is ignored (`a stop heard in the same tick`). A `VoiceFault` asks for nothing, but ends the lease, records the
+  halt if the listener made one, and makes a resume or a move in its tick ignored (`the listener failing in the same
+  tick`); a spoken stop after a failure's halt is recorded too, as it holds where the failure's halt did not. With
+  `start_halted`, the first tick asks for a halt as well, and a resume or a move on it is ignored as `not
+  started`. A resume asks for one; a move starts a lease from the tick's time and asks for its command every tick until
+  it ends (`lease over`), then falls silent and the arbiter sends `(0, 0)` or hands the drive on; the lights switch the
+  bundle's light named `light`. A halt from any source ends the lease. **A lease whose listener falls silent ends:**
+  when the newest of the listener's times (a frame's end, a transcript, a stop) is more than `stale_ns` (`max_lag_ns`,
+  250 ms) old, it falls silent (`voice not listening: recognition N ms behind`), once. It asks for no halt, which would
+  hold as voice's and halt the keys holding the drive: the arbiter hands the drive on or sends `(0, 0)`. A
+  `ListenFailed` ends the lease and is recorded (`voice not listening: <error>`); the run goes on for the other sources,
+  and the caller reads the error from `Listening.error`. `VoiceSource.events` records what was done, at the listener's
+  time for what was heard.
+
+The trade-offs, accepted with the maintainer's decisions of 2026-12-23:
+
+- While the keys drive over a failing listener, a spoken stop reaches the drive late by the lag, or not at all if its
+  audio was lost.
+- A listener failure that starts while the keys hold the drive halts them once; their Home lifts it.
+- A stale lease is not a halt: the arbiter's `(0, 0)` ramps the drive down, about v²/(2·`max_accel`) further than a
+  halt would stop it, or a lower source that asks takes the drive. A hung recogniser thus starts to stop the robot after
+  `stale_ns` plus at most one tick: 0.2 m/s for 300 ms and a 1 cm ramp at the defaults and a 50 ms tick. On the robot
+  the listener's watch also halts the drive once when no frame is done within `max_lag_ns`, whoever drives.
+- A run of failures halts once and ends only after 1 s heard in time: a listener hovering at `max_lag_ns` does not halt
+  the keys again and again, and a new failure within that second halts nothing.
+- Voice's own "robot resume" lifts a failure's halt once voice has recovered; the keys' Home lifts it at any time.
+- A halt that lands between a tick's drain and a resume decided on that tick is lifted by that resume. A spoken stop is
+  drained on the next tick and halts again; a failure's halt is not made again, as its fault asks for nothing.
+
+The order of a stop, from the listener to the drive:
+
+```mermaid
+sequenceDiagram
+    participant L as VoiceListener (its thread or the runner's wait)
+    participant I as Inbox
+    participant D as Drive
+    participant R as Runner
+    participant A as ArbiterStep
+    participant V as VoiceSource
+
+    L->>I: post(VoiceHalt)
+    L->>D: halt(): the latch is set at once
+    R->>D: read the sensors, then the latch (drive_halted)
+    R->>I: drain: the VoiceHalt, with the halt it explains
+    R->>A: step(now, sensors with the events)
+    A->>V: step(now, sensors)
+    V-->>A: a halt asked (a stop in the tick wins)
+    A->>D: halt, held as voice's (user)
+```
+
+The demo above through the arbiter, at a 50 ms tick, with the listener in the runner's wait:
+
+```python
+import numpy as np
+
+from rl_hardware.audio.virtual_microphone import MotorNoise, VirtualMicrophone
+from rl_hardware.led import Led
+from rl_hardware.runtime import HardwareBundle, Inbox, RunParams, run_virtual
+from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
+from rl_hardware.virtual import VirtualRobot
+from rl_hardware.voice.fake_speech import ScriptedRecognizer
+from rl_hardware.voice.listener import VoiceListener, listening_world
+from rl_hardware.voice.source import VoiceSource
+from rl_hardware.voice.speech import Transcript
+from rl_navigation.sim.geometry import Arena
+
+MS = 1_000_000
+script = [
+    Transcript("robot lights on", 0.9, True, 500 * MS),
+    Transcript("robot forward", 0.9, True, 1000 * MS),
+    Transcript("stop", 0.3, False, 2500 * MS),  # a partial, unsure stop
+]
+with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), seed=3) as robot:
+    led = Led.on_chip(robot.chip, robot.led_pins["status"], robot.clock)
+    noise = MotorNoise(robot.wheel_rim_speeds, robot.spawn_rng())  # placeholder gains
+    mic = VirtualMicrophone(robot.clock, noise=noise)
+    inbox = Inbox()
+    listener = VoiceListener(robot.drive, robot.clock, post=inbox.post)  # posts, halts on a stop
+    voice = VoiceSource(light="status")  # leases, resumes and lights, through the arbiter
+    step = ArbiterStep({"voice": (Priority.USER, voice)})
+    run_virtual(
+        step,
+        HardwareBundle(drive=robot.drive, lights={"status": led}),
+        listening_world(robot, mic, ScriptedRecognizer(script), listener),  # hears in the wait
+        RunParams(period_ns=50 * MS),
+        inbox=inbox,
+        max_ns=4000 * MS,
+    )
+    for event in voice.events:
+        print(f"{event.time_ns / 1e9:.2f} s  {event.action.value} - {event.reason}")
+    for decision in step.arbiter.decisions():
+        print(decision_line(decision))
+    x, y, theta = robot.true_pose()
+    print(f"pose at {robot.clock.now_ns() / 1e9:.2f} s: x {x:.3f} m, y {y:.3f} m")
+```
+
+```text
+0.50 s  lights - on
+1.00 s  move - forward for 3 s
+2.50 s  halt - stop heard
+   1.00 s  voice drive accepted: took the drive
+   2.50 s  voice stop accepted: halted
+   2.50 s  voice drive ended: stopped by voice
+pose at 3.95 s: x 1.284 m, y 1.500 m
+```
+
+The robot ends where the dispatcher's demo left it: the move is taken on the tick at its time, and the stop halts the
+drive within the frame that holds it. The runner halts the drive and darkens the light as the run ends. Without the
+stop line the drive is still leased when the run ends: the last tick is at 3.95 s and the output ends with
+`voice drive accepted: took the drive` and `pose at 3.95 s: x 1.567 m, y 1.500 m`. With `max_ns=4050 * MS` the run
+has a tick at 4 s, and the lease ends the move there: `4.00 s  lease_end - lease over`, then `4.00 s  voice drive
+ended: stopped sending` and `pose at 4.00 s: x 1.577 m, y 1.500 m`. With a recogniser that takes 30 ms per 20 ms frame
+(`ScriptedRecognizer(script, clock=robot.clock, delay_ns=30 * MS)`), the listener halts the drive for its lag first
+and the robot never moves:
+
+```text
+0.64 s  halt - recognition 260 ms behind the microphone
+0.84 s  lights - on
+1.68 s  ignore - heard while the listener is failing
+3.51 s  halt - stop heard
+   0.65 s  drive stop accepted: halted outside the arbiter
+   3.51 s  voice stop accepted: already halted
+pose at 3.95 s: x 1.000 m, y 1.500 m
+```
+
+The arbiter holds the lag halt as the drive's, from the next tick: a keys' Home would lift it. The lights still switch,
+at the time the slow listener heard them. The listener reports a failure on every frame while it lags, for lost audio
+too once it is more than the microphone's 1 s buffer behind, but halts only for the first; the move, heard at 1.68 s
+while it fails, is posted with no intent, so it is ignored. The stop, heard at 3.51 s, is spoken: it holds as voice's,
+and only "robot resume" lifts it, so it is recorded although the drive was already halted.
+
 #### WAV clips
 
 `rl_hardware.audio.wav` reads and writes WAV files as float samples: `read_wav(path)` returns the samples (full scale
