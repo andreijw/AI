@@ -129,10 +129,13 @@ def must_not_run(*args, **kwargs):
 
 
 def nothing_may_run(monkeypatch):
-    """No robot can be built: every refusal here comes before one is. Every run, the viewer's too,
-    builds its robot through ``SimHardware.build``, so an argument a refusal let through fails the
-    test here rather than open MuJoCo's viewer and wait on it, or run a task that never ends."""
+    """No robot can be built: every refusal here comes before one is. Every run, the viewer's and a
+    recording's too, opens its session (``_session``, which may build a MuJoCo world for the robot's
+    geometry first) and builds its robot through ``SimHardware.build``, so an argument a refusal let
+    through fails the test here rather than open MuJoCo's viewer and wait on it, run a task that
+    never ends, or need MuJoCo where CI's Unit Tests job has none."""
     from rl_hardware.virtual import cli
 
+    monkeypatch.setattr(cli, "_session", must_not_run)
     monkeypatch.setattr(cli, "VirtualRobot", must_not_run)
     monkeypatch.setattr(cli.SimHardware, "build", must_not_run)
