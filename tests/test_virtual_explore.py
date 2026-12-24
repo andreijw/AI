@@ -14,12 +14,8 @@ import pytest
 from rl_hardware.drive_config import load_drive_config
 from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import Inbox, Outputs, Sensors, run_virtual
-from rl_hardware.runtime.explore import (
-    EXPLORE_PERIOD_NS,
-    ExploreStep,
-    ExploreStepParams,
-    speed_limits,
-)
+from rl_hardware.runtime.explore import ExploreStep, ExploreStepParams
+from rl_hardware.runtime.navigation import EXPLORE_PERIOD_NS, speed_limits
 from rl_hardware.virtual import DEFAULT_PARAMS, cli
 from rl_hardware.virtual import explore as explore_module
 from rl_hardware.virtual.explore import exploring_params, exploring_step, finished
@@ -27,6 +23,8 @@ from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.robot import default_params
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
 from rl_hardware.virtual.world import build_world, robot_geometry
+from rl_navigation.mapping.grid import LIDAR_LOG_ODDS
+from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning import Command
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
@@ -504,16 +502,36 @@ def test_a_headless_run_with_a_key_script_prints_who_has_the_drive(
     ]
 
 
-def test_exploring_refuses_a_short_watchdog(tmp_path, monkeypatch, capsys):
+def a_saved_map(path):
+    """A 2 x 2 m map, all observed and free, with a place ``dock``."""
+    SavedMap(
+        np.full((4, 4), -1.5),
+        np.ones((4, 4), dtype=bool),
+        0.5,
+        (0.0, 0.0),
+        LIDAR_LOG_ODDS,
+        (0.0, 0.0, 2.0, 2.0),
+        places={"dock": (1.0, 1.0, 0.0)},
+    ).save(path)
+    return path
+
+
+@pytest.mark.parametrize("task", ["--explore", "--map"])
+def test_a_navigation_task_refuses_a_short_watchdog(task, tmp_path, monkeypatch, capsys):
+    """Exploring and going to a place each run a navigation step on its 100 ms grid."""
     monkeypatch.setattr(cli.SimHardware, "build", None)  # nothing may run
     path = tmp_path / "robot.toml"
     path.write_text(
         documented_drive_settings().replace("watchdog_ms = 250", "watchdog_ms = 150"), "utf-8"
     )
+    argv = ["--explore"] if task == "--explore" else ["--map", str(a_saved_map(tmp_path / "m.npz"))]
+    argv += ["--go-to", "dock"] if task == "--map" else []
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(["--headless", "--explore", "--drive-config", str(path)])
+        cli.main(["--headless", *argv, "--drive-config", str(path)])
     assert exit_info.value.code == 2
-    assert "at least 200 ms, got 150 ms" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"{task} with this --drive-config: a navigation step needs a watchdog" in err
+    assert "at least 200 ms, got 150 ms" in err
 
 
 # --- Exploring a room ----------------------------------------------------------------------------

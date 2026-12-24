@@ -10,32 +10,31 @@ import math
 import numpy as np
 import pytest
 
-from rl_navigation.autonomy import SlamExplorer
 from rl_navigation.autonomy.driving import STOP
 from rl_navigation.autonomy.map_navigator import (
+    UNREACHABLE,
     LocalizationCheck,
     MapNavigator,
     MapNavigatorParams,
     explained_share,
+    place_refusal,
+    planning_map,
 )
 from rl_navigation.estimation.mcl import GRID_MAP_SETTINGS
 from rl_navigation.mapping.likelihood_field import FrozenGridMap, field_reach
-from rl_navigation.mapping.saved_map import SavedMap
 from rl_navigation.planning import tuned_params
-from rl_navigation.planning.explorer import COMPLETE, EXPLORING, STARTING
 from rl_navigation.planning.navigator import OccupancyMap
 from rl_navigation.sim import WheelOdometry, World, hc_sr04, lidar
-from rl_navigation.sim.layouts import LayoutParams, generate_layout
-from rl_navigation.sim.streams import LAYOUT_STREAM, episode_rngs
+from tests import saved_maps
+from tests.saved_maps import DT, MAP_SEED, OTHER_SEED, SESSION_TWO, explored_map
+from tests.saved_maps import hidden as _hidden
+from tests.saved_maps import layout as _layout
 
-DT = 0.1
 NAVIGATOR, FOLLOWER = tuned_params(0.5, 2.0, DT)
 SENSOR = lidar(num_beams=360)
 PARAMS = MapNavigatorParams()
 # The follower's window (0.15 + 0.05 m) plus the margin: a larger move in one update is lost.
 JUMP = FOLLOWER.lookahead + FOLLOWER.v_max * FOLLOWER.dt + PARAMS.jump_margin
-MAP_SEED, OTHER_SEED = 10003, 10004  # two of the exploration comparison's tuning layouts
-SESSION_TWO = 20000  # offset of the second session's noise seeds: independent of the first's
 # The maintainer's start-error rule (2026-12-23): lost, or settled within 0.1 m of the truth,
 # before any motion over 5 cm.
 SETTLED_ERROR, START_MOTION = 0.1, 0.05
@@ -199,30 +198,10 @@ def test_lost_by_a_jump_or_the_budget_is_latched_too():
 # ---------------------------------------------------------------------------
 
 
-def _layout(seed):
-    rng = np.random.default_rng(np.random.SeedSequence([seed, LAYOUT_STREAM]))
-    return generate_layout(rng, LayoutParams())
-
-
 @pytest.fixture(scope="module")
 def saved():
     """``SlamExplorer``'s map of layout ``MAP_SEED``, explored to completion."""
-    layout = _layout(MAP_SEED)
-    world_rng, encoder_rng = episode_rngs(MAP_SEED)
-    world = World(layout.arena, SENSOR, layout.start, layout.goal, dt=DT)
-    odometry = WheelOdometry()
-    size = (layout.arena.width, layout.arena.height)
-    explorer = SlamExplorer.build(SENSOR, odometry, world.pose, NAVIGATOR, FOLLOWER, size)
-    travel = np.zeros(2)
-    for _ in range(600):
-        readings, _ = world.read_sensors(world_rng)
-        command = explorer.step(travel, readings)
-        if explorer.status not in (STARTING, EXPLORING):
-            break
-        motion = world.step(command.v, command.omega, world_rng)
-        travel = odometry.read(motion.v, motion.omega, DT, encoder_rng)
-    assert explorer.status == COMPLETE
-    return explorer.loop.saved_map()
+    return explored_map(MAP_SEED, SENSOR, NAVIGATOR, FOLLOWER)
 
 
 def _frozen(saved_map):
@@ -237,32 +216,23 @@ def _goals(saved_map, count, seed=0, margin=0.3):
     return points[_frozen(saved_map).free(points, margin)][:count]
 
 
-class Session:
-    """The second session: a world on ``layout`` (from ``start``), its own noise, and the
-    encoders' travel carried from step to step."""
+class Session(saved_maps.Session):
+    """The second session on ``layout``, run by a loop's own ``step``."""
 
     def __init__(self, layout, seed, start=None):
-        self.world = World(layout.arena, SENSOR, layout.start if start is None else start, (0, 0))
-        self.world_rng, self.encoder_rng = episode_rngs(SESSION_TWO + seed)
-        self.odometry = WheelOdometry()
-        self.travel = np.zeros(2)
-        self.moved = 0.0
+        super().__init__(layout, SENSOR, seed, start)
 
     def run(self, loop, steps, stop=lambda loop: False):
         """Up to ``steps`` steps; every command, and the loop's status after each."""
         commands, statuses = [], []
         for _ in range(steps):
-            readings, _ = self.world.read_sensors(self.world_rng)
-            command = loop.step(self.travel, readings)
+            readings, travel = self.sense()
+            command = loop.step(travel, readings)
             commands.append(command)
             statuses.append(loop.status)
             if stop(loop):
                 break
-            before = self.world.pose
-            motion = self.world.step(command.v, command.omega, self.world_rng)
-            assert not motion.collided, "the loop drove into an obstacle"
-            self.moved += math.hypot(*(self.world.pose[:2] - before[:2]))
-            self.travel = self.odometry.read(motion.v, motion.omega, DT, self.encoder_rng)
+            self.move(command.v, command.omega)
         return commands, statuses
 
 
@@ -578,24 +548,6 @@ def test_the_arrival_latch_is_the_drives(saved):
     assert loop.step(TRAVEL, _scan(layout, beside, 5)) != STOP, "the same goal again drives"
 
 
-def _hidden(saved_map, centre, inner, outer):
-    """``saved_map`` with the cells whose centres lie ``inner`` to ``outer`` metres from
-    ``centre`` never scanned."""
-    rows, cols = saved_map.log_odds.shape
-    x = saved_map.origin[0] + (np.arange(cols) + 0.5) * saved_map.resolution
-    y = saved_map.origin[1] + (np.arange(rows) + 0.5) * saved_map.resolution
-    distance = np.hypot(*np.meshgrid(x - centre[0], y - centre[1]))
-    hidden = (distance >= inner) & (distance < outer)
-    return SavedMap(
-        np.where(hidden, 0.0, saved_map.log_odds),
-        saved_map.observed & ~hidden,
-        saved_map.resolution,
-        saved_map.origin,
-        saved_map.model,
-        saved_map.planning_box,
-    )
-
-
 def test_build_plans_with_the_unobserved_cells_blocked(saved):
     """The ring of never-scanned cells around an island blocks the planner of a built loop."""
     layout = _layout(MAP_SEED)
@@ -626,22 +578,30 @@ def test_a_goal_behind_unobserved_cells_is_no_path_and_zero_without_turning(save
     assert commands[2:] == [STOP, STOP], "zero, not the navigator's rescan turn"
 
 
+def _ruled_out(saved_map):
+    """``saved_map`` with a free place hidden, and by problem a place off it, in an occupied
+    cell and the hidden one."""
+    free = _goals(saved_map, 1)[0]
+    occupied = np.argwhere(saved_map.log_odds > 0.0)
+    places = {
+        "off": (saved_map.planning_box[2] + 0.5, 1.0),
+        "obstacle": tuple(
+            np.array(saved_map.origin)
+            + (occupied[len(occupied) // 2][::-1] + 0.5) * saved_map.resolution
+        ),
+        "unscanned": tuple(free),
+    }
+    return _hidden(saved_map, free, 0.0, 0.1), places
+
+
 @pytest.mark.parametrize(
     "where, problem",
     [("off", "off_map"), ("obstacle", "occupied"), ("unscanned", "unobserved")],
 )
 def test_go_to_refuses_a_place_the_map_rules_out_and_sets_no_goal(saved, where, problem):
     layout = _layout(MAP_SEED)
-    free = _goals(saved, 1)[0]
-    occupied = np.argwhere(saved.log_odds > 0.0)
-    places = {
-        "off": (saved.planning_box[2] + 0.5, 1.0),
-        "obstacle": tuple(
-            np.array(saved.origin) + (occupied[len(occupied) // 2][::-1] + 0.5) * saved.resolution
-        ),
-        "unscanned": tuple(free),
-    }
-    loop, _ = _scripted(_hidden(saved, free, 0.0, 0.1), layout.start)
+    hidden, places = _ruled_out(saved)
+    loop, _ = _scripted(hidden, layout.start)
     assert loop.go_to(places[where]) == problem
     assert loop.navigator.goal is None and loop.status == "settling"
 
@@ -675,3 +635,59 @@ def test_a_beam_is_explained_only_strictly_under_the_distance(saved):
     share = explained_share(frozen, off, readings, 0.10)
     assert 0.0 < share < 1.0
     assert share == pytest.approx(np.mean(residuals < 0.10))
+
+
+# ---------------------------------------------------------------------------
+# Whether a later session can go to a place: the checks a place is saved with
+# ---------------------------------------------------------------------------
+
+
+def _refusal(saved_map, start, xy):
+    return place_refusal(saved_map, SENSOR, start, xy, NAVIGATOR, FOLLOWER)
+
+
+def test_the_planning_map_is_the_one_build_plans_on(saved):
+    layout = _layout(MAP_SEED)
+    built = _build(saved, layout.start).world_map
+    made = planning_map(saved, SENSOR)
+    assert made.box == built.box == saved.planning_box
+    for inflation in NAVIGATOR.inflations(saved.resolution):
+        np.testing.assert_array_equal(made.grid(inflation).blocked, built.grid(inflation).blocked)
+
+
+def test_a_place_the_loop_can_plan_to_from_the_start_is_not_refused(saved):
+    layout = _layout(MAP_SEED)
+    goal = _goals(saved, 1)[0]
+    assert _refusal(saved, layout.start, goal) is None
+
+
+def test_the_start_itself_is_not_refused(saved):
+    """Within the arrival radius of the start the drive has arrived: nothing to plan."""
+    start = np.asarray(_layout(MAP_SEED).start)
+    assert _refusal(saved, start, start[:2]) is None
+
+
+@pytest.mark.parametrize(
+    "where, problem",
+    [("off", "off_map"), ("obstacle", "occupied"), ("unscanned", "unobserved")],
+)
+def test_a_place_the_map_rules_out_is_refused_with_go_tos_problem(saved, where, problem):
+    hidden, places = _ruled_out(saved)
+    assert _refusal(hidden, _layout(MAP_SEED).start, places[where]) == problem
+
+
+def test_a_place_ringed_by_unscanned_cells_is_unreachable(saved):
+    """The place itself is observed and clear, but the planner of the loop that would drive there
+    (unknown cells blocked) finds no way in from the start: refused, not saved to fail later."""
+    layout = _layout(MAP_SEED)
+    goal = _straight_run(layout, 1.5)[-1][:2]
+    island = _hidden(saved, goal, 0.25, 0.45)
+    assert island.place_problem(goal, NAVIGATOR.robot_radius) is None
+    assert _refusal(island, layout.start, goal) == UNREACHABLE == "unreachable"
+    assert _refusal(saved, layout.start, goal) is None, "reachable on the map without the ring"
+
+
+def test_a_place_closer_to_the_box_than_the_footprint_is_too_close(saved):
+    box = saved.planning_box
+    near = (box[0] + NAVIGATOR.robot_radius / 2, 2.5)
+    assert _refusal(saved, _layout(MAP_SEED).start, near) == "too_close"

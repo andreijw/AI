@@ -32,7 +32,8 @@ from numpy.typing import ArrayLike
 
 import run_provenance
 from rl_hardware.runtime import ScanReader, run_virtual
-from rl_hardware.runtime.explore import ExploreStep, explore_steering, speed_limits
+from rl_hardware.runtime.explore import ExploreStep, explore_steering
+from rl_hardware.runtime.navigation import speed_limits
 from rl_hardware.virtual import DEFAULT_PARAMS, VirtualRobot
 from rl_hardware.virtual.explore import exploring_params, finished
 from rl_hardware.virtual.hardware import SimHardware

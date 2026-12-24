@@ -185,8 +185,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
   - **Relocalisation after a lost SLAM run** (from "Navigation without ground truth", CHANGELOG.md, 2026-12-03):
     `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
-    the SLAM grid with the frozen-map tooling; the localize mode of "Maps and named places across sessions" builds
-    the same pieces), judged on layouts where SLAM is made to lose track: no judged episode
+    the SLAM grid with the frozen-map tooling; `MapNavigator`, the localize mode on a saved map, builds the same
+    pieces; CHANGELOG.md, 2026-12-23), judged on layouts where SLAM is made to lose track: no judged episode
     of `PLAN-7` ever halted, so that run does not exercise it.
   - **Slow heading drift on 10 m layouts** (from the match gate fix, CHANGELOG.md, 2026-12-20): a few `E-big` runs
     end with a pose RMSE over 0.1 m (10 of 500 on layouts 84000 to 84499; in 2 of them the new gate accepted a match
@@ -327,10 +327,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     typed voice events from a listener thread, `VoiceSource` a runtime step owning the lease, resume and light); 3b-2,
     the `listen` tool on `run_robot` and `VoiceDispatcher` removed (breaking, rl-hardware 0.3.0, with migration notes);
     3c, `--voice` in the virtual command line; then the executive state machine (the safe state after a failed task is a
-    decision for its plan); go to a pose and return to the start; named places (once "Maps and named places across
-    sessions" has them). The plan is in the PR 3a description. Deferred: the arbiter giving the drive back to the source
-    that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user source; an e-stop gets
-    a hold of its own in its item.
+    decision for its plan); go to a pose and return to the start; named places as tasks (saved with a map and reached
+    by `--go-to`; CHANGELOG.md, 2026-12-23). The plan is in the PR 3a description. Deferred: the arbiter giving the
+    drive back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a
+    user source; an e-stop gets a hold of its own in its item.
   - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
     higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take the
     drive and hand it back at zero. On 2026-12-23, for the plain viewer on the runtime: the runtime's 100 ms tick; a
@@ -345,7 +345,7 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     `VoiceDispatcher` is renamed `VoiceListener`, in an additive PR then a breaking one.
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
-    and stop. Named places are saved poses on the map (the "Maps and named places across sessions" item). Commands come
+    and stop. Named places are saved poses on the map (CHANGELOG.md, 2026-12-23). Commands come
     from a plain interface, so the voice module, a keyboard or ROS 2 can drive it.
   - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
     language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and
@@ -361,7 +361,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Edge cases**: a new command while a task runs (it replaces the task when of equal or higher priority, so a
     stop always wins); a named
     place outside the current map; a task that never ends (a timeout); a voice move during exploring; two commands
-    of the same priority in one step.
+    of the same priority in one step; a goal SLAM has not observed, which `SlamNavigator.go_to` refuses (left open
+    when "Maps and named places across sessions" closed, 2026-12-23).
   - **Techniques**: behaviour trees, task-level control, safety priorities.
   - **Out of scope**: speech (the "Voice commands" item), learning behaviours, and a robot's own routines (what it
     does when idle, its light and sound moods): they belong to the robot's repository, built on this layer.
@@ -612,38 +613,6 @@ them:
     speaker and the microphone join `HardwareBundle` as optional fields.
   - **Needs**: a speaker on the robot, and the maintainer's choice of the cross-platform backend.
   - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
-
-- [~] **Maps and named places across sessions** (picked 2026-12-22)
-  - **Progress**: PRs 1, 2a and 2b of 4. PR 1, map persistence (`feature/saved-maps`): `rl_navigation.mapping.SavedMap`
-    and `--explore --save-map FILE.npz`; PR 2a, the goal drive shared with `SlamNavigator` (`feature/goal-drive`):
-    `rl_navigation.autonomy.GoalDrive` and `LostDetector.record` (CHANGELOG.md, 2026-12-22); PR 2b, the localize mode
-    (`feature/map-navigator`): `rl_navigation.autonomy.MapNavigator`, `go_to` and `status`, `place_problem`
-    (CHANGELOG.md, 2026-12-23). Next: PR 3, named places and the two-session check (the "Behaviour layer"'s PR 1, which
-    it needed, has landed). For PR 3: a "here" place can be refused or unreachable (in 3 of 68 probe runs a goal where
-    the robot stood was `too_close` on the saved map or had no path to it), so `--place dock=here` must report that; and
-    `SlamNavigator.go_to` refuses an unobserved goal, which a later navigate mode on SLAM may need.
-  - **Decisions** (the maintainer's, 2026-12-22): the lost check is accepted when, from the true start on rooms
-    10000-10047 with noise independent of the run that built the map, it reports no false lost and no contact; every
-    wrong-room start is lost before any motion over 0.05 m; every 1 m start error is lost, or settles within 0.1 m of
-    the true pose, before any motion over 0.05 m (amended 2026-12-23, when room 10039 found its true pose before
-    moving); and a kidnap is lost within 10 updates. The two-session check is a CI test plus a 10-room report. The
-    navigation-task modules in `rl_hardware/runtime` (`explore.py`, `localize.py`, a later `navigate.py`) may import
-    `rl_navigation.autonomy`, `planning` and `mapping.saved_map`.
-  - **Description**: save and load a SLAM map as `.npz` (no pickle); a localize mode, `MclLocalizer` on a
-    `FrozenGridMap` of the loaded map, with a lost check; and named places stored as poses in the map frame. Today
-    `SlamNavigator.build` always starts an empty map, and going to a place works only in the session that explored.
-    `MclLocalizer` does not fit the `Slam` protocol (it has no `grid`, and its `update` returns an `MclUpdate`), so
-    the localize mode gets its own loop, `MapNavigator` (PR 2b), sharing the goal drive with `SlamNavigator` (PR 2a).
-  - **Acceptance criteria**: a map saved and loaded is equal cell for cell, with its frame and resolution; a file
-    that is not a map, or from another format version, is refused; on the virtual robot, a second session on the
-    loaded map localizes from a known start and reaches a named place saved in the first; a lost localizer halts the
-    drive as `LostDetector` does.
-  - **Edge cases**: a start pose far from the true one; a room changed since the map was made; a named place in
-    unobserved or occupied cells; the 10 m arena's coverage problem ("Loop closure and SLAM follow-ups", map
-    coverage).
-  - **Out of scope**: global relocalisation from an unknown start (with "Relocalisation after a lost SLAM run"),
-    map merging, a robot's place names.
-  - **Techniques**: map persistence, Monte Carlo localization on a prior map, map frames.
 
 - [ ] **Step times on the Orin, and C++ only where measured (proposed)**
   - **Description**: each module's step time on the Jetson Orin Nano, pinned to one core: SLAM and exploring, voice

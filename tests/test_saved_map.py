@@ -288,6 +288,8 @@ def test_the_slam_loop_saves_its_grid_in_its_planning_box():
     )
     assert saved.planning_box == (0.0, 0.0, 3.0, 2.0), "the arena the planner is cropped to"
     assert dict(saved.meta) == {"status": "complete"}
+    placed = loop.saved_map(places={"dock": (1.0, 1.0, 3.5)})
+    assert placed.places["dock"] == pytest.approx((1.0, 1.0, 3.5 - 2 * np.pi)), "heading wrapped"
 
 
 # --- Refusing a file that is not a saved map -----------------------------------------------------

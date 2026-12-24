@@ -37,6 +37,7 @@ from rl_hardware.runtime.runner import (
     run_robot,
     run_virtual,
 )
+from rl_hardware.runtime.steering import SteeringStep
 
 __all__ = [
     "DEFAULT_PERIOD_NS",
@@ -57,6 +58,7 @@ __all__ = [
     "RunReport",
     "ScanReader",
     "Sensors",
+    "SteeringStep",
     "Ticked",
     "VirtualWorld",
     "check_watchdog",

@@ -17,12 +17,19 @@ from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
 from rl_hardware.runtime import explore as runtime_explore
 from rl_hardware.runtime.explore import (
-    EXPLORE_PERIOD_NS,
+    HERE,
+    HERE_STALE_TRAVEL,
+    ROLL_OUT_LIMIT,
     ExploreStep,
     ExploreStepParams,
-    check_watchdog,
+    parse_place,
     save_exploration_map,
     slam_map,
+)
+from rl_hardware.runtime.navigation import (
+    EXPLORE_PERIOD_NS,
+    check_watchdog,
+    navigation_params,
     speed_limits,
 )
 from rl_navigation.mapping.saved_map import SavedMap
@@ -220,6 +227,251 @@ def test_no_map_is_saved_from_a_lost_run_or_a_steering_without_one(tmp_path, ste
     assert not path.exists() and list(tmp_path.iterdir()) == [], "nothing written"
 
 
+# --- Places saved with the map -------------------------------------------------------------------
+
+
+def explored_step(max_steps=8, drive=DRIVE):
+    """An exploring step on the layout that has ended (timed out after ``max_steps`` steps) with
+    the room around its start mapped, its kinematic robot, and the next tick's time. SLAM reads
+    the encoders with ``ODOMETRY`` whatever ``drive`` says."""
+    room = layout()
+    params = step_params(
+        start=tuple(room.start),
+        arena_size=(room.arena.width, room.arena.height),
+        max_steps=max_steps,
+        drive=drive,
+    )
+    step = ExploreStep.build(SENSOR, ODOMETRY, params)
+    robot = Kinematic(room)
+    tick = 0
+    while not step.ended:
+        robot.apply(step.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1 if tick else 0.0)))
+        tick += 1
+    return step, robot, tick
+
+
+def drive_after_the_end(step, tick, left, right):
+    """One tick of the wheels turning by ``left`` and ``right`` metres (rolling out, or the keys)."""
+    step.step(tick * EXPLORE_PERIOD_NS, Sensors(wheel_travel=travel(left, right)))
+
+
+def roll_out(step, tick, travels):
+    """The wheels' travel tick by tick after the end; returns the next tick."""
+    for left, right in travels:
+        drive_after_the_end(step, tick, left, right)
+        tick += 1
+    return tick
+
+
+def advanced(pose, distance, turn=0.0):
+    """``pose`` moved ``distance`` along its heading, then turned on the spot by ``turn``."""
+    x, y, theta = pose
+    heading = (theta + turn + math.pi) % (2.0 * math.pi) - math.pi
+    return (x + distance * math.cos(theta), y + distance * math.sin(theta), heading)
+
+
+def test_here_is_saved_at_slams_estimate_when_exploring_ended(tmp_path):
+    step, _, _ = explored_step()
+    path = tmp_path / "room.npz"
+    written = save_exploration_map(step, path, {}, places={"dock": HERE})
+    assert isinstance(written, SavedMap), written
+    end = step.steering.loop.pose
+    assert SavedMap.load(path).places["dock"] == pytest.approx(tuple(end))
+
+
+def test_a_place_given_by_its_pose_is_saved_as_given(tmp_path):
+    step, _, _ = explored_step()
+    x, y, _ = step.params.start_pose
+    written = save_exploration_map(
+        step, tmp_path / "room.npz", {}, places={"desk": (x + 0.3, y, 1.0)}
+    )
+    assert isinstance(written, SavedMap), written
+    assert written.places["desk"] == pytest.approx((x + 0.3, y, 1.0))
+
+
+@pytest.mark.parametrize(
+    ("keys", "stale"),
+    [
+        ([(HERE_STALE_TRAVEL, -HERE_STALE_TRAVEL)], False),
+        ([(HERE_STALE_TRAVEL + 0.01, 0.0)], True),
+        ([(0.0, -(HERE_STALE_TRAVEL + 0.01))], True),
+        ([(0.06, 0.06)], True),  # the approved plan's 5 cm, in numbers
+        ([(0.03, 0.03), (-0.03, -0.03)], True),  # forth and back: 6 cm turned, none net
+    ],
+    ids=["at the bound", "left past it", "right past it", "both past it", "forth and back"],
+)
+def test_here_is_refused_once_either_wheel_has_turned_too_far_since_rest(tmp_path, keys, stale):
+    """The keys drive after the robot came to rest: once either wheel has turned more than
+    ``HERE_STALE_TRAVEL``, either way, ``here`` is stale."""
+    step, _, tick = explored_step()
+    tick = roll_out(step, tick, [(0.03, 0.03), (0.0, 0.0)])
+    assert step.at_rest
+    roll_out(step, tick, keys)
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(step, path, {}, places={"dock": HERE})
+    if stale:
+        moved = f"{HERE_STALE_TRAVEL + 0.01:.2f} m"
+        assert isinstance(result, str) and "would be stale" in result and moved in result
+        assert list(tmp_path.iterdir()) == [], "nothing written"
+    else:
+        assert isinstance(result, SavedMap)
+
+
+def test_here_is_where_the_robot_came_to_rest_after_rolling_out(tmp_path):
+    """The exploration may end while the robot drives (rooms 10001, 10040 and 10044 rolled 0.05 to
+    0.06 m): the roll-out to rest is not stale, and ``here`` is SLAM's end estimate advanced over it
+    by the drive's own odometry, tick by tick. The encoders here are noise-free and the travel is
+    straight, then a spin on the spot, so the rest pose is exact (1e-9)."""
+    step, _, tick = explored_step()
+    end = tuple(step.steering.loop.pose)
+    spin = 0.05 * math.pi * ODOMETRY.wheel_base  # each wheel's travel for a 0.1 pi turn
+    roll_out(step, tick, [(0.03, 0.03), (0.03, 0.03), (-spin, spin), (-spin, spin), (0.0, 0.0)])
+    assert step.at_rest
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.06, 0.2 * math.pi), abs=1e-9)
+
+
+def test_here_is_advanced_with_the_odometry_slam_was_built_with(tmp_path):
+    """The roll-out is dead-reckoned as SLAM would have predicted it: with its own encoders'
+    model, not a drive whose wheel base differs (0.3 m against SLAM's 0.2 m)."""
+    other = dataclasses.replace(DRIVE, odometry=WheelOdometry(wheel_base=0.3, noise_per_metre=0.0))
+    step, _, tick = explored_step(drive=other)
+    end = tuple(step.steering.loop.pose)
+    spin = 0.05 * math.pi * ODOMETRY.wheel_base  # a 0.1 pi turn on SLAM's wheel base
+    roll_out(step, tick, [(-spin, spin), (0.0, 0.0)])
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.0, 0.1 * math.pi), abs=1e-9)
+
+
+def test_here_is_the_latest_pose_when_the_robot_has_not_come_to_rest_yet(tmp_path):
+    """A run that ends as the drive reports its wheels stopped can end a tick before the encoders
+    read nothing: the roll-out so far is the robot's pose."""
+    step, _, tick = explored_step()
+    end = tuple(step.steering.loop.pose)
+    roll_out(step, tick, [(0.03, 0.03), (0.03, 0.03)])
+    assert not step.at_rest
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+    assert result.places["dock"] == pytest.approx(advanced(end, 0.06), abs=1e-9)
+
+
+def test_a_roll_out_of_exactly_the_limit_is_not_stale(tmp_path):
+    step, _, tick = explored_step()
+    half = ROLL_OUT_LIMIT / 2
+    roll_out(step, tick, [(half, half), (half, half), (0.0, 0.0)])
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"dock": HERE})
+    assert isinstance(result, SavedMap), result
+
+
+@pytest.mark.parametrize("rest", [True, False], ids=["then at rest", "still rolling"])
+def test_a_roll_out_longer_than_the_stop_takes_is_stale(tmp_path, rest):
+    """Past ``ROLL_OUT_LIMIT`` the keys were driving as exploring ended: dead reckoning that far is
+    not the map's estimate."""
+    step, _, tick = explored_step()
+    third = ROLL_OUT_LIMIT / 3 + 0.01
+    roll_out(step, tick, [(third, third)] * 3 + [(0.0, 0.0)] * rest)
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(step, path, {}, places={"dock": HERE})
+    assert isinstance(result, str) and "more than its stop takes" in result, result
+    assert "would be stale" in result and not path.exists()
+
+
+def test_a_pose_given_place_is_not_stale_after_driving(tmp_path):
+    step, _, tick = explored_step()
+    drive_after_the_end(step, tick, 0.5, 0.5)
+    x, y, _ = step.params.start_pose
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"desk": (x, y, 0.0)})
+    assert isinstance(result, SavedMap), result
+
+
+def test_a_place_in_an_occupied_cell_is_refused_and_nothing_is_written(tmp_path):
+    step, _, _ = explored_step()
+    saved = step.steering.loop.saved_map()
+    box = saved.planning_box
+    cells = np.argwhere(saved.log_odds > 0.0)
+    centres = np.array(saved.origin) + (cells[:, ::-1] + 0.5) * saved.resolution
+    inside = centres[
+        (centres[:, 0] > box[0] + 0.5)
+        & (centres[:, 0] < box[2] - 0.5)
+        & (centres[:, 1] > box[1] + 0.5)
+        & (centres[:, 1] < box[3] - 0.5)
+    ]
+    x, y = inside[0]
+    result = save_exploration_map(step, tmp_path / "room.npz", {}, places={"wall": (x, y, 0.0)})
+    assert isinstance(result, str) and "'wall'" in result and "occupied" in result
+    assert list(tmp_path.iterdir()) == [], "nothing written"
+
+
+def test_each_place_is_checked_as_the_go_to_step_will_plan_it_from_the_maps_start(
+    tmp_path, monkeypatch
+):
+    """The check is ``place_refusal`` on the map with the go-to step's navigation settings, from
+    the configured start: an unreachable place is refused by name, and nothing is written."""
+    step, _, _ = explored_step()
+    calls = []
+
+    def refusal(saved, sensor, start, xy, navigator, follower):
+        calls.append((saved, sensor, start, tuple(xy), navigator, follower))
+        return "unreachable"
+
+    monkeypatch.setattr(runtime_explore, "place_refusal", refusal)
+    x, y, _ = step.params.start_pose
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(step, path, {}, places={"far": (x, y, 0.0)})
+    assert isinstance(result, str) and "'far'" in result and "no path" in result
+    assert list(tmp_path.iterdir()) == []
+    ((saved, sensor, start, xy, navigator, follower),) = calls
+    expected = navigation_params(DRIVE, EXPLORE_PERIOD_NS, RADIUS)
+    assert (navigator, follower) == expected
+    assert start == step.params.start_pose and xy == pytest.approx((x, y))
+    assert sensor is step.steering.loop.slam.grid.sensor
+    np.testing.assert_array_equal(saved.log_odds, step.steering.loop.slam.grid.log_odds)
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("dock=here", ("dock", HERE)),
+        ("dock=1.5,2", ("dock", (1.5, 2.0, 0.0))),
+        ("charging bay=1,-2.5,3.1", ("charging bay", (1.0, -2.5, 3.1))),
+        ("here=0,0", ("here", (0.0, 0.0, 0.0))),
+    ],
+)
+def test_a_place_is_a_name_and_here_or_a_position_with_an_optional_heading(text, place):
+    assert parse_place(text) == place
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("dock", "NAME=here or NAME=X,Y"),
+        ("dock=", "NAME=here or NAME=X,Y"),
+        ("dock=1", "NAME=here or NAME=X,Y"),
+        ("dock=1,2,3,4", "NAME=here or NAME=X,Y"),
+        ("dock=a,2", "NAME=here or NAME=X,Y"),
+        ("dock=nan,2", "finite"),
+        ("dock=1,inf", "finite"),
+        ("=1,2", "non-empty"),
+        (" dock=1,2", "leading or trailing space"),
+        ("d" * 65 + "=1,2", "longer than 64"),
+        ("dock=HERE", "NAME=here or NAME=X,Y"),
+    ],
+)
+def test_a_place_that_is_not_well_formed_is_refused_with_the_rule(text, complaint):
+    with pytest.raises(ValueError, match=complaint):
+        parse_place(text)
+
+
+def test_a_lost_run_is_refused_before_its_places_are_looked_at(tmp_path):
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(
+        ExploreStep(EndingSteering("lost"), step_params()), path, {}, places={"dock": HERE}
+    )
+    assert "SLAM lost the robot" in result
+
+
 # --- Its grid --------------------------------------------------------------------------------------
 
 
@@ -318,6 +570,26 @@ def test_once_the_exploration_ends_it_stops_for_good():
     assert len(steering.calls) == 2, "an ended exploration is not stepped again"
     assert step.ended and step.status == "complete"
     assert [out.command for out in outputs] == [FORWARD] + [(0.0, 0.0)] * 5
+
+
+def test_the_travel_after_the_exploration_ended_is_its_roll_out():
+    """Once exploring has ended the wheels' travel, tick by tick, is the roll-out: how far SLAM's
+    end estimate is behind the robot."""
+    steering = SpySteering(steps_to_end=1)
+    step = ExploreStep(steering, step_params())
+    run_ticks(step, [(0, Sensors(scan=scan(), wheel_travel=travel(0.0, 0.0)))])
+    assert step.ended
+    run_ticks(
+        step,
+        [(t, Sensors(scan=scan(), wheel_travel=travel(0.1, 0.12))) for t in range(100, 400, 100)],
+    )
+    np.testing.assert_allclose(step.roll_out, [[0.1, 0.12]] * 3)
+    assert len(steering.calls) == 1 and step.steps == 1
+
+
+def test_the_step_shows_the_params_it_was_given():
+    params = step_params()
+    assert ExploreStep(SpySteering(), params).params is params
 
 
 # --- Purity ------------------------------------------------------------------------------------------

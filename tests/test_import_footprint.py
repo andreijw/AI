@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.export_cases import make_checkpoint
-from tests.helpers import FIRST_PARTY_DISCOVERY, minimal_config, resolved_imports
+from tests.helpers import FIRST_PARTY_DISCOVERY, minimal_config, package_of, resolved_imports
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -237,6 +237,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime.runner",
         "rl_hardware.runtime.arbiter",
         "rl_hardware.runtime.explore",
+        "rl_hardware.runtime.localize",
+        "rl_hardware.runtime.navigation",
+        "rl_hardware.runtime.steering",
         "rl_navigation.video",
         "rl_navigation.stats",
         "rl_navigation.estimation",
@@ -754,6 +757,24 @@ def test_the_localize_loop_and_what_it_shares_import_no_slam_module(module):
     assert slam == [], f"autonomy.{module} imports {slam}"
 
 
+def test_the_go_to_step_imports_no_slam_module():
+    """Going to a place runs MCL on a saved map: the step names neither the SLAM front end, the
+    SLAM loop nor the exploring step (it shares only ``runtime.navigation``'s settings). This is
+    by name: importing ``rl_navigation.autonomy`` still loads SLAM, through its ``__init__``."""
+    path = REPO_ROOT / "packages/rl-hardware/src/rl_hardware/runtime/localize.py"
+    imported = [
+        name for _, name in resolved_imports(path.read_text(encoding="utf-8"), package_of(path))
+    ]
+    slam = [
+        name
+        for name in imported
+        if name.startswith(
+            ("rl_navigation.slam", "rl_navigation.autonomy.slam", "rl_hardware.runtime.explore")
+        )
+    ]
+    assert imported and slam == [], f"runtime.localize imports {slam}"
+
+
 PLANNING_COMPARISON_MODULES = (
     "rl_navigation.planning_comparison",
     "rl_navigation.planning_comparison.controllers",
@@ -874,20 +895,22 @@ def test_importing_rl_ros_loads_none_of_its_modules():
 
 
 def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
-    """Only ``--explore`` needs them, so its module is imported only then: driving by the keys
-    loads neither (a fresh process, as this session has imported both)."""
+    """Only ``--explore`` and ``--map`` need them, so their modules are imported only then: driving
+    by the keys loads none (a fresh process, as this session has imported them)."""
     code = (
         "import sys; import rl_hardware.virtual, rl_hardware.virtual.cli; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
-        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual.explore', "
-        "'rl_hardware.runtime.explore')))[:5])"
+        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_navigation.mapping.saved_map', "
+        "'rl_hardware.virtual.explore', 'rl_hardware.virtual.localize', "
+        "'rl_hardware.runtime.explore', 'rl_hardware.runtime.localize')))[:5])"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", (
-        f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore may."
+        f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore and "
+        "--map may."
     )
 
 
@@ -897,15 +920,17 @@ def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():
     code = (
         "import sys; import rl_hardware.runtime, rl_hardware.runtime.contract, "
         "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner, "
-        "rl_hardware.runtime.arbiter; "
+        "rl_hardware.runtime.arbiter, rl_hardware.runtime.steering; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
-        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_hardware.virtual', "
-        "'rl_hardware.runtime.explore')))[:5])"
+        "'rl_navigation.slam', 'rl_navigation.planning', 'rl_navigation.mapping', "
+        "'rl_hardware.virtual', 'rl_hardware.runtime.explore', 'rl_hardware.runtime.localize')))"
+        "[:5])"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]", (
-        f"Importing the runtime loaded {result.stdout.strip()}: only its explore step may."
+        f"Importing the runtime loaded {result.stdout.strip()}: only its explore and go-to steps "
+        "may."
     )

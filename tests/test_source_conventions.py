@@ -418,10 +418,16 @@ def test_the_waiver_scan_sees_a_bare_nosec():
 # What rl_hardware may use of rl_navigation: the simulator, the statistics and the MP4 writer, never
 # the estimators, planners or their command-line tools (ARCHITECTURE.md).
 NAVIGATION_FOR_HARDWARE = ("rl_navigation.sim", "rl_navigation.stats", "rl_navigation.video")
-# The exception: the robot runtime's exploring step drives a robot with SLAM and the frontier
-# explorer, and saves the map it built (the maintainer's decisions, 2026-12-14 and 2026-12-22). It
-# is imported only to explore; the virtual robot's ``--explore`` runs it and imports none of these.
-EXPLORER_MODULES = (HARDWARE_SRC / "runtime" / "explore.py",)
+# The exception: the robot runtime's navigation-task steps. The exploring step drives a robot with
+# SLAM and the frontier explorer and saves the map it built; the go-to step localizes on a saved map
+# and drives to a place; the settings they share plan with planning (the maintainer's decisions,
+# 2026-12-14 and 2026-12-22). Each is imported only for its task; the virtual robot's command line
+# runs them and imports none of these.
+EXPLORER_MODULES = (
+    HARDWARE_SRC / "runtime" / "explore.py",
+    HARDWARE_SRC / "runtime" / "localize.py",
+    HARDWARE_SRC / "runtime" / "navigation.py",
+)
 NAVIGATION_FOR_EXPLORER = (
     *NAVIGATION_FOR_HARDWARE,
     "rl_navigation.autonomy",
@@ -448,7 +454,7 @@ def test_hardware_imports_only_the_simulator_statistics_and_video_writer_of_rl_n
     assert gone == [], f"the exceptions name modules that are gone: {gone}"
     assert offenders == [], (
         f"rl_hardware may import {', '.join(NAVIGATION_FOR_HARDWARE)} only, and its exploring "
-        f"step also autonomy, planning and the saved map: {offenders}"
+        f"and go-to steps also autonomy, planning and the saved map: {offenders}"
     )
 
 

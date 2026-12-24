@@ -185,10 +185,16 @@ To optimize token usage and context window limits:
     dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py` (`ArbiterStep`,
     `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
     user > autonomy, every refusal recorded with its reason); `explore.py` (`ExploreStep`, `ExploreStepParams`,
-    `explore_steering`, `slam_map`: a step that explores with SLAM from a configured start pose and arena on its own
-    100 ms grid; imported only explicitly, it is the one module of `rl_hardware` that imports
-    `rl_navigation.autonomy` and `planning`). The `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual`
-    extra, imported only inside its functions): `robot.xml`
+    `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`: a step that explores with SLAM from a
+    configured start pose and arena on its own 100 ms grid, and saves its map with named places, each checked before
+    it is written), `steering.py` (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is
+    halted), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`: the settings
+    the navigation steps share) and `localize.py` (`go_to_step`, `GoTo`, `LocalizeStepParams`, `load_saved_map`: a
+    step that localizes with `MapNavigator` on a saved map and drives to a place); `explore.py`, `localize.py` and
+    `navigation.py` are imported only explicitly, the navigation-task modules of `rl_hardware`, which may import
+    `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
+    `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
+    `robot.xml`
     (the packaged two-wheeled base, package data), `world.py` (the robot model contract in its docstring;
     `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a
     `RobotModelError`; `robot_geometry`), `robot.py` (`VirtualRobot`:
@@ -202,13 +208,15 @@ To optimize token usage and context window limits:
     robot and its runtime `HardwareBundle`, from the robot's own `DriveParams`), `keys.py` (`KeySource`,
     `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_step`,
     `finished`: `--explore` runs the runtime's `ExploreStep` on `SimHardware`, told the room's start and size, behind
-    the arbiter with the viewer's keys) and `cli.py` with `__main__.py`
+    the arbiter with the viewer's keys), `localize.py` (`going_to`, `localize_stream`, `outcome`: `--map --go-to`
+    runs the runtime's go-to step on `SimHardware` on a noise stream of its own) and `cli.py` with `__main__.py`
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, every mode on the runtime with the keys as
     the arbiter's user through `run_arbitrated`, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display; `--robot-xml FILE` for another robot model,
     `--drive-config FILE` for a robot's drive settings, `--check-model` to print what the drivers will find in it,
     `--explore` to explore the room on the lidar, the arrow keys taking over until both are back at zero, headless
-    until the exploration ends without `--seconds`).
+    until the exploration ends without `--seconds`, `--save-map FILE.npz` with `--place NAME=here|X,Y[,THETA]`, and
+    `--map FILE.npz --go-to NAME [--start-error DX,DY,DTHETA]` to go to a saved place in a later session).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and
