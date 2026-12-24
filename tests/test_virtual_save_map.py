@@ -11,18 +11,12 @@ from rl_hardware.cli_args import INTERRUPTED
 from rl_hardware.runtime.explore import ExploreStep
 from rl_hardware.virtual import cli
 from rl_hardware.virtual import explore as explore_module
-from rl_hardware.virtual import hardware as hardware_module
 from rl_hardware.virtual.explore import exploring_params
 from rl_navigation.mapping import saved_map as saved_map_module
 from rl_navigation.mapping.saved_map import SavedMap
 from tests.helpers import needs_mujoco, needs_video
 from tests.runtime_helpers import EndingSteering
-
-
-def nothing_may_run(monkeypatch):
-    """Neither robot can be built: the driving one, nor the exploring one's hardware."""
-    monkeypatch.setattr(cli, "VirtualRobot", None)
-    monkeypatch.setattr(hardware_module, "SimHardware", None)
+from tests.virtual_helpers import nothing_may_run
 
 
 @pytest.mark.parametrize(
@@ -143,7 +137,7 @@ def test_an_interrupted_exploration_saves_no_map(tmp_path, monkeypatch):
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "explore", interrupted)
+    monkeypatch.setattr(cli, "run_arbitrated", interrupted)  # the command line's one run
     path = tmp_path / "room.npz"
     assert cli.main(["--headless", "--explore", "--save-map", str(path)]) == INTERRUPTED
     assert list(tmp_path.iterdir()) == []

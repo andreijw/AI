@@ -10,11 +10,11 @@ from rl_hardware.led import Led
 from rl_hardware.runtime import HardwareBundle, Inbox, RunParams, run_virtual
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
 from rl_hardware.virtual import robot as robot_module
+from rl_hardware.virtual.voice import speaking
 from rl_hardware.voice.events import Action
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
-from rl_hardware.voice.listener import LISTENER_FAILING, VoiceListener, listening_world
+from rl_hardware.voice.listener import LISTENER_FAILING
 from rl_hardware.voice.settings import VoiceSettings
-from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
 from tests.helpers import needs_mujoco
 from tests.virtual_helpers import (
@@ -116,20 +116,19 @@ def speak_to(bot, script, *, delay_ns=0, seconds=4.05, period_ns=50 * MS):
     recognizer = ScriptedRecognizer(
         script, keep_pcm=True, clock=bot.clock if delay_ns else None, delay_ns=delay_ns
     )
-    listener = VoiceListener(bot.drive, bot.clock, post=inbox.post)
-    source = VoiceSource(light="status")
-    arbitrated = ArbiterStep({"voice": (Priority.USER, source)})
+    voice = speaking(bot, inbox, light="status", recognizer=recognizer, mic=mic)
+    arbitrated = ArbiterStep({"voice": (Priority.USER, voice.source)})
     watch = Watch(arbitrated, bot)
     run_virtual(
         watch,
         HardwareBundle(drive=bot.drive, lights={"status": led}),
-        listening_world(bot, mic, recognizer, listener),
+        voice.world,
         RunParams(period_ns=period_ns),
         inbox=inbox,
         max_ns=round(seconds * 1e9),
     )
     lines = [decision_line(d).split("s  ", 1)[1] for d in arbitrated.arbiter.decisions()]
-    return source, lines, watch, recognizer
+    return voice.source, lines, watch, recognizer
 
 
 @pytest.mark.parametrize("period_ns", [50 * MS, 100 * MS], ids=["50 ms", "100 ms"])
@@ -218,15 +217,15 @@ def test_a_hung_recogniser_stops_a_forward_lease_within_stale_ns_a_tick_and_a_ra
     with robot(seed=3) as bot:
         inbox = Inbox()
         mic = VirtualMicrophone(bot.clock, noise=MotorNoise(bot.wheel_rim_speeds, bot.spawn_rng()))
-        recognizer = ScriptedRecognizer([Transcript("robot forward", 0.9, True, 1000 * MS)])
-        listener = VoiceListener(bot.drive, bot.clock, post=inbox.post)
-        source = VoiceSource(settings)
+        said = [Transcript("robot forward", 0.9, True, 1000 * MS)]
+        voice = speaking(bot, inbox, said, settings=settings, mic=mic)
+        source = voice.source
         arbitrated = ArbiterStep({"voice": (Priority.USER, source)})
         watch = Watch(arbitrated, bot)
         run_virtual(
             watch,
             HardwareBundle(drive=bot.drive),
-            Hangs(listening_world(bot, mic, recognizer, listener), bot, hang_ns),
+            Hangs(voice.world, bot, hang_ns),
             RunParams(period_ns=period_ns),
             inbox=inbox,
             max_ns=3000 * MS,
@@ -261,14 +260,14 @@ def test_the_keys_lift_a_slow_recognisers_halt_and_drive_while_voice_still_lags(
             bot.clock.schedule(at_ms * MS, lambda code=KEYS[key]: inbox.post(code))
         mic = VirtualMicrophone(bot.clock, noise=MotorNoise(bot.wheel_rim_speeds, bot.spawn_rng()))
         recognizer = ScriptedRecognizer(DEMO_SCRIPT, clock=bot.clock, delay_ns=30 * MS)
-        listener = VoiceListener(bot.drive, bot.clock, post=inbox.post)
-        source = VoiceSource()
+        voice = speaking(bot, inbox, recognizer=recognizer, mic=mic)
+        source = voice.source
         keys = KeySource(KeyTarget(max_v=bot.params.max_wheel_speed), Pattern.blink(5.0), None)
         step = ArbiterStep({"keys": (Priority.USER, keys), "voice": (Priority.USER, source)})
         run_virtual(
             step,
             HardwareBundle(drive=bot.drive),
-            listening_world(bot, mic, recognizer, listener),
+            voice.world,
             RunParams(period_ns=50 * MS),
             inbox=inbox,
             max_ns=4050 * MS,
@@ -311,19 +310,19 @@ def test_keys_voice_and_the_explorer_share_the_robot_and_the_exploration_complet
         for at_ms, key in [(8500, "resume"), (12500, "forward"), (13000, "back")]:
             bot.clock.schedule(at_ms * MS, lambda code=KEYS[key]: inbox.post(code))
         mic = VirtualMicrophone(bot.clock, noise=MotorNoise(bot.wheel_rim_speeds, bot.spawn_rng()))
-        listener = VoiceListener(bot.drive, bot.clock, post=inbox.post)
+        voice = speaking(bot, inbox, script, mic=mic)
         keys = KeySource(KeyTarget(max_v=bot.params.max_wheel_speed), Pattern.blink(5.0), None)
         step = ArbiterStep(
             {
                 "keys": (Priority.USER, keys),
-                "voice": (Priority.USER, VoiceSource()),
+                "voice": (Priority.USER, voice.source),
                 "explore": (Priority.AUTONOMY, explorer),
             }
         )
         run_virtual(
             step,
             hardware.bundle,
-            listening_world(bot, mic, ScriptedRecognizer(script), listener),
+            voice.world,
             RunParams(),
             inbox=inbox,
             max_ns=120_000 * MS,

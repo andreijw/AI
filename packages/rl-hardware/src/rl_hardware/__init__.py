@@ -34,7 +34,8 @@ written and tested before anything is wired.
   that leases, resumes and lights (:mod:`~rl_hardware.voice.source`, NumPy, through the runtime); Vosk
   behind it (:mod:`~rl_hardware.voice.vosk_recognizer`, the ``voice`` extra), and
   :mod:`~rl_hardware.voice.cli` (``python -m rl_hardware.voice``) lists microphones, transcribes clips and
-  runs voice commands on the runtime's loop, dry on a fake motor board or on the MOTORplate.
+  runs voice commands on the runtime's loop, dry on a fake motor board or on the MOTORplate; the lines it
+  prints come from :mod:`~rl_hardware.voice.lines`, which the virtual robot's ``--voice`` prints too.
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
 - :mod:`~rl_hardware.runtime`: one step function for the virtual robot and the real one: the step
@@ -55,8 +56,8 @@ The package imports nothing at load time. The interface and fake modules (``gpio
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
 ``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``
-and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``settings``, ``events`` and
-``listener``) import
+and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``settings``, ``events``,
+``listener`` and ``lines``) import
 the standard library and each other only (``voice.vosk_recognizer`` imports vosk too, when a model is opened); the simulated devices, drivers,
 the drive and the calibration build on
 :mod:`rl_navigation.sim` (and, for the calibrations' line fit, :mod:`rl_navigation.stats`), and nothing in

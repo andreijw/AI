@@ -232,7 +232,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.voice.listener",
         "rl_hardware.voice.source",
         "rl_hardware.voice.vosk_recognizer",
+        "rl_hardware.voice.lines",
         "rl_hardware.voice.cli",
+        "rl_hardware.virtual.voice",
         "rl_hardware.runtime",
         "rl_hardware.runtime.contract",
         "rl_hardware.runtime.hardware",
@@ -355,6 +357,7 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         "rl_hardware.virtual.explore",
         "rl_hardware.virtual.hardware",
         "rl_hardware.virtual.drivers",
+        "rl_hardware.virtual.voice",
     ],
 )
 def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
@@ -381,8 +384,10 @@ def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
         "rl_hardware.voice.listener",
         "rl_hardware.voice.source",
         "rl_hardware.voice.vosk_recognizer",
+        "rl_hardware.voice.lines",
         "rl_hardware.voice.cli",
         "rl_hardware.voice.__main__",
+        "rl_hardware.virtual.voice",
     ],
 )
 def test_the_voice_modules_load_no_vosk_until_a_recogniser_is_opened(module):
@@ -918,6 +923,25 @@ def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
         f"Importing the virtual robot's CLI loaded {result.stdout.strip()}: only --explore and "
         "--map may."
     )
+
+
+def test_the_virtual_robot_loads_voice_only_for_a_voice_script():
+    """Only ``--voice`` needs voice and the microphone, so the command line imports them only then:
+    importing it and reading all its arguments loads none, up to a drive config it refuses after
+    the voice script's check (a fresh process; a run without ``--voice`` is checked in
+    tests/test_virtual_voice_cli.py)."""
+    argv = "['--headless', '--seconds', '1', '--drive-config', 'no such.toml']"
+    code = (
+        "import contextlib, sys; from rl_hardware.virtual import cli\n"
+        f"with contextlib.suppress(SystemExit): cli.main({argv})\n"
+        "print(sorted(m for m in sys.modules if m.startswith(('rl_hardware.voice', "
+        "'rl_hardware.audio', 'rl_hardware.virtual.voice'))))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]", f"The virtual robot's CLI loaded {result.stdout.strip()}"
 
 
 def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():

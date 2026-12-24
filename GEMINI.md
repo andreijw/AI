@@ -216,14 +216,17 @@ To optimize token usage and context window limits:
     `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_step`,
     `finished`: `--explore` runs the runtime's `ExploreStep` on `SimHardware`, told the room's start and size, behind
     the arbiter with the viewer's keys), `localize.py` (`going_to`, `localize_stream`, `outcome`: `--map --go-to`
-    runs the runtime's go-to step on `SimHardware` on a noise stream of its own) and `cli.py` with `__main__.py`
+    runs the runtime's go-to step on `SimHardware` on a noise stream of its own), `voice.py` (`parse_voice_script`,
+    `speaking`, `VoiceLines`, `ends_on_a_stop`: a voice script's phrases through a scripted recogniser, the listener
+    in the runner's wait and `VoiceSource` behind the arbiter, for `--voice`) and `cli.py` with `__main__.py`
     (`python -m rl_hardware.virtual`: keyboard driving in MuJoCo's viewer, every mode on the runtime with the keys as
     the arbiter's user through `run_arbitrated`, `--headless --seconds S`, `--keys FILE`,
     `--demo`, or `--record OUT.mp4 --seconds S` to an MP4 with no display; `--robot-xml FILE` for another robot model,
     `--drive-config FILE` for a robot's drive settings, `--check-model` to print what the drivers will find in it,
     `--explore` to explore the room on the lidar, the arrow keys taking over until both are back at zero, headless
     until the exploration ends without `--seconds`, `--save-map FILE.npz` with `--place NAME=here|X,Y[,THETA]`, and
-    `--map FILE.npz --go-to NAME [--start-error DX,DY,DTHETA]` to go to a saved place in a later session).
+    `--map FILE.npz --go-to NAME [--start-error DX,DY,DTHETA]` to go to a saved place in a later session, and
+    `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and

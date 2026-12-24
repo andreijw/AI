@@ -102,8 +102,8 @@ from rl_hardware.runtime import (
     run_robot,
 )
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
-from rl_hardware.voice.events import Action, VoiceEvent, VoiceFault, VoiceHalt
 from rl_hardware.voice.intents import STOP_WORDS, Intent, Lights, Move, Resume, Stop, parse_intent
+from rl_hardware.voice.lines import VoiceLog, after_speech_ns, at, speech_delay, voice_line
 from rl_hardware.voice.listener import VoiceListener, start_listening
 from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.source import VoiceSource
@@ -278,16 +278,6 @@ def transcribe_clip(
     return ClipRun(heard, clock.now_ns(), busy_ns)
 
 
-def _after_speech_ns(transcript: Transcript, now_ns: int) -> int | None:
-    """How long after ``transcript``'s speech ended ``now_ns`` is; None when the end is unknown."""
-    return None if transcript.speech_end_ns is None else now_ns - transcript.speech_end_ns
-
-
-def _speech_delay(transcript: Transcript, now_ns: int) -> str:
-    delay = _after_speech_ns(transcript, now_ns)
-    return "" if delay is None else f"  {delay / _NS_PER_S:.2f} s after the speech ended"
-
-
 def _transcript(transcript: Transcript) -> str:
     kind = "final  " if transcript.final else "partial"
     score = "" if transcript.confidence is None else f" conf {transcript.confidence:.2f}"
@@ -338,7 +328,7 @@ class _Score:
             for t, intent in zip(run.transcripts, acted, strict=True)
             if intent == expected
             and t.final
-            and (delay := _after_speech_ns(t, t.timestamp_ns)) is not None
+            and (delay := after_speech_ns(t, t.timestamp_ns)) is not None
         ]
         if delays:
             self.delays_s.append(delays[0] / _NS_PER_S)
@@ -387,7 +377,7 @@ def _transcribe(
         print(f"{path.name} ({expects})", file=out)
         for transcript in run.transcripts:
             acted = describe(settings.intent_of(transcript))
-            delay = _speech_delay(transcript, transcript.timestamp_ns)
+            delay = speech_delay(transcript, transcript.timestamp_ns)
             line = f"  {transcript.timestamp_ns / _NS_PER_S:6.2f} s  {_transcript(transcript)}"
             print(f"{line}  -> {acted}{delay}", file=out)
         verdict = score.add(run, scored, expected, settings)
@@ -434,21 +424,6 @@ class StandInLight:
         self.lit = False
 
 
-def _at(time_ns: int, start_ns: int) -> str:
-    """A line's time: seconds since the run's start."""
-    return f"{(time_ns - start_ns) / _NS_PER_S:7.2f} s"
-
-
-def _event_line(event: VoiceEvent, start_ns: int, duties: str) -> str:
-    line = f"{_at(event.time_ns, start_ns)}  {event.action.value:<9} {event.reason}"
-    if event.transcript is not None:
-        line += f'  ("{event.transcript.text}"'
-        if event.transcript.confidence is not None:
-            line += f" conf {event.transcript.confidence:.2f}"
-        line += f"){_speech_delay(event.transcript, event.time_ns)}"
-    return f"{line}  | {duties}"
-
-
 @dataclass(frozen=True)
 class _Reopened:
     """Posted when a new microphone was opened after lost audio, for its line."""
@@ -483,7 +458,7 @@ class _Lines:
         self._drive = drive
         self._start_ns = start_ns
         self._say = say
-        self._shown = 0
+        self._log = VoiceLog(source.events)
         self._lit = False
         self._last_duties = self._duties()
         self._last_duty_ns = start_ns
@@ -501,40 +476,30 @@ class _Lines:
         asked = outputs.lights.get(LIGHT)
         if isinstance(asked, bool):
             self._lit = asked
-        new = self._source.events[self._shown :]
+        new, again = self._log.new(sensors.events)
         for event in new:
             self._last_duties = self._duties()  # shown on the event's line
-            self._say(_event_line(event, self._start_ns, self._last_duties))
-        self._shown = len(self._source.events)
-        recorded = {(e.time_ns, e.transcript) for e in new}  # a stop's transcript is only halted
-        for posted in sensors.events:
-            if isinstance(posted, VoiceHalt):
-                reason, transcript = f"{posted.reason} again: already halted", posted.transcript
-            elif isinstance(posted, VoiceFault) and posted.halted:  # the first of a run
-                reason, transcript = f"{posted.reason}: already halted", None
-            else:
-                continue
-            if (posted.time_ns, transcript) not in recorded:
-                again = VoiceEvent(posted.time_ns, Action.HALT, reason, transcript)
-                self._say(_event_line(again, self._start_ns, self._duties()))
+            self._say(f"{voice_line(event, self._start_ns)}  | {self._last_duties}")
+        for event in again:
+            self._say(f"{voice_line(event, self._start_ns)}  | {self._duties()}")
         for decision in self._step.arbiter.decisions():
             self._say(decision_line(replace(decision, time_ns=decision.time_ns - self._start_ns)))
         for posted in sensors.events:
             if isinstance(posted, _Reopened):
-                at = _at(posted.time_ns, self._start_ns)
-                self._say(f"{at}  microphone reopened  | {self._duties()}")
+                when = at(posted.time_ns, self._start_ns)
+                self._say(f"{when}  microphone reopened  | {self._duties()}")
         current = self._duties()
         if current != self._last_duties and (
             now_ns - self._last_duty_ns >= DUTY_LINE_NS or self._drive.duties == (0.0, 0.0)
         ):
-            self._say(f"{_at(now_ns, self._start_ns)}  duties    {current}")
+            self._say(f"{at(now_ns, self._start_ns)}  duties    {current}")
             self._last_duties, self._last_duty_ns = current, now_ns
         return outputs
 
     def overrun(self, overrun: Overrun) -> None:
         """Print a tick that overran."""
         self._say(
-            f"{_at(overrun.tick_ns, self._start_ns)}  overrun   {overrun.took_ns / NS_PER_MS:.1f} ms,"
+            f"{at(overrun.tick_ns, self._start_ns)}  overrun   {overrun.took_ns / NS_PER_MS:.1f} ms,"
             f" {overrun.missed} tick(s) skipped"
         )
 

@@ -26,6 +26,15 @@ times, into the same inbox as the viewer's. ``--record OUT.mp4`` renders the run
 instead of opening the viewer (no display needed; :mod:`rl_hardware.virtual.recording`), and
 ``--demo`` plays the packaged demo script in its room.
 
+``--voice FILE`` speaks a voice script's phrases at their times
+(:mod:`rl_hardware.virtual.voice`): voice's listener hears them through the virtual microphone in
+the runner's wait, and voice's step is a source at user priority after the keys, so voice wins a
+tie in the same tick; a stop halts the drive within its 20 ms frame. What voice did is printed as
+the ``listen`` tool prints it. It works with every mode; with ``--explore`` or ``--go-to``,
+``--headless`` then needs ``--seconds`` (a script can leave voice's stop holding), and a script that
+ends on a stop is noted before the run: only voice's resume lifts it. An error in the wait (the
+listener's or the world's, such as a recording that cannot be written) ends the run with it.
+
 ``--robot-xml FILE`` drives your robot's model instead of the packaged one, in a room whose start
 keeps the model's footprint clear. ``--check-model`` loads the model, prints what the drivers will
 find in it (its geometry, each sonar's pins and mount, each LED's pin) and runs nothing. A model that
@@ -98,6 +107,7 @@ from rl_hardware.runtime import (
     RunParams,
     RunReport,
     Sensors,
+    VirtualWorld,
     check_watchdog,
     run_virtual,
 )
@@ -125,6 +135,7 @@ if TYPE_CHECKING:
     from rl_hardware.runtime.explore import ExploreStep
     from rl_hardware.runtime.localize import SavedMap  # the go-to step's: mapping stays its own
     from rl_hardware.virtual.localize import Timed
+    from rl_hardware.virtual.voice import Phrase, Speaking  # loads voice: only with --voice
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
@@ -211,6 +222,34 @@ class _Posted:
         self.put = inbox.post
 
 
+Sources = Mapping[str, tuple[Priority, RobotStep]]
+
+
+def arbitrated_sources(
+    keys: RobotStep, voice: RobotStep | None, sources: Sources | None
+) -> dict[str, tuple[Priority, RobotStep]]:
+    """The arbiter's sources in their order: ``"keys"`` at user priority, then ``"voice"`` at user
+    priority when given, then ``sources`` in the order given. At equal priority the later in the
+    order takes the drive when both start asking or change on one tick, so voice wins such a tie
+    with the keys, and on one light name the later source's request wins the tick.
+
+    Raises:
+        ValueError: A source of ``sources`` named ``"keys"`` or ``"voice"``.
+    """
+    given = _untaken(sources)
+    voiced = {} if voice is None else {"voice": (Priority.USER, voice)}
+    return {"keys": (Priority.USER, keys), **voiced, **given}
+
+
+def _untaken(sources: Sources | None) -> dict[str, tuple[Priority, RobotStep]]:
+    """``sources`` as a dict, refusing a source named ``"keys"`` or ``"voice"``."""
+    given = dict(sources or {})
+    for name, whose in (("keys", "the viewer's keys'"), ("voice", "the voice script's")):
+        if name in given:
+            raise ValueError(f"{name!r} is {whose} name; name the source otherwise.")
+    return given
+
+
 def run_arbitrated(
     hardware: SimHardware,
     seconds: float | None,
@@ -222,35 +261,49 @@ def run_arbitrated(
     out: Lines | None = None,
     decisions: Lines | None = None,
     until: Callable[[], bool] | None = None,
+    voice: Speaking | None = None,
 ) -> RunReport:
-    """Run the keys and ``sources`` on ``hardware`` through the command arbiter, with
+    """Run the keys, voice and ``sources`` on ``hardware`` through the command arbiter, with
     :func:`~rl_hardware.runtime.runner.run_virtual`, for ``seconds`` of virtual time (None: no limit)
     while ``running()`` and until ``until()``.
 
     The arbiter's sources are ``"keys"`` first, at user priority
     (:class:`~rl_hardware.virtual.keys.KeySource` reading the key codes posted to ``inbox``, its speed
     stopping at the drive's ``max_wheel_speed``, End blinking the robot's first LED with
-    :data:`BLINK`), then ``sources``, ``{name: (priority, step)}``, in the order given: at equal
-    priority the later in the order takes the drive when both start asking or change. With ``out``,
-    the sonar lines (:class:`SonarLines`) are written to it, and the arbiter's decisions
-    (:class:`ArbiterLines`) to ``decisions``, or to ``out`` when it is None.
+    :data:`BLINK`), then with ``voice`` (:func:`~rl_hardware.virtual.voice.speaking`) ``"voice"`` at
+    user priority, listening in the runner's wait on ``voice``'s inbox, then ``sources``,
+    ``{name: (priority, step)}``, in the order given (:func:`arbitrated_sources`). With ``out``, the
+    sonar lines (:class:`SonarLines`) are written to it, and voice's lines
+    (:class:`~rl_hardware.virtual.voice.VoiceLines`), then the arbiter's decisions
+    (:class:`ArbiterLines`), to ``decisions``, or to ``out`` when it is None.
 
     The run ends with the drive halted. One that ends at ``seconds`` (not by ``running()`` or
     ``until()``) runs the world on, halted, to ``seconds``: the runner's last tick is due before it,
     and a recording's frames must reach it.
 
     Raises:
-        ValueError: A source named ``"keys"``.
+        ValueError: A source named ``"keys"`` or ``"voice"``, or an ``inbox`` other than
+            ``voice``'s; a source's name is refused before ``hardware`` is used.
     """
-    if sources is not None and "keys" in sources:
-        raise ValueError("'keys' is the viewer's keys' name; name the source otherwise.")
+    sources = _untaken(sources)
     bundle, robot = hardware.bundle, hardware.robot
     keys = KeySource(
         KeyTarget(max_v=robot.params.max_wheel_speed), BLINK, next(iter(bundle.lights), None)
     )
-    arbitrated = ArbiterStep({"keys": (Priority.USER, keys), **(sources or {})})
+    arbitrated = ArbiterStep(
+        arbitrated_sources(keys, None if voice is None else voice.source, sources)
+    )
     step: RobotStep = arbitrated
     decisions = out if decisions is None else decisions
+    world: VirtualWorld = robot
+    if voice is not None:
+        from rl_hardware.virtual.voice import VoiceLines
+
+        if inbox is not None and inbox is not voice.inbox:
+            raise ValueError("Voice posts to its own inbox: give that one, or none.")
+        inbox, world = voice.inbox, voice.world
+        if decisions is not None:
+            step = VoiceLines(step, voice.source, decisions)
     if decisions is not None:
         step = ArbiterLines(step, arbitrated.arbiter, decisions)
     if out is not None:
@@ -265,7 +318,7 @@ def run_arbitrated(
 
     start = robot.clock.now_ns()
     max_ns = None if seconds is None else round(seconds * 1e9)
-    report = run_virtual(step, bundle, robot, params, inbox=inbox, until=over, max_ns=max_ns)
+    report = run_virtual(step, bundle, world, params, inbox=inbox, until=over, max_ns=max_ns)
     if max_ns is not None and not ended_early:  # ended at the time limit, as the runner saw it
         rest = start + max_ns - robot.clock.now_ns()
         if rest > 0:
@@ -285,20 +338,16 @@ def explore(
     decisions: Lines | None = None,
     until_done: bool = True,
 ) -> RunReport:
-    """Run the exploring ``step`` on ``hardware`` as ``--explore`` does: :func:`run_arbitrated` with
-    the step as autonomy, after the keys, for ``seconds`` of virtual time (None: no limit) while
-    ``running()``. ``until_done`` ends the run once the exploration has ended and the wheels have
-    stopped (:func:`~rl_hardware.virtual.explore.finished`).
+    """Run the exploring ``step`` on ``hardware`` as ``--explore`` does, without voice:
+    :func:`run_arbitrated` with the step as autonomy, after the keys, for ``seconds`` of virtual time
+    (None: no limit) while ``running()``. ``until_done`` ends the run once the exploration has ended
+    and the wheels have stopped (:func:`~rl_hardware.virtual.explore.finished`).
     """
-    from rl_hardware.virtual.explore import finished
-
-    def done() -> bool:
-        return until_done and finished(step, hardware.robot.drive)
-
+    sources, done = _exploring(hardware, step, until_done)
     return run_arbitrated(
         hardware,
         seconds,
-        sources={"explore": (Priority.AUTONOMY, step)},
+        sources=sources,
         params=params,
         inbox=inbox,
         running=running,
@@ -306,6 +355,19 @@ def explore(
         decisions=decisions,
         until=done,
     )
+
+
+def _exploring(
+    hardware: SimHardware, step: ExploreStep, until_done: bool
+) -> tuple[Sources, Callable[[], bool]]:
+    """``--explore``'s sources (the step as autonomy) and its end: the exploration ended and the
+    wheels stopped, with ``until_done``."""
+    from rl_hardware.virtual.explore import finished
+
+    def done() -> bool:
+        return until_done and finished(step, hardware.robot.drive)
+
+    return {"explore": (Priority.AUTONOMY, step)}, done
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -344,6 +406,13 @@ def _parser() -> argparse.ArgumentParser:
         "--demo",
         action="store_true",
         help=f"play the packaged demo key script (seed {DEMO_SEED}, {DEMO_SECONDS:g} s unless given)",
+    )
+    parser.add_argument(
+        "--voice",
+        type=Path,
+        metavar="FILE",
+        help="a voice script: phrases heard at set times, through voice's listener and step at "
+        "user priority after the keys (rl_hardware.virtual.voice)",
     )
     parser.add_argument(
         "--explore",
@@ -530,24 +599,74 @@ def _events(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[K
     if args.demo:
         source, text = "the demo script", demo_script()
     elif args.keys is not None:
-        source = str(args.keys)
-        try:
-            text = args.keys.read_text(encoding="utf-8")
-        except OSError as error:
-            parser.error(f"--keys {source}: {error.strerror}.")
-        except UnicodeDecodeError:
-            parser.error(f"--keys {source}: not UTF-8 text.")
+        source, text = str(args.keys), _script_text(parser, "--keys", args.keys)
     else:
         return []
     try:
         events = parse_key_script(text)
     except ValueError as error:
         parser.error(f"{source}: {error}")
-    if events and args.seconds is not None and events[-1].time_ns > round(args.seconds * 1e9):
-        parser.error(
-            f"{source}: a key at {events[-1].time_ns / 1e9:g} s, after the {args.seconds:g} s run."
-        )
+    if events:
+        _in_the_run(parser, f"{source}: a key", events[-1].time_ns, args.seconds)
     return events
+
+
+def _voice_script(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[Phrase] | None:
+    """``--voice``'s phrases (None without it), checked against ``--seconds``: the last must be
+    acted on by the run's last tick, which is due before ``--seconds`` (the world runs on to it
+    without voice)."""
+    if args.voice is None:
+        return None
+    from rl_hardware.virtual.voice import acting_tick_ns, parse_voice_script
+
+    source = str(args.voice)
+    try:
+        phrases = parse_voice_script(_script_text(parser, "--voice", args.voice))
+    except ValueError as error:
+        parser.error(f"{source}: {error}")
+    if phrases and args.seconds is not None:
+        last_ns = phrases[-1].transcript.timestamp_ns
+        _in_the_run(parser, f"{source}: a phrase", last_ns, args.seconds)
+        period_ns = RUN_PARAMS.period_ns
+        last_tick_ns = (round(args.seconds * 1e9) - 1) // period_ns * period_ns
+        acted_ns = acting_tick_ns(last_ns, period_ns)
+        if acted_ns > last_tick_ns:
+            parser.error(
+                f"{source}: a phrase at {last_ns / 1e9:g} s is acted on at {acted_ns / 1e9:g} s, "
+                f"after the run's last tick at {last_tick_ns / 1e9:g} s."
+            )
+    return phrases
+
+
+def _script_text(parser: argparse.ArgumentParser, flag: str, path: Path) -> str:
+    """A script's text, or the reason it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as error:
+        parser.error(f"{flag} {path}: {error.strerror}.")
+    except UnicodeDecodeError:
+        parser.error(f"{flag} {path}: not UTF-8 text.")
+
+
+def _in_the_run(
+    parser: argparse.ArgumentParser, what: str, time_ns: int, seconds: float | None
+) -> None:
+    """Refuse a script's last line after ``--seconds``."""
+    if seconds is not None and time_ns > round(seconds * 1e9):
+        parser.error(f"{what} at {time_ns / 1e9:g} s, after the {seconds:g} s run.")
+
+
+def _stop_note(phrases: Sequence[Phrase]) -> str | None:
+    """The note for a voice script that leaves voice's stop holding; None for one that does not."""
+    from rl_hardware.virtual.voice import ends_on_a_stop
+
+    held_ns = ends_on_a_stop(phrases, RUN_PARAMS.period_ns)
+    if held_ns is None:
+        return None
+    return (
+        f"note: the voice script ends on a stop at {held_ns / 1e9:g} s; only voice's resume lifts "
+        "it, so the keys cannot."
+    )
 
 
 CHECK_ROOM = Arena(1.0, 1.0)  # an empty room: a model is checked at the corner, facing along x
@@ -693,6 +812,16 @@ def _session(
         yield hardware, _Exploring(step, args.save_map, args.seed, args.place)
 
 
+class _Task(NamedTuple):
+    """What a mode runs after the keys and voice: its sources, when it ends, whether it runs at
+    all, and what it prints after the run, returning the exit status."""
+
+    sources: Sources | None
+    until: Callable[[], bool] | None
+    after: Callable[[], int]
+    runs: bool = True
+
+
 def _drive(
     hardware: SimHardware,
     exploring: _Exploring | _GoingTo | None,
@@ -702,58 +831,63 @@ def _drive(
     *,
     running: Callable[[], bool] = lambda: True,
     until_done: bool = True,
+    voice: Sequence[Phrase] | None = None,
 ) -> int:
-    """Drive from the keys (:func:`run_arbitrated`), explore (:func:`explore`) or go to a place
-    (:func:`_go_to`), print how it ended and save its map if asked; returns the exit status. The
-    arbiter's decisions go to stdout, not to a recording's sonar caption."""
+    """Drive from the keys, explore (:func:`_explore_task`) or go to a place
+    (:func:`_go_to_task`), with ``voice``'s phrases when given
+    (:func:`~rl_hardware.virtual.voice.speaking`, built as the run starts), in one
+    :func:`run_arbitrated`; print how it ended and save its map if asked; returns the exit status.
+    The arbiter's decisions and voice's lines go to stdout, not to a recording's sonar caption."""
     if isinstance(exploring, _GoingTo):
-        return _go_to(
-            hardware, exploring, seconds, inbox, out, running=running, until_done=until_done
-        )
-    if exploring is None:
+        task = _go_to_task(hardware, exploring, until_done)
+    elif exploring is None:
+        task = _Task(None, None, lambda: 0)
+    else:
+        task = _explore_task(hardware, exploring, until_done)
+    if task.runs:
+        speaking = None
+        if voice is not None:
+            from rl_hardware.virtual.voice import speaking as speak
+
+            said = [phrase.transcript for phrase in voice]
+            light = next(iter(hardware.bundle.lights), None)  # the LED End blinks
+            speaking = speak(hardware.robot, inbox, said, light=light)
         run_arbitrated(
             hardware,
             seconds,
+            sources=task.sources,
             params=RUN_PARAMS,
             inbox=inbox,
             running=running,
             out=out,
             decisions=sys.stdout,
+            until=task.until,
+            voice=speaking,
         )
-        return 0
+    return task.after()
+
+
+def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool) -> _Task:
+    """``--explore``: the exploring step as autonomy (:func:`_exploring`); after the run, how it
+    ended, and its map saved if asked."""
     step, save_map, seed, places = exploring
-    explore(
-        hardware,
-        step,
-        seconds,
-        params=RUN_PARAMS,
-        inbox=inbox,
-        running=running,
-        out=out,
-        decisions=sys.stdout,
-        until_done=until_done,
-    )
-    now = hardware.robot.clock.now_ns()
-    print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
-    if save_map is None:
-        return 0
-    return _save_map(step, save_map, seed, places)
+    sources, done = _exploring(hardware, step, until_done)
+
+    def after() -> int:
+        now = hardware.robot.clock.now_ns()
+        print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
+        if save_map is None:
+            return 0
+        return _save_map(step, save_map, seed, places)
+
+    return _Task(sources, done, after)
 
 
-def _go_to(
-    hardware: SimHardware,
-    going: _GoingTo,
-    seconds: float | None,
-    inbox: Inbox,
-    out: Lines,
-    *,
-    running: Callable[[], bool] = lambda: True,
-    until_done: bool = True,
-) -> int:
-    """``--go-to``: run the go-to step as autonomy, after the keys (:func:`run_arbitrated`), until
-    it has ended and the wheels have stopped (with ``until_done``); print how it ended (the
-    distance from the place is the simulator's, where the wheels stopped). A place the map refuses
-    ends it before the robot starts. Returns 0 when it reached the place, else
+def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Task:
+    """``--go-to``: the go-to step as autonomy, until it has ended and the wheels have stopped
+    (with ``until_done``); after the run, how it ended (the distance from the place is the
+    simulator's, where the wheels stopped). A place the map refuses ends it before the robot
+    starts: nothing runs. The exit status is 0 when it reached the place, else
     :data:`TASK_FAILED_EXIT`."""
     from rl_hardware.virtual.explore import finished
     from rl_hardware.virtual.localize import outcome
@@ -767,22 +901,13 @@ def _go_to(
             stopped.append(robot.true_pose())
         return until_done and bool(stopped)
 
-    if not step.ended:  # refused: nothing to run
-        run_arbitrated(
-            hardware,
-            seconds,
-            sources={"go_to": (Priority.AUTONOMY, step)},
-            params=RUN_PARAMS,
-            inbox=inbox,
-            running=running,
-            out=out,
-            decisions=sys.stdout,
-            until=done,
-        )
-    true_pose = stopped[0] if stopped else robot.true_pose()
-    line, reached = outcome(step, name, place, true_pose, robot.clock.now_ns())
-    print(line)
-    return 0 if reached else TASK_FAILED_EXIT
+    def after() -> int:
+        true_pose = stopped[0] if stopped else robot.true_pose()
+        line, reached = outcome(step, name, place, true_pose, robot.clock.now_ns())
+        print(line)
+        return 0 if reached else TASK_FAILED_EXIT
+
+    return _Task({"go_to": (Priority.AUTONOMY, step)}, done, after, runs=not step.ended)
 
 
 def _save_map(
@@ -814,8 +939,11 @@ def _save_map(
     return 0
 
 
-def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
-    """Run ``--seconds`` with the scripted keys, rendering every frame to ``--record``."""
+def _record(
+    args: argparse.Namespace, events: list[KeyEvent], voice: list[Phrase] | None = None
+) -> int:
+    """Run ``--seconds`` with the scripted keys and voice, rendering every frame to ``--record``;
+    each phrase is a caption from its time, as each key script's line is."""
     from rl_hardware.virtual import recording  # it imports this module's follow
 
     backend = recording.gl_backend(os.environ, sys.platform)
@@ -837,12 +965,16 @@ def _record(args: argparse.Namespace, events: list[KeyEvent]) -> int:
         with recorder:
             inbox = Inbox()
             play_keys(robot, events, _Posted(inbox), partial(setattr, recorder, "caption"))
+            if voice:
+                from rl_hardware.virtual.voice import play_captions
+
+                play_captions(robot.clock, voice, partial(setattr, recorder, "caption"))
             if isinstance(exploring, _Exploring):
                 from rl_hardware.runtime.explore import slam_map
 
                 recorder.slam_map = slam_map(exploring.step)
             recorder.start(args.seconds)
-            status = _drive(hardware, exploring, args.seconds, inbox, recorder.out)
+            status = _drive(hardware, exploring, args.seconds, inbox, recorder.out, voice=voice)
     print(f"wrote {writer.count} frames to {args.record}")
     return status
 
@@ -858,6 +990,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("--headless", args.headless),
                 ("--seconds", args.seconds is not None),
                 ("--keys", args.keys is not None),
+                ("--voice", args.voice is not None),
                 ("--demo", args.demo),
                 ("--explore", args.explore),
                 ("--record", args.record is not None),
@@ -888,6 +1021,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(
             f"--headless {task} --keys needs --seconds: a key script can leave the keys driving."
         )
+    if args.headless and task is not None and args.voice is not None and args.seconds is None:
+        parser.error(
+            f"--headless {task} --voice needs --seconds: a voice script can leave voice's stop "
+            "holding."
+        )
     if args.record is not None:
         if args.seconds is None:
             parser.error("--record needs --seconds")
@@ -909,6 +1047,7 @@ def main(argv: list[str] | None = None) -> int:
             )
     args.place = _places(parser, args.place)
     events = _events(parser, args)
+    voice = _voice_script(parser, args)
     if args.map is not None:
         args.saved_map = _saved_map(parser, args)
     if args.drive_config is not None:
@@ -935,7 +1074,10 @@ def main(argv: list[str] | None = None) -> int:
     elif not args.headless and not _has_display():
         print(NO_DISPLAY, file=sys.stderr)
         return NO_DISPLAY_EXIT
-    return _refused_or(partial(_run, args, events))
+    note = None if voice is None else _stop_note(voice)
+    if note is not None:
+        print(note)
+    return _refused_or(partial(_run, args, events, voice))
 
 
 def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -1008,17 +1150,19 @@ def _refused_or(action: Callable[[], int | None]) -> int:
         return TASK_FAILED_EXIT
 
 
-def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
+def _run(
+    args: argparse.Namespace, events: list[KeyEvent], voice: list[Phrase] | None = None
+) -> int:
     """Record, run headless or open the viewer, as the arguments ask."""
     try:
         if args.record is not None:
-            return _record(args, events)
+            return _record(args, events, voice)
         with exit_on_signals(), _session(args) as (hardware, exploring):
             robot = hardware.robot
             inbox = Inbox()
             play_keys(robot, events, _Posted(inbox))
             if args.headless:
-                return _drive(hardware, exploring, args.seconds, inbox, sys.stdout)
+                return _drive(hardware, exploring, args.seconds, inbox, sys.stdout, voice=voice)
             import mujoco.viewer
 
             launch = partial(
@@ -1036,6 +1180,7 @@ def _run(args: argparse.Namespace, events: list[KeyEvent]) -> int:
                     sys.stdout,
                     running=viewer.is_running,
                     until_done=False,  # the window stays open on the stopped robot
+                    voice=voice,
                 )
     except KeyboardInterrupt:
         print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)

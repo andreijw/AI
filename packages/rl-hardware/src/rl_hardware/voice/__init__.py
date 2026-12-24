@@ -15,7 +15,9 @@
 - :mod:`~rl_hardware.voice.cli`: ``python -m rl_hardware.voice`` (``devices``, ``transcribe`` and
   ``listen``, voice through the arbiter on the runtime's loop, a dry run on a fake motor board or,
   with ``--drive``, the MOTORplate); NumPy, through the audio package and the runtime.
+- :mod:`~rl_hardware.voice.lines`: what voice did, one line each, as ``listen`` and the virtual
+  robot's ``--voice`` (:mod:`rl_hardware.virtual.voice`) print it.
 
 This package imports nothing at load time. ``speech``, ``fake_speech``, ``intents``, ``settings``,
-``events`` and ``listener`` are standard library only; ``source`` imports the runtime's contract (NumPy).
+``events``, ``listener`` and ``lines`` are standard library only; ``source`` imports the runtime's contract (NumPy).
 """

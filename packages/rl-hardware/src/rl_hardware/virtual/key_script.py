@@ -16,10 +16,10 @@ the path of a pressed one. Standard library only.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib import resources
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from rl_hardware.virtual.robot import VirtualRobot
@@ -59,13 +59,24 @@ def _keys(token: str, line: int) -> list[str]:
     return [name] * int(count)
 
 
-def parse_key_script(text: str) -> list[KeyEvent]:
-    """The events of a key script; an event's caption is its comment, or its keys as written.
+class TimedLine(NamedTuple):
+    """A line of a timed script (a key script, a voice script): its number from 1, its time, the
+    words after the time and its comment, stripped."""
+
+    number: int
+    time_ns: int
+    tokens: list[str]
+    comment: str
+
+
+def timed_lines(text: str, what: str) -> Iterator[TimedLine]:
+    """The lines of a timed script, ``<seconds> <what> ... [# comment]``, blank lines and comments
+    skipped, each time finite, not negative and not earlier than the line before.
 
     Raises:
-        ValueError: A malformed line, named by its number from 1.
+        ValueError: A malformed line, named by its number from 1 (``no <what> after the time``).
     """
-    events: list[KeyEvent] = []
+    last_ns: int | None = None
     for line, raw in enumerate(text.splitlines(), start=1):
         body, _, comment = raw.partition("#")
         tokens = body.split()
@@ -80,16 +91,27 @@ def parse_key_script(text: str) -> list[KeyEvent]:
         if seconds < 0:
             raise ValueError(f"line {line}: negative time, {tokens[0]} s.")
         if len(tokens) == 1:
-            raise ValueError(f"line {line}: no key after the time.")
+            raise ValueError(f"line {line}: no {what} after the time.")
         time_ns = round(seconds * 1e9)
-        if events and time_ns < events[-1].time_ns:
+        if last_ns is not None and time_ns < last_ns:
             raise ValueError(
-                f"line {line}: {tokens[0]} s is earlier than the line before "
-                f"({events[-1].time_ns / 1e9:g} s)."
+                f"line {line}: {tokens[0]} s is earlier than the line before ({last_ns / 1e9:g} s)."
             )
-        keys = [key for token in tokens[1:] for key in _keys(token, line)]
-        caption = comment.strip() or " ".join(tokens[1:])
-        events.append(KeyEvent(time_ns, tuple(keys), caption))
+        last_ns = time_ns
+        yield TimedLine(line, time_ns, tokens[1:], comment.strip())
+
+
+def parse_key_script(text: str) -> list[KeyEvent]:
+    """The events of a key script; an event's caption is its comment, or its keys as written.
+
+    Raises:
+        ValueError: A malformed line, named by its number from 1.
+    """
+    events: list[KeyEvent] = []
+    for line in timed_lines(text, "key"):
+        keys = [key for token in line.tokens for key in _keys(token, line.number)]
+        caption = line.comment or " ".join(line.tokens)
+        events.append(KeyEvent(line.time_ns, tuple(keys), caption))
     return events
 
 
