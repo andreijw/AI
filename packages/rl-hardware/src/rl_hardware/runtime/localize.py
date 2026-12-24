@@ -1,15 +1,22 @@
-"""Going to a place on a saved map: a robot step (:class:`~rl_hardware.runtime.contract.RobotStep`)
-that localizes with MCL on a map made in an earlier session and drives to one place, from its lidar
-and wheel encoders.
+"""Going to places on a saved map: a robot step (:class:`~rl_hardware.runtime.contract.RobotStep`)
+that localizes with MCL on a map made in an earlier session, and the go-to tasks the executive
+(:mod:`~rl_hardware.runtime.executive`) runs over it, from the lidar and wheel encoders.
 
-:func:`go_to_step` builds a :class:`~rl_navigation.autonomy.MapNavigator` from a *configured* start
-pose (:class:`LocalizeStepParams`), never from a simulator's truth, so the same step runs on the
-virtual robot and on the robot, and runs it on a :class:`~rl_hardware.runtime.steering.SteeringStep`
-on the explorer's period. The step ends once the loop has reached the place, is lost or finds no
-path on the frozen map, after ``max_steps`` steps (:data:`TIMEOUT`), or at once when the map
-refuses the place (``"refused:<problem>"``, see
-:func:`~rl_navigation.mapping.saved_map.place_problem`); then it asks for a stop every tick. While
-the loop settles it commands zero.
+:func:`go_to_session` builds a :class:`MapSession`: a :class:`~rl_navigation.autonomy.MapNavigator`
+from a *configured* start pose (:class:`LocalizeStepParams`), never from a simulator's truth, so the
+same step runs on the virtual robot and on the robot, run on a
+:class:`~rl_hardware.runtime.steering.SteeringStep` on the explorer's period. The session goes on
+until the loop is lost (then it asks for a stop every tick); while the loop settles, and with no
+goal, it commands zero.
+
+Each :class:`GoToTask` is one leg of a route: a goal over the session, ended ``reached``, ``lost`` or
+``no_path``, or at its start when the map refuses the place (see
+:func:`~rl_navigation.mapping.saved_map.place_problem`). The legs share the session, so the wheels'
+travel between two legs reaches MCL, and each leg starts from where the last one left the estimate.
+The executive times each leg (:data:`GO_TO_TIMEOUT_NS` of running time by default) and, after a
+failure, abandons it: the session lets go of the goal and commands zero.
+:meth:`MapSession.problem` checks a place against the map without changing the goal, so a command
+line can refuse a route before the robot moves.
 
 :func:`load_saved_map` reads a map for a command line, which then imports no mapping module itself.
 
@@ -21,12 +28,15 @@ loads MCL and the planner only when it goes to a place.
 
 import math
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from rl_hardware.drive import DriveParams
+from rl_hardware.runtime.contract import Outputs, Sensors
+from rl_hardware.runtime.executive import TaskEnd, TaskResult
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
     EXPLORE_PERIOD_NS,
@@ -36,26 +46,26 @@ from rl_hardware.runtime.navigation import (
 from rl_hardware.runtime.steering import SteeringStep
 from rl_hardware.values import check_positive, check_positive_int
 from rl_navigation.autonomy import MapNavigator
-from rl_navigation.autonomy.driving import LOST, NO_PATH, REACHED
-from rl_navigation.mapping.saved_map import SavedMap
+from rl_navigation.autonomy.driving import LOST, NO_PATH, REACHED, place_problem_on
+from rl_navigation.mapping.saved_map import PlaceProblem, SavedMap
 from rl_navigation.planning import Command
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
-#: A go-to's status once it has not ended within its step budget.
-TIMEOUT = "timeout"
-#: The ends of a go-to besides a refused place.
-ENDS = (REACHED, LOST, NO_PATH, TIMEOUT)
-#: The most steps a go-to takes by default: 300 s at the explorer's period, more than any go-to of
-#: the saved-maps probe needed (at most 241 steps; the dev team's call).
-GO_TO_MAX_STEPS = 3000
-#: The prefix of a refused place's status, before the map's problem with it.
-REFUSED = "refused:"
+#: The most running time a go-to leg takes by default: 300 s, the 3000 steps at the explorer's
+#: period that the saved-maps probe's go-tos never came near (at most 241 steps; the dev team's call).
+GO_TO_TIMEOUT_NS = 300_000_000_000
+#: How a leg the map refuses ends, before the map's problem with the place.
+REFUSED = "the map refuses the place"
+#: The status a leg the map refused ends on.
+REFUSED_STATUS = "refused"
+#: A leg's reason by the loop's status once it has ended without reaching its place.
+FAILURES = {LOST: "localization lost", NO_PATH: "no path"}
 
 
 @dataclass(frozen=True)
 class LocalizeStepParams:
-    """What :func:`go_to_step` is told about its robot, rather than reading a simulator; the room
+    """What :func:`go_to_session` is told about its robot, rather than reading a simulator; the room
     is the map's planning box.
 
     Args:
@@ -67,7 +77,6 @@ class LocalizeStepParams:
             (:func:`~rl_hardware.runtime.navigation.check_watchdog`).
         period_ns: The loop's grid, which the follower is tuned for.
         scan_timeout_ns: How long without a new scan before the step asks for a stop.
-        max_steps: Steps of the loop before the go-to ends :data:`TIMEOUT`.
 
     Raises:
         ValueError: A start that is not three finite numbers, a value that is not positive, or a
@@ -79,7 +88,6 @@ class LocalizeStepParams:
     drive: DriveParams
     period_ns: int = EXPLORE_PERIOD_NS
     scan_timeout_ns: int = DEFAULT_SCAN_TIMEOUT_NS
-    max_steps: int = GO_TO_MAX_STEPS
 
     def __post_init__(self) -> None:
         if len(self.start_pose) != 3 or not all(math.isfinite(v) for v in self.start_pose):
@@ -89,56 +97,145 @@ class LocalizeStepParams:
         check_positive("LocalizeStepParams", "robot_radius", self.robot_radius)
         check_positive_int("LocalizeStepParams", "period_ns", self.period_ns)
         check_positive_int("LocalizeStepParams", "scan_timeout_ns", self.scan_timeout_ns)
-        check_positive_int("LocalizeStepParams", "max_steps", self.max_steps)
         check_watchdog(self.drive)
 
 
-class GoTo:
-    """A :class:`~rl_navigation.autonomy.MapNavigator` going to one place, as a
-    :class:`~rl_hardware.runtime.steering.SteeringStep` steps it.
+class _Localizing:
+    """The localize loop as a :class:`~rl_hardware.runtime.steering.SteeringStep` steps it: ended only
+    once it is lost, so the legs of a route share one grid and one count of the wheels' travel."""
+
+    def __init__(self, loop: MapNavigator) -> None:
+        self.loop = loop
+
+    @property
+    def status(self) -> str:
+        return self.loop.status
+
+    @property
+    def ended(self) -> bool:
+        return self.loop.status == LOST
+
+    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
+        return self.loop.step(wheel_travel, readings)
+
+
+class MapSession:
+    """A :class:`~rl_navigation.autonomy.MapNavigator` stepped as a robot step on its own grid (see
+    the module docstring); :class:`GoToTask` sets its goals.
 
     Args:
-        loop: The localize loop; this steering is its only caller.
-        goal: ``(x, y)`` or a place's ``(x, y, theta)``, in the map's frame: the heading is not
-            driven to.
-        max_steps: Steps before the go-to ends :data:`TIMEOUT`, if it has not ended by then.
+        loop: The localize loop; this session is its only caller.
+        params: The grid and the scan timeout.
     """
 
-    def __init__(
-        self, loop: MapNavigator, goal: ArrayLike, max_steps: int = GO_TO_MAX_STEPS
-    ) -> None:
+    def __init__(self, loop: MapNavigator, params: "LocalizeStepParams") -> None:
         self._loop = loop
-        self._max_steps = max_steps
-        self._steps = 0
-        problem = loop.go_to(np.asarray(goal, dtype=np.float64).reshape(-1)[:2])
-        self._refused = None if problem is None else f"{REFUSED}{problem}"
+        self._clock = SteeringStep(_Localizing(loop), params.period_ns, params.scan_timeout_ns)
 
     @property
     def loop(self) -> MapNavigator:
-        """The localize loop (read it)."""
+        """The localize loop (read it; :meth:`step` and the legs' goals are its only callers)."""
         return self._loop
 
     @property
     def status(self) -> str:
-        """``"refused:<problem>"``, else the loop's: ``"settling"``, ``"driving"``, then
-        ``"reached"``, ``"lost"`` or ``"no_path"``; :data:`TIMEOUT` once ``max_steps`` steps have
-        not ended it."""
-        if self._refused is not None:
-            return self._refused
-        status = self._loop.status
-        if status not in ENDS and self._steps >= self._max_steps:
-            return TIMEOUT
-        return status
+        """The loop's: ``"settling"``, then ``"idle"``, ``"driving"``, ``"reached"`` or
+        ``"no_path"``; ``"lost"`` for good."""
+        return self._loop.status
 
     @property
-    def ended(self) -> bool:
-        """Whether the go-to has ended: reached, lost, no path, timed out or refused."""
-        return self._refused is not None or self.status in ENDS
+    def steps(self) -> int:
+        """How many times the loop has been stepped."""
+        return self._clock.steps
 
-    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
-        """The loop's command this period."""
-        self._steps += 1
-        return self._loop.step(wheel_travel, readings)
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """This tick's command (see :class:`~rl_hardware.runtime.steering.SteeringStep`)."""
+        return self._clock.step(now_ns, sensors)
+
+    def problem(self, goal: ArrayLike) -> PlaceProblem | None:
+        """The map's problem with the place ``goal`` ``(x, y)`` or ``(x, y, theta)`` for the robot's
+        footprint, or None; the goal is left as it is."""
+        xy = np.asarray(goal, dtype=np.float64).reshape(-1)[:2]
+        return place_problem_on(self._loop.world_map, xy, self._loop.navigator.params.robot_radius)
+
+    def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
+        """Drive to ``goal`` ``(x, y)`` or a place's ``(x, y, theta)`` (the heading is not driven
+        to), unless the map refuses it: then the goal is unchanged and the problem returned. A goal
+        is a new array each time, so the same place again clears the loop's arrival."""
+        return self._loop.go_to(np.array(goal, dtype=np.float64).reshape(-1)[:2])
+
+    def idle(self) -> None:
+        """Let go of the goal: the loop commands zero, localizing on."""
+        self._loop.navigator.retarget(None)
+
+
+class GoToTask:
+    """One leg of a route: a goal over ``session`` (see the module docstring), an executive
+    :class:`~rl_hardware.runtime.executive.Task`.
+
+    Args:
+        session: The session the route's legs share.
+        name: The place's name, for the leg's line.
+        goal: ``(x, y)`` or a place's ``(x, y, theta)`` in the map's frame.
+        timeout_ns: The most running time the leg takes.
+    """
+
+    def __init__(
+        self,
+        session: MapSession,
+        name: str,
+        goal: ArrayLike,
+        timeout_ns: int = GO_TO_TIMEOUT_NS,
+    ) -> None:
+        self.session = session
+        self.name = name
+        self.goal = np.array(goal, dtype=np.float64).reshape(-1)
+        self.timeout_ns = timeout_ns
+        self._from: int | None = None
+        self._steps: int | None = None  # kept once the leg has ended
+        self._status: str | None = None  # likewise
+
+    @property
+    def steps(self) -> int:
+        """How many times the loop has been stepped since the leg started (until it ended)."""
+        if self._steps is not None:
+            return self._steps
+        return 0 if self._from is None else self.session.steps - self._from
+
+    @property
+    def status(self) -> str:
+        """The session's status while the leg runs; once it has ended, the status it ended on
+        (:data:`REFUSED_STATUS` for a place the map refused)."""
+        return self.session.status if self._status is None else self._status
+
+    def _ended(self, status: str) -> None:
+        if self._status is None:
+            self._steps, self._status = self.steps, status
+
+    def start(self, now_ns: int) -> TaskResult | None:
+        """Set the goal; a place the map refuses fails the leg at once."""
+        self._from = self.session.steps
+        problem = self.session.go_to(self.goal)
+        if problem is not None:
+            self._ended(REFUSED_STATUS)
+            return TaskResult(TaskEnd.FAILED, f"{REFUSED} ({problem})")
+        return None
+
+    def poll(self) -> TaskResult | None:
+        """``reached`` succeeds; ``lost`` and ``no_path`` fail; None while the leg runs."""
+        status = self.session.status
+        if status == REACHED:
+            self._ended(status)
+            return TaskResult(TaskEnd.SUCCEEDED, f"reached ({self._steps} steps)")
+        if status in FAILURES:
+            self._ended(status)
+            return TaskResult(TaskEnd.FAILED, FAILURES[status])
+        return None
+
+    def abandon(self) -> None:
+        """The session lets go of the goal; the leg keeps the status it ended on."""
+        self._ended(self.session.status)
+        self.session.idle()
 
 
 def load_saved_map(path: str | os.PathLike[str]) -> SavedMap:
@@ -150,19 +247,18 @@ def load_saved_map(path: str | os.PathLike[str]) -> SavedMap:
     return SavedMap.load(path)
 
 
-def go_to_step(
+def go_to_session(
     saved: SavedMap,
-    goal: ArrayLike,
     sensor: RangeSensor,
     odometry: WheelOdometry,
     params: LocalizeStepParams,
     rng: np.random.Generator,
-) -> SteeringStep:
-    """A step going to ``goal`` on ``saved`` (see the module docstring): a
+) -> MapSession:
+    """A session on ``saved`` (see the module docstring): a
     :class:`~rl_navigation.autonomy.MapNavigator` built on the lidar ``sensor`` and the encoders'
     ``odometry`` from ``params``' start, planning with
     :func:`~rl_hardware.runtime.navigation.navigation_params` of its drive, period and radius;
-    ``rng`` is the filter's own. :attr:`SteeringStep.steering` is the :class:`GoTo`.
+    ``rng`` is the filter's own.
 
     Raises:
         ValueError: A sensor with cones (see :meth:`MapNavigator.build`).
@@ -171,6 +267,9 @@ def go_to_step(
     loop = MapNavigator.build(
         saved, sensor, odometry, params.start_pose, navigator, follower, rng=rng
     )
-    return SteeringStep(
-        GoTo(loop, goal, params.max_steps), params.period_ns, params.scan_timeout_ns
-    )
+    return MapSession(loop, params)
+
+
+def go_to_tasks(session: MapSession, places: Sequence[tuple[str, ArrayLike]]) -> list[GoToTask]:
+    """One :class:`GoToTask` on ``session`` for each ``(name, place)``, in order."""
+    return [GoToTask(session, name, place) for name, place in places]

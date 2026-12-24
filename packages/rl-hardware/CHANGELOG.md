@@ -8,6 +8,16 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `rl_hardware.runtime.executive`: the task executive, `Executive(body, tasks, halt_on_failure=True)`, a robot step that
+  runs a list of tasks in order over one body (the step that drives, stepped once every tick), each `Task` a goal over
+  it (`name`, `timeout_ns`, `start`, `poll`, `abandon`). A task times out on running time, the ticks that start with the
+  drive not halted, so a stop pauses it. A failure skips the rest and, with `halt_on_failure`, halts the drive once,
+  held as the executive's stop; without it the executive asks for `(0, 0)`. `TaskEnd` (`succeeded`, `failed`, `timed
+  out`, `skipped`, `unfinished`), `TaskResult`, `TaskReport`, `ExecutiveState`, `task_line`, and `finish` for a list the
+  run cut short; also exported from `rl_hardware.runtime`. `runtime.explore.ExploreTask`, the exploration as a task (a
+  backstop timeout of twice the explorer's budget). The virtual command line runs `--explore` and `--map` through it
+  (`cli.ExecutiveLines` prints each task's end, as `<t> s  <source> task <n> of <count> (<name>) <end>: <reason>`); an
+  exploration that times out or is lost still asks for `(0, 0)`, as before.
 - The virtual robot's `--voice FILE`: a voice script (`<seconds> <phrase> [@confidence] [@partial] [# caption]`) spoken
   to the robot in every mode, through a scripted recogniser, the virtual microphone and voice's listener in the runner's
   wait, with `VoiceSource` a user source after the keys (the keys, voice, then the task: voice wins a same-tick tie).
@@ -20,19 +30,23 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_hardware.voice.lines` (`at`, `after_speech_ns`, `speech_delay`, `voice_line`, `VoiceLog`): voice's lines, shared
   by `listen` and `--voice`. `ScriptedRecognizer(record_frames=False)` keeps no frames, for a long run.
   `rl_hardware.virtual.key_script.timed_lines` and `TimedLine`, the timed lines both scripts share.
-- The virtual robot's `--map FILE.npz --go-to NAME`: a session that loads a saved map and goes to one of its places,
-  the go-to step behind the keys at autonomy's priority (Enter halts it, the arrows outrank it), localizing from the
-  room's start moved by `--start-error DX,DY,DTHETA`. It prints how it ended, with the distance from the place where
-  the wheels stopped, and a note when the map was saved with another seed; it exits with 0 on reaching the place and
-  with 5 (`TASK_FAILED_EXIT`) when the map refuses the place, the filter cannot start, or the go-to ends lost,
-  without a path or out of steps. `--place NAME=here` or `NAME=X,Y[,THETA]` with `--explore --save-map` saves named
-  places (`runtime.explore.parse_place`); a stale `here` or a place a later session could not go to exits with 4
+- The virtual robot's `--map FILE.npz --go-to NAME [--go-to NAME ...]`: a session that loads a saved map and goes to its
+  places in turn, a route on one localization, run by the task executive behind the keys at autonomy's priority (Enter
+  halts it and pauses the leg, the arrows outrank it), localizing from the room's start moved by `--start-error
+  DX,DY,DTHETA`. It prints each leg's end, then how the last leg run ended, with the distance from the place where the
+  wheels stopped, and a note when the map was saved with another seed; it exits with 0 when every leg reached its place
+  and with 5 (`TASK_FAILED_EXIT`) when the map refuses a place (before the robot moves), the filter cannot start, a leg
+  ends lost, without a path or after 300 s of running time (the drive then halted, held as the go-to's stop, and the
+  rest skipped), or the run ends first. `--place NAME=here` or `NAME=X,Y[,THETA]` with `--explore --save-map` saves
+  named places (`runtime.explore.parse_place`); a stale `here` or a place a later session could not go to exits with 4
   and writes nothing. Unknown names, maps that do not load and misplaced flags exit with 2 before the robot starts.
-  `rl_hardware.virtual.localize`: `localize_stream(seed)`, the session's own noise stream, `going_to`, `Timed` and
-  `outcome`.
-- `rl_hardware.runtime.localize`: `load_saved_map`, `LocalizeStepParams`, `GoTo` and `go_to_step`, a step that
-  localizes on a saved map with `MapNavigator` and drives to a place, ending `reached`, `lost`, `no_path`,
-  `refused:<problem>` or `timeout` (after `max_steps`, `GO_TO_MAX_STEPS` = 3000 by default);
+  `rl_hardware.virtual.localize`: `localize_stream(seed)`, the session's own noise stream, `going_to`, `route_refusal`
+  and `outcome`.
+- `rl_hardware.runtime.localize`: `load_saved_map`, `LocalizeStepParams`, `go_to_session` and `MapSession`, a step
+  that localizes on a saved map with `MapNavigator` until it is lost, and `GoToTask` and `go_to_tasks`, the legs of a
+  route over it, each ending `reached`, `lost` or `no_path`, or at its start when the map refuses the place
+  (`MapSession.problem` checks a place without changing the goal), timed by the executive (`GO_TO_TIMEOUT_NS`, 300 s
+  of running time);
   `rl_hardware.runtime.steering.SteeringStep`, the step clock `ExploreStep` now wraps, with `ExploreStep.params`,
   `steps` and `odometry` (SLAM's), and rest after the end (`at_rest`, `roll_out`, `travel_since_rest`, the
   distance each wheel turned either way: rest is the first tick on which neither wheel turns faster than
@@ -40,7 +54,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   with. `save_exploration_map(places=)` saves named places; `here` is where the robot came to rest, SLAM's end
   estimate advanced over the roll-out with SLAM's odometry (`rest_pose`), refused once a wheel has turned more than
   5 cm since rest (`HERE_STALE_TRAVEL`) or 20 cm before it (`ROLL_OUT_LIMIT`). Any place `place_refusal` rejects is
-  refused (`PLACE_REFUSALS`). `rl_hardware.virtual.localize.Timed.loop`.
+  refused (`PLACE_REFUSALS`).
 - The virtual robot's `--save-map FILE.npz`, with `--explore`: saves the explored SLAM map
   (`runtime.explore.save_exploration_map`). It is refused at parse time without `--explore`, for a name not ending in
   `.npz`, an existing file, a missing folder or a leftover `FILE.npz.partial`, and exits with 4 when the map is not

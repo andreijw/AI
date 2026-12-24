@@ -16,7 +16,8 @@ the roll-out to rest, then the keys' (:attr:`ExploreStep.roll_out`, :attr:`Explo
 
 The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
 recording shows the map SLAM builds (:func:`slam_map`). :func:`save_exploration_map` saves that map
-for a later session, unless SLAM lost the robot.
+for a later session, unless SLAM lost the robot. :class:`ExploreTask` is the exploration as a task the
+executive (:mod:`~rl_hardware.runtime.executive`) runs over the step.
 
 One of the navigation-task modules of ``rl_hardware`` (with :mod:`~rl_hardware.runtime.localize`)
 allowed to import ``rl_navigation.autonomy``, ``rl_navigation.planning`` and
@@ -36,6 +37,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
+from rl_hardware.runtime.executive import TaskEnd, TaskResult
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
     EXPLORE_PERIOD_NS,
@@ -59,7 +61,7 @@ from rl_navigation.planning import (
     Command,
     ExplorerParams,
 )
-from rl_navigation.planning.explorer import EXPLORING, LOST, STARTING
+from rl_navigation.planning.explorer import COMPLETE, EXPLORING, LOST, STARTING, TIMEOUT
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
@@ -233,6 +235,51 @@ class ExploreStep:
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
         """This tick's command (see the module docstring)."""
         return self._clock.step(now_ns, sensors)
+
+
+class ExploreTask:
+    """The exploration as an executive :class:`~rl_hardware.runtime.executive.Task` over ``step``,
+    which drives it: ``complete`` succeeds, the explorer's own budget running out times it out, and
+    ``lost`` fails. A thin adapter: the step ends for good and SLAM is not stepped after the end, so
+    nothing can follow it on the same map yet.
+
+    Args:
+        step: The exploring step the executive steps as its body.
+        timeout_ns: The most running time; None for twice the explorer's budget
+            (``2 * max_steps * period_ns``), a backstop for a scan stream that stops, since the
+            budget counts steps and a step needs a scan.
+    """
+
+    name = "room"
+
+    def __init__(self, step: ExploreStep, timeout_ns: int | None = None) -> None:
+        self.step = step
+        params = step.params
+        self.timeout_ns = (
+            2 * params.max_steps * params.period_ns if timeout_ns is None else timeout_ns
+        )
+
+    def start(self, now_ns: int) -> TaskResult | None:
+        """Nothing to set: the step explores from its first tick."""
+        return None
+
+    def poll(self) -> TaskResult | None:
+        """How the exploration ended, or None while it runs."""
+        status, steps = self.step.status, self.step.steps
+        ends = {
+            COMPLETE: (TaskEnd.SUCCEEDED, "complete"),
+            TIMEOUT: (TaskEnd.TIMED_OUT, "the explorer's budget ran out"),
+            LOST: (TaskEnd.FAILED, "SLAM lost the robot"),
+        }
+        if status not in ends:
+            return None
+        end, reason = ends[status]
+        return TaskResult(end, f"{reason} ({steps} steps)")
+
+    def abandon(self) -> None:
+        """Nothing to let go of. An ended exploration asks for a stop itself; one the executive's
+        backstop timeout ends goes on stepping SLAM and the explorer under the executive's
+        ``(0, 0)``, which no command of theirs gets past."""
 
 
 class _Exploring:

@@ -622,8 +622,11 @@ changes, and every refusal once, with its reason:
 
 Each tick also reads one sonar, in turn, and a sonar line is printed once every sonar has been read (every 300 ms
 with the packaged robot's three). `--headless` and `--record` end once the exploration has ended and the wheels have
-stopped (or at `--seconds`) and print how it ended (seed 1: `exploration complete at 41.4 s (412 steps)`); the
-viewer stays open on the stopped robot. A Reset in the viewer puts the robot back at its start without telling
+stopped (or at `--seconds`). The exploration runs as the task executive's one task (`rl_hardware.runtime.executive`),
+whose end is printed as it comes (seed 1: `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`),
+then how it ended (`exploration complete at 41.4 s (412 steps)`). An exploration that times out on its budget or is
+lost asks for `(0, 0)` from then on, as one that completes does: it does not halt the drive. The viewer stays open
+on the stopped robot. A Reset in the viewer puts the robot back at its start without telling
 SLAM, so the exploration soon ends as `exploration complete` on a wrong map; restart the command instead.
 `--keys FILE` presses its keys into the same loop; with `--headless` it needs `--seconds`, since a script can leave
 the keys driving and the run would not end. `--explore` refuses `--demo` (written for driving by hand), and its
@@ -693,7 +696,8 @@ coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on
 A map saved with named places lets a later session go to one of them. `--place NAME=here` saves where the robot came
 to rest after exploring (below), and `--place NAME=X,Y` or `NAME=X,Y,THETA` a position in the room's frame,
 in metres and radians (heading 0 by default); give `--place` once per place. Then `--map FILE.npz --go-to NAME` starts
-a new session in the same room, which localizes on the saved map and drives to the place:
+a new session in the same room, which localizes on the saved map and drives to the place. Give `--go-to` again for
+a route: the places are visited in that order, on the one localization (below):
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 10008 --save-map dock.npz --place dock=here
@@ -702,30 +706,42 @@ a new session in the same room, which localizes on the saved map and drives to t
 
 The first prints `exploration complete at 51.9 s (518 steps)`, `map saved to dock.npz (140 x 140 cells at 0.05 m)`
 and `place dock at (1.07, 3.81) m, heading -3.11 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
-its sonar lines, and `went to dock: reached at 5.2 s (53 steps); 0.07 m from the place (true pose)`, exit status 0.
-The distance is the simulator's, from where the wheels stopped; the robot's own estimate never sees the truth.
+its sonar lines, `5.20 s  go_to task 1 of 1 (dock) succeeded: reached (53 steps)` and `went to dock: reached at 5.2 s
+(53 steps); 0.07 m from the place (true pose)`, exit status 0. The distance is the simulator's, from where the wheels
+stopped; the robot's own estimate never sees the truth. A route of two legs on the same map, `--go-to dock --go-to
+dock`, prints `5.20 s  go_to task 1 of 2 (dock) succeeded: reached (53 steps)` and `5.30 s  go_to task 2 of 2 (dock)
+succeeded: reached (1 steps)`, the second leg starting where the first left the robot, exit status 0. The same route
+with `--seed 10009` (another room) prints `4.90 s  go_to task 1 of 2 (dock) failed: localization lost`, `4.90 s  go_to
+task 2 of 2 (dock) skipped: an earlier task failed` and `4.90 s  go_to stop accepted: halted`, exit status 5.
 
-The go-to session runs the robot runtime's go-to step (`go_to_step` in `rl_hardware.runtime.localize`; the localize
-loop, `MapNavigator`: [learn/navigation/estimation.md](learn/navigation/estimation.md#on-a-map-the-robot-built)) as an
-autonomy source after the keys, as `--explore` runs the explorer: the arrow keys take the drive from it, Enter halts it
-and Home resumes it. It is told the room's start pose, as a robot would be, spreads the filter's particles around it,
-and commands zero while the estimate settles; once the scan fits the map it plans a path on the saved map and drives it,
-until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its own
-(`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again.
-`--headless` and `--record` end once the go-to has ended and the wheels have stopped, or at `--seconds`; the viewer
-stays open on the stopped robot, the world running on, and prints how the go-to ended once the window is closed. A
-Reset in the viewer puts the robot back at its start without telling the filter, and a go-to that has ended does not
-run again: the arrow keys still drive the robot, and restarting the command goes to the place again. Its
-`--drive-config` is held to the same 200 ms watchdog floor as `--explore`'s. A go-to that does not reach
-its place exits with 5 and says why:
+The go-to session runs the robot runtime's localize session (`MapSession` in `rl_hardware.runtime.localize`; the
+localize loop, `MapNavigator`:
+[learn/navigation/estimation.md](learn/navigation/estimation.md#on-a-map-the-robot-built)) under the task executive
+(`rl_hardware.runtime.executive`), one task per place (`GoToTask`), as an autonomy source after the keys, as `--explore`
+runs the explorer: the arrow keys take the drive from it, Enter halts it and Home resumes it. A stop pauses the leg
+running and its timeout, and the resume carries on. It is told the room's start pose, as a robot would be, spreads the
+filter's particles around it, and commands zero while the estimate settles; once the scan fits the map it plans a path
+on the saved map and drives it, until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its
+own (`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again. Each
+leg's end is printed as it comes, as `go_to task <n> of <count> (<place>) <end>: <why>`. `--headless` and `--record` end
+once the route has ended and the wheels have stopped, or at `--seconds`; the viewer stays open on the stopped robot, the
+world running on, and prints how the last leg run ended once the window is closed. A Reset in the viewer puts the robot
+back at its start without telling the filter, and a go-to that has ended does not run again: the arrow keys still drive
+the robot, and restarting the command goes to the place again. Its `--drive-config` is held to the same 200 ms watchdog
+floor as `--explore`'s. A go-to that does not reach its place exits with 5 and says why. A leg that is lost, finds no
+path or runs out of time halts the drive, held as the go-to's stop (`go_to stop accepted`): the keys' Home, or voice's
+"robot resume", lifts it, and the rest of the route is skipped (`skipped: an earlier task failed`). A route with a place
+the map refuses is refused before the robot moves, and a route cut short by `--seconds` or by closing the window reports
+its legs `unfinished: the run ended`:
 
 | Line | When |
 | :--- | :--- |
 | `cannot go to dock: the map refuses the place (too_close)` | the place is off the map, unseen, in or too close to a wall |
 | `cannot start the go-to to dock: ...` | the filter has no room for its particles at the start, for one |
-| `localization lost at 4.9 s: the drive is stopped` | the scan stopped fitting the map, or never did |
-| `no path to dock at ... s: the drive is stopped` | the planner finds no way through the saved map |
-| `went to dock: not there after 3000 steps, at ... s: the drive is stopped` | five minutes of steps, and still not there |
+| `localization lost at 4.9 s: the drive is halted` | the scan stopped fitting the map, or never did |
+| `no path to dock at ... s: the drive is halted` | the planner finds no way through the saved map |
+| `went to dock: not done after 300 s of running time, at ... s: the drive is halted` | five minutes of running, halts not counted (time the keys drive counts), and still not there |
+| `went to dock: still driving when the run ended at ... s` | `--seconds` or the window ended the run first |
 
 The estimate is trusted only while it explains the scan, so a wrong start is refused rather than driven on. In
 another room, `--seed 10009` on the same map prints `note: the map was saved in the room of seed 10008; this is seed
@@ -1513,7 +1529,8 @@ the explorer at 2.00 s and hands it back at 4.00 s; `8.00 s  voice stop accepted
 drive ended: stopped by voice`, the keys' Home is refused at 8.50 s, and after `9.00 s  voice resume accepted: resumed`
 the explorer takes the drive again at 9.10 s. The keys take voice's second turn over at 12.50 s and hand the drive back
 to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end lease over`, and the run ends
-`exploration complete at 39.1 s (380 steps)`.
+`39.00 s  explore task 1 of 1 (room) succeeded: complete (380 steps)` and `exploration complete at 39.1 s (380
+steps)`.
 
 #### WAV clips
 

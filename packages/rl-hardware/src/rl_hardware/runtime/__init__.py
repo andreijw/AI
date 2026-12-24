@@ -11,13 +11,22 @@ exit. Both leave the drive halted and the lights dark however the run ends. LED 
 each tick without blocking (:mod:`~rl_hardware.runtime.lights`), and other threads reach the loop through an
 :class:`~rl_hardware.runtime.contract.Inbox`. Several command sources share one drive through the
 command arbiter (:mod:`~rl_hardware.runtime.arbiter`): a stop wins, then the safety reflex, the user
-and autonomy.
+and autonomy. The task executive (:mod:`~rl_hardware.runtime.executive`) runs a list of tasks over one
+step, each timed and reported, with a safe state after a failure.
 
 Importing this package loads no SLAM, no planner and no virtual robot (``tests/test_import_footprint.py``).
 """
 
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Decision, Outcome, Priority
 from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors
+from rl_hardware.runtime.executive import (
+    Executive,
+    ExecutiveState,
+    Task,
+    TaskEnd,
+    TaskReport,
+    TaskResult,
+)
 from rl_hardware.runtime.hardware import (
     Actuator,
     HardwareBundle,
@@ -45,6 +54,8 @@ __all__ = [
     "Arbiter",
     "ArbiterStep",
     "Decision",
+    "Executive",
+    "ExecutiveState",
     "HardwareBundle",
     "Inbox",
     "Outcome",
@@ -59,6 +70,10 @@ __all__ = [
     "ScanReader",
     "Sensors",
     "SteeringStep",
+    "Task",
+    "TaskEnd",
+    "TaskReport",
+    "TaskResult",
     "Ticked",
     "VirtualWorld",
     "check_watchdog",
