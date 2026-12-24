@@ -247,13 +247,14 @@ def test_a_clip_that_cannot_be_read_is_reported(tmp_path, model):
 
 
 class Microphones:
-    """Opens ClockMicrophones on the run's clock; ``drop_at`` frames into the first, an overrun.
-    The reads in ``paced`` also take a real frame's time, so the drive's thread ticks."""
+    """Opens ClockMicrophones on the run's clock; ``drop_at`` frames into the first, an overrun, and
+    ``drops`` frames into every one. The reads in ``paced`` also take a real frame's time, so the
+    drive's thread ticks."""
 
-    def __init__(self, drop_at=None, fail_at=None, interrupt_at=None, paced=()):
+    def __init__(self, drop_at=None, fail_at=None, interrupt_at=None, paced=(), drops=()):
         self.opened = []
         self.drop_at, self.fail_at, self.interrupt_at = drop_at, fail_at, interrupt_at
-        self.paced = paced
+        self.paced, self.drops = paced, drops
 
     def __call__(self, args, clock):
         outer = self
@@ -265,7 +266,7 @@ class Microphones:
                 reads += 1
                 if reads in outer.paced:
                     time.sleep(0.025)
-                if len(outer.opened) == 1 and reads == outer.drop_at:
+                if (len(outer.opened) == 1 and reads == outer.drop_at) or reads in outer.drops:
                     self.lose(4000)
                 if reads == outer.fail_at:
                     raise MicrophoneError("arecord exited (code 1): device unplugged")
@@ -364,6 +365,22 @@ def test_a_stop_heard_again_while_halted_prints_its_delay_after_the_speech(drive
         "  0.86 s after the speech ended",
     ], "the final's line is how a stop's delay after the speech is read (VOICE-4)"
     assert halts[1].endswith("| left +0.00 right +0.00, light off")
+
+
+def test_a_failure_while_voices_stop_holds_prints_its_halt_once(drive_config, model):
+    """The listener failing while voice's stop holds is no new halt for voice, but it is printed:
+    on the robot it is how a stall or lost audio while halted is seen (one line a run of them)."""
+    # 0.5 s into each microphone: a run of two failures, voice's stop holding.
+    mics = Microphones(drops=(25,))
+    script = [Transcript("stop", 0.9, True, 200 * MS, 100 * MS)]
+    code, out, err, _, _ = listen(
+        ["--drive-config", str(drive_config), "--seconds", "2"], script, mics=mics
+    )
+    assert code == 0, err
+    halts = [line.split("  |")[0] for line in out.splitlines() if " halt " in line]
+    assert len(halts) == 2 and "stop heard" in halts[0], halts
+    assert halts[1].endswith("halt      audio lost: 4000 samples dropped: already halted"), halts
+    assert out.count("audio lost") == 1, "the second loss came before voice recovered: one run"
 
 
 def test_a_listener_that_does_not_end_is_a_failure(drive_config, model):

@@ -120,7 +120,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   and a lease ends on a tick; `--drive` starts under voice's own stop (`voice stop accepted: halted`, `not started`); a
   "robot resume" heard in a stop's tick is ignored, and voice's resume lifts a halt the arbiter did not order; after
   lost audio a resume counts only once the listener has recovered (1 s heard whole and in time); the final "stop" after
-  a partial's halt prints `stop heard again: already halted` with its delay (it printed `stop heard: already halted`);
+  a partial's halt prints `stop heard again: already halted` with its delay (it printed `stop heard: already halted`),
+  and the first of a run of the listener's failures while voice's stop holds prints `<why>: already halted`;
   the stand-in light goes dark as the run ends; `--wav` runs one tick past its clips. A `--drive-config` whose watchdog
   is under 100 ms, two ticks, is refused with status 2, dry run too. The run ends when the listener ends (a microphone
   error exits with 1, after its halt) or the drive's control thread fails; a listener that does not end when asked exits

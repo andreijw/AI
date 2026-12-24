@@ -102,7 +102,7 @@ from rl_hardware.runtime import (
     run_robot,
 )
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
-from rl_hardware.voice.events import Action, VoiceEvent, VoiceHalt
+from rl_hardware.voice.events import Action, VoiceEvent, VoiceFault, VoiceHalt
 from rl_hardware.voice.intents import STOP_WORDS, Intent, Lights, Move, Resume, Stop, parse_intent
 from rl_hardware.voice.listener import VoiceListener, start_listening
 from rl_hardware.voice.settings import VoiceSettings
@@ -466,7 +466,8 @@ class _Lines:
     which the runner sets as the tick ends. A stop heard while voice's stop already holds is not one
     of voice's events (one halt is recorded for a run of them); it is printed all the same
     (``stop heard again: already halted``), with its delay after the speech: the final that follows a
-    partial's halt is how a stop's delay is read.
+    partial's halt is how a stop's delay is read. So is the first of a run of the listener's failures
+    while voice's stop holds (``<why>: already halted``): a stall or lost audio while halted.
     """
 
     def __init__(
@@ -507,16 +508,14 @@ class _Lines:
         self._shown = len(self._source.events)
         recorded = {(e.time_ns, e.transcript) for e in new}  # a stop's transcript is only halted
         for posted in sensors.events:
-            if (
-                isinstance(posted, VoiceHalt)
-                and (posted.time_ns, posted.transcript) not in recorded
-            ):
-                again = VoiceEvent(
-                    posted.time_ns,
-                    Action.HALT,
-                    f"{posted.reason} again: already halted",
-                    posted.transcript,
-                )
+            if isinstance(posted, VoiceHalt):
+                reason, transcript = f"{posted.reason} again: already halted", posted.transcript
+            elif isinstance(posted, VoiceFault) and posted.halted:  # the first of a run
+                reason, transcript = f"{posted.reason}: already halted", None
+            else:
+                continue
+            if (posted.time_ns, transcript) not in recorded:
+                again = VoiceEvent(posted.time_ns, Action.HALT, reason, transcript)
                 self._say(_event_line(again, self._start_ns, self._duties()))
         for decision in self._step.arbiter.decisions():
             self._say(decision_line(replace(decision, time_ns=decision.time_ns - self._start_ns)))

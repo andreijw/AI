@@ -1613,13 +1613,14 @@ several) and `--min-confidence` set `VoiceSettings`):
   240 ticks of 50 ms: the longest 0.0 ms, 0 overran
   ```
 
-  (The tests' fakes, `--seconds 12`, with a recogniser scripted at the times of a Vosk run on these clips; on the
-  Jetson the longest tick is the measure `VOICE-4` records.) The halt came from the partial "stop", 0.09 s before the
-  end of the word that the final reported; the final itself came 0.96 s after it, a stop heard again while voice's
-  stop holds (`already halted`). The move is taken on the tick after it is heard. Exit status 0, 1 when a device,
-  the model, a clip or the motor board fails or the listener does not end (stuck in its recogniser), 2 on a usage
-  error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z, and
-  Ctrl-Break on Windows, 149). A closed terminal can give another status, as nothing can be printed to it any more.
+  (The tests' fakes, `--seconds 12`, with a recogniser scripted at the times of a Vosk run on these clips; on the Jetson
+  the longest tick is the measure `VOICE-4` records.) The halt came from the partial "stop", 0.09 s before the end of
+  the word that the final reported; the final itself came 0.96 s after it, a stop heard again while voice's stop holds
+  (`already halted`). The first of a run of the listener's failures while voice's stop holds (a stall, lost audio)
+  prints likewise, as `<why>: already halted`. The move is taken on the tick after it is heard. Exit status 0, 1 when a
+  device, the model, a clip or the motor board fails or the listener does not end (stuck in its recogniser), 2 on a
+  usage error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z,
+  and Ctrl-Break on Windows, 149). A closed terminal can give another status, as nothing can be printed to it any more.
 - `listen --drive-config ROBOT.toml --drive` runs the same loop on the **real motors**: the MOTORplate on this
   Jetson's header, at the address and on the channels of the drive settings (it needs the `gpio` extra and SPI0, as
   `motorplate_cli` does). **First run `VOICE-5` of `TESTING.md` with the wheels off the ground.** Nothing senses an
