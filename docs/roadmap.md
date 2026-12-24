@@ -318,19 +318,21 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1, 2 and 3a of 6 (PR 3, voice behind the arbiter, comes as 3a, 3b-1, 3b-2 and later 3c). PR 1, the
-    command arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user source
-    in `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md, 2026-12-23):
-    `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes (`feature/arbiter-runtime-fixes`;
-    CHANGELOG.md, 2026-12-23): the latch read before the inbox, a halt on a stop's tick that stop's, and the forfeit
-    rule at equal priority. Next: 3b-1, voice through the arbiter beside the old dispatcher (`VoiceListener` posting
-    typed voice events from a listener thread, `VoiceSource` a runtime step owning the lease, resume and light); 3b-2,
-    the `listen` tool on `run_robot` and `VoiceDispatcher` removed (breaking, rl-hardware 0.3.0, with migration notes);
-    3c, `--voice` in the virtual command line; then the executive state machine (the safe state after a failed task is a
-    decision for its plan); go to a pose and return to the start; named places as tasks (saved with a map and reached
-    by `--go-to`; CHANGELOG.md, 2026-12-23). The plan is in the PR 3a description. Deferred: the arbiter giving the
-    drive back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a
-    user source; an e-stop gets a hold of its own in its item.
+  - **Progress**: PRs 1, 2, 3a and 3b-1 of 6 (PR 3, voice behind the arbiter, comes as 3a, 3b-1, 3b-2 and later 3c). PR
+    1, the command arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user
+    source in `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md,
+    2026-12-23): `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes
+    (`feature/arbiter-runtime-fixes`; CHANGELOG.md, 2026-12-23): the latch read before the inbox, a halt on a stop's
+    tick that stop's, and the forfeit rule at equal priority; PR 3b-1, voice through the arbiter beside the old
+    dispatcher (`feature/voice-listener`; CHANGELOG.md, 2026-12-23): `VoiceListener` posting typed voice events from a
+    listener thread and its watch, `VoiceSource` a runtime step owning the lease, resume and light. Next: 3b-2, the
+    `listen` tool on `run_robot` and `VoiceDispatcher` removed (breaking, rl-hardware 0.3.0, with migration notes; the
+    tool ends when the listener's thread does, `until=lambda: not listening.alive`, and reports `listening.error`); 3c,
+    `--voice` in the virtual command line; then the executive state machine (the safe state after a failed task is a
+    decision for its plan); go to a pose and return to the start; named places as tasks (saved with a map and reached by
+    `--go-to`; CHANGELOG.md, 2026-12-23). The plan is in the PR 3a description. Deferred: the arbiter giving the drive
+    back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
+    source; an e-stop gets a hold of its own in its item.
   - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
     higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take the
     drive and hand it back at zero. On 2026-12-23, for the plain viewer on the runtime: the runtime's 100 ms tick; a
@@ -342,18 +344,24 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     needs a new command to take it back (the drive's return after a reflex waits for the sonar reflex); no generation
     count on the drive's latch (the runner reads it before the inbox, a direct halt posts its stop first, and a halt
     first seen on a stop's tick is that stop's); the `listen` tool ticks every 50 ms, keeping 100 to 300 ms watchdogs;
-    `VoiceDispatcher` is renamed `VoiceListener`, in an additive PR then a breaking one.
+    `VoiceDispatcher` is renamed `VoiceListener`, in an additive PR then a breaking one. Also on 2026-12-23, for voice
+    failures: a spoken stop is voice's hold, which the keys cannot lift; a failure (lag, lost audio, a deaf listener,
+    an error) halts once and is held as the drive's, so the keys' Home lifts it, with no halt again until voice has
+    recovered for 1 s; a deaf voice halts even while another source drives; a run with the keys goes on after a
+    listener error, and a run with voice alone ends with it; voice's own resume lifts a failure halt once recovered; a
+    failure that starts while the keys drive halts them once.
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
     and stop. Named places are saved poses on the map (CHANGELOG.md, 2026-12-23). Commands come
     from a plain interface, so the voice module, a keyboard or ROS 2 can drive it.
   - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
-    language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and
-    only the arbiter commands the drive. Since PR 1, `--explore`'s explorer and keys go through `ArbiterStep`
-    (`rl_hardware.runtime.arbiter`); since PR 2 the plain viewer's keys too; one source still commands the drive
-    directly: `VoiceDispatcher` on a move intent and its lease (`rl_hardware.voice.dispatcher`, `_move` and the
-    lease check). The arbiter runs in a runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22),
-    on its clock; the `Inbox` may need a bound once events have priorities.
+    language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and only
+    the arbiter commands the drive. Since PR 1, `--explore`'s explorer and keys go through `ArbiterStep`
+    (`rl_hardware.runtime.arbiter`); since PR 2 the plain viewer's keys too, and since PR 3b-1 voice can, through
+    `VoiceSource`; one source still commands the drive directly until 3b-2 removes it: `VoiceDispatcher` on a move
+    intent and its lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check). The arbiter runs in a runtime
+    step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22), on its clock; the `Inbox` may need a bound once events have
+    priorities.
   - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
     reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
     localization) ends in a defined safe state, not a crash; each task has a timeout; a command refused for its

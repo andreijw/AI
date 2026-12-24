@@ -1295,7 +1295,7 @@ listen` still uses for now. The listen side decides and the robot's loop drives:
   done within `max_lag_ns` (`VoiceListener.check_listening`), so a listener stuck in its recogniser or its microphone
   halts the drive once (`not listening: no frame in N ms`), whoever drives it; a halt that fails there is posted as a
   `ListenFailed` too, and the thread ends after its frame. `Listening.stop()` asks both to end and
-  joins them with a timeout (2 s by default), returning whether the thread ended: one stuck in the recogniser is left
+  joins them with a timeout (2 s by default), returning whether both ended: a thread stuck in the recogniser is left
   as a daemon. A run with voice alone passes `until=lambda: not listening.alive` to the runner, so it ends with the
   thread. After the run, call `stop()`, check `listening.error` (a run that has ended no longer drains its
   `ListenFailed`), and treat `False` as a thread still running with its microphone open. On the virtual robot and in
@@ -1325,10 +1325,11 @@ The trade-offs, accepted with the maintainer's decisions of 2026-12-23:
 - While the keys drive over a failing listener, a spoken stop reaches the drive late by the lag, or not at all if its
   audio was lost.
 - A listener failure that starts while the keys hold the drive halts them once; their Home lifts it.
-- A stale lease is not a halt: the arbiter's `(0, 0)` ramps the drive down, about v²/(2·`max_accel`) further than a
-  halt would stop it, or a lower source that asks takes the drive. A hung recogniser thus starts to stop the robot after
-  `stale_ns` plus at most one tick: 0.2 m/s for 300 ms and a 1 cm ramp at the defaults and a 50 ms tick. On the robot
-  the listener's watch also halts the drive once when no frame is done within `max_lag_ns`, whoever drives.
+- A stale lease is not a halt: the arbiter's `(0, 0)` ramps the drive down, about v²/(2·`max_accel`) further than a halt
+  would stop it, or a lower source that asks takes the drive. A hung recogniser thus starts to stop the robot after
+  `stale_ns` plus at most one tick: 0.2 m/s for 300 ms with a 50 ms tick, then a 2 cm ramp at the virtual robot's
+  `max_accel` of 1 m/s². On the robot the listener's watch also halts the drive once when no frame is done within
+  `max_lag_ns`, whoever drives.
 - A run of failures halts once and ends only after 1 s heard in time: a listener hovering at `max_lag_ns` does not halt
   the keys again and again, and a new failure within that second halts nothing.
 - Voice's own "robot resume" lifts a failure's halt once voice has recovered; the keys' Home lifts it at any time.

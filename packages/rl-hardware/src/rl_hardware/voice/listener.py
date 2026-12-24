@@ -169,8 +169,12 @@ class VoiceListener:
         intent = self.settings.intent_of(transcript)  # the one rule; below, only why not
         if isinstance(intent, Stop):
             self.halt("stop heard", transcript)
-        elif isinstance(intent, Resume | Move) and self.failing:
-            self.post(Heard(self.clock.now_ns(), transcript, None, LISTENER_FAILING))
+        elif isinstance(intent, Resume | Move):
+            with self._lock:  # read and posted together, as fail() posts: no tick sees one between
+                if self._failing:
+                    self.post(Heard(self.clock.now_ns(), transcript, None, LISTENER_FAILING))
+                else:
+                    self.post(Heard(self.clock.now_ns(), transcript, intent))
         elif intent is not None:
             self.post(Heard(self.clock.now_ns(), transcript, intent))
         elif transcript.final:
@@ -404,10 +408,11 @@ class Listening:
         self._samples = samples
         self._watch_s = watch_s
         self._stopping = threading.Event()
+        self._ending = threading.Lock()
         self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
         self._watcher = threading.Thread(target=self._watch, name=WATCH_THREAD_NAME, daemon=True)
-        #: What ended the thread, also posted as a ListenFailed; None while it runs, or when it was
-        #: stopped.
+        #: The first error, the thread's or a halt's that failed in the watch, also posted once as a
+        #: ListenFailed; None while it runs, or when it was stopped.
         self.error: BaseException | None = None
 
     @property
@@ -425,25 +430,31 @@ class Listening:
                     self._mic = self._reopen()
                     self._recognizer.reset()
         except BaseException as error:  # posted, and the thread ends
-            self.error = error
-            self._listener.post(ListenFailed(error))
+            self._failed(error)
         finally:
             self._mic.close()  # closing twice is harmless: the old one, if reopen failed
 
     def _watch(self) -> None:
-        """Check every ``watch_s`` that a frame was done, until stopped or the thread has ended.
+        """Check every ``watch_s`` that a frame was done, until stopped (a thread that ended on an
+        error stopped it too).
 
         A halt that fails in the check is posted as a ListenFailed, kept as :attr:`error`, and
         asks the thread to end after its frame.
         """
         try:
-            while not self._stopping.wait(self._watch_s) and self._thread.is_alive():
+            while not self._stopping.wait(self._watch_s):
                 self._listener.check_listening()
         except Exception as error:  # posted, and the listener ends
-            if self.error is None:
-                self.error = error
-            self._stopping.set()
-            self._listener.post(ListenFailed(error))
+            self._failed(error)
+
+    def _failed(self, error: BaseException) -> None:
+        """Keep the first error, ask the thread to end, and post it once as a ListenFailed."""
+        with self._ending:
+            if self.error is not None:
+                return
+            self.error = error
+        self._stopping.set()
+        self._listener.post(ListenFailed(error))
 
     def start(self) -> None:
         """Start the thread and its watch, counting the silence from now (:func:`start_listening`
@@ -457,13 +468,13 @@ class Listening:
         ends within ``watch_s``.
 
         Returns:
-            Whether the thread ended. One stuck inside the recogniser is left behind as a daemon
-            thread, its microphone still open.
+            Whether the thread and its watch ended. One stuck inside the recogniser is left behind
+            as a daemon thread, its microphone still open; a watch stuck in the drive's halt too.
         """
         self._stopping.set()
         self._thread.join(timeout_s)
         self._watcher.join(timeout_s)
-        return not self._thread.is_alive()
+        return not (self._thread.is_alive() or self._watcher.is_alive())
 
 
 def start_listening(

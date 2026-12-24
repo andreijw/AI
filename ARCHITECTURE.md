@@ -722,7 +722,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      voice's. `listen(mic, recognizer, listener)` is one frame, the old loop without the refresh. It runs on a daemon
      thread on the robot (`start_listening`, which owns the microphone, reopens it after lost audio and closes it, and
      a watch thread that fails the listener once when no frame is done within `max_lag_ns`; `Listening.stop()` joins
-     both with a timeout and says whether the thread ended), or in the runner's wait on the virtual
+     both with a timeout and says whether both ended), or in the runner's wait on the virtual
      robot and in tests (`listening_world` for `run_virtual`, `listening_clock` for `run_robot`), which hears only the
      frames that end by the wait's deadline, so the ticks stay on their grid. `voice.source.VoiceSource` is the loop's
      step at user priority: it folds a tick's events in order, a stop winning whatever the order and asked for even when

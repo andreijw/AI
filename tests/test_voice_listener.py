@@ -8,6 +8,7 @@ leaves out the pauses of a busy machine, with a real drive ticking on its own th
 """
 
 import threading
+import time
 
 import pytest
 
@@ -1003,8 +1004,31 @@ def test_the_watch_ends_with_the_listeners_thread():
         ThreadMicrophone([0], endless=False, error=error), Recognizer(), listener, watch_s=0.001
     )
     posts.wait_for(lambda events: any(isinstance(e, ListenFailed) for e in events))
+    wait_until(lambda: WATCH_THREAD_NAME not in {thread.name for thread in threading.enumerate()})
     assert listening.stop() is True
-    assert WATCH_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
+
+
+def wait_until(predicate, timeout_s=5.0):
+    """Wait, polling, until ``predicate()`` holds; fail after ``timeout_s``."""
+    deadline = time.monotonic() + timeout_s
+    while not predicate():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.001)
+
+
+def test_the_watch_counts_the_silence_from_its_start_not_from_the_listeners():
+    gate = threading.Event()
+    clock = SetClock()
+    posts = Posts()
+    listener = WatchedListener(HaltingDrive(posts), clock, post=posts)
+    clock.now = 1_000 * MS  # built a second before it starts listening
+    listening = start_listening(ThreadMicrophone(), Recognizer(gate), listener, watch_s=0.001)
+    try:
+        listener.wait_for_checks(5)
+        assert posts.events == []
+    finally:
+        gate.set()
+    assert listening.stop() is True
 
 
 class BrokenHaltDrive(SpyDrive):
@@ -1029,6 +1053,71 @@ def test_a_halt_that_fails_in_the_watch_is_posted_as_a_listen_failure():
         assert str(failed.error) == "the motor board went away"
     finally:
         gate.set()
+    wait_until(lambda: not listening.alive)  # it ends after its frame, unasked
+    assert listening.error is failed.error
+    assert listening.stop() is True
+    assert posts.of(ListenFailed) == [failed]
+
+
+class BreakingRecognizer(Recognizer):
+    """A gated recogniser that raises once let through."""
+
+    def accept(self, frame):
+        super().accept(frame)
+        raise RuntimeError("the recogniser broke")
+
+
+def test_the_first_error_is_kept_and_posted_once_when_the_thread_fails_after_the_watch():
+    gate = threading.Event()
+    clock = SetClock()
+    posts = Posts()
+    listener = VoiceListener(BrokenHaltDrive(), clock, post=posts)
+    recognizer = BreakingRecognizer(gate)
+    listening = start_listening(ThreadMicrophone(), recognizer, listener, watch_s=0.001)
+    try:
+        assert recognizer.inside.wait(5.0)
+        clock.now = 300 * MS
+        posts.wait_for(lambda events: any(isinstance(e, ListenFailed) for e in events))
+    finally:
+        gate.set()  # the thread's frame now raises too
+    wait_until(lambda: not listening.alive)
+    assert str(listening.error) == "the motor board went away"
+    assert len(posts.of(ListenFailed)) == 1
+    assert listening.stop() is True
+
+
+class BlockingHaltDrive(SpyDrive):
+    """A spy drive whose halt waits for :attr:`release`."""
+
+    def __init__(self):
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def halt(self):
+        self.entered.set()
+        assert self.release.wait(5.0)
+        return super().halt()
+
+
+def test_stop_reports_a_watch_stuck_in_the_drives_halt():
+    gate = threading.Event()
+    clock = SetClock()
+    posts = Posts()
+    drive = BlockingHaltDrive()
+    listener = VoiceListener(drive, clock, post=posts)
+    recognizer = Recognizer(gate)
+    listening = start_listening(ThreadMicrophone(), recognizer, listener, watch_s=0.001)
+    try:
+        assert recognizer.inside.wait(5.0)
+        clock.now = 300 * MS  # the watch fails, and its halt hangs
+        assert drive.entered.wait(5.0)
+        gate.set()  # the thread itself goes on, and ends when asked
+        assert listening.stop(timeout_s=0.05) is False
+        assert not listening.alive
+    finally:
+        gate.set()
+        drive.release.set()
     assert listening.stop() is True
 
 
