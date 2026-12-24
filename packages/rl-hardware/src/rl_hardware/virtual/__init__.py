@@ -3,7 +3,8 @@ behind the interfaces the drivers use on the robot, in a navigation arena, on a 
 
 Needs the ``virtual`` extra (``pip install -e "./packages/rl-hardware[virtual]"``): MuJoCo is imported
 inside the functions that use it, so importing this package does not need it. Run
-``python -m rl_hardware.virtual`` to drive it from the keyboard in MuJoCo's viewer.
+``python -m rl_hardware.virtual`` to drive it from the keyboard in MuJoCo's viewer, and add
+``--voice FILE`` to speak a voice script to it (:mod:`rl_hardware.virtual.voice`).
 """
 
 from rl_hardware.virtual.robot import (

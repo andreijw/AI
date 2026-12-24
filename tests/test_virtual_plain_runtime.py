@@ -175,12 +175,12 @@ def test_the_sources_come_after_the_keys_in_the_order_given(capsys):
         cli.run_arbitrated(
             hardware,
             0.25,
-            sources={"voice": (Priority.USER, Constant((0.1, 0.0)))},
+            sources={"planner": (Priority.USER, Constant((0.1, 0.0)))},
             inbox=inbox,
             decisions=sys.stdout,
         )
     lines = decision_lines(capsys.readouterr().out)
-    assert lines[0] == "   0.00 s  voice drive accepted: took the drive", lines
+    assert lines[0] == "   0.00 s  planner drive accepted: took the drive", lines
 
 
 @needs_mujoco

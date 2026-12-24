@@ -25,7 +25,7 @@ from rl_hardware.virtual.localize import Timed, going_params, localize_stream, o
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS
 from rl_navigation.mapping.saved_map import SavedMap
 from tests.helpers import needs_mujoco, needs_video
-from tests.virtual_helpers import hardware
+from tests.virtual_helpers import hardware, nothing_may_run
 
 MS = 1_000_000
 SEED, WRONG_ROOM = 10008, 10009
@@ -36,18 +36,6 @@ SETTLED_ERROR, START_MOTION = 0.1, 0.05  # the maintainer's start-error rule (20
 REACHED_LINE = re.compile(
     r"went to dock: reached at [\d.]+ s \(\d+ steps\); ([\d.]+) m from the place \(true pose\)"
 )
-
-
-def must_not_run(*args, **kwargs):
-    raise AssertionError("a run started: the arguments were not refused")
-
-
-def nothing_may_run(monkeypatch):
-    """No robot can be built: every refusal here comes before one is. Every run, the viewer's too,
-    builds its robot through ``SimHardware.build``, so an argument a refusal let through fails the
-    test here rather than open MuJoCo's viewer and wait on it."""
-    monkeypatch.setattr(cli, "VirtualRobot", must_not_run)
-    monkeypatch.setattr(cli.SimHardware, "build", must_not_run)
 
 
 def small_map(path, places=None, seed=SEED, size=2):
@@ -309,6 +297,20 @@ def test_the_second_session_goes_to_the_place_without_touching_anything(
     assert float(found.group(1)) <= REACHED_BOUND
     assert not watch.contact
     assert "note:" not in out, "the map's own room"
+
+
+@needs_mujoco
+def test_a_silent_voice_script_changes_nothing_in_a_go_to(first_session, tmp_path, capsys):
+    # --headless --go-to with --voice needs --seconds: a voice script can leave voice's stop holding.
+    argv = ["--map", str(first_session), "--go-to", "dock", "--headless", "--seed", str(SEED)]
+    argv += ["--seconds", "120"]
+    assert cli.main(argv) == 0
+    without = capsys.readouterr().out
+    silent = tmp_path / "silent.voice"
+    silent.write_text("# nothing said\n", encoding="utf-8")
+    assert cli.main([*argv, "--voice", str(silent)]) == 0
+    assert capsys.readouterr().out == without
+    assert REACHED_LINE.search(without), without
 
 
 @needs_mujoco

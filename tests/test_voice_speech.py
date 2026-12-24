@@ -47,6 +47,19 @@ def test_the_scripted_recogniser_keeps_no_audio_unless_asked():
     assert recognizer.pcm == []
 
 
+def test_a_scripted_recogniser_that_records_no_frames_keeps_none_and_still_hears():
+    clock = VirtualClock()
+    said = Transcript("robot forward", 0.9, True, 10 * MS)
+    recognizer = ScriptedRecognizer([said], record_frames=False)
+    assert recognizer.accept(ClockMicrophone(clock).read(320)) == [said]
+    assert recognizer.frames == [] and recognizer.pcm == []
+
+
+def test_a_scripted_recogniser_cannot_keep_audio_without_its_frames():
+    with pytest.raises(ValueError, match="keep_pcm needs record_frames"):
+        ScriptedRecognizer([], record_frames=False, keep_pcm=True)
+
+
 def test_the_scripted_recogniser_sleeps_its_delay_on_the_clock():
     clock = VirtualClock()
     recognizer = ScriptedRecognizer([], clock=clock, delay_ns=30 * MS)

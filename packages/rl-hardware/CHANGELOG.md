@@ -8,6 +8,18 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- The virtual robot's `--voice FILE`: a voice script (`<seconds> <phrase> [@confidence] [@partial] [# caption]`) spoken
+  to the robot in every mode, through a scripted recogniser, the virtual microphone and voice's listener in the runner's
+  wait, with `VoiceSource` a user source after the keys (the keys, voice, then the task: voice wins a same-tick tie).
+  Voice's lines are printed as `listen` prints them; a recording captions each phrase. A script that ends on a stop is
+  noted before the run, `--headless` with `--explore` or `--map` and `--voice` needs `--seconds`, and an error in the
+  runner's wait ends the run, the robot closed. A phrase acted on after the run's last tick, a second confidence and
+  `@partial` twice are refused. `rl_hardware.virtual.voice`: `parse_voice_script`, `Phrase`, `acting_tick_ns`,
+  `ends_on_a_stop`, `speaking` and `Speaking`, `ClosingWorld`, `VoiceLines`, `play_captions`, `DEFAULT_CONFIDENCE`,
+  `PARTIAL` and `FRAME_NS`; `rl_hardware.virtual.cli.arbitrated_sources` and `run_arbitrated(voice=)`.
+  `rl_hardware.voice.lines` (`at`, `after_speech_ns`, `speech_delay`, `voice_line`, `VoiceLog`): voice's lines, shared
+  by `listen` and `--voice`. `ScriptedRecognizer(record_frames=False)` keeps no frames, for a long run.
+  `rl_hardware.virtual.key_script.timed_lines` and `TimedLine`, the timed lines both scripts share.
 - The virtual robot's `--map FILE.npz --go-to NAME`: a session that loads a saved map and goes to one of its places,
   the go-to step behind the keys at autonomy's priority (Enter halts it, the arrows outrank it), localizing from the
   room's start moved by `--start-error DX,DY,DTHETA`. It prints how it ended, with the distance from the place where
@@ -95,6 +107,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `rl_hardware.virtual.cli.run_arbitrated` refuses a caller's source named `"voice"` (ValueError), as it refuses
+  `"keys"`, with or without voice, and refuses either name before it uses the hardware. The command line's modes all
+  go through its one run (`_drive`); `cli.explore` still runs the explorer from Python, without voice.
 - `python -m rl_hardware.virtual` without `--explore` runs on the robot runtime (`cli.run_arbitrated`): the viewer's
   keys go through the command arbiter at a 100 ms tick, read at the next tick, and the arbiter's decisions are printed
   on stdout (Home when not halted prints `keys resume ignored: not halted`); End blinks the LED while the robot drives
