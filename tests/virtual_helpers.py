@@ -42,6 +42,20 @@ def mujoco():
     return module
 
 
+def seeded_room(seed):
+    """The room ``--seed`` draws for the packaged robot, the seed of the robot's own noise and the
+    robot's default drive settings, as ``python -m rl_hardware.virtual --seed`` makes them without a
+    model or a drive config."""
+    from rl_hardware.virtual.robot import default_params
+    from rl_hardware.virtual.world import build_world, robot_geometry
+    from rl_navigation.sim.layouts import generate_layout
+
+    layout_seed, robot_seed = np.random.SeedSequence(seed).spawn(2)
+    layout = generate_layout(np.random.default_rng(layout_seed))
+    drive = default_params(robot_geometry(build_world(Arena(1.0, 1.0), None)))
+    return layout, robot_seed, drive
+
+
 def params(**overrides):
     values = {
         "max_wheel_speed": 0.5,

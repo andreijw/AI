@@ -1,5 +1,5 @@
 """The interface a motor board implements (channels that take a signed duty), and what a command
-source needs of a drive (:class:`Commands`, :class:`DriveLike`).
+source needs of a drive (:class:`Commands`, :class:`DriveLike`, :class:`Halts`).
 
 A :class:`MotorBoard` (the fake, or a real board's backend) hands out :class:`MotorChannel` objects,
 one per motor output, as :class:`~rl_hardware.gpio.GpioChip` hands out lines. A channel's duty is a
@@ -88,6 +88,17 @@ class Commands(Protocol):
 
     def resume(self) -> None:
         """End a halt; the robot stays still until the next command."""
+        ...
+
+
+@runtime_checkable
+class Halts(Protocol):
+    """What a source that only stops the drive needs of it (the voice listener, which halts at once
+    from its own thread and leaves driving to the loop): :class:`~rl_hardware.drive.DifferentialDrive`
+    is one, and its halt is safe from any thread."""
+
+    def halt(self) -> object:
+        """Stop the motors now and ignore commands until a resume; any return value is ignored."""
         ...
 
 

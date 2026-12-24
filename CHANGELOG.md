@@ -41,6 +41,22 @@ Acrobot-v1) and
 
 ### Added
 
+- **Voice through the command arbiter, beside the dispatcher** (`feature/voice-listener`; PR 3b-1 of the "Behaviour
+  layer", additive: `VoiceDispatcher` stays until 3b-2). `rl_hardware.voice.listener.VoiceListener` turns transcripts
+  into typed events (`VoiceHalt`, `VoiceFault`, `Heard`, `Listened`, `ListenFailed`) posted to the runner's `Inbox`, and
+  halts the drive itself on a stop word after posting it, so the stop never waits for a tick; `start_listening` runs it
+  on a daemon thread that owns the microphone, with a watch thread beside it, and `listening_world` and
+  `listening_clock` listen in the runner's wait on the virtual robot and in tests. `VoiceSource` is a runtime step that
+  owns voice's lease, resume and light and asks the arbiter for the drive at user priority. The maintainer's rule for
+  voice failures (2026-12-23): a spoken stop is voice's hold, which the keys cannot lift; a failure (recognition more
+  than 250 ms behind, lost audio, no frame done within 250 ms, a listener error) halts once and is held as the drive's,
+  so the keys' Home lifts it; a run of failures halts once, and the listener counts as recovered only after 1 s of
+  frames heard whole and in time; a resume or move heard while it fails or recovers has no intent; voice's own "robot
+  resume" lifts a failure halt once voice has recovered; a failure that starts while the keys drive halts them once; a
+  `ListenFailed` does not end the run (a run with voice alone passes `until=lambda: not listening.alive`). A recogniser
+  that hangs during a forward lease at 0.2 m/s on the virtual robot moves it 0.073 m after the hang, within the computed
+  0.070 m (250 ms stale, one 50 ms tick, the ramp at the test robot's 2 m/s²) plus a 5 mm margin. `VOICE-1b` in
+  TESTING.md.
 - **Maps across sessions, PR 3: named places and the two-session check** (`feature/named-places`; PR 4 of 4, which
   completes "Maps and named places across sessions"). `--explore --save-map FILE --place NAME=X,Y[,THETA]`, or
   `NAME=here`, saves named places in the map's frame with the map, each checked before the file is written: a place off

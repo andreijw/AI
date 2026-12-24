@@ -128,8 +128,9 @@ To optimize token usage and context window limits:
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
     `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate`, `motorplate_device`, `motorplate_sim` and
     `wheel_model`, with the `audio` and `voice` subpackages but for `audio/pcm.py`,
-    `audio/virtual_microphone.py`, `audio/wav.py` and `audio/resample.py` (NumPy), `voice/cli.py` (NumPy) and
-    `voice/vosk_recognizer.py` (vosk, the `voice` extra, imported when a model is opened), are standard library only;
+    `audio/virtual_microphone.py`, `audio/wav.py` and `audio/resample.py` (NumPy), `voice/cli.py` (NumPy),
+    `voice/source.py` (the runtime's contract, NumPy) and `voice/vosk_recognizer.py` (vosk, the `voice` extra,
+    imported when a model is opened), are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
     `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe, stop and wheels-lifted
     spin; the device, driver and drive also use `sim`, the device NumPy; nothing in `rl_navigation` imports it):
@@ -151,7 +152,8 @@ To optimize token usage and context window limits:
     `cli_args.py` (`bounded`, `POSITIVE`: the tools' argparse types), `values.py` (`is_number`, `is_whole`,
     `check_positive`, `check_positive_int`, `check_non_negative`: the setting checks the modules share), `motors.py`
     (the `MotorBoard` and `MotorChannel` protocols: a channel takes a signed duty in [-1, 1]; `Commands` and
-    `DriveLike`, what a command source needs of a drive), `audio/microphone.py` (the `Microphone` protocol,
+    `DriveLike`, what a command source needs of a drive; `Halts`, halt only), `audio/microphone.py` (the
+    `Microphone` protocol,
     `AudioFormat`, `AudioFrame`), `audio/pcm.py` (PCM to and from float samples, test signals),
     `audio/virtual_microphone.py` (`VirtualMicrophone`: clips on a timeline plus a `NoiseSource`, read on a clock;
     `MotorNoise`, placeholder gains), `audio/arecord_microphone.py` (`ArecordMicrophone`, the real microphone:
@@ -161,6 +163,9 @@ To optimize token usage and context window limits:
     `fake_speech.py`,
     `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `dispatcher.py`, `VoiceDispatcher`,
     `VoiceSettings` (stop words too) and `listen`, with a stop that does not depend on the model;
+    `events.py`, `VoiceHalt`, `VoiceFault`, `Heard`, `Listened` and `ListenFailed`; `listener.py`, `VoiceListener`,
+    `listen`, `start_listening` and `Listening`, `listening_world` and `listening_clock`, the listen side for the
+    command arbiter; `source.py`, `VoiceSource`, voice as the arbiter's user source;
     `vosk_recognizer.py`, `VoskRecognizer` and `open_vosk`, Vosk behind the seam; `cli.py`, `python -m
     rl_hardware.voice`: `devices`, `transcribe`, and `listen`, a dry run on a fake motor board or, with
     `--drive`, the MOTORplate), `fake_motors.py` (`FakeMotorBoard`, which records every duty written), `drive.py`
