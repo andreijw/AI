@@ -2,18 +2,20 @@
 its pins (rl_hardware.motorplate_sim). Nothing on a real header is touched.
 
 Most tests run the tool on a virtual clock in one thread: the drive ticks on it (``ticks_on``, as on
-the virtual robot) while the microphone's reads advance it, so they are exact and take no real time.
-What needs the drive's own control thread (a Ctrl-C, a motor write that hangs) runs in real time on a
-clock that leaves out the pauses of a busy machine (``PauseSkippingClock``), and the tests of a stall
-on the monotonic clock, as the tool does. The plate has a virtual clock of its own: two clocks, as two
-threads may not share one. Every test of an exit first sees the
-wheels turn: a run that starts halted ends stopped whatever the exit does.
+the virtual robot) and the listener hears the frames in the runner's wait (``listen_in_the_wait``)
+while the microphone's reads advance it, so they are exact and take no real time. What needs the
+drive's own control thread or the listener's (a Ctrl-C, a motor write that hangs, a listener that
+fails or hangs) runs in real time on a clock that leaves out the pauses of a busy machine
+(``PauseSkippingClock``), and the tests of a stall on the monotonic clock, as the tool does. The plate
+has a virtual clock of its own: two clocks, as two threads may not share one. Every test of an exit
+first sees the wheels turn: a run that starts halted ends stopped whatever the exit does.
 """
 
 import contextlib
 import ctypes
 import io
 import os
+import re
 import shlex
 import signal
 import sys
@@ -35,10 +37,12 @@ from rl_hardware.motors import MotorError
 from rl_hardware.spi import SpiError
 from rl_hardware.voice import cli
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
+from rl_hardware.voice.listener import LISTENER_FAILING
+from rl_hardware.voice.listener import THREAD_NAME as LISTENER_THREAD
 from rl_hardware.voice.speech import Transcript
 from tests import voice_doubles
 from tests.helpers import heeded, needs_posix_signals
-from tests.voice_doubles import ClockMicrophone, PauseSkippingClock
+from tests.voice_doubles import ClockMicrophone, PauseSkippingClock, listen_in_the_wait
 
 MS = 1_000_000
 SPEED = 0x33
@@ -103,6 +107,8 @@ class Robot:
         self.mics, self.said = [], []
         self.no_guardian, self.lose_guardian = None, False
         self.told, self.beats, self.guardian_ended = [], 0, []
+        # The recogniser hangs this long in its next frame, noting the time and the wheels.
+        self.hang_ns, self.hung = 0, []
         self.out, self.err = self.Out(self), io.StringIO()
 
     class Out(io.StringIO):
@@ -176,6 +182,8 @@ class Robot:
             starting = robot.drive is not None
 
             def accept(self, frame):
+                if robot.hang_ns:
+                    robot.hang()
                 said, robot.said = robot.said, []
                 if self.scripted is None:
                     script = until_driving(robot.drive) if self.starting else robot.script
@@ -188,6 +196,14 @@ class Robot:
                 self.scripted.reset()
 
         return Recognizer()
+
+    def hang(self):
+        """Hang in the recogniser for ``hang_ns``, noting the time and the wheels every 5 ms."""
+        end_ns, self.hang_ns = self.clock.now_ns() + self.hang_ns, 0
+        self.hung.append((self.clock.now_ns(), self.wheels()))
+        while self.clock.now_ns() < end_ns:
+            time.sleep(0.005)
+            self.hung.append((self.clock.now_ns(), self.wheels()))
 
     def hear_now(self, text):
         """The next frame recognised holds ``text``."""
@@ -222,12 +238,16 @@ class Robot:
         return self.mics[-1]
 
     def ticking(self):
-        """``main``'s ``start_drive`` on a virtual clock, at the config's period (one thread: the
-        drive ticks as the microphone's reads advance the clock); none on a real one."""
+        """``main``'s ``start_drive`` and ``start_listening`` on a virtual clock, at the config's
+        period (one thread: the drive ticks as the microphone's reads in the runner's wait advance
+        the clock); none on a real one, where both run on threads of their own."""
         if not isinstance(self.clock, VirtualClock):
             return {}
         period_ns = cli.load_drive_config(Path(self.config)).params.period_ns
-        return {"start_drive": ticks_on(self.clock, period_ns)}
+        return {
+            "start_drive": ticks_on(self.clock, period_ns),
+            "start_listening": listen_in_the_wait,
+        }
 
     def run(self, *argv, seconds="1"):
         return cli.main(
@@ -378,6 +398,11 @@ def test_resume_then_a_command_drives_both_wheels_and_stop_halts_them(tmp_path):
 def test_it_starts_halted_so_a_first_command_moves_nothing(tmp_path):
     robot = Robot(tmp_path, [(60, "robot forward", 0.9)])
     assert robot.run(seconds="0.5") == 0
+    (started,) = robot.lines("halt")
+    assert "not started" in started
+    assert robot.lines("voice stop") == ["   0.00 s  voice stop accepted: halted"], (
+        "voice's own stop, on the first tick: only its resume lifts it"
+    )
     assert 'say "robot resume" first' in robot.lines("ignore")[0]
     assert set(robot.duties) == {(0.0, 0.0)}
 
@@ -404,6 +429,68 @@ def test_the_banner_is_flushed_so_a_pipe_shows_it_before_the_wheels_turn(tmp_pat
     assert robot.run(seconds="0.1") == 0
     text, opened = flushed[0]
     assert text.startswith("LIVE: ") and "kill -9" in text and opened == []
+
+
+def test_on_the_listeners_own_thread_a_resume_a_move_and_a_stop_drive_and_stop_the_wheels(tmp_path):
+    """The tool as it runs on the robot, in real time: the listener and the drive each on a thread
+    of their own beside the runner."""
+    robot = Robot(tmp_path, [(440, "stop", None)], drive=FORWARD, clock=PauseSkippingClock())
+    assert robot.run(seconds="1.6") == 0, robot.err.getvalue()
+    out = robot.out.getvalue()
+    assert robot.lines("voice stop")[0].endswith("voice stop accepted: halted"), "the start"
+    assert "voice resume accepted: resumed" in out
+    assert "voice drive accepted: took the drive" in out
+    (halt,) = robot.lines("halt", since_driving=True)
+    assert "stop heard" in halt
+    assert robot.lines("voice drive ended", since_driving=True)[-1].endswith("stopped by voice")
+    assert robot.drove() and robot.duties[-1] == (0.0, 0.0), "stopped by the halt, before the end"
+    assert re.fullmatch(
+        r"\d+ ticks of 50 ms: the longest \d+\.\d ms, \d+ overran", out.splitlines()[-1]
+    )
+    assert robot.at_close == [(0.0, 0.0)]
+    robot.assert_stopped()
+    assert LISTENER_THREAD not in [thread.name for thread in threading.enumerate()], "it ended"
+
+
+THREAD_EXITS = {
+    "microphone": (MicrophoneError("device unplugged"), 1),
+    "recogniser": (RuntimeError("decoder failed"), 1),
+    "ctrl_c": (KeyboardInterrupt(), 130),
+}
+
+
+@pytest.mark.parametrize(("error", "code"), THREAD_EXITS.values(), ids=THREAD_EXITS)
+def test_an_error_on_the_listeners_thread_ends_the_run_and_stops_the_wheels_first(
+    tmp_path, error, code
+):
+    """Voice alone: the run ends with the listener, then the tool exits as for that error (the
+    maintainer's decision, 2026-12-23)."""
+    robot = Robot(tmp_path, drive=FORWARD, when_driving=raises(error), clock=PauseSkippingClock())
+    started = robot.clock.now_ns()
+    assert robot.run(seconds="20") == code, robot.err.getvalue()
+    assert robot.clock.now_ns() - started < 5_000 * MS, "it ended with the listener"
+    assert robot.drove() and robot.at_close == [(0.0, 0.0)]
+    if code == 1:
+        assert str(error) in robot.err.getvalue()
+        assert "voice not listening:" in robot.out.getvalue()
+    robot.assert_stopped()
+
+
+def test_a_hung_recogniser_stops_the_wheels_within_about_0_3_s(tmp_path):
+    """No frame is done: the listener's watch halts the drive once ``max_lag_ns`` (250 ms) has
+    passed with none, checked every 50 ms (VOICE-5)."""
+
+    def hang(robot):
+        robot.hang_ns = 800 * MS
+
+    robot = Robot(tmp_path, drive=FORWARD, when_driving=hang, clock=PauseSkippingClock())
+    assert robot.run(seconds="2") == 0, robot.err.getvalue()
+    (hung_ns, wheels), *after = robot.hung
+    assert all(wheels), "driving when the recogniser hung"
+    stopped_ns = next(now for now, pair in after if pair == (0.0, 0.0))
+    assert 200 * MS <= stopped_ns - hung_ns <= 400 * MS
+    assert "not listening: no frame in" in robot.lines("halt", since_driving=True)[0]
+    robot.assert_stopped()
 
 
 def test_a_turn_ends_with_its_lease_and_the_loop_goes_on(tmp_path):
@@ -489,7 +576,11 @@ def test_a_stall_before_the_wheels_turn_only_delays_the_drive(tmp_path, read):
     robot = Robot(tmp_path, drive=FORWARD, when_driving=sends("SIGINT"), clock=MonotonicClock())
     robot.stall_at_read = read
     assert robot.run(seconds="3") == 130
-    assert "behind the microphone" in robot.lines("halt")[0], "the stall was long enough"
+    first = robot.lines("halt")[1]  # after the start's
+    stalled = (
+        "behind the microphone" in first or "not listening" in first
+    )  # the listener, its watch
+    assert stalled, "the stall was long enough"
     assert robot.drove()
     robot.assert_stopped()
 
@@ -502,14 +593,25 @@ def test_the_end_of_the_run_in_mid_command_stops_the_wheels_first(tmp_path):
     robot.assert_stopped()
 
 
-def test_after_lost_audio_nothing_moves_until_a_resume_and_a_new_command(tmp_path):
-    script = [(540, "robot forward", 0.9), (740, "robot resume", 0.9)]
+def test_after_lost_audio_nothing_moves_until_voice_recovered_a_resume_and_a_new_command(tmp_path):
+    """Lost audio is the listener failing: it halts, and what it hears counts again only after 1 s
+    heard whole and in time (the maintainer's decisions, 2026-12-23); then its resume lifts the
+    halt, and moves nothing by itself."""
+    script = [(540, "robot forward", 0.9), (740, "robot resume", 0.9), (1400, "robot resume", 0.9)]
     robot = Robot(tmp_path, script, drive=FORWARD, when_driving=lambda r: r.mics[0].lose(4000))
-    assert robot.run(seconds="1.9") == 0
+    assert robot.run(seconds="2.2") == 0
     assert robot.drove() and len(robot.mics) == 2
     assert robot.at_close[0] == (0.0, 0.0)
-    assert len(robot.lines("resume", since_driving=True)) == 1
-    assert len(robot.lines("ignore", since_driving=True)) == 1, "the command was heard, halted"
+    (halt,) = robot.lines("halt", since_driving=True)
+    assert "audio lost: 4000 samples dropped" in halt
+    assert robot.lines("drive stop", since_driving=True)[0].endswith(
+        "halted outside the arbiter"
+    ), "a failure is no stop: the halt is held as the drive's"
+    ignored = robot.lines("ignore", since_driving=True)
+    assert len(ignored) == 2 and all(LISTENER_FAILING in line for line in ignored), (
+        "the command and the first resume, heard before voice recovered"
+    )
+    assert len(robot.lines("resume", since_driving=True)) == 1, "the resume after it counts"
     assert robot.lines("move", since_driving=True) == []
     reopened = next(i for i, pair in enumerate(robot.duties) if all(pair)) + 20
     assert set(robot.duties[reopened:]) == {(0.0, 0.0)}, "the resume alone moves nothing"
@@ -523,9 +625,10 @@ def test_a_resume_heard_with_the_lost_audio_does_not_count(tmp_path):
     script = [(740, "robot forward", 0.9)]
     robot = Robot(tmp_path, script, drive=FORWARD, when_driving=lose_audio_around_a_resume)
     assert robot.run(seconds="1.9") == 0
-    assert len(robot.lines("resume", since_driving=True)) == 1, "it was heard"
-    (ignored,) = robot.lines("ignore", since_driving=True)
-    assert 'say "robot resume" first' in ignored
+    assert robot.lines("resume", since_driving=True) == []
+    resume, move = robot.lines("ignore", since_driving=True)
+    assert '"robot resume"' in resume and LISTENER_FAILING in resume, "heard, and not counted"
+    assert '"robot forward"' in move and LISTENER_FAILING in move
     assert robot.lines("move", since_driving=True) == []
     assert robot.duties[-1] == (0.0, 0.0)
 

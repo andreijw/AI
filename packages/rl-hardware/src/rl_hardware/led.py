@@ -106,8 +106,7 @@ class Pattern:
 
 
 class LightsLike(Protocol):
-    """What a user of a light needs of it (the voice dispatcher, the runtime's pattern player):
-    :class:`Led` is one."""
+    """What a user of a light needs of it (the runtime's pattern player): :class:`Led` is one."""
 
     def on(self) -> None: ...
 

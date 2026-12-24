@@ -161,14 +161,16 @@ To optimize token usage and context window limits:
     (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `voice/` (`speech.py`,
     the `SpeechRecognizer` seam and `Transcript`;
     `fake_speech.py`,
-    `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `dispatcher.py`, `VoiceDispatcher`,
-    `VoiceSettings` (stop words too) and `listen`, with a stop that does not depend on the model;
-    `events.py`, `VoiceHalt`, `VoiceFault`, `Heard`, `Listened` and `ListenFailed`; `listener.py`, `VoiceListener`,
+    `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `settings.py`, `VoiceSettings` (stop words
+    too, and the intent of a transcript, with a stop that does not depend on the model) and `MAX_LEASE_NS`;
+    `events.py`, `VoiceHalt`, `VoiceFault`, `Heard`, `Listened` and `ListenFailed`, and `Action` and `VoiceEvent`;
+    `listener.py`, `VoiceListener`,
     `listen`, `start_listening` and `Listening`, `listening_world` and `listening_clock`, the listen side for the
     command arbiter; `source.py`, `VoiceSource`, voice as the arbiter's user source;
     `vosk_recognizer.py`, `VoskRecognizer` and `open_vosk`, Vosk behind the seam; `cli.py`, `python -m
-    rl_hardware.voice`: `devices`, `transcribe`, and `listen`, a dry run on a fake motor board or, with
-    `--drive`, the MOTORplate), `fake_motors.py` (`FakeMotorBoard`, which records every duty written), `drive.py`
+    rl_hardware.voice`: `devices`, `transcribe`, and `listen`, voice through the arbiter on `run_robot`, a dry run
+    on a fake motor board or, with `--drive`, the MOTORplate), `fake_motors.py` (`FakeMotorBoard`, which records
+    every duty written), `drive.py`
     (`DifferentialDrive` and `DriveParams`: `(v, omega)` to two
     duties with a ramp, a latched halt and a watchdog; it also uses `sim`'s `WheelOdometry`), `spi.py` (the `SpiDevice`
     protocol and `SpiError`), `linux_spi.py` (`LinuxSpiDevice`, `/dev/spidev<bus>.<cs>` through one ioctl per

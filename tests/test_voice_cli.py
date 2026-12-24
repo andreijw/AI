@@ -1,5 +1,9 @@
 """rl_hardware.voice.cli: `devices`, `transcribe` and the `listen` dry run, with fake recognisers and
-microphones in CI, and over the recorded clips where RL_VOICE_CLIPS and RL_VOSK_MODEL name them."""
+microphones in CI, and over the recorded clips where RL_VOICE_CLIPS and RL_VOSK_MODEL name them.
+
+The dry runs run on a virtual clock, the listener in the runner's wait (``listen_in_the_wait``);
+those of the listener's own thread in real time, on ``PauseSkippingClock``.
+"""
 
 import io
 import re
@@ -16,9 +20,9 @@ from rl_hardware.audio.virtual_microphone import MotorNoise
 from rl_hardware.audio.wav import write_wav
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.voice import cli
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.intents import Direction, Lights, Move, Resume, Stop
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import Transcript
 from rl_hardware.voice.vosk_recognizer import open_vosk
 from tests.helpers import (
@@ -28,7 +32,7 @@ from tests.helpers import (
     voice_clips_dir,
     vosk_model_dir,
 )
-from tests.voice_doubles import ClockMicrophone
+from tests.voice_doubles import ClockMicrophone, PauseSkippingClock, listen_in_the_wait
 
 MS = 1_000_000
 S = 1_000_000_000
@@ -213,7 +217,7 @@ def test_the_settings_reach_the_recogniser(tmp_path, model):
     )
 
 
-def test_settings_the_dispatcher_would_refuse_are_a_usage_error(tmp_path, model):
+def test_settings_voice_would_refuse_are_a_usage_error(tmp_path, model):
     with pytest.raises(SystemExit) as error:
         run(["transcribe", "--stop-word", "back", str(clip(tmp_path, "a.wav"))])
     assert error.value.code == 2
@@ -243,13 +247,14 @@ def test_a_clip_that_cannot_be_read_is_reported(tmp_path, model):
 
 
 class Microphones:
-    """Opens ClockMicrophones on the run's clock; ``drop_at`` frames into the first, an overrun.
-    The reads in ``paced`` also take a real frame's time, so the drive's thread ticks."""
+    """Opens ClockMicrophones on the run's clock; ``drop_at`` frames into the first, an overrun, and
+    ``drops`` frames into every one. The reads in ``paced`` also take a real frame's time, so the
+    drive's thread ticks."""
 
-    def __init__(self, drop_at=None, fail_at=None, interrupt_at=None, paced=()):
+    def __init__(self, drop_at=None, fail_at=None, interrupt_at=None, paced=(), drops=()):
         self.opened = []
         self.drop_at, self.fail_at, self.interrupt_at = drop_at, fail_at, interrupt_at
-        self.paced = paced
+        self.paced, self.drops = paced, drops
 
     def __call__(self, args, clock):
         outer = self
@@ -261,7 +266,7 @@ class Microphones:
                 reads += 1
                 if reads in outer.paced:
                     time.sleep(0.025)
-                if len(outer.opened) == 1 and reads == outer.drop_at:
+                if (len(outer.opened) == 1 and reads == outer.drop_at) or reads in outer.drops:
                     self.lose(4000)
                 if reads == outer.fail_at:
                     raise MicrophoneError("arecord exited (code 1): device unplugged")
@@ -274,9 +279,14 @@ class Microphones:
         return mic
 
 
-def listen(argv, script=(), mics=None, clock=None):
+def listen(argv, script=(), mics=None, clock=None, start_listening=None):
+    """``listen`` on a virtual clock with the listener in the runner's wait, or, given another
+    clock, on the listener's own thread; ``start_listening`` replaces either."""
     clock = clock or VirtualClock()
     mics = mics or Microphones()
+    waits = {"start_listening": listen_in_the_wait} if isinstance(clock, VirtualClock) else {}
+    if start_listening is not None:
+        waits = {"start_listening": start_listening}
     order = []
 
     class Recognizer(ScriptedRecognizer):
@@ -298,6 +308,7 @@ def listen(argv, script=(), mics=None, clock=None):
         open_recognizer=open_recognizer,
         open_microphone=open_microphone,
         clock=clock,
+        **waits,
     )
     return code, out, err, mics, order
 
@@ -320,6 +331,78 @@ def test_a_dry_run_prints_what_voice_did_and_the_boards_duties(drive_config, mod
     assert all(mic.closed for mic in mics.opened)
 
 
+def test_a_dry_run_prints_the_arbiters_decisions_and_its_ticks(drive_config, model):
+    clock = VirtualClock()
+    clock.sleep_ns(7 * S)  # lines are timed from the run's start, not the clock's
+    script = [
+        Transcript("robot forward", 0.9, True, 7 * S + 500 * MS),
+        Transcript("stop", None, False, 7 * S + 1500 * MS),
+    ]
+    argv = ["--drive-config", str(drive_config), "--seconds", "2"]
+    code, out, err, _, _ = listen(argv, script, clock=clock)
+    assert code == 0, err
+    assert [line for line in out.splitlines() if " s  voice " in line] == [
+        "   0.50 s  voice drive accepted: took the drive",
+        "   1.50 s  voice stop accepted: halted",
+        "   1.50 s  voice drive ended: stopped by voice",
+    ], "timed from the start, as voice's lines; voice's own halt comes with its stop"
+    assert out.splitlines()[-1] == "40 ticks of 50 ms: the longest 0.0 ms, 0 overran", (
+        "virtual time: a tick takes none"
+    )
+
+
+def test_a_stop_heard_again_while_halted_prints_its_delay_after_the_speech(drive_config, model):
+    script = [
+        Transcript("stop", None, False, 500 * MS),  # the partial halts
+        Transcript("stop", 0.95, True, 1360 * MS, 500 * MS),  # its final, while voice's stop holds
+    ]
+    code, out, err, _, _ = listen(["--drive-config", str(drive_config), "--seconds", "2"], script)
+    assert code == 0, err
+    halts = [line for line in out.splitlines() if " halt " in line]
+    assert [line.split("  |")[0] for line in halts] == [
+        '   0.50 s  halt      stop heard  ("stop")',
+        '   1.36 s  halt      stop heard again: already halted  ("stop" conf 0.95)'
+        "  0.86 s after the speech ended",
+    ], "the final's line is how a stop's delay after the speech is read (VOICE-4)"
+    assert halts[1].endswith("| left +0.00 right +0.00, light off")
+
+
+def test_a_failure_while_voices_stop_holds_prints_its_halt_once(drive_config, model):
+    """The listener failing while voice's stop holds is no new halt for voice, but it is printed:
+    on the robot it is how a stall or lost audio while halted is seen (one line a run of them)."""
+    # 0.5 s into each microphone: a run of two failures, voice's stop holding.
+    mics = Microphones(drops=(25,))
+    script = [Transcript("stop", 0.9, True, 200 * MS, 100 * MS)]
+    code, out, err, _, _ = listen(
+        ["--drive-config", str(drive_config), "--seconds", "2"], script, mics=mics
+    )
+    assert code == 0, err
+    halts = [line.split("  |")[0] for line in out.splitlines() if " halt " in line]
+    assert len(halts) == 2 and "stop heard" in halts[0], halts
+    assert halts[1].endswith("halt      audio lost: 4000 samples dropped: already halted"), halts
+    assert out.count("audio lost") == 1, "the second loss came before voice recovered: one run"
+
+
+def test_a_listener_that_does_not_end_is_a_failure(drive_config, model):
+    class Stuck:
+        def __init__(self, listening):
+            self.listening = listening
+            self.alive, self.error = True, None
+
+        def stop(self):
+            self.listening.stop()  # the fake microphones close; the real thread would not
+            return False
+
+    def start_stuck(mic, recognizer, listener, reopen, clock):
+        waiting, listening = listen_in_the_wait(mic, recognizer, listener, reopen, clock)
+        return waiting, Stuck(listening)
+
+    argv = ["--drive-config", str(drive_config), "--seconds", "1"]
+    code, out, err, _, _ = listen(argv, start_listening=start_stuck)
+    assert code == 1, "a thread left in the recogniser, its microphone open, is no clean exit"
+    assert "the listener did not end: it is stuck, its microphone still open" in out
+
+
 def test_a_dry_run_has_a_light_to_switch(drive_config, model):
     script = [
         Transcript("robot lights on", 0.9, True, 300 * MS),
@@ -336,6 +419,16 @@ def test_listen_needs_the_robots_drive_settings(model):
     with pytest.raises(SystemExit) as error:
         run(["listen"], open_recognizer=pytest.fail, open_microphone=pytest.fail)
     assert error.value.code == 2
+
+
+def test_a_watchdog_under_two_ticks_is_a_usage_error(tmp_path, model, capsys):
+    """The runner commands the drive every 50 ms: a shorter watchdog would stop it between two."""
+    path = tmp_path / "robot.toml"
+    path.write_text(DRIVE_TOML.replace("watchdog_ms = 200", "watchdog_ms = 99"))
+    with pytest.raises(SystemExit) as error:
+        run(["listen", "--drive-config", str(path)], open_recognizer=pytest.fail)
+    assert error.value.code == 2
+    assert "at least 100 ms" in capsys.readouterr().err
 
 
 def test_drive_settings_that_cannot_be_read_are_a_usage_error(tmp_path, model):
@@ -386,18 +479,35 @@ def test_wav_clips_are_not_replayed_after_lost_audio(drive_config, model, tmp_pa
     assert order == ["model", "microphone"] and "microphone reopened" not in out
 
 
-def test_an_interrupt_exits_130_and_closes_the_microphone(drive_config, model):
+@pytest.mark.parametrize("clock", [VirtualClock, PauseSkippingClock], ids=["wait", "thread"])
+def test_an_interrupt_exits_130_and_closes_the_microphone(drive_config, model, clock):
     mics = Microphones(interrupt_at=5)
-    code, _, _, _, _ = listen(["--drive-config", str(drive_config)], mics=mics)
+    code, _, _, _, _ = listen(["--drive-config", str(drive_config)], mics=mics, clock=clock())
     assert code == cli.INTERRUPTED == 130
     assert mics.opened[0].closed
 
 
-def test_a_microphone_failure_is_reported_after_the_halt(drive_config, model):
+def test_a_microphone_failure_on_the_listeners_thread_ends_the_run_after_its_halt(
+    drive_config, model
+):
+    """Voice alone: the listener dying ends the run, which then reports its error, as the old loop
+    did (the maintainer's decision, 2026-12-23)."""
     mics = Microphones(fail_at=5)
-    code, out, err, _, _ = listen(["--drive-config", str(drive_config)], mics=mics)
+    started = time.monotonic()
+    code, out, err, _, _ = listen(
+        ["--drive-config", str(drive_config), "--seconds", "20"],
+        mics=mics,
+        clock=PauseSkippingClock(),
+    )
+    assert time.monotonic() - started < 5, "it ended with the listener, not at --seconds"
     assert code == 1 and "device unplugged" in err
-    assert "halt" in out and mics.opened[0].closed
+    lines = out.splitlines()
+    halt = next(i for i, line in enumerate(lines) if " halt " in line)
+    assert "error: MicrophoneError" in lines[halt]
+    ended = next(i for i, line in enumerate(lines) if "voice not listening:" in line)
+    assert halt < ended and "device unplugged" in lines[ended], "both drained before the end"
+    assert re.fullmatch(r"\d+ ticks of 50 ms: the longest \d+\.\d ms, \d+ overran", lines[-1])
+    assert mics.opened[0].closed
 
 
 def test_a_device_and_wav_clips_are_alternatives(drive_config, model, tmp_path):
@@ -417,6 +527,7 @@ def test_listen_plays_wav_clips_through_the_virtual_microphone(drive_config, mod
         ["listen", "--drive-config", str(drive_config), "--wav", str(speech)],
         open_recognizer=lambda model_dir, settings: recognizer,
         clock=VirtualClock(),
+        start_listening=listen_in_the_wait,
     )
     assert code == 0
     loud = [i for i, pcm in enumerate(recognizer.pcm) if np.abs(samples(pcm)).max() > 8000]

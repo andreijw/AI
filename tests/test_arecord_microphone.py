@@ -40,8 +40,9 @@ if sys.platform != "win32":
     from rl_hardware.drive import DifferentialDrive, DriveParams
     from rl_hardware.fake_motors import FakeMotorBoard
     from rl_hardware.linux_gpio import MonotonicClock
-    from rl_hardware.voice.dispatcher import Action, VoiceDispatcher, listen
+    from rl_hardware.voice.events import VoiceFault
     from rl_hardware.voice.fake_speech import ScriptedRecognizer
+    from rl_hardware.voice.listener import VoiceListener, listen
     from rl_navigation.sim.odometry import WheelOdometry
 
 MS = 1_000_000
@@ -731,7 +732,7 @@ def test_a_forgotten_microphone_stops_its_child(real_child):
     assert children[0].poll() is not None
 
 
-# --- The listen loop ------------------------------------------------------------------------------
+# --- The listener ---------------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -755,16 +756,19 @@ def drive():
         made.close()
 
 
-def test_an_overrun_halts_the_drive_through_the_listen_loop(make_rig, drive):
+def test_an_overrun_halts_the_drive_through_the_listener(make_rig, drive):
     rig = make_rig()
-    dispatcher = VoiceDispatcher(drive(rig.clock), rig.clock)
-    listen(rig.mic, ScriptedRecognizer([]), dispatcher)
-    assert not dispatcher.drive.halted
+    posted = []
+    halting = drive(rig.clock)
+    listener = VoiceListener(halting, rig.clock, post=posted.append)
+    listen(rig.mic, ScriptedRecognizer([]), listener)
+    assert not halting.halted
     rig.fake.say("overrun!!! (at least 40.000 ms long)\n")
     rig.deliver(period_ns=PERIOD_NS + 40 * MS)
-    listen(rig.mic, ScriptedRecognizer([]), dispatcher)
-    assert dispatcher.drive.halted
-    assert dispatcher.events[-1].reason == "audio lost: 640 samples dropped"
+    listen(rig.mic, ScriptedRecognizer([]), listener)
+    assert halting.halted
+    (fault,) = [event for event in posted if isinstance(event, VoiceFault)]
+    assert fault.reason == "audio lost: 640 samples dropped" and fault.halted
 
 
 class RealTimeArecord(FakeArecord):
@@ -798,17 +802,19 @@ def test_a_reader_slower_than_real_time_halts_on_lag_before_any_audio_is_lost(ar
     clock = VirtualClock()
     fake = RealTimeArecord(clock, ring_ns=500 * MS)
     mic = ArecordMicrophone(clock=clock, spawn=fake.spawn)
-    dispatcher = VoiceDispatcher(drive(clock), clock)
+    halting = drive(clock)
+    posted = []
+    listener = VoiceListener(halting, clock, post=posted.append)
     recognizer = ScriptedRecognizer([], clock=clock, delay_ns=PERIOD_NS * 100 // 95)
     lost_before_halt = []
     try:
         while clock.now_ns() < 30_000 * MS:
-            frame = listen(mic, recognizer, dispatcher)
-            if not dispatcher.drive.halted and frame.dropped:
+            frame = listen(mic, recognizer, listener)
+            if not halting.halted and frame.dropped:
                 lost_before_halt.append(frame)
     finally:
         mic.close()
-    halts = [event for event in dispatcher.events if event.action is Action.HALT]
+    halts = [event for event in posted if isinstance(event, VoiceFault) and event.halted]
     assert halts, "a loop slower than real time must halt"
     assert "behind the microphone" in halts[0].reason, halts[0].reason
     assert 4_000 * MS < halts[0].time_ns < 6_000 * MS

@@ -1057,9 +1057,10 @@ print(arbitrated.arbiter.decisions())
 seam, `SpeechRecognizer`, with Vosk behind it on the robot and a scripted stand-in for tests (both below). A microphone
 is a real one through ALSA's `arecord` or a virtual one (both below): `rl_hardware.audio.microphone` is the interface
 they implement, blocking reads of 16-bit mono PCM frames (16 kHz and 320-sample, 20 ms frames by default, the drive's
-control period) with their capture times on a clock. Each step of the listen loop
-(`listen(mic, recognizer, dispatcher)`) reads a frame, gives it to the recogniser, and hands each transcript to a
-`VoiceDispatcher`.
+control period) with their capture times on a clock. `rl_hardware.voice.listener.listen(mic, recognizer, listener)`
+reads a frame, gives it to the recogniser and hands each transcript to a `VoiceListener`, which halts the drive on a
+stop word and posts what it heard to the robot's loop. There a `VoiceSource`, a source of the command arbiter, leases,
+resumes and lights: only the runner drives (Voice through the command arbiter, below).
 
 The grammar (`rl_hardware.voice.intents.parse_intent`) is a closed table of phrases after a wake word, `robot` by
 default (`VoiceSettings(wake_word=...)`). The wake word is required: it must name at least one word and hold no
@@ -1071,7 +1072,7 @@ is no command:
 | `robot forward` (`go forward`, `ahead`) / `robot back` (`backward`, `go back`, `reverse`) | Drive at 0.2 m/s for up to 3 s |
 | `robot turn left` (`left`) / `robot turn right` (`right`) | Turn on the spot at π/4 rad/s for up to 2 s, about a quarter turn |
 | `robot lights on` / `robot lights off` (`light on`, `turn on the lights`, `turn the lights on`, ...) | Switch the light |
-| `robot resume` | End a halt that voice set; the robot stays still until the next move |
+| `robot resume` | Lift voice's stop, or the listener's failure halt once voice has recovered; the robot stays still until the next move |
 | `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt as soon as it is heard (`DifferentialDrive.halt()`) |
 
 How each transcript becomes a command (the defaults of `VoiceSettings`):
@@ -1083,9 +1084,8 @@ flowchart TD
 
     T --> S{"A stop word anywhere? ('stop', 'halt', 'freeze')"}
     S -- yes --> HALT["Halt as soon as heard: any confidence, partial too, no wake word"]
-    HALT --> H2{"Drive already halted?"}
-    H2 -- no --> HALTED["drive.halt() sets the latch: logged as a halt"]
-    H2 -- yes --> IGN0["Ignored: already halted"]
+    HALT --> HALTED["The listener posts a VoiceHalt, then drive.halt() sets the latch"]
+    HALTED --> HOLD["Next tick: VoiceSource asks for a halt, which the arbiter holds as voice's"]
 
     S -- no --> F{"Final transcript?"}
     F -- no --> IGN1["Ignored: partial"]
@@ -1102,18 +1102,19 @@ flowchart TD
     P -- "turn right, right" --> RIGHT["Turn right on the spot: omega = -pi/4 rad/s, lease 2 s"]
     P -- "lights on, light on, turn on the lights, turn the lights on" --> LON["Light on"]
     P -- "lights off, light off, turn off the lights, turn the lights off" --> LOFF["Light off"]
-    P -- "resume" --> RES["End the halt, only if voice set it"]
+    P -- "resume" --> RES["Ask the arbiter for a resume: it lifts voice's stop or the drive's halt"]
 
     FWD & BACK & LEFT & RIGHT --> HQ{"Drive halted?"}
     HQ -- yes --> IGN4["Ignored: say 'robot resume' first"]
-    HQ -- no --> DRIVE["drive.command(v, omega), re-sent each step while the lease lasts"]
-    DRIVE --> EXP["Lease over: one stop command"]
+    HQ -- no --> DRIVE["Ask the arbiter for (v, omega) every 50 ms tick while the lease lasts"]
+    DRIVE --> EXP["Lease over: voice falls silent, the arbiter sends (0, 0) or hands the drive on"]
 
-    subgraph LOOP["The listen loop halts the drive on"]
+    subgraph LOOP["The listener halts the drive once for a run of failures"]
         G1["a frame more than 250 ms old"]
         G2["lost audio (an overrun)"]
         G3["a microphone or recogniser error"]
         G4["a frame timed on another clock"]
+        G5["no frame done for 250 ms (its watch)"]
     end
 ```
 
@@ -1124,73 +1125,31 @@ The rules keep the stop independent of the speech model:
   with a confidence of at least 0.6 (`min_confidence`; one with no confidence only with `allow_unscored=True`), the
   wake word and an exact phrase. A spoken stop is **not instant**: it acts when the recogniser reports it, with Vosk up
   to about 1 s after the word (Speech recognition with Vosk, below).
-- **A voice command is leased.** A move lasts 3 s (`move_lease_ns`), a turn 2 s (`turn_lease_ns`), then the dispatcher
-  commands a stop: at most 0.6 m per command, however badly the model hears a later "stop". Neither lease may be set
-  above 3 s (`MAX_LEASE_NS`).
-- **Only a loop that keeps up feeds the watchdog.** The loop re-sends the leased command each frame, after the
-  recogniser has returned, and only while it is no more than 250 ms behind the microphone (`max_lag_ns`); past that it
-  halts. A recogniser that hangs stops the re-sends, so the drive's watchdog stops the motors (500 ms by default).
-  Audio lost to an overrun halts, and so does an error from the microphone or the recogniser, and a frame timed on
-  another clock than the dispatcher's is refused (its lag cannot be measured).
-- **Voice releases only its own halt.** `DifferentialDrive.halt()` returns whether the call set the latch, under the
-  drive's lock, and the dispatcher claims a halt only when it did. `robot resume`:
-  - **can release** a halt the dispatcher set while the drive was running: a heard stop word, or one of the listen
-    loop's own halts (lag, lost audio, an error from the microphone or the recogniser, a frame on another clock);
-  - **cannot release** a halt another source (a button, a planner, a `halt()` call) set while the drive was running,
-    even one set just before voice's (voice's halt then set nothing), nor a halt that began after the loop last saw
-    the drive running again; a stop word heard while already halted claims nothing either. Such a halt stays until
-    its source resumes;
-  - **will also release**, as the one limit, a halt another source sets while voice's is already in force: the latch
-    is a single flag, so that second halt is invisible to the dispatcher unless the loop saw the drive running in
-    between (`listen` checks every frame).
+- **A voice command is leased.** A move lasts 3 s (`move_lease_ns`), a turn 2 s (`turn_lease_ns`), from the tick that
+  takes it; then voice falls silent and the arbiter sends `(0, 0)` or hands the drive to another source that asks: at
+  most 0.6 m per command, however badly the model hears a later "stop". Neither lease may be set above 3 s
+  (`MAX_LEASE_NS`).
+- **A listener that falls behind halts, once.** The runner, not voice, feeds the drive's watchdog every tick, so the
+  watchdog guards the loop, not the recogniser. The listener halts the drive when it is more than 250 ms behind the
+  microphone (`max_lag_ns`), on audio lost to an overrun, on an error from the microphone or the recogniser, and on a
+  frame timed on another clock than its own (its lag cannot be measured); only the first of a run of failures halts,
+  and the run ends after 1 s (`recover_ns`) heard whole and in time. On the robot a watch halts it when no frame is
+  done for 250 ms, and voice's lease ends once the listener's newest time is older than that, so a recogniser that
+  hangs stops the wheels within about 0.3 s at a 50 ms tick.
+- **Each stop is held as its source's.** The arbiter holds a spoken stop as voice's: only `robot resume` or a source of
+  higher priority lifts it, not the keys, which share voice's rank. A failure's halt, and any halt the arbiter did not
+  order (a `halt()` call outside it, a run that starts halted), is held as the drive's, which any user lifts: the keys'
+  Home, or voice's `robot resume` once voice has recovered. `robot resume` cannot lift another source's stop: a
+  refused resume only withdraws voice's own (The command arbiter, above).
 
 The stop words are `stop`, `halt` and `freeze` by default; `VoiceSettings(stop_words=...)` replaces them: single
 lower-case words, at least one, none of them a word of the wake word or of a command phrase (`back` would halt
-`robot back`), and not `unk` (Vosk hears noise as `[unk]`). `VoiceSettings.intent_of(transcript)` says what the
-dispatcher acts on a transcript as, whatever the drive's state; the dispatcher decides by it.
+`robot back`), and not `unk` (Vosk hears noise as `[unk]`). `VoiceSettings.intent_of(transcript)` says what voice acts
+on a transcript as, whatever the drive's state; the listener decides by it. `rl_hardware.voice.settings` holds
+`VoiceSettings` and `MAX_LEASE_NS`.
 
-The drive's watchdog and `halt()` (a physical stop button, a planner) remain the safety path. `VoiceDispatcher.events`
-records what was done and why:
-
-```python
-from rl_hardware.drive import DifferentialDrive, DriveParams
-from rl_hardware.fake_gpio import FakeChip, VirtualClock
-from rl_hardware.fake_motors import FakeMotorBoard
-from rl_hardware.led import Led
-from rl_hardware.voice.dispatcher import VoiceDispatcher
-from rl_hardware.voice.speech import Transcript
-
-clock = VirtualClock()
-board = FakeMotorBoard(clock, channels=2)
-params = DriveParams(
-    max_wheel_speed=0.5, max_accel=1.0, watchdog_ns=500_000_000, period_ns=20_000_000
-)
-with (
-    DifferentialDrive.on_board(board, 0, 1, clock, params) as drive,
-    Led.on_chip(FakeChip(clock), 0, clock) as led,
-):
-    voice = VoiceDispatcher(drive, clock, lights=led)
-    for text, confidence, final in [
-        ("robot lights on", 0.9, True),
-        ("robot forward", 0.4, True),  # not confident enough: ignored
-        ("robot forward", 0.9, True),  # drives at 0.2 m/s for up to 3 s
-        ("stop", 0.1, False),  # a partial, unsure stop still halts
-        ("robot forward", 0.9, True),  # ignored while halted
-        ("robot resume", 0.9, True),  # releases voice's own halt; the robot stays still
-    ]:
-        voice.handle(Transcript(text, confidence, final, clock.now_ns()))
-    for event in voice.events:
-        print(event.action.value, "-", event.reason)
-```
-
-```text
-lights - on
-ignore - not confident enough
-move - forward for 3 s
-halt - stop heard
-ignore - halted: say "robot resume" first
-resume - resumed
-```
+The drive's watchdog and `halt()` (a physical stop button, a planner) remain the safety path. `VoiceSource.events`
+records what was done and why (the demos in Voice through the command arbiter, below).
 
 `ScriptedRecognizer` (`rl_hardware.voice.fake_speech`) returns a list of transcripts as the frames reach their times
 and records the frames it was given; with `delay_ns` it stands in for a slow model.
@@ -1206,7 +1165,7 @@ add up. A read of 320 samples covers the next 20 ms of the stream and sleeps the
 so on the virtual robot each read steps the physics 10 times and ticks the drive once, as a sonar's measurement does:
 read it from your own loop, never from an action scheduled on the clock. A reader that falls behind gets the buffered
 audio at once; more than `buffer_ns` behind (1 s by default) the oldest audio is lost and the next frame's `dropped`
-counts it, which the listen loop treats as a halt. A mix louder than full scale saturates, as an ADC does, and
+counts it, which the listener treats as a failure, a halt. A mix louder than full scale saturates, as an ADC does, and
 `clipped` counts the samples. `rl_hardware.audio.pcm` has the conversions (`samples`, `to_float`, `to_pcm`) and test
 signals (`tone`, `white_noise`, `mix`); recorded clips are played from WAV files (WAV clips, below).
 
@@ -1218,56 +1177,16 @@ read, not at the time it was captured. **Its gains are placeholders**, chosen to
 they will be replaced by a recording of the real motors. Its random stream comes from `VirtualRobot.spawn_rng()`, a new
 stream from the robot's seed each call; the sonars' streams are spawned first, so they are the same as without it.
 
-The recogniser is still scripted, so the audio is measured, not understood: here the robot hears "robot lights on",
-then "robot forward", and halts on an unsure, partial "stop", with its motors' noise in every frame
-(`tests/test_virtual_robot_voice.py` runs the same and checks it):
-
-```python
-import numpy as np
-
-from rl_hardware.audio.virtual_microphone import MotorNoise, VirtualMicrophone
-from rl_hardware.led import Led
-from rl_hardware.virtual import VirtualRobot
-from rl_hardware.voice.dispatcher import VoiceDispatcher, listen
-from rl_hardware.voice.fake_speech import ScriptedRecognizer
-from rl_hardware.voice.speech import Transcript
-from rl_navigation.sim.geometry import Arena
-
-MS = 1_000_000
-script = [
-    Transcript("robot lights on", 0.9, True, 500 * MS),
-    Transcript("robot forward", 0.9, True, 1000 * MS),
-    Transcript("stop", 0.3, False, 2500 * MS),  # a partial, unsure stop
-]
-with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), seed=3) as robot:
-    led = Led.on_chip(robot.chip, robot.led_pins["status"], robot.clock)
-    noise = MotorNoise(robot.wheel_rim_speeds, robot.spawn_rng())  # placeholder gains
-    mic = VirtualMicrophone(robot.clock, noise=noise)
-    recognizer = ScriptedRecognizer(script)
-    voice = VoiceDispatcher(robot.drive, robot.clock, lights=led)
-    while robot.clock.now_ns() < 4000 * MS:
-        listen(mic, recognizer, voice)  # one 20 ms frame: the world steps while it is heard
-    for event in voice.events:
-        print(f"{event.time_ns / 1e9:.2f} s  {event.action.value} - {event.reason}")
-    x, y, theta = robot.true_pose()
-    print(f"pose at 4 s: x {x:.3f} m, y {y:.3f} m; halted: {robot.drive.halted}")
-```
-
-```text
-0.50 s  lights - on
-1.00 s  move - forward for 3 s
-2.50 s  halt - stop heard
-pose at 4 s: x 1.284 m, y 1.500 m; halted: True
-```
-
-It needs the `virtual` extra (MuJoCo). There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
-`VOICE-1` is the procedure.
+The recogniser is still scripted, so the audio is measured, not understood: in the demo of Voice through the command
+arbiter, below, the robot hears "robot lights on", then "robot forward", and halts on an unsure, partial "stop",
+with its motors' noise in every frame. There is no voice option on `python -m rl_hardware.virtual`; `TESTING.md`
+`VOICE-1b` is the procedure.
 
 #### Voice through the command arbiter
 
-`VoiceDispatcher` drives the drive itself, so voice cannot share a robot with another source. The same rules run as a
-source of the command arbiter (The command arbiter, above), beside the dispatcher, which `python -m rl_hardware.voice
-listen` still uses for now. The listen side decides and the robot's loop drives:
+Voice is a source of the command arbiter (The command arbiter, above), so it shares the robot with the keys, a planner
+or the explorer, and `python -m rl_hardware.voice listen` runs it so (The voice tool, below). The listen side
+decides and the robot's loop drives:
 
 - **`rl_hardware.voice.listener.VoiceListener(drive, clock, settings, post=inbox.post)`** applies rule 1 unchanged
   (`VoiceSettings.intent_of`) and posts `rl_hardware.voice.events` to the run's `Inbox`. On every stop word heard it
@@ -1287,7 +1206,7 @@ listen` still uses for now. The listen side decides and the robot's loop drives:
   it has recovered, voice's own "robot resume" lifts it, as the keys' Home does. A stop and the lights still count.
   Every other final transcript is a `Heard`, with its intent or why there is none, and each frame ends with a
   `Listened`. Its drive is a `motors.Halts`: it can only halt it.
-- **`listen(mic, recognizer, listener)`** is one frame, as the dispatcher's `listen` without the re-send. On the robot
+- **`listen(mic, recognizer, listener)`** is one frame. On the robot
   `start_listening(mic, recognizer, listener, reopen=...)` runs it on a daemon thread that owns the microphone from then
   on (open the first one before, so a device error comes first), reopens it after lost audio and closes it when it ends;
   its error, a failure (a halt, unless the listener was failing already), is posted as a `ListenFailed`, which does
@@ -1301,7 +1220,9 @@ listen` still uses for now. The listen side decides and the robot's loop drives:
   `ListenFailed`), and treat `False` as a thread still running with its microphone open. On the virtual robot and in
   tests a thread cannot share the virtual clock, so the runner's wait listens: `listening_world(robot, mic, recognizer,
   listener)` for `run_virtual`, `listening_clock(clock, ...)` for `run_robot`. Both hear only the frames that end by the
-  wait's deadline and then wait out the rest, so the ticks stay on their grid.
+  wait's deadline and then wait out the rest, so the ticks stay on their grid. Given `reopen=`, `listening_clock` too
+  opens a new microphone after lost audio, and the caller closes the microphones; `listening_world` keeps its virtual
+  microphone.
 - **`rl_hardware.voice.source.VoiceSource(settings, light=None, start_halted=False, stale_ns=None)`** is the loop's
   step, at user priority in an `ArbiterStep`. Each tick it folds its events in order into one request. **A stop in the
   tick wins, whatever the order**: it asks for a halt, even when the drive is already halted, so the arbiter holds the
@@ -1357,7 +1278,8 @@ sequenceDiagram
     A->>D: halt, held as voice's (user)
 ```
 
-The demo above through the arbiter, at a 50 ms tick, with the listener in the runner's wait:
+The virtual robot's demo (Speaking to the virtual robot, above), at a 50 ms tick, with the listener in the runner's
+wait (`tests/test_virtual_robot_voice.py` runs the same and checks it; it needs the `virtual` extra):
 
 ```python
 import numpy as np
@@ -1413,9 +1335,9 @@ with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), seed=3) as robot:
 pose at 3.95 s: x 1.284 m, y 1.500 m
 ```
 
-The robot ends where the dispatcher's demo left it: the move is taken on the tick at its time, and the stop halts the
-drive within the frame that holds it. The runner halts the drive and darkens the light as the run ends. Without the
-stop line the drive is still leased when the run ends: the last tick is at 3.95 s and the output ends with
+The move is taken on the tick at its time, and the stop halts the drive within the frame that holds it. The runner
+halts the drive and darkens the light as the run ends. Without the stop line the drive is still leased when the run
+ends: the last tick is at 3.95 s and the output ends with
 `voice drive accepted: took the drive` and `pose at 3.95 s: x 1.567 m, y 1.500 m`. With `max_ns=4050 * MS` the run
 has a tick at 4 s, and the lease ends the move there: `4.00 s  lease_end - lease over`, then `4.00 s  voice drive
 ended: stopped sending` and `pose at 4.00 s: x 1.577 m, y 1.500 m`. With a recogniser that takes 30 ms per 20 ms frame
@@ -1488,7 +1410,7 @@ audio library and no extra. Use a `plughw:CARD,DEV` device: the plug layer conve
 `hw:` device that cannot record at 16 kHz would record at its own rate, which the microphone refuses at open
 ("rate is not accurate"). `list_capture_devices()` lists the cards' capture devices from `arecord -l`, each with its
 `alsa_name`. `clock` is required: pass the drive's, `rl_hardware.linux_gpio.MonotonicClock()` on the robot, since the
-listen loop refuses frames timed on another clock than its dispatcher's.
+listener refuses frames timed on another clock than its own.
 
 ```python
 from rl_hardware.audio.arecord_microphone import ArecordMicrophone, list_capture_devices
@@ -1524,15 +1446,15 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
   unplugged; the exit code and its last messages are in the error) raise `MicrophoneError`, which halts the drive
   through `listen`.
 - **Lost audio.** A reader that falls behind leaves the audio in ALSA's ring (`buffer_ns`, 500 ms); the pipe is shrunk
-  to one page so it cannot hide more. Past the ring arecord prints `overrun!!! (at least X ms long)`, and the frame
-  read when the line is seen counts that many samples in `dropped`, which halts the listen loop. arecord writes the
-  audio from before the gap first, so the frames still waiting in the pipe keep their times and the timeline jumps
-  only after them. X is a lower bound: on the Jetson's `default` device a 1.5 s stall reported 1202 ms and the frames
-  after it looked about 160 ms older than they were, so the measured lag stays that much higher until the estimate
-  catches up at 200 ppm, or the microphone is reopened (the voice tool's `listen` reopens it after lost audio). A
-  device may grant a smaller ring than `buffer_ns`: the Jetson's `default` grants about 160 ms (a 350 ms stall lost
-  213 ms and reported 52 ms), so there an overrun comes before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures
-  the robot's microphone.
+  to one page so it cannot hide more. Past the ring arecord prints `overrun!!! (at least X ms long)`, and the frame read
+  when the line is seen counts that many samples in `dropped`, a failure of the listener, which halts the drive. arecord
+  writes the audio from before the gap first, so the frames still waiting in the pipe keep their times and the timeline
+  jumps only after them. X is a lower bound: on the Jetson's `default` device a 1.5 s stall reported 1202 ms and the
+  frames after it looked about 160 ms older than they were, so the measured lag stays that much higher until the
+  estimate catches up at 200 ppm, or the microphone is reopened (the voice tool's `listen` reopens it after lost audio).
+  A device may grant a smaller ring than `buffer_ns`: the Jetson's `default` grants about 160 ms (a 350 ms stall lost
+  213 ms and reported 52 ms), so there an overrun comes before the 250 ms lag guard. `TESTING.md` `VOICE-2` measures the
+  robot's microphone.
 - **Capture times.** A frame's `timestamp_ns` and `end_ns` are on `clock`: the stream's start, estimated from when the
   audio arrives, plus the sample index. The estimate is the earliest arrival seen, and it may move later only on a read
   that is caught up (the pipe had room for a period when the read began, so nothing waited behind it in ALSA's ring,
@@ -1540,8 +1462,8 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
   of the time since the last read (a sound card's crystal drifts by tens of ppm). No clock decides it: how long a read
   waited says nothing on a loaded machine. A reader that spends more than about 100 ms between 20 ms reads finds the
   pipe full and does not follow a slow card's drift.
-  A reader that falls behind cannot drag it: its frames keep their capture times, the lag the listen loop measures
-  grows with the real backlog and keeps showing while the backlog lasts, and the loop halts at 250 ms
+  A reader that falls behind cannot drag it: its frames keep their capture times, the lag the listener measures
+  grows with the real backlog and keeps showing while the backlog lasts, and the listener halts at 250 ms
   behind, before the 500 ms ring overruns. Audio lost with no message makes the frames after it look older by the loss
   (the safe direction). Consecutive frames may overlap or leave a gap of a few microseconds where the estimate is
   corrected. Audio that arrives more than 50 ms ahead of the timeline, with no overrun reported, counts as lost (the
@@ -1568,11 +1490,11 @@ unzip vosk-model-small-en-us-0.15.zip
 export RL_VOSK_MODEL=~/.cache/vosk/vosk-model-small-en-us-0.15
 ```
 
-`open_vosk(model_dir, settings)` loads the model and returns a `VoskRecognizer` limited to the grammar of the
-settings' wake word and stop words (`intents.grammar_words`, each word on its own, plus `[unk]` for anything else);
-give the dispatcher the same `VoiceSettings`, so the grammar and the parser agree. Every word is checked against the
-model when it opens, since Vosk silently drops a word it does not know (a stop word it could never hear). A directory
-that is no model, a missing `vosk` and an unknown word are refused by name, before the microphone opens.
+`open_vosk(model_dir, settings)` loads the model and returns a `VoskRecognizer` limited to the grammar of the settings'
+wake word and stop words (`intents.grammar_words`, each word on its own, plus `[unk]` for anything else); give the
+listener and `VoiceSource` the same `VoiceSettings`, so the grammar and the parser agree. Every word is checked against
+the model when it opens, since Vosk silently drops a word it does not know (a stop word it could never hear). A
+directory that is no model, a missing `vosk` and an unknown word are refused by name, before the microphone opens.
 
 - **What it reports.** A partial transcript (no confidence) when Vosk's hypothesis changes; Vosk repeats it every
   frame, so the same partial is reported once, until it changes, a final arrives or `reset()` is called. A final
@@ -1599,7 +1521,7 @@ import os
 from rl_hardware.audio.virtual_microphone import VirtualMicrophone
 from rl_hardware.audio.wav import play_wav
 from rl_hardware.fake_gpio import VirtualClock
-from rl_hardware.voice.dispatcher import VoiceSettings
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.vosk_recognizer import open_vosk
 
 settings = VoiceSettings()
@@ -1627,7 +1549,7 @@ several) and `--min-confidence` set `VoiceSettings`):
 
 - `devices` lists the capture devices by the `plughw:C,D` names to record from.
 - `transcribe CLIP.wav ...` plays each clip into a virtual microphone (resampled to 16 kHz, then 1.5 s of silence so
-  the endpoint can fire) and through the recogniser, and prints each transcript, what the dispatcher would act on it as
+  the endpoint can fire) and through the recogniser, and prints each transcript, what voice would act on it as
   and how long after the speech the final came. `--noise MOTORS.wav` mixes a recording into every clip. A clip named
   `<phrase with underscores>__<nn>.wav` is scored against its phrase's intent (`unknown__<nn>.wav` expects none), and
   the summary gives the share of commands recognised, the false accepts (a command acted on that was not said), the
@@ -1655,69 +1577,95 @@ several) and `--min-confidence` set `VoiceSettings`):
   ```
 
   (Synthetic speech from two speech synthesisers, three voices; a real voice is `VOICE-3`.)
-- `listen --drive-config ROBOT.toml` runs the listen loop live, from `--device` (ALSA, `default` by default) or from
-  WAV clips played in real time (`--wav CLIP.wav ...`, each followed by 1.5 s of silence; the run ends after them),
-  for `--seconds` or until Ctrl-C. It is a **dry run**: the drive is a real `DifferentialDrive` (ramp, watchdog, halt
-  latch, its control thread) from the robot's drive settings (`[drive]` and `[motorplate]`; required, as the drive has
-  no default limits), on a fake motor board, with a stand-in light. It prints each `VoiceEvent`, how long after the
-  speech it came, and the board's duties; no motor is driven, and the dry run does not load the MOTORplate's or the
-  SPI device's modules. `--drive` drives the real motors instead (below). The model loads before the microphone
-  starts. After lost audio the loop has halted the drive, and arecord is closed and opened again, since it
-  under-reports an overrun and the frames after one look older than they are until the capture-time estimate catches
-  up (`--wav` keeps its microphone: a new one would play the clips again). The fake board keeps every write, about 100
-  a second, so a dry run of hours holds a few hundred thousand of them in memory.
+- `listen --drive-config ROBOT.toml` runs voice live through the command arbiter, from `--device` (ALSA, `default` by
+  default) or from WAV clips played in real time (`--wav CLIP.wav ...`, each followed by 1.5 s of silence; the run
+  ends one tick after them), for `--seconds` or until Ctrl-C. The listener runs on a thread of its own
+  (`start_listening`) and `VoiceSource`, at user priority in an `ArbiterStep`, is the step of `run_robot` at a 50 ms
+  tick. It is a **dry run**: the drive is a real `DifferentialDrive` (ramp, watchdog, halt latch, its control thread)
+  from the robot's drive settings (`[drive]` and `[motorplate]`; required, as the drive has no default limits), on a
+  fake motor board, with a stand-in light. It prints each of voice's events, how long after the speech it came, the
+  arbiter's decisions (`voice drive accepted: took the drive`), the board's duties, and at the end the ticks, the
+  longest of them and the overruns; no motor is driven, and the dry run does not load the MOTORplate's or the SPI
+  device's modules. `--drive` drives the real motors instead (below). A `watchdog_ms` under 100, two ticks, is
+  refused, dry run or not. The model loads before the microphone starts. A move is taken on the next tick, up to
+  50 ms after it is heard, and a lease ends on a tick. After lost audio the listener has halted the drive, and arecord
+  is closed and opened again, since it under-reports an overrun and the frames after one look older than they are
+  until the capture-time estimate catches up (`--wav` keeps its microphone: a new one would play the clips again). The
+  run ends early when the listener ends, on an error from the microphone or the recogniser (after its halt), or when
+  the drive's control thread fails. The fake board keeps every write, about 100 a second, so a dry run of hours holds
+  a few hundred thousand of them in memory.
 
   ```text
   DRY RUN: no motor is driven; the drive runs on a fake motor board and its duties are printed.
   listening on robot_forward__flite_kal16.wav, stop__flite_kal16.wav, robot_lights_on__flite_slt.wav; Ctrl-C ends
-     2.34 s  move      forward for 3 s  ("robot forward" conf 1.00)  0.90 s after the speech ended  | left +0.00 ...
-     2.36 s  duties    left +0.05 right +0.05, light off
-     2.62 s  duties    left +0.50 right +0.50, light off
-     5.34 s  lease_end lease over  | left +0.50 right +0.50, light off
-     5.36 s  duties    left +0.45 right +0.45, light off
-     5.54 s  duties    left +0.00 right +0.00, light off
-     5.69 s  halt      stop heard  ("stop")  | left +0.00 right +0.00, light off
-     6.65 s  ignore    stop heard: already halted  ("stop" conf 1.00)  0.86 s after the speech ended  | ...
-    11.69 s  lights    on  ("robot lights on" conf 1.00)  0.89 s after the speech ended  | ..., light on
+     2.34 s  move      forward for 3 s  ("robot forward" conf 1.00)  0.90 s after the speech ended  | left +0.00 right +0.00, light off
+     2.35 s  voice drive accepted: took the drive
+     2.40 s  duties    left +0.15 right +0.15, light off
+     2.65 s  duties    left +0.50 right +0.50, light off
+     5.35 s  lease_end lease over  | left +0.50 right +0.50, light off
+     5.35 s  voice drive ended: stopped sending
+     5.40 s  duties    left +0.35 right +0.35, light off
+     5.60 s  duties    left +0.00 right +0.00, light off
+     5.70 s  halt      stop heard  ("stop")  | left +0.00 right +0.00, light off
+     5.70 s  voice stop accepted: halted
+     6.66 s  halt      stop heard again: already halted  ("stop" conf 1.00)  0.87 s after the speech ended  | left +0.00 right +0.00, light off
+    11.70 s  lights    on  ("robot lights on" conf 1.00)  0.90 s after the speech ended  | left +0.00 right +0.00, light on
+  240 ticks of 50 ms: the longest 0.0 ms, 0 overran
   ```
 
-  The halt came from the partial "stop", 0.10 s before the end of the word that the final reported; the final itself
-  came 0.86 s after it. Exit status 0, 1 when a device, the model, a clip or the motor board fails, 2 on a usage
-  error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z, and
-  Ctrl-Break on Windows, 149). A closed terminal can give another status, as nothing can be printed to it any more.
+  (The tests' fakes, `--seconds 12`, with a recogniser scripted at the times of a Vosk run on these clips; on the Jetson
+  the longest tick is the measure `VOICE-4` records.) The halt came from the partial "stop", 0.09 s before the end of
+  the word that the final reported; the final itself came 0.96 s after it, a stop heard again while voice's stop holds
+  (`already halted`). The first of a run of the listener's failures while voice's stop holds (a stall, lost audio)
+  prints likewise, as `<why>: already halted`. The move is taken on the tick after it is heard. Exit status 0, 1 when a
+  device, the model, a clip or the motor board fails or the listener does not end (stuck in its recogniser), 2 on a
+  usage error, 130 after Ctrl-C, and 128 plus the signal's number after another one (SIGTERM, SIGHUP, Ctrl-\, Ctrl-Z,
+  and Ctrl-Break on Windows, 149). A closed terminal can give another status, as nothing can be printed to it any more.
 - `listen --drive-config ROBOT.toml --drive` runs the same loop on the **real motors**: the MOTORplate on this
   Jetson's header, at the address and on the channels of the drive settings (it needs the `gpio` extra and SPI0, as
   `motorplate_cli` does). **First run `VOICE-5` of `TESTING.md` with the wheels off the ground.** Nothing senses an
   obstacle, so keep a hand on the motor supply's switch, and never leave it running unattended.
 
-  - It starts halted. Nothing moves until "robot resume" is heard, and each move is one command: "robot forward"
-    drives for 3 s at 0.2 m/s (about 0.6 m), a turn for 2 s.
+  - It starts halted, under voice's own stop (`voice stop accepted: halted` on the first tick, `not started`).
+    Nothing moves until "robot resume" is heard, and each move is one command: "robot forward" drives for 3 s at
+    0.2 m/s (about 0.6 m), a turn for 2 s.
   - "stop" halts at any confidence, but not at once: up to about 1 s after the word (about 0.2 m). A "stop" the
     motors' noise hides does nothing; then the robot stops when the 3 s are over.
   - It refuses what would weaken a stop: `--wav`, a `--min-confidence` under 0.6, `--stop-word`s without `stop`, a
     `watchdog_ms` outside 100 to 300 (250 is a good value) and a `period_ms` over 50.
   - Every way out stops the motors first: Ctrl-C, Ctrl-Z, a closed terminal, `kill`, a failed microphone, recogniser
-    or motor write. Lost audio halts it, and it listens on with a new arecord until the next "robot resume" (one
-    heard together with the lost audio does not count).
+    or motor write. Lost audio halts it, and it listens on with a new arecord; "robot resume" lifts that halt only
+    once voice has heard 1 s whole and in time (one heard while it is failing is ignored, `heard while the listener
+    is failing`), and each move then needs a new command.
+  - A recogniser that hangs stops the wheels within about 0.3 s: the listener's watch halts the drive when no frame
+    is done for 250 ms (`not listening: no frame in N ms`).
   - After `kill -9`, the kernel running out of memory, a crash in native code (Vosk's is in this process) or a freeze
     of 0.5 s, the motor guardian (above) stops the motors, and says so. Without a guardian it refuses to drive. If
     `listen` will not end, cut the motor supply, or run the `kill -9` it prints when it starts. If a wheel still turns
     after that, run the `stop` it prints.
 
   ```text
-  LIVE: the motors are driven. Halted: say "robot resume" to start. Nothing senses obstacles: keep the motor ...
-  A second process stops the motors if this one dies or freezes. If this one will not end, cut the supply, or: ...
+  LIVE: the motors are driven. Halted: say "robot resume" to start. Nothing senses obstacles: keep the motor supply's switch in reach.
+  A second process stops the motors if this one dies or freezes. If this one will not end, cut the supply, or: kill -9 <pid>
   If a wheel still turns: .../.venv/bin/python -m rl_hardware.motorplate_cli stop --address 0
   listening on plughw:2,0; Ctrl-C ends
-     2.57 s  ignore    halted: say "robot resume" first  ("robot forward" conf 1.00)  0.86 s after the speech ...
-     3.05 s  resume    resumed  ("robot resume" conf 0.90)  | left +0.00 right +0.00, light off
-     7.61 s  move      forward for 3 s  ("robot forward" conf 1.00)  0.89 s after the speech ended  | ...
-     7.88 s  duties    left +0.50 right +0.50, light off
-    10.62 s  lease_end lease over  | left +0.50 right +0.50, light off
+     0.00 s  halt      not started  | left +0.00 right +0.00, light off
+     0.00 s  voice stop accepted: halted
+     2.56 s  ignore    halted: say "robot resume" first  ("robot forward" conf 1.00)  | left +0.00 right +0.00, light off
+     3.04 s  resume    asked  ("robot resume" conf 0.90)  | left +0.00 right +0.00, light off
+     3.05 s  voice resume accepted: resumed
+     7.60 s  move      forward for 3 s  ("robot forward" conf 1.00)  | left +0.00 right +0.00, light off
+     7.60 s  voice drive accepted: took the drive
+     7.65 s  duties    left +0.50 right -0.50, light off
+    10.60 s  lease_end lease over  | left +0.50 right -0.50, light off
+    10.60 s  voice drive ended: stopped sending
+    10.65 s  duties    left +0.00 right +0.00, light off
+  220 ticks of 50 ms: the longest 0.0 ms, 0 overran
   ```
 
-  (A rehearsal on a simulated plate, with Vosk on synthetic speech and a scripted "resume"; the real plate is
-  `VOICE-5`.)
+  (A rehearsal through the tests' fakes, `--seconds 11`, on a simulated plate with a scripted recogniser and a
+  right motor wired the other way round, `right_inverted = true`, so its duty is negative while it drives forward;
+  the real plate is `VOICE-5`.)
 
 ## Training
 

@@ -45,8 +45,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.intents import UNKNOWN_WORD, grammar_words
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import Transcript
 
 #: How to install what :func:`open_vosk` needs.
@@ -185,8 +185,8 @@ def open_vosk(
     fmt: AudioFormat = DEFAULT_FORMAT,
 ) -> VoskRecognizer:
     """A recogniser on the Vosk model in ``model_dir``, limited to the grammar of ``settings``' wake
-    word and stop words (default :class:`~rl_hardware.voice.dispatcher.VoiceSettings`). Give the
-    dispatcher the same settings, so the grammar and the parser agree.
+    word and stop words (default :class:`~rl_hardware.voice.settings.VoiceSettings`). Give the
+    listener the same settings, so the grammar and the parser agree.
 
     Raises:
         FileNotFoundError: ``model_dir`` is no model's directory (it has no ``conf/model.conf``);

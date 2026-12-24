@@ -236,7 +236,7 @@ PORTABLE_HARDWARE_MODULES = (
     "voice/speech.py",
     "voice/fake_speech.py",
     "voice/intents.py",
-    "voice/dispatcher.py",
+    "voice/settings.py",
     "voice/events.py",
     "voice/listener.py",
 )
@@ -393,12 +393,11 @@ def test_a_module_that_runs_processes_imports_linux_modules_only_when_opening(na
 # arbiter decides. The scan matches a receiver *named* drive (``drive.halt()``,
 # ``self._bundle.drive.command``, ``self._drive.resume``), called or not, so a drive under another
 # name slips past it: it is a convention, not a proof. The voice listener halts at once, from its own
-# thread, after posting its stop; the old dispatcher drives until it is removed.
+# thread, after posting its stop.
 DRIVE_METHODS = frozenset({"command", "halt", "resume"})
 DRIVE_RECEIVERS = {
     "runtime/runner.py": DRIVE_METHODS,
     "voice/listener.py": frozenset({"halt"}),
-    "voice/dispatcher.py": DRIVE_METHODS,
 }
 
 

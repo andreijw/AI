@@ -69,7 +69,6 @@ from typing import NamedTuple
 from rl_hardware.led import Pattern
 from rl_hardware.runtime.contract import Outputs, Sensors
 from rl_hardware.values import check_positive_int
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.events import (
     Action,
     Heard,
@@ -80,6 +79,7 @@ from rl_hardware.voice.events import (
     VoiceHalt,
 )
 from rl_hardware.voice.intents import Direction, Intent, Lights, Move, Resume
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import Transcript
 
 #: Why a resume or a move heard with a stop is not acted on.

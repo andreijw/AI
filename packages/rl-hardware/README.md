@@ -75,30 +75,32 @@ dark however the run ends (the repository's `docs/usage.md`). Importing it loads
 room size, and `rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own
 drive settings, so the step that explores the virtual room runs unchanged on the robot.
 
-For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`:
-a closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no
-command) and applies them to the drive and a light (`dispatcher.VoiceDispatcher`). A stop word halts the drive from any
-transcript, partial or final, at any confidence; a move needs the wake word, a final transcript and a confidence
-threshold, and lasts a few seconds at most; the listen loop (`dispatcher.listen`) feeds the drive's watchdog only while
-recognition keeps up. The recogniser is a seam (`speech.SpeechRecognizer`, with `fake_speech.ScriptedRecognizer` for
-tests), and `rl_hardware.audio.microphone` is the interface a microphone implements (16-bit PCM frames with their
-capture times). `rl_hardware.audio.virtual_microphone.VirtualMicrophone` implements it on a virtual clock: it hears
-clips placed on a timeline and, with `MotorNoise`, a hum and hiss that follow the virtual robot's wheels (placeholder
-gains, not a recording), so the virtual robot can be spoken to. `rl_hardware.audio.arecord_microphone.ArecordMicrophone`
-is the real microphone: ALSA's `arecord` as a child process (Linux, standard library only), with lost audio reported
-and capture times that keep a slow reader's lag visible; `list_capture_devices` names the `plughw` devices.
-`rl_hardware.audio.wav` reads and writes 16-bit WAV clips and plays one into a virtual microphone, resampled without
-aliasing (`rl_hardware.audio.resample`).
+For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`: a
+closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no command),
+and voice is a source of the command arbiter: the listener (`listener.VoiceListener`, on a thread of its own with
+`listener.start_listening`) halts the drive on a stop word heard and posts what it heard to the robot's loop, where
+`source.VoiceSource` leases the moves, resumes and switches a light through the arbiter (`settings.VoiceSettings` for
+both). A stop word halts the drive from any transcript, partial or final, at any confidence; a move needs the wake word,
+a final transcript and a confidence threshold, and lasts a few seconds at most; a listener that falls behind, loses
+audio, fails or hangs halts the drive once. The recogniser is a seam (`speech.SpeechRecognizer`, with
+`fake_speech.ScriptedRecognizer` for tests), and `rl_hardware.audio.microphone` is the interface a microphone implements
+(16-bit PCM frames with their capture times). `rl_hardware.audio.virtual_microphone.VirtualMicrophone` implements it on
+a virtual clock: it hears clips placed on a timeline and, with `MotorNoise`, a hum and hiss that follow the virtual
+robot's wheels (placeholder gains, not a recording), so the virtual robot can be spoken to.
+`rl_hardware.audio.arecord_microphone.ArecordMicrophone` is the real microphone: ALSA's `arecord` as a child process
+(Linux, standard library only), with lost audio reported and capture times that keep a slow reader's lag visible;
+`list_capture_devices` names the `plughw` devices. `rl_hardware.audio.wav` reads and writes 16-bit WAV clips and plays
+one into a virtual microphone, resampled without aliasing (`rl_hardware.audio.resample`).
 
-Speech recognition is Vosk, offline on the CPU, behind the seam (`rl_hardware.voice.vosk_recognizer.open_vosk`,
-the `voice` extra, `rl-hardware[voice]`, Linux), limited to the grammar's words; its model is a separate download
-(the repository's `docs/usage.md`, Speech recognition with Vosk). A spoken stop is not instant: it acts when Vosk's
-partial or, at worst, its final result holds the word, up to about 1 s after it, so the drive's watchdog and a
-physical stop stay the safety path. `python -m rl_hardware.voice` lists the microphones (`devices`), runs recorded
-clips through the model and scores them (`transcribe`), and runs voice commands as a dry run on a fake motor board
-from a microphone or WAV clips (`listen --drive-config ROBOT.toml`), or with `--drive` on the MOTORplate's real motors:
-it starts halted, and the motor guardian stops the motors if it is killed, crashes or freezes (the repository's
-`docs/usage.md` and `TESTING.md` `VOICE-5` first).
+Speech recognition is Vosk, offline on the CPU, behind the seam (`rl_hardware.voice.vosk_recognizer.open_vosk`, the
+`voice` extra, `rl-hardware[voice]`, Linux), limited to the grammar's words; its model is a separate download (the
+repository's `docs/usage.md`, Speech recognition with Vosk). A spoken stop is not instant: it acts when Vosk's partial
+or, at worst, its final result holds the word, up to about 1 s after it, so the drive's watchdog and a physical stop
+stay the safety path. `python -m rl_hardware.voice` lists the microphones (`devices`), runs recorded clips through the
+model and scores them (`transcribe`), and runs voice commands through the command arbiter at a 50 ms tick as a dry run
+on a fake motor board from a microphone or WAV clips (`listen --drive-config ROBOT.toml`), or with `--drive` on the
+MOTORplate's real motors: it starts halted, and the motor guardian stops the motors if it is killed, crashes or freezes
+(the repository's `docs/usage.md` and `TESTING.md` `VOICE-5` first).
 
 To work on it, install from a checkout: `pip install -e ./packages/rl-navigation -e ./packages/rl-hardware`.
 Changes: [CHANGELOG.md](CHANGELOG.md).

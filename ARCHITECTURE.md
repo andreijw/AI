@@ -706,12 +706,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `VoiceSettings.stop_words` sets; `grammar_words` the words a recogniser listens for, from the same wake word and
      stop words); the intent types may move to a behaviour layer that takes commands from several sources, when there
      is one.
-     `voice.dispatcher` applies intents through `motors.DriveLike` (the `Commands` protocol the virtual robot's keys
-     also use, plus `halted`) and a `led.LightsLike`, with the stop kept independent of the model: a stop word halts
-     from any transcript at any confidence, a move passes a gate and is leased, `listen` feeds the drive's watchdog only
-     while recognition keeps up (`max_lag_ns`), lost audio and errors halt, and voice resumes only a halt it set.
-     Beside it, voice through the command arbiter splits the listen side from the loop.
-     `voice.listener.VoiceListener` applies the same rule 1 (`VoiceSettings.intent_of`) and posts `voice.events` to the
+     `voice.settings.VoiceSettings` holds what voice acts on (the wake word, the stop words, the gate, the leases up
+     to `MAX_LEASE_NS`), with the stop kept independent of the model: `intent_of` makes a stop word a stop in any
+     transcript at any confidence, and a move pass the gate. Voice is a source of the command arbiter, the listen side
+     split from the loop. `voice.listener.VoiceListener` applies that rule 1 and posts `voice.events` to the
      run's `Inbox`: a `VoiceHalt` for every stop word, posted **before** it halts the drive itself through
      `motors.Halts` (halt only, from its own thread), a `VoiceFault` for each of its own failures (lag, lost audio, an
      error, no frame done for `max_lag_ns`), halting only for the first of a run of them, a run that ends after 1 s of
@@ -719,38 +717,44 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      while it fails, posted after the frame's failure), a `Listened` after each frame, a `ListenFailed` for its error.
      A failure's halt is no source's request, so the arbiter holds it as `DRIVE`'s, and the keys' Home or, once voice
      has recovered, voice's own resume lifts it (the maintainer's decisions, 2026-12-23); a spoken stop holds as
-     voice's. `listen(mic, recognizer, listener)` is one frame, the old loop without the refresh. It runs on a daemon
+     voice's. `listen(mic, recognizer, listener)` is one frame. It runs on a daemon
      thread on the robot (`start_listening`, which owns the microphone, reopens it after lost audio and closes it, and
      a watch thread that fails the listener once when no frame is done within `max_lag_ns`; `Listening.stop()` joins
      both with a timeout and says whether both ended), or in the runner's wait on the virtual
-     robot and in tests (`listening_world` for `run_virtual`, `listening_clock` for `run_robot`), which hears only the
-     frames that end by the wait's deadline, so the ticks stay on their grid. `voice.source.VoiceSource` is the loop's
+     robot and in tests (`listening_world` for `run_virtual`, `listening_clock` for `run_robot`, which reopens the
+     microphone when given `reopen=`), which hears only the frames that end by the wait's deadline, so the ticks stay
+     on their grid. `voice.source.VoiceSource` is the loop's
      step at user priority: it folds a tick's events in order, a stop winning whatever the order and asked for even when
      the drive is already halted (so the arbiter holds it as voice's), asks for a leased command every tick, and ends,
      without a halt, a lease whose listener has fallen more than `stale_ns` (`max_lag_ns`) behind; a `ListenFailed` ends
-     the lease and is recorded, and the run goes on for the other sources. Only the runner reaches a drive, the
-     listener's halt and the old dispatcher apart (`tests/test_source_conventions.py`, by a receiver named `drive`).
+     the lease and is recorded, and the run goes on for the other sources; `VoiceSource.events` are `voice.events`'
+     `VoiceEvent`s, each with an `Action`. Only the runner reaches a drive, the listener's halt apart
+     (`tests/test_source_conventions.py`, by a receiver named `drive`).
      `voice.vosk_recognizer.VoskRecognizer` is the `SpeechRecognizer` on the robot: Vosk's `KaldiRecognizer` behind
      a small `KaldiLike` protocol (what the tests fake, from JSON recorded on the Jetson), restricted to the grammar's
      words plus `[unk]`, partials reported when they change, finals with the least sure word's confidence and
      `Transcript.speech_end_ns`; `open_vosk` loads a model by its path only. A spoken stop is not instant (a partial
      in a 240 ms decode block, at worst the final 0.7 to 1.0 s after the word), so the drive's watchdog and a
      physical stop stay the safety path. `voice.cli` (`python -m rl_hardware.voice`) lists devices, scores recorded
-     clips (`transcribe`), and runs `listen` on a real `DifferentialDrive`: over a `FakeMotorBoard` as a dry run,
-     which loads neither `motorplate` nor `linux_spi` (`tests/test_import_footprint.py`), or with `--drive` over the
-     MOTORplate, starting halted, with the board closed before the microphone on every way out:
+     clips (`transcribe`), and runs `listen` on a real `DifferentialDrive`: `run_robot` at a 50 ms tick over an
+     `ArbiterStep` with `VoiceSource` as its user, the listener on its thread through a `start_listening` seam (the
+     runner's wait in the virtual-time tests), printing voice's events, the arbiter's decisions, the duties and the
+     longest tick; over a `FakeMotorBoard` as a dry run, which loads neither `motorplate` nor `linux_spi`
+     (`tests/test_import_footprint.py`), or with `--drive` over the MOTORplate, starting halted under voice's stop,
+     with the board closed before the microphone on every way out:
 
      ```mermaid
      flowchart LR
          Mic["Microphone.read: AudioFrame"] --> Rec["SpeechRecognizer.accept"]
-         Rec -- "Transcript" --> Stop{"is_stop?"}
-         Stop -- "yes, any confidence" --> Halt["drive.halt(), lease ended"]
-         Stop -- "no: final, confident" --> Parse["parse_intent"]
-         Parse --> Disp["VoiceDispatcher: move (leased), lights, resume (own halt only)"]
-         Disp --> Drive["DriveLike"]
-         Disp --> Light["LightsLike"]
-         Loop["listen: lag within max_lag_ns?"] -- "yes: refresh the lease" --> Drive
-         Loop -- "no, or audio lost, or an error" --> Halt
+         Rec -- "Transcript" --> Listener["VoiceListener: VoiceSettings.intent_of"]
+         Listener -- "a stop word, any confidence" --> Halt["post VoiceHalt, then drive.halt()"]
+         Listener -- "lag, lost audio, an error, no frame: the first of a run" --> Fault["post VoiceFault, then drive.halt()"]
+         Listener -- "final, confident: Heard" --> Inbox["Inbox"]
+         Halt --> Inbox
+         Fault --> Inbox
+         Inbox -- "drained each tick" --> Source["VoiceSource: lease, resume, lights"]
+         Source --> Arbiter["ArbiterStep: holds, drive"]
+         Arbiter --> Runner["run_robot: the drive and the lights"]
      ```
 
      **Moved out of `rl-navigation` (before any release; the
@@ -887,7 +891,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, dispatcher, events, listener (stdlib); voice.source (runtime); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore through runtime.explore); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, settings, events, listener (stdlib); voice.source (runtime); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config + runtime, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore through runtime.explore); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]

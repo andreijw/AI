@@ -27,15 +27,14 @@ written and tested before anything is wired.
   (NumPy, with the PCM helpers of :mod:`~rl_hardware.audio.pcm`); :mod:`~rl_hardware.audio.arecord_microphone`,
   the real one, ALSA's ``arecord`` as a child process (standard library, Linux); 16-bit WAV files
   (:mod:`~rl_hardware.audio.wav`) and resampling without aliasing (:mod:`~rl_hardware.audio.resample`), NumPy;
-  :mod:`~rl_hardware.voice`: a recogniser's transcripts to intents (:mod:`~rl_hardware.voice.intents`) applied
-  to the drive and a light with a stop that does not depend on the model
-  (:mod:`~rl_hardware.voice.dispatcher`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`, or
-  through the command arbiter: a listener that posts what it hears and halts at once
-  (:mod:`~rl_hardware.voice.listener`, :mod:`~rl_hardware.voice.events`) and a step that leases, resumes
-  and lights (:mod:`~rl_hardware.voice.source`, NumPy, through the runtime); Vosk
+  :mod:`~rl_hardware.voice`: a recogniser's transcripts to intents (:mod:`~rl_hardware.voice.intents`,
+  with :mod:`~rl_hardware.voice.settings`), behind the recogniser seam :mod:`~rl_hardware.voice.speech`,
+  through the command arbiter: a listener that posts what it hears and halts at once, with a stop that does
+  not depend on the model (:mod:`~rl_hardware.voice.listener`, :mod:`~rl_hardware.voice.events`), and a step
+  that leases, resumes and lights (:mod:`~rl_hardware.voice.source`, NumPy, through the runtime); Vosk
   behind it (:mod:`~rl_hardware.voice.vosk_recognizer`, the ``voice`` extra), and
   :mod:`~rl_hardware.voice.cli` (``python -m rl_hardware.voice``) lists microphones, transcribes clips and
-  runs voice commands dry, on a fake motor board.
+  runs voice commands on the runtime's loop, dry on a fake motor board or on the MOTORplate.
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
 - :mod:`~rl_hardware.runtime`: one step function for the virtual robot and the real one: the step
@@ -56,7 +55,7 @@ The package imports nothing at load time. The interface and fake modules (``gpio
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
 ``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``
-and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``dispatcher``, ``events`` and
+and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``settings``, ``events`` and
 ``listener``) import
 the standard library and each other only (``voice.vosk_recognizer`` imports vosk too, when a model is opened); the simulated devices, drivers,
 the drive and the calibration build on

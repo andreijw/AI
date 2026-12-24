@@ -10,9 +10,10 @@ from rl_hardware.led import Led
 from rl_hardware.runtime import HardwareBundle, Inbox, RunParams, run_virtual
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
 from rl_hardware.virtual import robot as robot_module
-from rl_hardware.voice.dispatcher import Action, VoiceDispatcher, VoiceSettings, listen
+from rl_hardware.voice.events import Action
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.listener import LISTENER_FAILING, VoiceListener, listening_world
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
 from tests.helpers import needs_mujoco
@@ -81,48 +82,6 @@ def test_the_sonars_streams_are_still_the_seeds_first_children(seed, monkeypatch
 
 def rms(pcm):
     return float(np.sqrt(np.mean(samples(pcm).astype(np.float64) ** 2)))
-
-
-def test_the_robot_hears_a_command_over_its_motors_drives_and_halts_on_a_partial_stop():
-    # The docs/usage.md demo: the recogniser is scripted, the audio path is real.
-    script = [
-        Transcript("robot lights on", 0.9, True, 500 * MS),
-        Transcript("robot forward", 0.9, True, 1000 * MS),
-        Transcript("stop", 0.3, False, 2500 * MS),  # a partial, unsure stop
-    ]
-    with robot(seed=3) as bot:
-        start = bot.true_pose()
-        led = Led.on_chip(bot.chip, bot.led_pins["status"], bot.clock)
-        mic = VirtualMicrophone(bot.clock, noise=MotorNoise(bot.wheel_rim_speeds, bot.spawn_rng()))
-        recognizer = ScriptedRecognizer(script, keep_pcm=True)
-        voice = VoiceDispatcher(bot.drive, bot.clock, lights=led)
-        poses = {}
-        while bot.clock.now_ns() < 4000 * MS:
-            listen(mic, recognizer, voice)
-            poses[bot.clock.now_ns()] = bot.true_pose()
-        lit = led_colour(bot, "status")[1]
-
-    assert [event.action for event in voice.events] == [Action.LIGHTS, Action.MOVE, Action.HALT]
-    halt = voice.events[-1]
-    assert 2500 * MS <= halt.time_ns <= 2520 * MS, "halted within one frame of the stop"
-    assert lit == pytest.approx(1.0), "the LED is lit"
-    assert poses[2500 * MS][0] - start[0] > 0.1, "it drove forward"
-    np.testing.assert_allclose(poses[4000 * MS], poses[3000 * MS], atol=1e-3)
-
-    frames = recognizer.frames
-    assert all(frame.dropped == 0 for frame in frames)
-    assert all(a.end_ns == b.timestamp_ns for a, b in zip(frames, frames[1:], strict=False))
-    at_rest = [
-        rms(pcm)
-        for frame, pcm in zip(frames, recognizer.pcm, strict=True)
-        if frame.end_ns <= 1000 * MS
-    ]
-    moving = [
-        rms(pcm)
-        for frame, pcm in zip(frames, recognizer.pcm, strict=True)
-        if 1500 * MS <= frame.timestamp_ns < 2500 * MS
-    ]
-    assert min(moving) > 10 * max(max(at_rest), 1.0), "the motors are heard while it drives"
 
 
 # --- Voice through the command arbiter: the listener in the runner's wait, the step in the loop ------
@@ -204,10 +163,21 @@ def test_through_the_arbiter_the_robot_lights_drives_and_halts_within_a_frame_of
     frames = recognizer.frames
     assert all(frame.dropped == 0 for frame in frames)
     assert all(a.end_ns == b.timestamp_ns for a, b in zip(frames, frames[1:], strict=False))
+    at_rest = [
+        rms(pcm)
+        for frame, pcm in zip(frames, recognizer.pcm, strict=True)
+        if frame.end_ns <= 1000 * MS
+    ]
+    moving = [
+        rms(pcm)
+        for frame, pcm in zip(frames, recognizer.pcm, strict=True)
+        if 1500 * MS <= frame.timestamp_ns < 2500 * MS
+    ]
+    assert min(moving) > 10 * max(max(at_rest), 1.0), "the motors are heard while it drives"
 
 
 def test_through_the_arbiter_a_slow_recogniser_halts_the_robot_before_it_moves():
-    # VOICE-1's third run: 30 ms of recognition for each 20 ms frame.
+    # VOICE-1b's fourth run: 30 ms of recognition for each 20 ms frame.
     with robot(seed=3) as bot:
         start = bot.true_pose()
         source, lines, watch, _ = speak_to(bot, DEMO_SCRIPT, delay_ns=30 * MS)

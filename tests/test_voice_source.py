@@ -7,9 +7,9 @@ and at the virtual command line's 100 ms.
 import pytest
 
 from rl_hardware.runtime import Outputs, Sensors
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.events import Action, Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
 from rl_hardware.voice.intents import Direction, Lights, Move, Resume, Stop
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
 
