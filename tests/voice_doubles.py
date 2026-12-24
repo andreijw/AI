@@ -1,5 +1,6 @@
-"""Test doubles for the voice tests: a silent microphone on a clock, and a real-time clock that
-skips the process's pauses; standard library only.
+"""Test doubles for the voice tests: a silent microphone on a clock, a real-time clock that skips
+the process's pauses, and the ``listen`` tool's listener in the runner's wait; standard library and
+the portable voice modules only.
 
 The virtual microphone with clips and motor noise is NumPy and comes with the audio backends; the
 voice layer's tests need only frames that arrive on time, late or with audio lost.
@@ -7,10 +8,20 @@ voice layer's tests need only frames that arrive on time, late or with audio los
 
 import threading
 import time
+from collections.abc import Callable
 from typing import Self
 
-from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame, MicrophoneError
+from rl_hardware.audio.microphone import (
+    DEFAULT_FORMAT,
+    AudioFormat,
+    AudioFrame,
+    Microphone,
+    MicrophoneError,
+)
 from rl_hardware.fake_gpio import VirtualClock
+from rl_hardware.gpio import Clock
+from rl_hardware.voice.listener import ListeningClock, VoiceListener, listening_clock
+from rl_hardware.voice.speech import SpeechRecognizer
 
 MS = 1_000_000
 
@@ -109,3 +120,45 @@ class ClockMicrophone:
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+
+class InTheWait:
+    """The ``listen`` tool's listener in the runner's wait, as :func:`listen_in_the_wait` starts it:
+    always alive (an error comes out of the wait, and ends the run), and stopped by closing every
+    microphone it read. So the run's end one tick after the listener dies (``cli._ending``'s
+    drain) and the error read from ``listening.error`` after the run are exercised only by the
+    tests on the listener's own thread (:func:`~rl_hardware.voice.cli.listen_on_a_thread`)."""
+
+    def __init__(self, mic: Microphone) -> None:
+        self.mics = [mic]
+        self.alive = True
+        self.error: BaseException | None = None
+
+    def stop(self) -> bool:
+        for mic in self.mics:
+            mic.close()
+        return True
+
+
+def listen_in_the_wait(
+    mic: Microphone,
+    recognizer: SpeechRecognizer,
+    listener: VoiceListener,
+    reopen: Callable[[], Microphone] | None,
+    clock: Clock,
+) -> tuple[ListeningClock, InTheWait]:
+    """``rl_hardware.voice.cli.main``'s ``start_listening`` for a virtual clock: the listener hears
+    the frames in the runner's wait, on its thread
+    (:func:`~rl_hardware.voice.listener.listening_clock`), as on the virtual robot, since a thread
+    cannot share a :class:`VirtualClock`."""
+    started = InTheWait(mic)
+
+    def reopened() -> Microphone:
+        assert reopen is not None
+        started.mics.append(reopen())
+        return started.mics[-1]
+
+    waiting = listening_clock(
+        clock, mic, recognizer, listener, reopen=None if reopen is None else reopened
+    )
+    return waiting, started

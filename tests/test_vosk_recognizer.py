@@ -23,8 +23,9 @@ from rl_hardware.audio.virtual_microphone import VirtualMicrophone
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
-from rl_hardware.voice.dispatcher import VoiceDispatcher, VoiceSettings, listen
 from rl_hardware.voice.intents import grammar_words, is_stop, parse_intent
+from rl_hardware.voice.listener import VoiceListener, listen
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 from rl_hardware.voice.vosk_recognizer import (
     VOICE_EXTRA,
@@ -277,9 +278,9 @@ def test_vosks_failure_propagates_and_listen_halts_the_drive():
         odometry=WheelOdometry(wheel_base=0.2),
     )
     with DifferentialDrive.on_board(FakeMotorBoard(clock, 2), 0, 1, clock, params) as drive:
-        dispatcher = VoiceDispatcher(drive, clock)
+        listener = VoiceListener(drive, clock, post=lambda event: None)
         with pytest.raises(Exception, match="Failed to process waveform"):
-            listen(ClockMicrophone(clock), VoskRecognizer(Failing()), dispatcher)
+            listen(ClockMicrophone(clock), VoskRecognizer(Failing()), listener)
         assert drive.halted
 
 
@@ -529,7 +530,7 @@ def test_silence_and_a_tone_are_no_command(real_recognizer, make):
 
 @needs_vosk_model
 def test_ten_seconds_of_audio_decode_faster_than_real_time(real_recognizer):
-    """The listen loop's lag guard assumes the recogniser keeps up with the microphone."""
+    """The listener's lag guard assumes the recogniser keeps up with the microphone."""
     real_recognizer.reset()
     noise = _pcm(white_noise(10.0, 16_000, 300 / 32768, np.random.default_rng(1)))
     frames = Frames()

@@ -1,9 +1,9 @@
 """The listen side of voice: frames in, events posted to the robot's loop, a stop that halts at once.
 
-A :class:`VoiceListener` decides; the loop drives. For each transcript it applies the dispatcher's
-rule 1 unchanged (:meth:`VoiceSettings.intent_of <rl_hardware.voice.dispatcher.VoiceSettings.intent_of>`):
-a stop word, in any transcript, partial or final, at any confidence, with or without the wake word, is
-a stop; anything else needs a final, confident transcript and an exact phrase. On every stop word it
+A :class:`VoiceListener` decides; the loop drives. For each transcript it applies voice's one rule
+(:meth:`VoiceSettings.intent_of <rl_hardware.voice.settings.VoiceSettings.intent_of>`): a stop
+word, in any transcript, partial or final, at any confidence, with or without the wake word, is a
+stop; anything else needs a final, confident transcript and an exact phrase. On every stop word it
 **posts** a :class:`~rl_hardware.voice.events.VoiceHalt` and **then** halts the drive itself, without
 waiting for a tick: the runners read the latch before they drain the inbox, so the halt a step sees
 always comes with its stop (the runtime's rule for a direct halt). It cannot know beforehand whether a
@@ -51,7 +51,9 @@ Where it runs:
   :func:`listening_clock` a clock for :func:`~rl_hardware.runtime.runner.run_robot`. Both hear only
   the frames that end by the wait's deadline, then advance the rest, so the next tick runs on time
   and a step's ``dt`` stays a whole number of periods, even with a microphone started off the
-  runner's grid; the next wait catches up from the microphone's buffer.
+  runner's grid; the next wait catches up from the microphone's buffer. Given ``reopen``,
+  :func:`listening_clock` opens a new microphone after lost audio as the thread does, and the caller
+  closes the microphones; :func:`listening_world` keeps its virtual microphone.
 
 Standard library and :mod:`rl_hardware`'s portable modules only.
 """
@@ -64,9 +66,9 @@ from rl_hardware.audio.microphone import FRAME_SAMPLES, AudioFrame, Microphone
 from rl_hardware.gpio import Clock
 from rl_hardware.motors import Halts
 from rl_hardware.values import check_positive, check_positive_int
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.events import Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
 from rl_hardware.voice.intents import Move, Resume, Stop
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 
 #: The listener thread's name.
@@ -269,6 +271,27 @@ def listen(
     return frame
 
 
+def _next_microphone(
+    frame: AudioFrame,
+    mic: Microphone,
+    recognizer: SpeechRecognizer,
+    reopen: Callable[[], Microphone] | None,
+) -> Microphone:
+    """The microphone to read after ``frame``: after lost audio, a new one from ``reopen`` (the old
+    one closed first, the recogniser reset), as a new capture gives fresh times; otherwise ``mic``.
+    The listener has failed for the lost audio already.
+
+    Raises:
+        Exception: What ``reopen`` raised; the old microphone is closed.
+    """
+    if not frame.dropped or reopen is None:
+        return mic
+    mic.close()
+    mic = reopen()
+    recognizer.reset()
+    return mic
+
+
 class _Waits:
     """The one-thread wait: hear the frames that end by a deadline, then wait out the rest."""
 
@@ -280,6 +303,7 @@ class _Waits:
         recognizer: SpeechRecognizer,
         listener: VoiceListener,
         samples: int,
+        reopen: Callable[[], Microphone] | None,
     ) -> None:
         self._clock = clock
         self._wait = wait
@@ -287,6 +311,7 @@ class _Waits:
         self._recognizer = recognizer
         self._listener = listener
         self._samples = samples
+        self._reopen = reopen
         # A frame's length, rounded up, so that a frame said to end by a deadline does.
         self._frame_ns = -(-samples * _NS_PER_S // mic.format.sample_rate)
 
@@ -301,7 +326,8 @@ class _Waits:
         clock = self._clock
         deadline_ns = clock.now_ns() + duration_ns
         while clock.now_ns() + self._frame_ns <= deadline_ns:
-            listen(self._mic, self._recognizer, self._listener, self._samples)
+            frame = listen(self._mic, self._recognizer, self._listener, self._samples)
+            self._mic = _next_microphone(frame, self._mic, self._recognizer, self._reopen)
         rest_ns = deadline_ns - clock.now_ns()
         if rest_ns > 0:
             self._wait(rest_ns)
@@ -342,9 +368,10 @@ def listening_world(
     samples: int = FRAME_SAMPLES,
 ) -> ListeningWorld:
     """``world`` (the virtual robot) for :func:`~rl_hardware.runtime.runner.run_virtual`, listening
-    in the runner's wait on its thread (see the module docstring)."""
+    in the runner's wait on its thread (see the module docstring), on the same microphone
+    throughout."""
     return ListeningWorld(
-        world, _Waits(world.clock, world.advance, mic, recognizer, listener, samples)
+        world, _Waits(world.clock, world.advance, mic, recognizer, listener, samples, None)
     )
 
 
@@ -375,10 +402,14 @@ def listening_clock(
     recognizer: SpeechRecognizer,
     listener: VoiceListener,
     samples: int = FRAME_SAMPLES,
+    *,
+    reopen: Callable[[], Microphone] | None = None,
 ) -> ListeningClock:
     """``clock`` for :func:`~rl_hardware.runtime.runner.run_robot` in tests, listening in the
-    runner's wait on its thread (see the module docstring)."""
-    return ListeningClock(clock, _Waits(clock, clock.sleep_ns, mic, recognizer, listener, samples))
+    runner's wait on its thread (see the module docstring); ``reopen`` opens a new microphone after
+    lost audio, None keeps the same one."""
+    waits = _Waits(clock, clock.sleep_ns, mic, recognizer, listener, samples, reopen)
+    return ListeningClock(clock, waits)
 
 
 class Listening:
@@ -424,11 +455,8 @@ class Listening:
         try:
             while not self._stopping.is_set():
                 frame = listen(self._mic, self._recognizer, self._listener, self._samples)
-                if frame.dropped and self._reopen is not None and not self._stopping.is_set():
-                    # A new capture gives fresh times; the listener has halted already.
-                    self._mic.close()
-                    self._mic = self._reopen()
-                    self._recognizer.reset()
+                if not self._stopping.is_set():
+                    self._mic = _next_microphone(frame, self._mic, self._recognizer, self._reopen)
         except BaseException as error:  # posted, and the thread ends
             self._failed(error)
         finally:

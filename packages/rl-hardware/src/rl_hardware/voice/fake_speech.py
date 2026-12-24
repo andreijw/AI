@@ -1,7 +1,7 @@
 """A recogniser that hears a script: transcripts at set times, and a record of the audio it got.
 
 :class:`ScriptedRecognizer` implements :class:`~rl_hardware.voice.speech.SpeechRecognizer` without a
-model, so the dispatcher and the listen loop are tested, and the virtual robot spoken to, without
+model, so the listener and the ``listen`` tool are tested, and the virtual robot spoken to, without
 one. Each transcript is returned by the first :meth:`~ScriptedRecognizer.accept`
 whose frame ends at or after the transcript's ``timestamp_ns``, as a model returns a word once the
 audio holding it has arrived. It records every frame it was given, so a test can check what the

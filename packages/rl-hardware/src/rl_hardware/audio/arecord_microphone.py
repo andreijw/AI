@@ -20,12 +20,12 @@ relative directory is refused.
 **Reads** return exactly the samples asked for. One that gets no data for ``timeout_ns`` (wall
 time) raises :class:`~rl_hardware.audio.microphone.MicrophoneError`, as does arecord exiting (its
 exit code and last messages are in the error): through
-:func:`~rl_hardware.voice.dispatcher.listen` either halts the drive.
+:func:`~rl_hardware.voice.listener.listen` either halts the drive.
 
 **Lost audio.** All loss happens in ALSA's ring, and arecord reports it on stderr as ``overrun!!!
 (at least X ms long)`` (wording recorded on the Jetson Orin Nano, arecord 1.2.9, C locale). The frame
 read when the line is seen reports ``ceil(X * rate / 1000)`` samples in ``dropped`` (an overrun line
-without a length counts one): any nonzero ``dropped`` halts the listen loop. arecord writes the audio
+without a length counts one): any nonzero ``dropped`` is a failure of the listener, which halts. arecord writes the audio
 it captured before the gap to the pipe, then prints the line, so the gap lies after every byte that
 had arrived by then: the frames still in the pipe keep their times, and the stream's sample index
 jumps by the count only from that boundary on (bytes written after the line but counted before it
@@ -50,7 +50,7 @@ arecord has refilled the pipe, may pass for caught up, but the rise is 200 ppm o
 A reader that spends more than about 100 ms (the pipe's page, less a period) between 20 ms reads
 never passes, and does not follow a slow card's drift.
 A reader that falls behind therefore cannot drag it: its frames keep their capture times, the lag
-:func:`~rl_hardware.voice.dispatcher.listen` measures grows with the true backlog until the 250 ms
+:func:`~rl_hardware.voice.listener.listen` measures grows with the true backlog until the 250 ms
 guard halts, before the ring overruns, and a backlog that lasts keeps showing. The estimate is late
 by at most the smallest latency of a caught-up read (about a 20 ms period plus scheduling); a card
 running slow (a sound card's crystal: tens of ppm) is followed while the reader keeps up, one running

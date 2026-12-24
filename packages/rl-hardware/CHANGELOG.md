@@ -43,22 +43,22 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_hardware.virtual.keys`:
   `KeySource` and `KeyTarget`, the viewer's keys as a user source; `rl_hardware.virtual.cli.ArbiterLines` (the
   arbiter's decisions as lines) and `explore(decisions=)`; `rl_hardware.virtual.key_script.KeyQueue`.
-- Voice through the command arbiter, beside `VoiceDispatcher` (which `python -m rl_hardware.voice listen` still uses):
-  `rl_hardware.voice.listener.VoiceListener` posts what it hears to the run's `Inbox` as `rl_hardware.voice.events`
-  (`VoiceHalt`, `VoiceFault`, `Heard`, `Listened`, `ListenFailed`) and halts the drive itself on a stop word, after
-  posting it, and on the first of a run of its own failures (lag, lost audio, an error, no frame done for `max_lag_ns`),
-  a halt the arbiter holds as the drive's, which the keys' Home lifts. A run of failures ends only after `recover_ns` (1
-  s) of frames heard whole and in time; until then a resume or a move heard is posted with no intent, after the frame's
-  failure, and once it has ended voice's own "robot resume" lifts the failure's halt too. `listen(mic, recognizer,
-  listener)` is one frame; `start_listening` runs it on a thread that owns the microphone, watched by a second thread
-  that fails the listener once when no frame is done within `max_lag_ns` (`VoiceListener.check_listening`;
-  `Listening.stop()` joins both with a timeout), and `listening_world` and `listening_clock` run it in the runner's wait
-  on the virtual robot and in tests. The thread's first error, or a halt that failed in the watch, is posted once as a
-  `ListenFailed`, which does not end the run: a run with voice alone passes `until=lambda: not listening.alive`, and the
-  caller checks `Listening.error` after it. `rl_hardware.voice.source.VoiceSource` is the arbiter's user source: a stop
-  in a tick wins whatever the order, a move is leased and asked for every tick, and a lease whose listener falls more
-  than `stale_ns` behind (`max_lag_ns` by default) ends without a halt. `rl_hardware.motors.Halts`, what a source that
-  only halts needs of a drive.
+- Voice through the command arbiter: `rl_hardware.voice.listener.VoiceListener` posts what it hears to the run's `Inbox`
+  as `rl_hardware.voice.events` (`VoiceHalt`, `VoiceFault`, `Heard`, `Listened`, `ListenFailed`) and halts the drive
+  itself on a stop word, after posting it, and on the first of a run of its own failures (lag, lost audio, an error, no
+  frame done for `max_lag_ns`), a halt the arbiter holds as the drive's, which the keys' Home lifts. A run of failures
+  ends only after `recover_ns` (1 s) of frames heard whole and in time; until then a resume or a move heard is posted
+  with no intent, after the frame's failure, and once it has ended voice's own "robot resume" lifts the failure's halt
+  too. `listen(mic, recognizer, listener)` is one frame; `start_listening` runs it on a thread that owns the microphone,
+  watched by a second thread that fails the listener once when no frame is done within `max_lag_ns`
+  (`VoiceListener.check_listening`; `Listening.stop()` joins both with a timeout), and `listening_world` and
+  `listening_clock` run it in the runner's wait on the virtual robot and in tests (`listening_clock` with `reopen=`,
+  opening a new microphone after lost audio). The thread's first error, or a halt that failed in the watch, is posted
+  once as a `ListenFailed`, which does not end the run: a run with voice alone passes `until=lambda: not
+  listening.alive`, and the caller checks `Listening.error` after it. `rl_hardware.voice.source.VoiceSource` is the
+  arbiter's user source: a stop in a tick wins whatever the order, a move is leased and asked for every tick, and a
+  lease whose listener falls more than `stale_ns` behind (`max_lag_ns` by default) ends without a halt.
+  `rl_hardware.motors.Halts`, what a source that only halts needs of a drive.
 - `rl_hardware.runtime.check_watchdog(watchdog_ns, params)`: refuses a drive watchdog under two of the runner's
   periods (200 ms at the default 100 ms). `rl_hardware.virtual.cli.run_arbitrated`: the command line's one run, the
   viewer's keys behind the command arbiter as its user, with any other sources after them, on `run_virtual`.
@@ -112,8 +112,25 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   pattern); one sonar is read a tick, in turn, and a sonar line is printed once all have been read (every 300 ms with
   three; it was every 250 ms); without `--drive-config` it drives on `default_params` of the model, as before.
   Seed 1 now ends `exploration complete at 41.4 s (412 steps)` (was 37.0 s, 368 steps).
+- **Breaking:** `python -m rl_hardware.voice listen` runs voice through the command arbiter: `run_robot` at a 50 ms tick
+  (`voice.cli.RUN_PARAMS`) with `VoiceSource` as the user of an `ArbiterStep`, and the listener on a thread of its own
+  (`main(start_listening=)`, a seam like `start_drive`; `listen_on_a_thread`, `ListeningLike`, `StartListening`). It
+  prints the arbiter's decisions (`voice drive accepted: took the drive`, `voice stop accepted: halted`) and, at the
+  end, the ticks, the longest tick and the overruns. A move is taken on the next tick, up to 50 ms after it is heard,
+  and a lease ends on a tick; `--drive` starts under voice's own stop (`voice stop accepted: halted`, `not started`); a
+  "robot resume" heard in a stop's tick is ignored, and voice's resume lifts a halt the arbiter did not order; after
+  lost audio a resume counts only once the listener has recovered (1 s heard whole and in time); the final "stop" after
+  a partial's halt prints `stop heard again: already halted` with its delay (it printed `stop heard: already halted`);
+  the stand-in light goes dark as the run ends; `--wav` runs one tick past its clips. A `--drive-config` whose watchdog
+  is under 100 ms, two ticks, is refused with status 2, dry run too. The run ends when the listener ends (a microphone
+  error exits with 1, after its halt) or the drive's control thread fails; a listener that does not end when asked exits
+  with 1. **A hung recogniser now stops the wheels within about 0.3 s**: the listener's watch halts the drive when no
+  frame is done for 250 ms, and voice's lease ends at the first tick past it. The drive's watchdog guards the loop, no
+  longer the recogniser.
+- **Breaking:** `VoiceSettings` and `MAX_LEASE_NS` moved to `rl_hardware.voice.settings`, and `Action` and `VoiceEvent`
+  to `rl_hardware.voice.events`.
 - `Reader` moved from `rl_hardware.virtual.explore` to `rl_hardware.runtime.hardware`, and `LightsLike` from
-  `rl_hardware.voice.dispatcher` to `rl_hardware.led`; the dispatcher imports it from there.
+  `rl_hardware.voice.dispatcher` to `rl_hardware.led`.
 - `EXPLORE_PERIOD_NS`, `MIN_WATCHDOG_NS`, `STOPPING_DISTANCE`, `MAX_TURN_RATE`, `DEFAULT_SCAN_TIMEOUT_NS`,
   `speed_limits` and `check_watchdog` moved from `rl_hardware.runtime.explore` to `rl_hardware.runtime.navigation`,
   which the go-to step shares without loading the exploring step; `check_watchdog`'s message says "a navigation
@@ -132,6 +149,60 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `rl_hardware.virtual.explore` no longer imports `rl_navigation.autonomy` or `planning`.
 - `rl_hardware.virtual.cli.Teleop`, `run` and `SONAR_PERIOD_NS`, the plain viewer's own loop: every mode runs
   through `cli.run_arbitrated`, with the keys as `rl_hardware.virtual.keys.KeySource`.
+- **Breaking:** `rl_hardware.voice.dispatcher`, with `VoiceDispatcher` and its `listen`, the loop that drove, leased
+  and lit by itself and fed the drive's watchdog each frame: voice is a source of the command arbiter, and only the
+  runner drives (`docs/usage.md`, Voice through the command arbiter). An old import fails. A robot program outside the
+  repository migrates from 0.2.0's
+
+  ```python
+  from rl_hardware.voice.dispatcher import VoiceDispatcher, VoiceSettings, listen
+
+  voice = VoiceDispatcher(drive, clock, settings, lights=led)
+  while running:
+      listen(mic, recognizer, voice)  # voice drove, leased and lit by itself
+  ```
+
+  to a source of the command arbiter, where only the runner drives:
+
+  ```python
+  from rl_hardware.drive import DifferentialDrive
+  from rl_hardware.runtime import HardwareBundle, Inbox, RunParams, run_robot
+  from rl_hardware.runtime.arbiter import ArbiterStep, Priority
+  from rl_hardware.voice.listener import VoiceListener, start_listening
+  from rl_hardware.voice.settings import VoiceSettings
+  from rl_hardware.voice.source import VoiceSource
+
+  listening = None
+  try:
+      with DifferentialDrive.on_board(board, left, right, clock, params) as drive:
+          drive.start()  # its control thread: the ramp and the watchdog
+          inbox = Inbox()
+          listener = VoiceListener(drive, clock, settings, post=inbox.post)  # halts on a stop
+          source = VoiceSource(settings, light="status", start_halted=True)  # leases, lights
+          listening = start_listening(mic, recognizer, listener, reopen=open_mic)  # owns mic
+          run_robot(
+              ArbiterStep({"voice": (Priority.USER, source)}),
+              HardwareBundle(drive=drive, lights={"status": led}),
+              RunParams(period_ns=50_000_000),
+              clock=clock,  # the drive's and the microphone's
+              inbox=inbox,
+              until=lambda: not listening.alive,  # at once: its last posts are not drained
+          )
+      # The drive (then the board) closes first, so the motors stop before the microphone does.
+  finally:
+      if listening is not None and not listening.stop():
+          print("the listener is stuck in its recogniser, its microphone still open")
+  if listening is not None and listening.error is not None:
+      raise listening.error  # the run ended before a tick drained its ListenFailed
+  # What voice did: source.events, VoiceEvents with an Action (rl_hardware.voice.events).
+  ```
+
+  `until=lambda: not listening.alive` ends the run on the tick the listener is seen gone, so what it posted last (its
+  failure, its `ListenFailed`) is never drained and printed; `python -m rl_hardware.voice listen` ends one tick later
+  instead (`voice.cli._ending`), and exits with 1 when `stop()` returns `False`.
+
+  A hung recogniser stops the robot through the listener's watch and the stale lease (above), no longer through the
+  drive's watchdog; the watchdog must be at least two of the runner's ticks (`rl_hardware.runtime.check_watchdog`).
 
 ### Fixed
 

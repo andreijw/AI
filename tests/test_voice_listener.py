@@ -16,6 +16,7 @@ from rl_hardware.audio.microphone import AudioFrame, MicrophoneError
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
+from rl_hardware.motors import Commands, DriveLike, Halts
 from rl_hardware.runtime import (
     HardwareBundle,
     Inbox,
@@ -26,10 +27,9 @@ from rl_hardware.runtime import (
     run_virtual,
 )
 from rl_hardware.runtime.arbiter import DRIVE, ArbiterStep, Priority, decision_line
-from rl_hardware.voice.dispatcher import VoiceSettings
 from rl_hardware.voice.events import Action, Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
-from rl_hardware.voice.intents import Direction, Lights, Move, Resume
+from rl_hardware.voice.intents import Direction, Lights, Move, Resume, Stop
 from rl_hardware.voice.listener import (
     LISTENER_FAILING,
     RECOVER_NS,
@@ -41,9 +41,11 @@ from rl_hardware.voice.listener import (
     listening_world,
     start_listening,
 )
+from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
-from tests.runtime_helpers import ClockWorld, HungDrive, RecordingStep, SpyDrive
+from tests.runtime_helpers import ClockWorld, HungDrive, RecordingStep, SpyDrive, ticking_drive
+from tests.test_voice_settings import INTENT_CASES
 from tests.voice_doubles import ClockMicrophone, PauseSkippingClock
 
 MS = 1_000_000
@@ -153,6 +155,86 @@ def test_a_partial_transcript_that_is_no_stop_is_dropped():
     listener, posts, _ = make_listener(VirtualClock())
     listener.hear(text("robot forward", final=False))
     assert posts.events == []
+
+
+@pytest.mark.parametrize("confidence", [0.01, 0.0, None])
+@pytest.mark.parametrize("final", [False, True])
+@pytest.mark.parametrize("words", ["stop", "uh freeze", "robot forward stop", "HALT!"])
+def test_a_stop_at_any_confidence_partial_or_final_halts_a_driving_drive_at_once(
+    confidence, final, words
+):
+    clock = VirtualClock()
+    with ticking_drive(clock) as drive:
+        drive.command(0.2, 0.0)
+        clock.sleep_ns(100 * MS)
+        assert drive.duties == (0.4, 0.4), "moving before the stop: 0.2 m/s of 0.5 m/s"
+        posts = Posts()
+        heard = Transcript(words, confidence, final, clock.now_ns())
+        VoiceListener(drive, clock, post=posts).hear(heard)
+        assert drive.halted, f"{words!r} (confidence {confidence}, final {final}) should halt"
+        assert drive.duties == (0.0, 0.0), "both motors zeroed at once, not on the next tick"
+    assert posts.events == [VoiceHalt(100 * MS, "stop heard", heard)]
+
+
+def test_a_drive_is_what_the_listener_halts_and_the_runner_commands():
+    with ticking_drive(VirtualClock()) as drive:
+        assert isinstance(drive, Halts) and isinstance(drive, Commands)
+        assert isinstance(drive, DriveLike)
+
+
+@pytest.mark.parametrize(
+    "words, confidence, final, why",
+    [
+        ("robot forward", 0.59, True, "below the confidence threshold"),
+        ("robot forward", None, True, "unscored, and allow_unscored is off"),
+        ("robot forward", 0.95, False, "a partial transcript"),
+        ("forward", 0.95, True, "no wake word"),
+        ("robot forward two metres", 0.95, True, "extra words"),
+        ("robot dance", 0.95, True, "unknown speech"),
+        ("robot go", 0.95, True, "'go' is not a command"),
+    ],
+)
+def test_a_command_that_fails_the_gate_is_no_move(words, confidence, final, why):
+    listener, posts, drive = make_listener(VirtualClock())
+    listener.hear(text(words, confidence, final))
+    assert [e.intent for e in posts.of(Heard) if e.intent is not None] == [], why
+    assert drive.halts == 0
+
+
+@pytest.mark.parametrize(
+    "confidence, settings",
+    [(0.6, {}), (None, {"allow_unscored": True}), (0.3, {"min_confidence": 0.25})],
+)
+def test_a_command_that_passes_the_gate_is_posted_as_a_move(confidence, settings):
+    listener, posts, _ = make_listener(VirtualClock(), **settings)
+    listener.hear(text("robot forward", confidence))
+    assert posts.events == [Heard(0, text("robot forward", confidence), Move(Direction.FORWARD))]
+
+
+def test_another_wake_word_is_honoured():
+    listener, posts, _ = make_listener(VirtualClock(), wake_word="computer")
+    listener.hear(text("robot forward"))
+    listener.hear(text("computer forward"))
+    assert [event.intent for event in posts.events] == [None, Move(Direction.FORWARD)]
+
+
+def test_configured_stop_words_halt_and_the_default_ones_do_not():
+    listener, posts, drive = make_listener(VirtualClock(), stop_words=frozenset({"whoa"}))
+    listener.hear(text("stop", confidence=0.99))
+    listener.hear(text("whoa", confidence=None, final=False))
+    assert [type(event) for event in posts.events] == [Heard, VoiceHalt]
+    assert posts.events[0].reason == "no command", "'stop' is no stop word here"
+    assert drive.halts == 1
+
+
+@pytest.mark.parametrize("transcript, intent", INTENT_CASES)
+def test_the_listener_acts_on_what_the_settings_say(transcript, intent):
+    """One rule: the listener posts exactly ``intent_of``'s answer, a stop as a VoiceHalt."""
+    listener, posts, drive = make_listener(VirtualClock())
+    listener.hear(transcript)
+    acted = [getattr(event, "intent", Stop()) for event in posts.events]
+    assert [i for i in acted if i is not None] == ([] if intent is None else [intent])
+    assert drive.halts == (intent == Stop())
 
 
 def test_events_carry_the_listeners_time():
@@ -275,6 +357,16 @@ class Lags:
 
     def reset(self):
         pass
+
+
+@pytest.mark.parametrize(("extra_ns", "halts"), [(0, False), (1, True)], ids=["250 ms", "+1 ns"])
+def test_a_lag_of_exactly_max_lag_is_within_it(extra_ns, halts):
+    # The frame's recognition ends 250 ms (+ 1 ns) after the frame: that far behind the microphone.
+    clock = VirtualClock()
+    listener, posts, drive = make_listener(clock)
+    listen(ClockMicrophone(clock), Lags(clock, [250 * MS + extra_ns]), listener)
+    assert (drive.halts == 1) is halts, f"{250 * MS + extra_ns} ns behind: halted should be {halts}"
+    assert len(posts.of(VoiceFault)) == int(halts)
 
 
 def test_a_listener_hovering_at_max_lag_halts_once():
@@ -445,6 +537,44 @@ def test_the_clock_wait_hears_only_frames_that_end_by_its_deadline_with_a_microp
     waiting.sleep_ns(20 * MS)
     assert recognizer.frames[-1].end_ns == 207 * MS, "a frame that ends on the deadline is heard"
     assert clock.now_ns() == 220 * MS
+
+
+class Resets(ScriptedRecognizer):
+    """A scripted recogniser that counts its resets."""
+
+    resets = 0
+
+    def reset(self):
+        self.resets += 1
+        super().reset()
+
+
+@pytest.mark.parametrize("reopening", [True, False], ids=["reopen", "keep"])
+def test_the_clock_wait_opens_a_new_microphone_after_lost_audio_when_given_reopen(reopening):
+    clock = VirtualClock()
+    listener, posts, _ = make_listener(clock)
+    first, recognizer = ClockMicrophone(clock), Resets([])
+    opened = []
+
+    def reopen():
+        opened.append(ClockMicrophone(clock))
+        return opened[-1]
+
+    waiting = listening_clock(
+        clock, first, recognizer, listener, reopen=reopen if reopening else None
+    )
+    waiting.sleep_ns(40 * MS)
+    first.lose(320)  # the next frame ends at 80 ms
+    waiting.sleep_ns(60 * MS)
+    assert posts.of(VoiceFault)[0].reason == "audio lost: 320 samples dropped"
+    if reopening:
+        assert first.closed and len(opened) == 1 and not opened[0].closed
+        assert recognizer.resets == 1, "the cut utterance dropped"
+        assert recognizer.frames[-1].timestamp_ns == 80 * MS, "the new one's first frame"
+    else:
+        assert not first.closed and recognizer.resets == 0
+        assert recognizer.frames[-1].timestamp_ns == 80 * MS, "the same one, on from the gap"
+    assert clock.now_ns() == 100 * MS
 
 
 def test_a_wait_shorter_than_a_frame_hears_nothing_and_ends_on_time():

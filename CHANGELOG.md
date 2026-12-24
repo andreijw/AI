@@ -16,6 +16,19 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Voice drives only through the command arbiter; `VoiceDispatcher` is removed** (`feature/voice-listen-runtime`; PR
+  3b-2 of the "Behaviour layer"; breaking, rl-hardware 0.3.0). `python -m rl_hardware.voice listen` now runs on
+  `run_robot` at a 50 ms tick, with voice as `VoiceSource` at user priority in an `ArbiterStep` and `VoiceListener` on
+  its own thread (`start_listening`), so only the runner commands the drive. It prints voice's lines, the arbiter's
+  decisions, a reopened microphone and the duties, and at the end the ticks, the longest tick and the overruns. With
+  `--drive` it starts on voice's own stop (`voice stop accepted: halted`), which only "robot resume" lifts. The run ends
+  when the listener's thread does (the maintainer's decision, 2026-12-23), and the listener's error then ends the tool:
+  a microphone failure exits 1 as before, Ctrl-C 130. A drive watchdog under 100 ms (two ticks) is refused in a dry run
+  too, and a listener that will not end exits 1. A hung recogniser stops the wheels within 200 to 400 ms of the hang in
+  the tests' fakes (234 to 266 ms measured). Breaking: `rl_hardware.voice.dispatcher` (`VoiceDispatcher` and its
+  `listen`) is removed, `VoiceSettings` and `MAX_LEASE_NS` move to `rl_hardware.voice.settings`, and `Action` and
+  `VoiceEvent` to `rl_hardware.voice.events`; the migration is in `packages/rl-hardware/CHANGELOG.md`. `VOICE-1` is
+  retired for `VOICE-1b`. Not run here: `VOICE-4`, `VOICE-5` and the Linux-only microphone tests.
 - **Stops and the drive between sources at the same priority** (`feature/arbiter-runtime-fixes`; PR 3a of the "Behaviour
   layer", the runtime's part before voice goes behind the arbiter). The runner reads the sensors, then the drive's halt
   latch, then drains the `Inbox`, so a source that halts the drive itself and posts its stop first (as voice will) has

@@ -74,8 +74,8 @@ class MotorBoard(Protocol):
 
 @runtime_checkable
 class Commands(Protocol):
-    """What a command source (the virtual robot's keys, the voice dispatcher) needs of a drive:
-    :class:`~rl_hardware.drive.DifferentialDrive` is one."""
+    """What the runner needs of a drive to command it (every source asks the runner, through its
+    step's outputs): :class:`~rl_hardware.drive.DifferentialDrive` is one."""
 
     def command(self, v: float, omega: float) -> None:
         """Drive at forward speed ``v`` (m/s) and turn rate ``omega`` (rad/s); ignored while halted."""

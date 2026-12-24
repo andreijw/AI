@@ -318,21 +318,20 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1, 2, 3a and 3b-1 of 6 (PR 3, voice behind the arbiter, comes as 3a, 3b-1, 3b-2 and later 3c). PR
-    1, the command arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user
-    source in `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md,
+  - **Progress**: PRs 1, 2, 3a, 3b-1 and 3b-2 of 6 (PR 3, voice behind the arbiter, comes as 3a, 3b-1, 3b-2 and later
+    3c). PR 1, the command arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as
+    a user source in `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md,
     2026-12-23): `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes
     (`feature/arbiter-runtime-fixes`; CHANGELOG.md, 2026-12-23): the latch read before the inbox, a halt on a stop's
     tick that stop's, and the forfeit rule at equal priority; PR 3b-1, voice through the arbiter beside the old
     dispatcher (`feature/voice-listener`; CHANGELOG.md, 2026-12-23): `VoiceListener` posting typed voice events from a
-    listener thread and its watch, `VoiceSource` a runtime step owning the lease, resume and light. Next: 3b-2, the
-    `listen` tool on `run_robot` and `VoiceDispatcher` removed (breaking, rl-hardware 0.3.0, with migration notes; the
-    tool ends when the listener's thread does, `until=lambda: not listening.alive`, and reports `listening.error`); 3c,
-    `--voice` in the virtual command line; then the executive state machine (the safe state after a failed task is a
-    decision for its plan); go to a pose and return to the start; named places as tasks (saved with a map and reached by
-    `--go-to`; CHANGELOG.md, 2026-12-23). The plan is in the PR 3a description. Deferred: the arbiter giving the drive
-    back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
-    source; an e-stop gets a hold of its own in its item.
+    listener thread and its watch, `VoiceSource` a runtime step owning the lease, resume and light; PR 3b-2, the
+    `listen` tool on `run_robot` and `VoiceDispatcher` removed (`feature/voice-listen-runtime`; CHANGELOG.md,
+    2026-12-23; breaking, rl-hardware 0.3.0). Next: 3c, `--voice` in the virtual command line; then the executive state
+    machine (the safe state after a failed task is a decision for its plan); go to a pose and return to the start; named
+    places as tasks (saved with a map and reached by `--go-to`; CHANGELOG.md, 2026-12-23). The plan is in the PR 3a
+    description. Deferred: the arbiter giving the drive back to the source that held it before a reflex, with the sonar
+    reflex item, since nothing yet pre-empts a user source; an e-stop gets a hold of its own in its item.
   - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
     higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take the
     drive and hand it back at zero. On 2026-12-23, for the plain viewer on the runtime: the runtime's 100 ms tick; a
@@ -357,11 +356,11 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
     language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and only
     the arbiter commands the drive. Since PR 1, `--explore`'s explorer and keys go through `ArbiterStep`
-    (`rl_hardware.runtime.arbiter`); since PR 2 the plain viewer's keys too, and since PR 3b-1 voice can, through
-    `VoiceSource`; one source still commands the drive directly until 3b-2 removes it: `VoiceDispatcher` on a move
-    intent and its lease (`rl_hardware.voice.dispatcher`, `_move` and the lease check). The arbiter runs in a runtime
-    step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22), on its clock; the `Inbox` may need a bound once events have
-    priorities.
+    (`rl_hardware.runtime.arbiter`); since PR 2 the plain viewer's keys too, and since PR 3b-2 voice only through
+    `VoiceSource` (the listener halts the drive itself on a stop or the first of a run of failures, never driving it; a
+    later language-model intent source goes through the arbiter too, never on the stop path). The arbiter runs in a
+    runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22), on its clock; the `Inbox` may need a bound once
+    events have priorities.
   - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
     reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
     localization) ends in a defined safe state, not a crash; each task has a timeout; a command refused for its
@@ -577,14 +576,10 @@ them:
   - **Needs**: a USB microphone, and the maintainer's choice of speech model (a new dependency).
   - **Follow-ups (proposed, 2026-12-21)**:
     - An extensible grammar, so a robot registers its own phrases and intents without editing `voice.intents`
-      (`_PHRASES`, `COMMAND_WORDS`); it reaches the stop-word check in `voice.dispatcher` (`_stop_words`), the
+      (`_PHRASES`, `COMMAND_WORDS`); it reaches the stop-word check in `voice.settings` (`_stop_words`), the
       recogniser's word list (`grammar_words`, which `voice.vosk_recognizer` reads) and `voice.cli`.
-    - After the "Behaviour layer"'s arbitration: the dispatcher hands intents to the arbiter instead of driving,
-      and records an intent it has no handler for (`VoiceDispatcher.handle` matches `Stop`, `Move`, `Lights` and
-      `Resume` only). The stop path stays independent of the model; a later language-model intent source goes
-      through the arbiter, never on the stop path.
-    - An injected clock, so a live wall-clock microphone can drive a paced simulation (`listen` refuses a frame timed
-      on another clock).
+    - An injected clock, so a live wall-clock microphone can drive a paced simulation (`VoiceListener` refuses a frame
+      timed on another clock).
     - A cross-platform microphone behind `audio.microphone.Microphone` (sounddevice: a new dependency, the
       maintainer's decision), and the `voice` extra on Windows: vosk 0.3.45 has a `win_amd64` wheel but no macOS one
       (PyPI, 2026-12-21). The extra is Linux-only by the maintainer's decision of 2026-12-11; widening it reopens
@@ -614,7 +609,7 @@ them:
   - **Acceptance criteria**: the fake records each clip and tone with its time on the robot's clock; a clip in another
     sample rate is resampled or refused with a clear error; a stop or a new clip cuts the one playing; `TESTING.md`
     gains a row for the real speaker.
-  - **Edge cases**: no audio device; the device busy; the microphone hearing the speaker (the voice dispatcher must
+  - **Edge cases**: no audio device; the device busy; the microphone hearing the speaker (the voice listener must
     not act on the robot's own sounds).
   - **Techniques**: audio output, non-blocking playback, acoustic echo on a robot.
   - **Runtime** (CHANGELOG.md, 2026-12-22): the player runs in a runtime step, ticked like the LED patterns, and the

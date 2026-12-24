@@ -18,23 +18,51 @@ to the run's :class:`~rl_hardware.runtime.contract.Inbox`; the loop's
 - :class:`ListenFailed`: the listener's error, the original exception; the thread then ends, and the
   run goes on for the other sources.
 
+What a source did with them, and why, is an :class:`Action` in a :class:`VoiceEvent`, recorded by the
+source (:attr:`VoiceSource.events <rl_hardware.voice.source.VoiceSource.events>`).
+
 Each carries the listener's time, on the clock the listener, its microphone and the runner share,
 so a record shows when the speech was recognised, not when the next tick ran.
-
-:class:`~rl_hardware.voice.dispatcher.Action` and :class:`~rl_hardware.voice.dispatcher.VoiceEvent`
-(what a source did, and why) are re-exported from here: they move here once the old dispatcher is
-removed.
 
 Standard library and :mod:`rl_hardware.voice`'s portable modules only.
 """
 
 from dataclasses import dataclass
+from enum import Enum
+from typing import NamedTuple
 
-from rl_hardware.voice.dispatcher import Action, VoiceEvent
 from rl_hardware.voice.intents import Intent
 from rl_hardware.voice.speech import Transcript
 
-__all__ = ["Action", "Heard", "ListenFailed", "Listened", "VoiceEvent", "VoiceFault", "VoiceHalt"]
+
+class Action(Enum):
+    """What voice did."""
+
+    HALT = "halt"
+    MOVE = "move"
+    LIGHTS = "lights"
+    RESUME = "resume"
+    LEASE_END = "lease_end"
+    IGNORE = "ignore"
+
+
+class VoiceEvent(NamedTuple):
+    """One thing voice did, or declined to do, and why.
+
+    Attributes:
+        time_ns: When, on the listener's clock: when it was heard, or the tick's time for what the
+            source did on its own (a lease's end, the start).
+        action: What it did.
+        reason: Why, in words.
+        transcript: The transcript acted on; None for a failure's halt, a lease's end and the start.
+        intent: The parsed intent, when there was one.
+    """
+
+    time_ns: int
+    action: Action
+    reason: str
+    transcript: Transcript | None = None
+    intent: Intent | None = None
 
 
 @dataclass(frozen=True)

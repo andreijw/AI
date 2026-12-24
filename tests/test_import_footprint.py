@@ -227,7 +227,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.voice.speech",
         "rl_hardware.voice.fake_speech",
         "rl_hardware.voice.intents",
-        "rl_hardware.voice.dispatcher",
+        "rl_hardware.voice.settings",
         "rl_hardware.voice.events",
         "rl_hardware.voice.listener",
         "rl_hardware.voice.source",
@@ -413,7 +413,7 @@ from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.voice import cli
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.speech import Transcript
-from tests.voice_doubles import ClockMicrophone
+from tests.voice_doubles import ClockMicrophone, listen_in_the_wait
 
 config = Path(sys.argv[1])
 script = [Transcript("robot forward", 0.9, True, 200_000_000), Transcript("stop", None, False, 600_000_000)]
@@ -421,6 +421,7 @@ code = cli.main(
     ["listen", "--drive-config", str(config), "--model", "unused", "--seconds", "1"],
     open_recognizer=lambda model_dir, settings: ScriptedRecognizer(script),
     open_microphone=lambda args, clock: ClockMicrophone(clock),
+    start_listening=listen_in_the_wait,
     clock=VirtualClock(),
 )
 assert code == 0, code
