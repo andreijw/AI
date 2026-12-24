@@ -10,7 +10,8 @@ source for the command arbiter (:class:`~rl_hardware.virtual.keys.KeySource` beh
 - Up / Down: faster / slower (backward below zero);
 - Left / Right: turn more to the left / right;
 - Enter: halt (zero now; motion keys dropped until resumed); Home: resume, still until a new key;
-- End: blink the first LED, while the robot drives on.
+- End: blink the first LED, while the robot drives on;
+- Insert, with ``--explore``: explore again (below).
 
 While the speed or the turn is not zero the keys ask for it every tick, which keeps the drive's
 watchdog fed; at zero the arbiter sends ``(0, 0)``. Who has the drive, and every refusal, is printed
@@ -22,7 +23,8 @@ time, as fast as it can. A run ends with the drive halted; one that ends at ``--
 world on, halted, to ``--seconds``.
 
 ``--keys FILE`` presses keys from a key script (:mod:`rl_hardware.virtual.key_script`) at their
-times, into the same inbox as the viewer's. ``--record OUT.mp4`` renders the run offscreen to an MP4
+times, into the same inbox as the viewer's (:func:`key_poster`); its ``reset`` does what the viewer's
+Reset does. ``--record OUT.mp4`` renders the run offscreen to an MP4
 instead of opening the viewer (no display needed; :mod:`rl_hardware.virtual.recording`), and
 ``--demo`` plays the packaged demo script in its room.
 
@@ -64,9 +66,19 @@ back once speed and turn are both back at zero. ``--headless`` and ``--record`` 
 exploration (with legs, the last leg) has ended and the wheels have stopped (or at ``--seconds``),
 and print how it ended; the
 viewer stays open on the stopped robot. ``--keys`` presses its keys into the same loop
-(``--headless`` then needs ``--seconds``: a script can leave the keys driving); the demo script
+(``--headless`` then needs ``--seconds``: a script can leave the keys driving; and the run does not
+end before the tick after the script's last key); the demo script
 (``--demo``) is refused, and so is a drive config whose watchdog is under the explorer's own floor,
 200 ms (:data:`~rl_hardware.runtime.navigation.MIN_WATCHDOG_NS`).
+
+**Reset and Insert.** With ``--explore`` the viewer's Reset (or a key script's ``reset``) is posted
+to the run as :class:`~rl_hardware.runtime.events.AtStart` (:func:`reset_poster`, from
+:attr:`VirtualRobot.on_reset <rl_hardware.virtual.robot.VirtualRobot.on_reset>`): the SLAM session
+re-anchors at the start pose and the exploration or leg running goes on from there, and once the
+list has ended an exploration is added (:func:`~rl_hardware.runtime.explore.exploring_events`).
+Insert (``explore`` in a key script) is posted as
+:class:`~rl_hardware.runtime.events.ExploreAgain`: an exploration is added, after the rest, unless
+one is running or waiting. After the run, how the latest exploration ended is printed.
 
 ``--explore --save-map FILE.npz`` saves the map SLAM built, in the room's box, once the exploration
 has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later session loads it with
@@ -128,11 +140,13 @@ from rl_hardware.runtime import (
     run_virtual,
 )
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
+from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import Executive, task_line
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
     DEMO_SEED,
+    EXPLORE_KEY,
     KEYS,  # noqa: F401  (the viewer's key codes, as cli.KEYS)
     KeyEvent,
     demo_script,
@@ -149,6 +163,7 @@ from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 if TYPE_CHECKING:
     import mujoco
 
+    from rl_hardware.fake_gpio import VirtualClock
     from rl_hardware.runtime.executive import Task, TaskReport
     from rl_hardware.runtime.explore import Exploration
     from rl_hardware.runtime.localize import (  # the go-to step's: mapping stays its own
@@ -268,11 +283,41 @@ class ExecutiveLines:
             print(task_line(self._source, report), file=self._out)
 
 
-class _Posted:
-    """A key script's way into the run's inbox: :func:`play_keys` puts, the inbox is posted to."""
+def key_poster(inbox: Inbox, clock: VirtualClock) -> Callable[[int], None]:
+    """How a key reaches the run, from the viewer or a key script: posted to ``inbox`` as its code,
+    Insert as :class:`~rl_hardware.runtime.events.ExploreAgain` at ``clock``'s time."""
 
-    def __init__(self, inbox: Inbox) -> None:
-        self.put = inbox.post
+    def post(key: int) -> None:
+        # Called on the viewer's thread: reading the clock's time there is a plain read, and no
+        # task reads an ExploreAgain's time.
+        inbox.post(ExploreAgain(clock.now_ns()) if key == EXPLORE_KEY else key)
+
+    return post
+
+
+def reset_poster(inbox: Inbox, clock: VirtualClock) -> Callable[[], None]:
+    """What a reset of the robot tells the run (:attr:`VirtualRobot.on_reset
+    <rl_hardware.virtual.robot.VirtualRobot.on_reset>`): :class:`~rl_hardware.runtime.events.AtStart`
+    at ``clock``'s time, posted to ``inbox``."""
+
+    def post() -> None:
+        inbox.post(AtStart(clock.now_ns()))
+
+    return post
+
+
+class _Posted:
+    """A key script's way into the run's inbox: :func:`play_keys` puts, :func:`key_poster` posts."""
+
+    def __init__(self, inbox: Inbox, clock: VirtualClock) -> None:
+        self.put = key_poster(inbox, clock)
+
+
+def _inbox(robot: VirtualRobot) -> Inbox:
+    """The run's inbox, which the robot's resets are posted to (:func:`reset_poster`)."""
+    inbox = Inbox()
+    robot.on_reset = reset_poster(inbox, robot.clock)
+    return inbox
 
 
 Sources = Mapping[str, tuple[Priority, RobotStep]]
@@ -423,10 +468,11 @@ def _exploring(
     list ended and the wheels stopped, with ``until_done``) and, with ``out``, the lines each task's
     end is written with. A failed exploration does not halt: it asks for ``(0, 0)``, as an ended one
     does; a failed leg halts."""
-    from rl_hardware.runtime.explore import ExploreTask
+    from rl_hardware.runtime.explore import ExploreTask, SlamSession, exploring_events
     from rl_hardware.virtual.explore import finished
 
-    executive = Executive(step, [ExploreTask(step), *legs])
+    events = exploring_events(step) if isinstance(step, SlamSession) else None
+    executive = Executive(step, [ExploreTask(step), *legs], event_tasks=events)
     lines = None if out is None else ExecutiveLines(executive, "explore", out)
 
     def done() -> bool:
@@ -484,8 +530,9 @@ def _parser() -> argparse.ArgumentParser:
         "--explore",
         action="store_true",
         help="explore the room on the lidar: SLAM and the frontier explorer drive, the arrow keys "
-        "take over until both are back at zero; --headless runs until the exploration (or its last "
-        "--go-to leg) ends unless --seconds is given (which it needs with --keys)",
+        "take over until both are back at zero, Reset re-anchors SLAM at the start and Insert "
+        "explores again; --headless runs until the exploration (or its last --go-to leg) ends "
+        "unless --seconds is given (which it needs with --keys)",
     )
     parser.add_argument(
         "--record", type=Path, metavar="OUT.mp4", help="render to a new MP4 instead of the viewer"
@@ -909,18 +956,21 @@ def _drive(
     running: Callable[[], bool] = lambda: True,
     until_done: bool = True,
     voice: Sequence[Phrase] | None = None,
+    keys_end_ns: int | None = None,
 ) -> int:
     """Drive from the keys, explore (:func:`_explore_task`) or go to a place
     (:func:`_go_to_task`), with ``voice``'s phrases when given
     (:func:`~rl_hardware.virtual.voice.speaking`, built as the run starts), in one
     :func:`run_arbitrated`; print how it ended and save its map if asked; returns the exit status.
-    The arbiter's decisions and voice's lines go to stdout, not to a recording's sonar caption."""
+    The arbiter's decisions and voice's lines go to stdout, not to a recording's sonar caption.
+    ``keys_end_ns`` is when a key script's last event is due: an exploring run does not end before
+    the tick after it (a Reset or Insert there adds an exploration)."""
     if isinstance(exploring, _GoingTo):
         task = _go_to_task(hardware, exploring, until_done)
     elif exploring is None:
         task = _Task(None, None, lambda: 0)
     else:
-        task = _explore_task(hardware, exploring, until_done)
+        task = _explore_task(hardware, exploring, until_done, keys_end_ns)
     if task.runs:
         speaking = None
         if voice is not None:
@@ -944,13 +994,17 @@ def _drive(
     return task.after()
 
 
-def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool) -> _Task:
-    """``--explore``: the exploration, then its legs (``--go-to``), as autonomy (:func:`_exploring`);
-    after the run, how the exploration ended and how the last leg run did, and its map saved if
-    asked. With legs the exit status is 0 only when every leg reached its place, else
-    :data:`TASK_FAILED_EXIT` (a map not saved still exits with :data:`MAP_NOT_SAVED_EXIT`)."""
+def _explore_task(
+    hardware: SimHardware, exploring: _Exploring, until_done: bool, keys_end_ns: int | None = None
+) -> _Task:
+    """``--explore``: the exploration, then its legs (``--go-to``), as autonomy (:func:`_exploring`),
+    with the explorations a Reset or Insert adds; after the run, how the latest exploration ended
+    and how the last leg run did, and its map saved if asked. With legs the exit status is 0 only
+    when every leg reached its place, else :data:`TASK_FAILED_EXIT` (a map not saved still exits
+    with :data:`MAP_NOT_SAVED_EXIT`). The run does not end before the tick after ``keys_end_ns``
+    (when given)."""
     from rl_hardware.runtime.executive import TaskEnd
-    from rl_hardware.runtime.explore import SlamSession, slam_legs
+    from rl_hardware.runtime.explore import ExploreTask, SlamSession, slam_legs
 
     exploration, save_map, seed, places, poses = exploring
     legs = []
@@ -960,20 +1014,24 @@ def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool
         legs = slam_legs(exploration, list(poses))
     sources, _, lines = _exploring(hardware, exploration, until_done, sys.stdout, legs)
     assert lines is not None  # written to stdout
-    route = _Route(hardware.robot, lines, until_done)
+    keys_end = None if keys_end_ns is None else keys_end_ns + RUN_PARAMS.period_ns
+    route = _Route(hardware.robot, lines, until_done, keys_end)
 
     def after() -> int:
         now = hardware.robot.clock.now_ns()
         lines.finish(now)
-        explored, *rest = lines.executive.results
+        executive = lines.executive
+        ended_as = [(executive.tasks[report.index - 1], report) for report in executive.results]
+        explored = [report for task, report in ended_as if isinstance(task, ExploreTask)][-1]
+        rest = [report for task, report in ended_as if any(task is leg for leg in legs)]
         steps = exploration.steps
         if explored.result.end is TaskEnd.TIMED_OUT and not exploration.ended:  # the backstop
             print(
                 f"exploration stopped at {explored.ended_ns / 1e9:.1f} s ({steps} steps): "
                 f"{explored.result.reason}"
             )
-        else:  # with legs the exploration ended at its task's end, long before the run's
-            ended = explored.ended_ns if legs else now
+        else:  # with legs or a key script, at its task's end, which can be long before the run's
+            ended = explored.ended_ns if legs or keys_end_ns is not None else now
             print(f"exploration {exploration.status} at {ended / 1e9:.1f} s ({steps} steps)")
         status = 0
         if legs:
@@ -987,23 +1045,31 @@ def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool
 
 class _Route:
     """When a route's run may end, and its closing line: the executive's list ended and the wheels
-    stopped (with ``until_done``), the robot's true pose kept from then for the distance."""
+    stopped (with ``until_done``), not before ``not_before_ns`` (when given), the robot's true pose
+    kept from then for the distance (the keys driving on after it move the robot, not the route's
+    end); a list that runs again (a task added) forgets it."""
 
     def __init__(
         self,
         robot: VirtualRobot,
         lines: ExecutiveLines,
         until_done: bool,
+        not_before_ns: int | None = None,
     ) -> None:
         self._robot, self._lines, self._until_done = robot, lines, until_done
+        self._not_before_ns = not_before_ns
         self._stopped: list[np.ndarray] = []
 
     def done(self) -> bool:
         from rl_hardware.virtual.explore import finished
 
-        if not self._stopped and finished(self._lines.executive, self._robot.drive):
+        executive = self._lines.executive
+        if not executive.ended:
+            self._stopped.clear()
+        elif not self._stopped and finished(executive, self._robot.drive):
             self._stopped.append(self._robot.true_pose())
-        return self._until_done and bool(self._stopped)
+        early = self._not_before_ns is not None and self._robot.clock.now_ns() < self._not_before_ns
+        return self._until_done and bool(self._stopped) and not early
 
     def closing(self, legs: Sequence[GoToTask], reports: Sequence[TaskReport]) -> int:
         """Print how the last leg run (of ``legs``, whose ``reports`` these are) ended, if one
@@ -1103,8 +1169,9 @@ def _record(
             print(NO_RENDERER.format(error=error), file=sys.stderr)
             return NO_DISPLAY_EXIT
         with recorder:
-            inbox = Inbox()
-            play_keys(robot, events, _Posted(inbox), partial(setattr, recorder, "caption"))
+            inbox = _inbox(robot)
+            caption = partial(setattr, recorder, "caption")
+            keys_end = play_keys(robot, events, _Posted(inbox, robot.clock), caption)
             if voice:
                 from rl_hardware.virtual.voice import play_captions
 
@@ -1114,7 +1181,15 @@ def _record(
 
                 recorder.slam_map = slam_map(exploring.exploration)
             recorder.start(args.seconds)
-            status = _drive(hardware, exploring, args.seconds, inbox, recorder.out, voice=voice)
+            status = _drive(
+                hardware,
+                exploring,
+                args.seconds,
+                inbox,
+                recorder.out,
+                voice=voice,
+                keys_end_ns=keys_end,
+            )
     print(f"wrote {writer.count} frames to {args.record}")
     return status
 
@@ -1310,14 +1385,25 @@ def _run(
             return _record(args, events, voice)
         with exit_on_signals(), _session(args) as (hardware, exploring):
             robot = hardware.robot
-            inbox = Inbox()
-            play_keys(robot, events, _Posted(inbox))
+            inbox = _inbox(robot)
+            keys_end = play_keys(robot, events, _Posted(inbox, robot.clock))
             if args.headless:
-                return _drive(hardware, exploring, args.seconds, inbox, sys.stdout, voice=voice)
+                return _drive(
+                    hardware,
+                    exploring,
+                    args.seconds,
+                    inbox,
+                    sys.stdout,
+                    voice=voice,
+                    keys_end_ns=keys_end,
+                )
             import mujoco.viewer
 
             launch = partial(
-                mujoco.viewer.launch_passive, robot.model, robot.data, key_callback=inbox.post
+                mujoco.viewer.launch_passive,
+                robot.model,
+                robot.data,
+                key_callback=key_poster(inbox, robot.clock),
             )
             with viewer_session(launch) as viewer:
                 with viewer.lock():

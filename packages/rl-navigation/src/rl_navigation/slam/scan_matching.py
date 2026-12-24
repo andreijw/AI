@@ -539,6 +539,16 @@ class ScanMatchingSlam:
         self._pose = prediction.pose
         self._covariance = symmetrized(F @ self._covariance @ F.T + prediction.noise) + self._floor
 
+    def reanchor(self, pose: ArrayLike, covariance: ArrayLike) -> None:
+        """Put the estimate at ``pose`` with ``covariance`` (the robot carried to a pose known in the
+        map's frame, such as its start), keeping the map: the next scan is matched against it.
+
+        Raises:
+            ValueError: A pose that is not 3 finite values, or a covariance that is not a finite,
+                symmetric, positive-definite 3 x 3 matrix; the estimate is then unchanged.
+        """
+        self._pose, self._covariance = checked_start(pose, covariance, "ScanMatchingSlam")
+
     def _current_field(self) -> DistanceField:
         occupied = self._matching_grid.occupied()
         if self._field is None or not np.array_equal(occupied, self._field_of):

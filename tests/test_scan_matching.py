@@ -521,6 +521,35 @@ def test_a_moved_robot_is_matched_and_its_scan_mapped():
     assert result.used.sum() == np.count_nonzero(result.match.inliers)
 
 
+def test_a_reanchor_moves_the_estimate_and_keeps_the_map():
+    """The robot carried back to its start (the viewer's Reset): the estimate and its covariance
+    are the ones given, the map is kept, and the next scan is matched against it, not mapped as a
+    first scan."""
+    slam = _slam()
+    slam.update(_scan())
+    slam.predict(ODOMETRY.wheel_travel(0.3, 0.0, 1.0))  # 0.3 m on in the estimate
+    before = slam.grid.log_odds.copy()
+    covariance = np.diag([0.01, 0.01, 0.01]) ** 2
+    slam.reanchor(TRUE_POSE, covariance)
+    np.testing.assert_array_equal(slam.pose, TRUE_POSE)
+    np.testing.assert_array_equal(slam.covariance, covariance)
+    np.testing.assert_array_equal(slam.grid.log_odds, before)
+    result = slam.update(_scan())
+    assert result.match is not None and result.match.accepted, "matched against the map kept"
+
+
+@pytest.mark.parametrize(
+    ("pose", "covariance"),
+    [([1.0, math.nan, 0.0], np.eye(3) * 1e-4), (TRUE_POSE, -np.eye(3))],
+    ids=["pose not finite", "covariance not positive-definite"],
+)
+def test_a_reanchor_refuses_a_bad_pose_or_covariance_and_keeps_its_own(pose, covariance):
+    slam = _slam()
+    with pytest.raises(ValueError, match="ScanMatchingSlam"):
+        slam.reanchor(pose, covariance)
+    np.testing.assert_array_equal(slam.pose, TRUE_POSE)
+
+
 def _subdivided(subdivision, settings=SLAM_SETTINGS):
     return dataclasses.replace(settings, match_subdivision=subdivision)
 

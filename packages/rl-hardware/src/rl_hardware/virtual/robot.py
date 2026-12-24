@@ -12,6 +12,12 @@ its own thread during a ping. Two rules follow:
   :meth:`VirtualRobot.advance` then closes the robot and re-raises.
 
 Everything runs on one thread: the clock, the fake chip and the fake board are not thread-safe.
+
+**A reset.** The viewer's Simulation -> Reset (``mj_resetData``, applied inside the viewer's
+``sync``, on the clock's thread) and :meth:`VirtualRobot.reset_to_start` put the robot back at its
+start pose. The next physics step
+notices it (the physics' time went back) and calls :attr:`VirtualRobot.on_reset`, which the command
+line posts to the run as :class:`~rl_hardware.runtime.events.AtStart`.
 """
 
 from __future__ import annotations
@@ -169,6 +175,10 @@ class VirtualRobot:
         ]
         self._place(np.asarray(start, dtype=float))
         self._wheels_stepped = self.data.qpos[self._wheel_qpos].copy()
+        self._time_stepped = float(self.data.time)  # the physics' time the last step left
+        #: Called, on the clock's thread, at the physics step after a reset (see the module
+        #: docstring); None for nothing. It must not wait on the clock.
+        self.on_reset: Callable[[], None] | None = None
 
         self.clock = VirtualClock() if clock is None else clock
         self.chip = FakeChip(self.clock)
@@ -319,9 +329,21 @@ class VirtualRobot:
         if not np.array_equal(self.data.qpos[wheels], self._wheels_stepped):
             self.data.qpos[wheels] = self._wheels_stepped
 
+    def reset_to_start(self) -> None:
+        """Put the robot back at its start pose, as the viewer's Reset does (``mj_resetData``); the
+        wheels' count carries on, and :attr:`on_reset` is called at the next physics step."""
+        import mujoco
+
+        mujoco.mj_resetData(self.model, self.data)
+        mujoco.mj_forward(self.model, self.data)
+
     def _step_physics(self) -> None:
         import mujoco
 
+        # Assumed: only a reset puts the time back, and it puts the robot at its start pose
+        # (MuJoCo's qpos0), as the viewer's Reset and reset_to_start do; on_reset's listeners rely on
+        # it. Another way to rewind the time (a viewer feature) would be taken for a reset.
+        reset = self.data.time < self._time_stepped
         self._keep_wheel_angles()
         radius = self.geometry.wheel_radius
         for wheel, channel, actuator, scale in zip(
@@ -337,6 +359,9 @@ class VirtualRobot:
         mujoco.mj_step(self.model, self.data)
         self._steps += 1
         self._wheels_stepped = self.data.qpos[self._wheel_qpos].copy()
+        self._time_stepped = float(self.data.time)
+        if reset and self.on_reset is not None:
+            self.on_reset()
 
     # --- Ground truth --------------------------------------------------------------------------
 

@@ -17,7 +17,13 @@ a fresh explorer on the map so far) until the exploration ends or is stopped; ot
 loop, commanding zero with no goal and driving a leg's goal (:attr:`SlamSession.goals`, a
 :class:`~rl_hardware.runtime.localize.GoalSession` for :class:`~rl_hardware.runtime.localize.GoToTask`;
 :func:`slam_legs`). A halted tick on the grid is perceived (SLAM only: no explorer step, no budget, no
-command), so the brake's roll and a push are mapped. The virtual robot's ``--explore`` runs it
+command), so the brake's roll and a push are mapped. Each tick it reads its events first: on
+:class:`~rl_hardware.runtime.events.AtStart` (the robot carried back to its start) SLAM is re-anchored
+at the configured start pose, the map kept and a lost robot found again
+(:meth:`~rl_navigation.autonomy.SlamNavigator.reanchor`), and the travel added up since the last
+step is dropped; then an exploration asked for since the last tick starts (refused, ``lost``, while
+SLAM has lost the robot), so a Reset and an ask on one tick explore from the start.
+:func:`exploring_events` gives what a Reset and Insert add to the executive's list. The virtual robot's ``--explore`` runs it
 (:mod:`rl_hardware.virtual.explore`), and its recording shows the map SLAM builds (:func:`slam_map`).
 :func:`save_exploration_map` saves that map for a later session, with :data:`HERE`, SLAM's estimate
 when the map is saved, unless SLAM has lost the robot.
@@ -48,7 +54,8 @@ from numpy.typing import ArrayLike, NDArray
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
-from rl_hardware.runtime.executive import TaskEnd, TaskResult
+from rl_hardware.runtime.events import AtStart, ExploreAgain
+from rl_hardware.runtime.executive import EventTask, Task, TaskEnd, TaskResult
 from rl_hardware.runtime.localize import GoalSession, GoToTask
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
@@ -89,7 +96,9 @@ from rl_navigation.sim.sensors import RangeSensor
 HERE = "here"
 #: The name a leg back to the configured start pose goes by, so no place may take it.
 START = "start"
-#: Why an exploration cannot start: the loop is lost, and only a re-anchor finds it again.
+#: Why an exploration failed: SLAM lost the robot while it explored, or had lost it when it was
+#: to start (only the robot carried back to its start, :class:`~rl_hardware.runtime.events.AtStart`,
+#: finds it again).
 LOST_REASON = "SLAM lost the robot"
 #: Why a place is refused, by :func:`~rl_navigation.autonomy.map_navigator.place_refusal`'s answer.
 PLACE_REFUSALS = {
@@ -236,9 +245,8 @@ class ExploreStep:
         """How many times the explorer has been stepped."""
         return self._clock.steps
 
-    def explore(self) -> str | None:
+    def explore(self) -> None:
         """Nothing to start: the step explores from its first tick."""
-        return None
 
     def stop_exploring(self) -> None:
         """Nothing to stop: the steering runs until it ends."""
@@ -276,8 +284,9 @@ class Exploration(Protocol):
         """This tick's command."""
         ...
 
-    def explore(self) -> str | None:
-        """Start exploring; why it cannot, or None."""
+    def explore(self) -> None:
+        """Explore from this tick's step on; an exploration that cannot start (SLAM has lost the
+        robot) ends ``lost`` in that step."""
         ...
 
     def stop_exploring(self) -> None:
@@ -309,9 +318,10 @@ class ExploreTask:
         )
 
     def start(self, now_ns: int) -> TaskResult | None:
-        """Start exploring; an exploration that cannot start fails the task at once."""
-        refusal = self.exploration.explore()
-        return None if refusal is None else TaskResult(TaskEnd.FAILED, refusal)
+        """Ask to explore from this tick's step on (after the step has read the tick's events: a
+        Reset there finds a lost robot first); one that cannot start fails at its first poll."""
+        self.exploration.explore()
+        return None
 
     def poll(self) -> TaskResult | None:
         """How the exploration ended, or None while it runs."""
@@ -345,6 +355,9 @@ class SlamSession:
         self.params = params
         self._explorer: SlamExplorer | None = None
         self._exploring = False
+        self._asked = False  # explore() called, acted on in the next step
+        self._refused = False  # the latest exploration could not start: SLAM had lost the robot
+        self._lost_once = False  # SLAM has lost the robot in this run; a Reset does not clear it
         self._steps = 0  # the explorer's, in this exploration
         self._clock = SteeringStep(
             _Session(self._drive, lambda: self.status),
@@ -377,13 +390,23 @@ class SlamSession:
 
     @property
     def exploring(self) -> bool:
-        """Whether the explorer drives: asked to explore, and neither ended nor stopped."""
-        return self._exploring
+        """Whether the explorer drives, or is asked to from the next step: neither ended nor
+        stopped."""
+        return self._asked or self._exploring
 
     @property
     def status(self) -> str:
-        """The latest exploration's status; ``"starting"`` before the first."""
+        """The latest exploration's status: ``"starting"`` before the first and while one is asked
+        for, ``"lost"`` for one that could not start."""
+        if self._refused:
+            return LOST
         return STARTING if self._explorer is None else self._explorer.status
+
+    @property
+    def lost_once(self) -> bool:
+        """Whether SLAM has lost the robot at any time in this run: a Reset finds it again, but the
+        scans mapped while it was being lost stay in the map."""
+        return self._lost_once or self._loop.halted
 
     @property
     def ended(self) -> bool:
@@ -401,26 +424,42 @@ class SlamSession:
         perceived are not steps)."""
         return self._clock.steps
 
-    def explore(self) -> str | None:
-        """Explore from here with a fresh explorer on the map so far, the loop's goal let go;
-        refused, with the reason, while SLAM has lost the robot. A new explorer keeps nothing of an
-        earlier one's (its banned targets, its budget)."""
-        if self._loop.halted:
-            return LOST_REASON
-        self._loop.navigator.retarget(None)
-        self._explorer = SlamExplorer(self._loop, explorer_params(self.params))
-        self._exploring, self._steps = True, 0
-        return None
+    def explore(self) -> None:
+        """Explore from the next step on, from where the robot is then, with a fresh explorer on the
+        map so far, the loop's goal let go. The step acts on it after the tick's events (a Reset),
+        and while SLAM has lost the robot the exploration ends ``lost`` there instead. A new
+        explorer keeps nothing of an earlier one's (its banned targets, its budget)."""
+        self._asked, self._refused = True, False
+        self._explorer, self._exploring, self._steps = None, False, 0
 
     def stop_exploring(self) -> None:
         """The explorer drives no more: the loop's goal is let go, and SLAM runs on."""
+        self._asked = False
         if self._exploring:
             self._exploring = False
             self._loop.navigator.retarget(None)
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
-        """This tick's command (see the module docstring)."""
-        return self._clock.step(now_ns, sensors)
+        """This tick's command (see the module docstring): a Reset in the tick's events first, then
+        an exploration asked for, then the grid's step."""
+        if any(isinstance(event, AtStart) for event in sensors.events):
+            self._loop.reanchor(self.params.start_pose)
+            self._clock.discard_travel()  # from before the robot was carried back
+            sensors = dataclasses.replace(sensors, wheel_travel=None)
+        if self._asked:
+            self._asked = False
+            self._start_exploring()
+        outputs = self._clock.step(now_ns, sensors)
+        self._lost_once = self._lost_once or self._loop.halted
+        return outputs
+
+    def _start_exploring(self) -> None:
+        if self._loop.halted:
+            self._refused = True
+            return
+        self._loop.navigator.retarget(None)
+        self._explorer = SlamExplorer(self._loop, explorer_params(self.params))
+        self._exploring = True
 
     def _drive(self, wheel_travel: FloatArray, readings: FloatArray) -> Command:
         """One step on the grid: the explorer's while it explores, else the loop's."""
@@ -588,7 +627,8 @@ def save_exploration_map(
     :meth:`~rl_navigation.mapping.saved_map.SavedMap.save`), in the configured arena's box, with
     ``places`` (name to ``(x, y, theta)`` or :data:`HERE`, SLAM's estimate now) and ``meta``.
     Returns the map saved, or why nothing was written: a lost run's map may hold scans mapped at
-    wrong poses (the exploration lost, or SLAM since), an exploring step keeps no session's map,
+    wrong poses (the exploration lost, or SLAM at any time, even if a Reset found the robot again
+    since: :attr:`SlamSession.lost_once`), an exploring step keeps no session's map,
     and a place a later session could not go to is refused
     (:func:`~rl_navigation.autonomy.map_navigator.place_refusal` from the configured start, with
     the go-to step's :func:`navigation_params`; :data:`PLACE_REFUSALS` says why).
@@ -601,7 +641,7 @@ def save_exploration_map(
         OSError: The file cannot be written.
     """
     session = exploration if isinstance(exploration, SlamSession) else None
-    if exploration.status == LOST or (session is not None and session.loop.halted):
+    if exploration.status == LOST or (session is not None and session.lost_once):
         return f"{LOST_REASON}; its map may hold scans at wrong poses"
     if session is None:
         return f"{type(exploration).__name__} keeps no SLAM map"
@@ -653,3 +693,24 @@ def _checked_places(
             return f"place {name!r} at ({x:.2f}, {y:.2f}) is {PLACE_REFUSALS[refusal]}"
         checked[name] = (x, y, theta)
     return checked
+
+
+def exploring_events(session: SlamSession) -> dict[type, EventTask]:
+    """What the viewer's Reset (:class:`~rl_hardware.runtime.events.AtStart`) and Insert
+    (:class:`~rl_hardware.runtime.events.ExploreAgain`) add to an executive's list over
+    ``session``: an exploration (:class:`ExploreTask`). A Reset adds one only once the list has
+    ended (the maintainer's decision of 2026-12-24: a Reset alone carries exploring on once it has
+    ended; while the list runs it only re-anchors SLAM); Insert adds one unless one is running or
+    still to run, after the rest."""
+
+    def after_reset(event: object, remaining: tuple[Task, ...]) -> Task | None:
+        del event
+        return None if remaining else ExploreTask(session)
+
+    def explore_again(event: object, remaining: tuple[Task, ...]) -> Task | None:
+        del event
+        if any(isinstance(task, ExploreTask) for task in remaining):
+            return None
+        return ExploreTask(session)
+
+    return {AtStart: after_reset, ExploreAgain: explore_again}

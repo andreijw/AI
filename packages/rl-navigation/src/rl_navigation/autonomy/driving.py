@@ -23,7 +23,8 @@ front end of :class:`~rl_navigation.autonomy.slam_navigator.SlamNavigator` today
 3. **Plan and follow** with the :class:`~rl_navigation.planning.navigator.Navigator` on the map.
 
 The loop decides whether to command at all (nothing mapped yet, still settling); once it finds the
-robot lost it calls :meth:`~GoalDrive.halt`, after which the drive commands zero for good.
+robot lost it calls :meth:`~GoalDrive.halt`, after which the drive commands zero until a
+:meth:`~GoalDrive.reanchor`.
 
 **Goals and status.** :meth:`GoalDrive.go_to` sets a goal unless the loop found a problem with the
 place (:func:`place_problem_on`, which reads :func:`~rl_navigation.mapping.saved_map.place_problem`
@@ -61,7 +62,7 @@ START_COVARIANCE = np.diag(np.square([0.05, 0.05, 0.05]))
 #: Where a loop stands. ``STARTING``: a SLAM loop before its first mapped scan; ``SETTLING``: a
 #: localize loop before its estimate is trusted; ``IDLE``: no goal; ``DRIVING``: on the way;
 #: ``REACHED``: arrived (latched until the next goal); ``NO_PATH``: the planner found none on its
-#: last command (the navigator's own ``"no_path"``); ``LOST``: halted for good.
+#: last command (the navigator's own ``"no_path"``); ``LOST``: halted, until a reanchor.
 STARTING, SETTLING, IDLE, DRIVING, REACHED = "starting", "settling", "idle", "driving", "reached"
 LOST = "lost"
 __all__ = [
@@ -159,7 +160,7 @@ class GoalDrive:
 
     @property
     def halted(self) -> bool:
-        """Whether :meth:`halt` was called: the drive commands zero for good."""
+        """Whether :meth:`halt` was called: the drive commands zero until a :meth:`reanchor`."""
         return self._halted
 
     @property
@@ -205,8 +206,15 @@ class GoalDrive:
         return None
 
     def halt(self) -> None:
-        """Stop for good: every later :meth:`command` is zero (the loop found the robot lost)."""
+        """Stop: every later :meth:`command` is zero (the loop found the robot lost), until a
+        :meth:`reanchor`."""
         self._halted = True
+
+    def reanchor(self) -> None:
+        """The estimate was put where the robot was carried (back to its start): a halt is lifted
+        and the next command replans from the new estimate. The goal and an arrival are kept."""
+        self._halted = False
+        self._navigator.invalidate()
 
     def remember(self, pose: FloatArray) -> None:
         """Keep ``pose``, the estimate the navigator was last given, to measure this step's jump
@@ -215,7 +223,7 @@ class GoalDrive:
 
     def command(self, pose: FloatArray, world_map: PlanningMap) -> Command:
         """This step's command on the estimate ``pose`` ``(x, y, theta)``: zero once arrived,
-        otherwise the navigator's, replanned first after a jump; zero for good once halted."""
+        otherwise the navigator's, replanned first after a jump; zero while halted."""
         if self._halted or self._arrived(pose):
             return STOP
         if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:

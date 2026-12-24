@@ -12,14 +12,17 @@ each tick without blocking (:mod:`~rl_hardware.runtime.lights`), and other threa
 :class:`~rl_hardware.runtime.contract.Inbox`. Several command sources share one drive through the
 command arbiter (:mod:`~rl_hardware.runtime.arbiter`): a stop wins, then the safety reflex, the user
 and autonomy. The task executive (:mod:`~rl_hardware.runtime.executive`) runs a list of tasks over one
-step, each timed and reported, with a safe state after a failure.
+step, each timed and reported, with a safe state after a failure, and tasks added as the run goes, by events
+(:mod:`~rl_hardware.runtime.events`) too.
 
 Importing this package loads no SLAM, no planner and no virtual robot (``tests/test_import_footprint.py``).
 """
 
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Decision, Outcome, Priority
 from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors
+from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import (
+    EventTask,
     Executive,
     ExecutiveState,
     Task,
@@ -53,9 +56,12 @@ __all__ = [
     "Actuator",
     "Arbiter",
     "ArbiterStep",
+    "AtStart",
     "Decision",
+    "EventTask",
     "Executive",
     "ExecutiveState",
+    "ExploreAgain",
     "HardwareBundle",
     "Inbox",
     "Outcome",

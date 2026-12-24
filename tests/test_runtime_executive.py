@@ -309,6 +309,107 @@ def test_finish_before_the_first_tick_reports_every_task_unfinished():
     assert ends(executive) == [("a", TaskEnd.UNFINISHED), ("b", TaskEnd.UNFINISHED)]
 
 
+# --- Tasks added as the run goes (Reset, Insert; tasks from voice) --------------------------------
+
+
+def test_a_task_appended_once_done_runs_from_the_next_tick():
+    executive = Executive(Body(), [Task("dock")])
+    run(executive, 2)
+    assert executive.state is ExecutiveState.DONE
+    room = Task("room")
+    executive.append(room)
+    assert executive.state is ExecutiveState.RUNNING and executive.current is room
+    run(executive, 2, start=2 * TICK)
+    assert room.started == [2 * TICK]
+    assert ends(executive) == [("dock", TaskEnd.SUCCEEDED), ("room", TaskEnd.SUCCEEDED)]
+    assert [(r.index, r.count) for r in executive.results] == [(1, 1), (2, 2)], (
+        "a report keeps the list's length when it was made"
+    )
+
+
+def test_a_task_appended_in_the_safe_state_runs_and_a_new_failure_halts_again():
+    executive = Executive(Body(), [Task("dock", FAILED), Task("desk")])
+    assert run(executive, 2) == [Outputs(halt=True), Outputs()]
+    room = Task("room", FAILED, after=2)
+    executive.append(room)
+    assert run(executive, 3, start=2 * TICK) == [GO, Outputs(halt=True), Outputs()], (
+        "the body drives again; the new failure halts once more"
+    )
+    assert ends(executive) == [
+        ("dock", TaskEnd.FAILED),
+        ("desk", TaskEnd.SKIPPED),
+        ("room", TaskEnd.FAILED),
+    ]
+
+
+def test_a_task_appended_while_running_waits_for_the_rest():
+    first, second = Task("dock", after=2), Task("desk")
+    executive = Executive(Body(), [first, second])
+    run(executive, 1)
+    room = Task("room")
+    executive.append(room)
+    assert executive.current is first and executive.remaining == (first, second, room)
+    run(executive, 4, start=TICK)
+    assert [name for name, _ in ends(executive)] == ["dock", "desk", "room"]
+
+
+def test_nothing_remains_once_the_list_has_ended():
+    executive = Executive(Body(), [Task("dock", FAILED), Task("desk")])
+    assert executive.remaining == tuple(executive.tasks)
+    run(executive, 1)
+    assert executive.remaining == ()
+
+
+def test_an_appended_task_whose_timeout_is_not_a_positive_whole_number_is_refused():
+    executive = Executive(Body(), [Task("dock")])
+    with pytest.raises(ValueError, match="timeout_ns"):
+        executive.append(Task("room", timeout_ns=0))
+    assert len(executive.tasks) == 1
+
+
+def test_nothing_is_appended_once_the_run_has_finished():
+    """The list ended by :meth:`Executive.finish` (the run is over), not by its last task."""
+    executive = Executive(Body(), [Task("dock", after=5)])
+    run(executive, 1)
+    executive.finish(TICK)
+    with pytest.raises(RuntimeError, match="finished"):
+        executive.append(Task("room"))
+    assert len(executive.tasks) == 1 and executive.state is ExecutiveState.DONE
+
+
+class Asked:
+    """An event a test posts."""
+
+
+def test_an_event_appends_the_task_its_factory_gives_and_it_starts_on_that_tick():
+    given, room = [], Task("room")
+    first = Task("dock", after=None)
+
+    def factory(event, remaining):
+        given.append((event, remaining))
+        return room
+
+    executive = Executive(Body(), [first], event_tasks={Asked: factory})
+    run(executive, 1)
+    asked = Asked()
+    executive.step(TICK, Sensors(events=(asked, "a key")))
+    assert given == [(asked, (first,))], "called with what is still to run, the current first"
+    assert executive.remaining == (first, room)
+    done = Executive(Body(), [Task("dock")], event_tasks={Asked: factory})
+    run(done, 1)
+    done.step(TICK, Sensors(events=(Asked(),)))
+    assert room.started == [TICK], "appended before the step, so started on the event's tick"
+
+
+def test_a_factory_that_gives_nothing_appends_nothing():
+    executive = Executive(
+        Body(), [Task("dock")], event_tasks={Asked: lambda event, remaining: None}
+    )
+    run(executive, 1)
+    executive.step(TICK, Sensors(events=(Asked(),)))
+    assert executive.state is ExecutiveState.DONE and len(executive.tasks) == 1
+
+
 # --- Refusals -------------------------------------------------------------------------------------
 
 

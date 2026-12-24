@@ -8,9 +8,10 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
    then **update** it with the scan (:class:`~rl_navigation.slam.scan_matching.ScanMatchingSlam`
    matches it against its grid and maps it).
 2. **Lost.** :class:`~rl_navigation.autonomy.lost.LostDetector` counts the updates in a row
-   without an accepted match; after ``lost_after`` of them the loop halts for good and commands
-   zero: driving on a pose the front end no longer corrects would drive on a wrong pose. There is
-   no relocalisation here.
+   without an accepted match; after ``lost_after`` of them the loop halts and commands zero:
+   driving on a pose the front end no longer corrects would drive on a wrong pose. There is no
+   relocalisation here: only :meth:`~SlamNavigator.reanchor`, told where the robot stands (carried
+   back to its start), finds it again, on the map so far.
 3. **Not ready.** Until a scan has been mapped the map is empty, and unknown cells are free to the
    planner, so the loop commands zero rather than plan across a map it has not seen.
 4. **Plan and follow** with a :class:`~rl_navigation.autonomy.driving.GoalDrive` on an
@@ -114,6 +115,8 @@ class Slam(Protocol):
     def predict(self, wheel_travel: ArrayLike) -> None: ...
 
     def update(self, readings: ArrayLike) -> ScanMatchUpdate: ...
+
+    def reanchor(self, pose: ArrayLike, covariance: ArrayLike) -> None: ...
 
 
 class SlamNavigator:
@@ -227,7 +230,7 @@ class SlamNavigator:
 
     @property
     def halted(self) -> bool:
-        """Whether the robot is lost: the loop commands zero for good."""
+        """Whether the robot is lost: the loop commands zero until a :meth:`reanchor`."""
         return self._drive.halted
 
     @property
@@ -285,6 +288,19 @@ class SlamNavigator:
         clearance = self._drive.navigator.params.robot_radius
         problem = place_problem_on(self._map, goal, clearance)
         return self._drive.go_to(goal, problem, goal_radius=goal_radius)
+
+    def reanchor(self, pose: ArrayLike, *, covariance: ArrayLike = START_COVARIANCE) -> None:
+        """The robot stands at ``pose`` ``(x, y, theta)`` in the map frame (carried back to its
+        start): the front end's estimate is put there with ``covariance``, the map kept, and a lost
+        loop finds the robot again, with a fresh lost count; the next command replans from there
+        (:meth:`GoalDrive.reanchor`). The goal is kept.
+
+        Raises:
+            ValueError: A bad pose or covariance (see :class:`ScanMatchingSlam`); nothing changes.
+        """
+        self._slam.reanchor(pose, covariance)
+        self._detector = LostDetector(self.params.lost_after)
+        self._drive.reanchor()
 
     def perceive(
         self, wheel_travel: ArrayLike, readings: ArrayLike, *, halted: bool = False

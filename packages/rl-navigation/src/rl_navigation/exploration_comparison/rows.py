@@ -122,6 +122,10 @@ class TruePoseSlam:
         """Nothing: the pose is the world's."""
         del wheel_travel
 
+    def reanchor(self, pose: ArrayLike, covariance: ArrayLike) -> None:
+        """Nothing: the pose is the world's."""
+        del pose, covariance
+
     def update(self, readings: ArrayLike) -> ScanMatchUpdate:
         """Map the scan at the true pose; nothing is matched."""
         points, _ = scan_endpoints(self._sensor, readings)

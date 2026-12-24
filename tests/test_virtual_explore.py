@@ -213,8 +213,10 @@ def test_the_explorer_plans_for_the_packaged_robots_footprint_at_the_drives_limi
     drive = params(max_accel=0.25)
     with SimHardware.build(ROOM, START, drive) as sim:
         session = exploring_session(sim, START, ROOM)
-        assert session.explore() is None
+        session.explore()
+        session.step(0, Sensors())  # the explorer is built in the step after the ask
         steering = session.explorer
+        assert steering is not None
         footprint = sim.robot.geometry.footprint_radius
     navigator = steering.loop.navigator
     assert footprint > 0.13, "the packaged robot's footprint is about 0.136 m, wider than 0.1 m"
