@@ -121,6 +121,18 @@ def test_the_jump_is_measured_from_the_remembered_pose_not_the_last_commanded_on
     assert drive.navigator.plans == 1
 
 
+def test_without_a_remember_the_jump_is_measured_from_the_pose_last_commanded_from():
+    """A loop that perceives without commanding (a halted tick) does not move what the jump is
+    measured from: 0.4 m then 0.8 m along, each step 0.4 m from the last command, keep the plan,
+    though 0.8 m is past the window from the start."""
+    world_map = _map()
+    drive = _drive()
+    drive.command(START, world_map)
+    drive.command(START + [0.4, 0.0, 0.0], world_map)
+    drive.command(START + [0.8, 0.0, 0.0], world_map)
+    assert drive.navigator.plans == 1
+
+
 def test_a_heading_change_is_no_jump():
     world_map = _map()
     drive = _drive()
@@ -175,6 +187,44 @@ def test_the_goal_radius_is_kept():
 def test_it_refuses_a_goal_radius_that_is_not_positive_and_finite(radius):
     with pytest.raises(ValueError, match="GoalDrive goal_radius"):
         _drive(goal_radius=radius)
+
+
+def test_a_goal_sent_with_its_own_radius_is_reached_within_it():
+    world_map = _map()
+    drive = _drive(goal=None)  # no radius of its own
+    assert drive.go_to(GOAL, None, goal_radius=0.25) is None
+    assert drive.command(np.array([3.8, 2.5, 0.0]), world_map) == STOP and drive.reached
+    assert drive.status == driving.REACHED
+
+
+def test_a_goals_own_radius_overrides_the_drives():
+    drive = _drive(goal=None, goal_radius=0.25)
+    drive.go_to(GOAL, None, goal_radius=0.6)
+    assert drive.command(np.array([3.5, 2.5, 0.0]), _map()) == STOP and drive.reached
+
+
+def test_a_goals_own_radius_does_not_outlive_it():
+    """The explorer retargets the navigator itself, with no radius: its targets are no arrivals."""
+    world_map = _map()
+    drive = _drive(goal=None)
+    drive.go_to(GOAL, None, goal_radius=0.25)
+    drive.navigator.retarget(GOAL)
+    assert drive.command(np.array([3.8, 2.5, 0.0]), world_map) != STOP and not drive.reached
+
+
+def test_a_refused_goal_leaves_the_radius_of_the_goal_it_had():
+    world_map = _map()
+    drive = _drive(goal=None)
+    drive.go_to(GOAL, None, goal_radius=0.25)
+    assert drive.go_to([1.0, 1.0], "occupied", goal_radius=1.0) == "occupied"
+    assert drive.command(np.array([3.5, 2.5, 0.0]), world_map) != STOP, "0.5 m out of 0.25"
+    assert drive.command(np.array([3.8, 2.5, 0.0]), world_map) == STOP and drive.reached
+
+
+@pytest.mark.parametrize("radius", [0.0, -0.1, math.nan, math.inf])
+def test_a_goals_own_radius_must_be_positive_and_finite(radius):
+    with pytest.raises(ValueError, match="goal_radius"):
+        _drive(goal=None).go_to(GOAL, None, goal_radius=radius)
 
 
 def test_stop_is_the_zero_command():

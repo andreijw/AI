@@ -305,7 +305,8 @@ def test_keys_voice_and_the_explorer_share_the_robot_and_the_exploration_complet
     layout, robot_seed, params = seeded_room(1)
     with SimHardware.build(layout.arena, layout.start, params, seed=robot_seed) as hardware:
         bot = hardware.robot
-        explorer = explore_module.exploring_step(hardware, layout.start, layout.arena)
+        explorer = explore_module.exploring_session(hardware, layout.start, layout.arena)
+        explorer.explore()
         inbox = Inbox()
         for at_ms, key in [(8500, "resume"), (12500, "forward"), (13000, "back")]:
             bot.clock.schedule(at_ms * MS, lambda code=KEYS[key]: inbox.post(code))

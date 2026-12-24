@@ -1,23 +1,34 @@
-"""The exploring step: a robot step (:class:`~rl_hardware.runtime.contract.RobotStep`) that explores a
-room with SLAM and the frontier explorer, from its lidar and wheel encoders.
+"""Exploring with SLAM: the SLAM session and the exploring step, robot steps
+(:class:`~rl_hardware.runtime.contract.RobotStep`) that explore a room with SLAM and the frontier
+explorer from the lidar and wheel encoders, and the exploring task the executive runs over them.
 
-:class:`ExploreStep` drives a :class:`~rl_navigation.autonomy.SlamExplorer` built from a *configured*
-start pose and arena size (:class:`ExploreStepParams`), as ``rl_ros.navigator_core``'s explore mode
-is, never from a simulator's truth, so the same step runs on the virtual robot and on the robot.
+Both build a :class:`~rl_navigation.autonomy.SlamExplorer`'s parts from a *configured* start pose and
+arena size (:class:`ExploreStepParams`), as ``rl_ros.navigator_core``'s explore mode does, never from
+a simulator's truth, so the same steps run on the virtual robot and on the robot.
 
-**Its own grid.** SLAM and the follower are tuned for one control period
-(:data:`EXPLORE_PERIOD_NS`, the follower's ``dt``), so the step runs the explorer on a
+**Their own grid.** SLAM and the follower are tuned for one control period
+(:data:`EXPLORE_PERIOD_NS`, the follower's ``dt``), so both run on a
 :class:`~rl_hardware.runtime.steering.SteeringStep`: stepped on its own grid whatever the runner's
-period, its last command sent every tick, nothing sent and no step while the drive is halted (the
-exploration's budgets wait), a stop after ``scan_timeout_ns`` without a scan, and a stop every tick
-once the exploration has ended (complete, timed out or lost). The wheels' travel after that is
-the roll-out to rest, then the keys' (:attr:`ExploreStep.roll_out`, :attr:`ExploreStep.at_rest`,
-:attr:`ExploreStep.travel_since_rest`).
+period, the last command sent every tick, a stop after ``scan_timeout_ns`` without a scan.
 
-The virtual robot's ``--explore`` runs this step (:mod:`rl_hardware.virtual.explore`), and its
-recording shows the map SLAM builds (:func:`slam_map`). :func:`save_exploration_map` saves that map
-for a later session, unless SLAM lost the robot. :class:`ExploreTask` is the exploration as a task the
-executive (:mod:`~rl_hardware.runtime.executive`) runs over the step.
+**The SLAM session** (:class:`SlamSession`) is one SLAM loop for the whole run, the keys' driving and
+halts included: SLAM is never left behind the robot. It explores when asked (:meth:`SlamSession.explore`,
+a fresh explorer on the map so far) until the exploration ends or is stopped; otherwise it steps the
+loop, commanding zero with no goal and driving a leg's goal (:attr:`SlamSession.goals`, a
+:class:`~rl_hardware.runtime.localize.GoalSession` for :class:`~rl_hardware.runtime.localize.GoToTask`;
+:func:`slam_legs`). A halted tick on the grid is perceived (SLAM only: no explorer step, no budget, no
+command), so the brake's roll and a push are mapped. The virtual robot's ``--explore`` runs it
+(:mod:`rl_hardware.virtual.explore`), and its recording shows the map SLAM builds (:func:`slam_map`).
+:func:`save_exploration_map` saves that map for a later session, with :data:`HERE`, SLAM's estimate
+when the map is saved, unless SLAM has lost the robot.
+
+**The exploring step** (:class:`ExploreStep`) runs one exploring steering and ends with it: nothing
+is sent but a stop, and SLAM is not stepped, once the exploration has ended (complete, timed out or
+lost); while the drive is halted it does nothing. ``evaluate_virtual_explorer.py`` scores the explorer
+through it.
+
+:class:`ExploreTask` is an exploration as a task the executive (:mod:`~rl_hardware.runtime.executive`)
+runs over either.
 
 One of the navigation-task modules of ``rl_hardware`` (with :mod:`~rl_hardware.runtime.localize`)
 allowed to import ``rl_navigation.autonomy``, ``rl_navigation.planning`` and
@@ -28,7 +39,7 @@ does not import it, so a robot's loop loads SLAM and the planner only when it ex
 import dataclasses
 import math
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -38,22 +49,23 @@ from numpy.typing import ArrayLike, NDArray
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
 from rl_hardware.runtime.executive import TaskEnd, TaskResult
+from rl_hardware.runtime.localize import GoalSession, GoToTask
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
     EXPLORE_PERIOD_NS,
-    STOPPING_DISTANCE,
     check_watchdog,
     navigation_params,
 )
 from rl_hardware.runtime.steering import SteeringStep
 from rl_hardware.values import check_positive, check_positive_int
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator
-from rl_navigation.autonomy.map_navigator import UNREACHABLE, place_refusal
+from rl_navigation.autonomy.map_navigator import ARRIVAL_RADIUS, UNREACHABLE, place_refusal
 from rl_navigation.mapping.saved_map import (
     OCCUPIED,
     OFF_MAP,
     TOO_CLOSE,
     UNOBSERVED,
+    PlaceProblem,
     SavedMap,
     check_place_name,
 )
@@ -61,22 +73,24 @@ from rl_navigation.planning import (
     Command,
     ExplorerParams,
 )
-from rl_navigation.planning.explorer import COMPLETE, EXPLORING, LOST, STARTING, TIMEOUT
-from rl_navigation.sim.kinematics import unicycle_step
+from rl_navigation.planning.explorer import (
+    COMPLETE,
+    EXPLORING,
+    LOST,
+    STARTING,
+    TIMEOUT,
+    rescan_steps,
+)
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 
-#: The place name's stand-in for where the robot came to rest after exploring: SLAM's estimate when
-#: exploring ended, advanced over the roll-out by SLAM's odometry (:func:`save_exploration_map`).
+#: The place name's stand-in for where the robot is: SLAM's estimate when the map is saved
+#: (:func:`save_exploration_map`).
 HERE = "here"
-#: How far in metres either wheel may have turned since the robot came to rest after exploring for
-#: :data:`HERE` to be saved: past it the keys have driven the robot away (the dev team's call).
-HERE_STALE_TRAVEL = 0.05
-#: How far in metres either wheel may roll from the end of the exploration to rest for :data:`HERE`
-#: to be saved: the drive's stop from its top speed (:data:`STOPPING_DISTANCE`) and
-#: :data:`HERE_STALE_TRAVEL` more. Past it the keys were driving as exploring ended, and dead
-#: reckoning that far is no longer the map's estimate (rooms 10000 to 10047 rolled at most 0.06 m).
-ROLL_OUT_LIMIT = STOPPING_DISTANCE + HERE_STALE_TRAVEL
+#: The name a leg back to the configured start pose goes by, so no place may take it.
+START = "start"
+#: Why an exploration cannot start: the loop is lost, and only a re-anchor finds it again.
+LOST_REASON = "SLAM lost the robot"
 #: Why a place is refused, by :func:`~rl_navigation.autonomy.map_navigator.place_refusal`'s answer.
 PLACE_REFUSALS = {
     OFF_MAP: "outside the map's box",
@@ -135,6 +149,30 @@ class ExploreStepParams:
         check_watchdog(self.drive)
 
 
+def explorer_params(params: ExploreStepParams) -> ExplorerParams:
+    """The explorer's settings for ``params``' robot: the defaults, planning for its radius, no
+    last resort frontier, and ``max_steps`` steps before it times out."""
+    defaults = ExplorerParams()
+    return dataclasses.replace(
+        defaults,
+        frontier=dataclasses.replace(defaults.frontier, robot_radius=params.robot_radius),
+        last_resort_area=None,
+        max_steps=params.max_steps,
+    )
+
+
+def _slam_loop(
+    sensor: RangeSensor, odometry: WheelOdometry, params: ExploreStepParams
+) -> SlamNavigator:
+    """The SLAM loop a :class:`~rl_navigation.autonomy.SlamExplorer` builds, with no goal, from
+    ``params``' start pose in an arena of its size: SLAM's default settings and
+    :func:`navigation_params` of its drive, period and radius."""
+    navigator, follower = navigation_params(params.drive, params.period_ns, params.robot_radius)
+    return SlamNavigator.build(
+        sensor, odometry, params.start_pose, None, navigator, follower, params.arena_size
+    )
+
+
 def explore_steering(
     sensor: RangeSensor, odometry: WheelOdometry, params: ExploreStepParams
 ) -> SlamExplorer:
@@ -144,13 +182,6 @@ def explore_steering(
     a step every ``period_ns``, and ``max_steps`` steps before it times out."""
     radius = params.robot_radius
     navigator, follower = navigation_params(params.drive, params.period_ns, radius)
-    defaults = ExplorerParams()
-    explorer = dataclasses.replace(
-        defaults,
-        frontier=dataclasses.replace(defaults.frontier, robot_radius=radius),
-        last_resort_area=None,
-        max_steps=params.max_steps,
-    )
     return SlamExplorer.build(
         sensor,
         odometry,
@@ -158,32 +189,23 @@ def explore_steering(
         navigator,
         follower,
         params.arena_size,
-        explorer=explorer,
+        explorer=explorer_params(params),
     )
 
 
 class ExploreStep:
     """Explores with ``steering`` on its own grid: a
     :class:`~rl_hardware.runtime.steering.SteeringStep` on ``params``' period and scan timeout,
-    the exploration ended once complete, timed out or lost.
+    the exploration ended once complete, timed out or lost (see the module docstring).
 
     Args:
         steering: Turns each step's travel and scan into a command.
         params: The grid, the scan timeout (the rest is :meth:`build`'s).
-        odometry: The encoders' model the steering reads the wheels with, which
-            :func:`save_exploration_map` dead-reckons the roll-out with; None for the drive's
-            (``params.drive.odometry``).
     """
 
-    def __init__(
-        self,
-        steering: ExploreSteering,
-        params: ExploreStepParams,
-        odometry: WheelOdometry | None = None,
-    ) -> None:
+    def __init__(self, steering: ExploreSteering, params: ExploreStepParams) -> None:
         self._steering = steering
         self.params = params
-        self.odometry = params.drive.odometry if odometry is None else odometry
         self._clock = SteeringStep(_Exploring(steering), params.period_ns, params.scan_timeout_ns)
 
     @classmethod
@@ -192,7 +214,7 @@ class ExploreStep:
     ) -> "ExploreStep":
         """The step on :func:`explore_steering` from ``params``' start pose and arena, for the
         lidar ``sensor`` and the encoders' ``odometry``."""
-        return cls(explore_steering(sensor, odometry, params), params, odometry)
+        return cls(explore_steering(sensor, odometry, params), params)
 
     @property
     def steering(self) -> ExploreSteering:
@@ -214,72 +236,263 @@ class ExploreStep:
         """How many times the explorer has been stepped."""
         return self._clock.steps
 
-    @property
-    def at_rest(self) -> bool:
-        """Whether the robot has come to rest since the exploration ended (see
-        :class:`~rl_hardware.runtime.steering.SteeringStep`)."""
-        return self._clock.at_rest
+    def explore(self) -> str | None:
+        """Nothing to start: the step explores from its first tick."""
+        return None
 
-    @property
-    def roll_out(self) -> FloatArray:
-        """``(N, 2)``: each tick's wheel travel from the end of the exploration to rest (so far,
-        before rest): SLAM is not stepped after the end, so its estimate is behind by this."""
-        return self._clock.roll_out
-
-    @property
-    def travel_since_rest(self) -> FloatArray:
-        """``(left, right)``: how far each wheel has turned since the robot came to rest, either
-        way; zero before."""
-        return self._clock.travel_since_rest
+    def stop_exploring(self) -> None:
+        """Nothing to stop: the steering runs until it ends."""
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
         """This tick's command (see the module docstring)."""
         return self._clock.step(now_ns, sensors)
 
 
+class Exploration(Protocol):
+    """What an :class:`ExploreTask` drives, a robot step: :class:`SlamSession` and
+    :class:`ExploreStep` are ones."""
+
+    @property
+    def params(self) -> ExploreStepParams:
+        """What the exploration was told about its robot and room."""
+        ...
+
+    @property
+    def status(self) -> str:
+        """The explorer's status (``rl_navigation.planning.explorer``'s)."""
+        ...
+
+    @property
+    def steps(self) -> int:
+        """How many times the explorer has been stepped in this exploration."""
+        ...
+
+    @property
+    def ended(self) -> bool:
+        """Whether the exploration has ended: complete, timed out or lost."""
+        ...
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """This tick's command."""
+        ...
+
+    def explore(self) -> str | None:
+        """Start exploring; why it cannot, or None."""
+        ...
+
+    def stop_exploring(self) -> None:
+        """Stop exploring, the robot's goal let go."""
+        ...
+
+
 class ExploreTask:
-    """The exploration as an executive :class:`~rl_hardware.runtime.executive.Task` over ``step``,
-    which drives it: ``complete`` succeeds, the explorer's own budget running out times it out, and
-    ``lost`` fails. A thin adapter: the step ends for good and SLAM is not stepped after the end, so
-    nothing can follow it on the same map yet.
+    """An exploration as an executive :class:`~rl_hardware.runtime.executive.Task`: ``complete``
+    succeeds; the explorer's own budget running out times it out, the rest of the list going on (the
+    map so far is the legs', the maintainer's decision of 2026-12-24); ``lost`` fails. A failure asks
+    for ``(0, 0)`` rather than a halt, so the keys can drive on (likewise).
 
     Args:
-        step: The exploring step the executive steps as its body.
+        exploration: What explores: the SLAM session, or an exploring step.
         timeout_ns: The most running time; None for twice the explorer's budget
             (``2 * max_steps * period_ns``), a backstop for a scan stream that stops, since the
             budget counts steps and a step needs a scan.
     """
 
     name = "room"
+    halt_on_failure = False
 
-    def __init__(self, step: ExploreStep, timeout_ns: int | None = None) -> None:
-        self.step = step
-        params = step.params
+    def __init__(self, exploration: Exploration, timeout_ns: int | None = None) -> None:
+        self.exploration = exploration
+        params = exploration.params
         self.timeout_ns = (
             2 * params.max_steps * params.period_ns if timeout_ns is None else timeout_ns
         )
 
     def start(self, now_ns: int) -> TaskResult | None:
-        """Nothing to set: the step explores from its first tick."""
-        return None
+        """Start exploring; an exploration that cannot start fails the task at once."""
+        refusal = self.exploration.explore()
+        return None if refusal is None else TaskResult(TaskEnd.FAILED, refusal)
 
     def poll(self) -> TaskResult | None:
         """How the exploration ended, or None while it runs."""
-        status, steps = self.step.status, self.step.steps
-        ends = {
-            COMPLETE: (TaskEnd.SUCCEEDED, "complete"),
-            TIMEOUT: (TaskEnd.TIMED_OUT, "the explorer's budget ran out"),
-            LOST: (TaskEnd.FAILED, "SLAM lost the robot"),
-        }
-        if status not in ends:
-            return None
-        end, reason = ends[status]
-        return TaskResult(end, f"{reason} ({steps} steps)")
+        status, steps = self.exploration.status, self.exploration.steps
+        if status == COMPLETE:
+            return TaskResult(TaskEnd.SUCCEEDED, f"complete ({steps} steps)")
+        if status == TIMEOUT:
+            reason = f"the explorer's budget ran out ({steps} steps)"
+            return TaskResult(TaskEnd.TIMED_OUT, reason, goes_on=True)
+        if status == LOST:
+            return TaskResult(TaskEnd.FAILED, f"{LOST_REASON} ({steps} steps)")
+        return None
 
     def abandon(self) -> None:
-        """Nothing to let go of. An ended exploration asks for a stop itself; one the executive's
-        backstop timeout ends goes on stepping SLAM and the explorer under the executive's
-        ``(0, 0)``, which no command of theirs gets past."""
+        """Stop exploring (an exploring step runs on until its steering ends, under the
+        executive's ``(0, 0)``)."""
+        self.exploration.stop_exploring()
+
+
+class SlamSession:
+    """One SLAM loop for the whole run, exploring when asked (see the module docstring).
+
+    Args:
+        loop: The SLAM loop, built with no goal and no ``goal_radius``; this session is its only
+            caller.
+        params: The grid, the scan timeout and the explorer's budget, robot and room.
+    """
+
+    def __init__(self, loop: SlamNavigator, params: ExploreStepParams) -> None:
+        self._loop = loop
+        self.params = params
+        self._explorer: SlamExplorer | None = None
+        self._exploring = False
+        self._steps = 0  # the explorer's, in this exploration
+        self._clock = SteeringStep(
+            _Session(self._drive, lambda: self.status),
+            params.period_ns,
+            params.scan_timeout_ns,
+            perceive=self._perceive,
+        )
+        _, follower = navigation_params(params.drive, params.period_ns, params.robot_radius)
+        #: The explorer's rescan turn, which a leg's ``no_path`` may last (:func:`slam_legs`).
+        self.no_path_steps = rescan_steps(follower)
+        self.goals: GoalSession = _SlamGoals(self)
+
+    @classmethod
+    def build(
+        cls, sensor: RangeSensor, odometry: WheelOdometry, params: ExploreStepParams
+    ) -> "SlamSession":
+        """The session on :class:`~rl_navigation.autonomy.SlamExplorer`'s loop from ``params``'
+        start pose and arena, for the lidar ``sensor`` and the encoders' ``odometry``."""
+        return cls(_slam_loop(sensor, odometry, params), params)
+
+    @property
+    def loop(self) -> SlamNavigator:
+        """The SLAM loop (read it; the session and its legs are its only callers)."""
+        return self._loop
+
+    @property
+    def explorer(self) -> SlamExplorer | None:
+        """The latest exploration's explorer, or None before the first."""
+        return self._explorer
+
+    @property
+    def exploring(self) -> bool:
+        """Whether the explorer drives: asked to explore, and neither ended nor stopped."""
+        return self._exploring
+
+    @property
+    def status(self) -> str:
+        """The latest exploration's status; ``"starting"`` before the first."""
+        return STARTING if self._explorer is None else self._explorer.status
+
+    @property
+    def ended(self) -> bool:
+        """Whether the latest exploration has ended: complete, timed out or lost."""
+        return self.status not in (STARTING, EXPLORING)
+
+    @property
+    def steps(self) -> int:
+        """How many times the explorer has been stepped in the latest exploration."""
+        return self._steps
+
+    @property
+    def loop_steps(self) -> int:
+        """How many times the session has stepped on its grid, exploring or not (halted ticks
+        perceived are not steps)."""
+        return self._clock.steps
+
+    def explore(self) -> str | None:
+        """Explore from here with a fresh explorer on the map so far, the loop's goal let go;
+        refused, with the reason, while SLAM has lost the robot. A new explorer keeps nothing of an
+        earlier one's (its banned targets, its budget)."""
+        if self._loop.halted:
+            return LOST_REASON
+        self._loop.navigator.retarget(None)
+        self._explorer = SlamExplorer(self._loop, explorer_params(self.params))
+        self._exploring, self._steps = True, 0
+        return None
+
+    def stop_exploring(self) -> None:
+        """The explorer drives no more: the loop's goal is let go, and SLAM runs on."""
+        if self._exploring:
+            self._exploring = False
+            self._loop.navigator.retarget(None)
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        """This tick's command (see the module docstring)."""
+        return self._clock.step(now_ns, sensors)
+
+    def _drive(self, wheel_travel: FloatArray, readings: FloatArray) -> Command:
+        """One step on the grid: the explorer's while it explores, else the loop's."""
+        explorer = self._explorer
+        if not self._exploring or explorer is None:
+            return self._loop.step(wheel_travel, readings)
+        self._steps += 1
+        command = explorer.step(wheel_travel, readings)
+        if explorer.status not in (STARTING, EXPLORING):
+            self._exploring = False
+        return command
+
+    def _perceive(self, wheel_travel: FloatArray, readings: FloatArray) -> None:
+        """A halted tick on the grid: SLAM only."""
+        self._loop.perceive(wheel_travel, readings, halted=True)
+
+
+class _Session:
+    """A :class:`SlamSession` as its :class:`~rl_hardware.runtime.steering.SteeringStep` steps it:
+    ``drive`` each grid step, ``status`` its status, never ended."""
+
+    def __init__(
+        self, drive: Callable[[FloatArray, FloatArray], Command], status: Callable[[], str]
+    ) -> None:
+        self._drive = drive
+        self._status = status
+
+    @property
+    def status(self) -> str:
+        return self._status()
+
+    @property
+    def ended(self) -> bool:
+        return False
+
+    def step(self, wheel_travel: ArrayLike, readings: ArrayLike) -> Command:
+        travel = np.asarray(wheel_travel, dtype=np.float64)
+        return self._drive(travel, np.asarray(readings, dtype=np.float64))
+
+
+class _SlamGoals:
+    """A :class:`SlamSession`'s loop as a :class:`~rl_hardware.runtime.localize.GoalSession`: the
+    legs' goals, arrived within :data:`~rl_navigation.autonomy.map_navigator.ARRIVAL_RADIUS` as a
+    saved map's legs are."""
+
+    def __init__(self, session: SlamSession) -> None:
+        self._session = session
+
+    @property
+    def status(self) -> str:
+        return self._session.loop.status
+
+    @property
+    def steps(self) -> int:
+        return self._session.loop_steps
+
+    def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
+        self._session.stop_exploring()
+        xy = np.array(goal, dtype=np.float64).reshape(-1)[:2]
+        return self._session.loop.go_to(xy, goal_radius=ARRIVAL_RADIUS)
+
+    def idle(self) -> None:
+        self._session.loop.navigator.retarget(None)
+
+
+def slam_legs(session: SlamSession, places: Sequence[tuple[str, ArrayLike]]) -> list[GoToTask]:
+    """A leg on ``session``'s map for each ``(name, (x, y[, theta]))`` of ``places``, in order, each
+    waiting the session's rescan turn before ``no_path`` fails it (the map is still growing)."""
+    return [
+        GoToTask(session.goals, name, goal, no_path_steps=session.no_path_steps)
+        for name, goal in places
+    ]
 
 
 class _Exploring:
@@ -301,40 +514,17 @@ class _Exploring:
         return self._steering.step(wheel_travel, readings)
 
 
-def slam_map(step: ExploreStep) -> Callable[[], tuple[FloatArray, NDArray[np.bool_]]] | None:
-    """A function giving the map ``step``'s SLAM has built so far, ``(log_odds, observed)`` over the
-    room (the virtual robot's recording shows it); None for a steering that is not a
-    :class:`~rl_navigation.autonomy.SlamExplorer`."""
-    steering = step.steering
+def slam_map(
+    exploration: Exploration,
+) -> Callable[[], tuple[FloatArray, NDArray[np.bool_]]] | None:
+    """A function giving the map the exploration's SLAM has built so far, ``(log_odds, observed)``
+    over the room (the virtual robot's recording shows it); None for an exploring step whose
+    steering is not a :class:`~rl_navigation.autonomy.SlamExplorer`."""
+    if isinstance(exploration, SlamSession):
+        return exploration.loop.world_map.window_state
+    steering = exploration.steering if isinstance(exploration, ExploreStep) else None
     if isinstance(steering, SlamExplorer):
         return steering.loop.world_map.window_state
-    return None
-
-
-def rest_pose(end: ArrayLike, roll_out: ArrayLike, odometry: WheelOdometry) -> FloatArray:
-    """The pose ``end`` advanced tick by tick over ``roll_out``'s ``(N, 2)`` wheel travel by
-    ``odometry``'s increments, as SLAM's motion model predicts one (a unicycle arc a tick)."""
-    pose = np.array(end, dtype=np.float64).reshape(3)
-    for wheel_travel in np.asarray(roll_out, dtype=np.float64).reshape(-1, 2):
-        distance, turn = odometry.increments(wheel_travel)
-        pose = unicycle_step(pose, distance, turn, 1.0)
-    return pose
-
-
-def _stale_here(step: ExploreStep) -> str | None:
-    """Why :data:`HERE` would be stale (:func:`save_exploration_map`), or None."""
-    rolled = float(np.max(np.sum(np.abs(step.roll_out), axis=0)))
-    if rolled > ROLL_OUT_LIMIT:
-        return (
-            f"the robot moved {rolled:.2f} m before it came to rest after exploring, more than "
-            f"its stop takes; {HERE!r} would be stale"
-        )
-    moved = float(np.max(np.abs(step.travel_since_rest)))
-    if moved > HERE_STALE_TRAVEL:
-        return (
-            f"the robot moved {moved:.2f} m since it came to rest after exploring; {HERE!r} "
-            "would be stale"
-        )
     return None
 
 
@@ -345,16 +535,36 @@ def parse_place(text: str) -> tuple[str, tuple[float, float, float] | str]:
     when the map is saved.
 
     Raises:
-        ValueError: Text of another form, a number that is not finite, or a name a saved map would
-            not hold (:func:`~rl_navigation.mapping.saved_map.check_place_name`).
+        ValueError: Text of another form, a number that is not finite, a name a saved map would
+            not hold (:func:`~rl_navigation.mapping.saved_map.check_place_name`), or :data:`START`.
     """
     name, equals, value = text.partition("=")
     form = f"a place is NAME=here or NAME=X,Y[,THETA], got {text!r}"
     if not equals:
         raise ValueError(form)
     check_place_name(name)
+    if name == START:
+        raise ValueError(f"{START!r} is reserved: --go-to {START} goes back to the start pose")
     if value == HERE:
         return name, HERE
+    return name, _pose(value, text, form, "a place's")
+
+
+def parse_leg(text: str) -> tuple[str, tuple[float, float, float] | str]:
+    """A leg after exploring as a command line gives it, :data:`START` (the configured start pose)
+    or ``X,Y[,THETA]`` (metres and radians in the map's frame; the heading 0 when left out), as
+    ``(name, pose)``: the leg is named as written.
+
+    Raises:
+        ValueError: Text of another form, or a number that is not finite.
+    """
+    if text == START:
+        return START, START
+    return text, _pose(text, text, f"a leg is X,Y[,THETA] or {START}, got {text!r}", "a leg's")
+
+
+def _pose(value: str, text: str, form: str, whose: str) -> tuple[float, float, float]:
+    """``value``, ``X,Y[,THETA]``, as a pose; ``form`` the complaint for another form."""
     parts = value.split(",")
     if len(parts) not in (2, 3):
         raise ValueError(form)
@@ -363,25 +573,23 @@ def parse_place(text: str) -> tuple[str, tuple[float, float, float] | str]:
     except ValueError:
         raise ValueError(form) from None
     if not all(math.isfinite(number) for number in numbers):
-        raise ValueError(f"a place's numbers must be finite, got {text!r}")
+        raise ValueError(f"{whose} numbers must be finite, got {text!r}")
     x, y, theta = (*numbers, 0.0)[:3]
-    return name, (x, y, theta)
+    return x, y, theta
 
 
 def save_exploration_map(
-    step: ExploreStep,
+    exploration: Exploration,
     path: str | os.PathLike[str],
     meta: Mapping[str, Any],
     places: Mapping[str, ArrayLike | str] | None = None,
 ) -> SavedMap | str:
-    """Save the map ``step``'s SLAM has built to ``path`` (a new ``.npz``; see
+    """Save the map the session's SLAM has built to ``path`` (a new ``.npz``; see
     :meth:`~rl_navigation.mapping.saved_map.SavedMap.save`), in the configured arena's box, with
-    ``places`` (name to ``(x, y, theta)`` or :data:`HERE`, where the robot came to rest) and
-    ``meta``. Returns the map saved, or why nothing was written: a lost run's map may hold scans
-    mapped at wrong poses, a steering that is not a :class:`~rl_navigation.autonomy.SlamExplorer`
-    keeps no map, :data:`HERE` is stale once either wheel has turned more than
-    :data:`HERE_STALE_TRAVEL` since rest or more than :data:`ROLL_OUT_LIMIT` before it, and a
-    place a later session could not go to is refused
+    ``places`` (name to ``(x, y, theta)`` or :data:`HERE`, SLAM's estimate now) and ``meta``.
+    Returns the map saved, or why nothing was written: a lost run's map may hold scans mapped at
+    wrong poses (the exploration lost, or SLAM since), an exploring step keeps no session's map,
+    and a place a later session could not go to is refused
     (:func:`~rl_navigation.autonomy.map_navigator.place_refusal` from the configured start, with
     the go-to step's :func:`navigation_params`; :data:`PLACE_REFUSALS` says why).
 
@@ -392,45 +600,36 @@ def save_exploration_map(
         FileExistsError: ``path`` exists.
         OSError: The file cannot be written.
     """
-    if step.status == LOST:
-        return "SLAM lost the robot; its map may hold scans at wrong poses"
-    steering = step.steering
-    if not isinstance(steering, SlamExplorer):
-        return f"{type(steering).__name__} keeps no SLAM map"
-    checked = _checked_places(step, steering.loop, places or {}, meta)
+    session = exploration if isinstance(exploration, SlamSession) else None
+    if exploration.status == LOST or (session is not None and session.loop.halted):
+        return f"{LOST_REASON}; its map may hold scans at wrong poses"
+    if session is None:
+        return f"{type(exploration).__name__} keeps no SLAM map"
+    checked = _checked_places(session, places or {}, meta)
     if isinstance(checked, str):
         return checked
-    saved = steering.loop.saved_map(places=checked, meta=meta)
+    saved = session.loop.saved_map(places=checked, meta=meta)
     saved.save(path)
     return saved
 
 
 def _checked_places(
-    step: ExploreStep,
-    loop: SlamNavigator,
+    session: SlamSession,
     places: Mapping[str, ArrayLike | str],
     meta: Mapping[str, Any],
 ) -> dict[str, tuple[float, float, float]] | str:
-    """``places`` checked for a later session that goes to them on the map ``loop`` has built
-    (:func:`save_exploration_map`); or why one is refused, in order:
-
-    - :data:`HERE` stands for where the robot came to rest: SLAM's estimate when exploring ended
-      (SLAM is not stepped after it), advanced tick by tick over :attr:`ExploreStep.roll_out` with
-      the odometry SLAM reads the encoders with (:attr:`ExploreStep.odometry`), as SLAM predicts a
-      pose; before rest, over the roll-out so far (a run can end as the drive reports its wheels
-      stopped, a tick before the encoders read nothing).
-      It is refused as stale once either wheel has turned more than :data:`HERE_STALE_TRAVEL`
-      since rest (:attr:`ExploreStep.travel_since_rest`), or more than :data:`ROLL_OUT_LIMIT`
-      in the roll-out;
-    - every place, :data:`HERE` included, goes through
+    """``places`` checked for a later session that goes to them on the map ``session``'s loop has
+    built (:func:`save_exploration_map`), :data:`HERE` read as SLAM's estimate now; or why one is
+    refused: every place, :data:`HERE` included, goes through
       :func:`~rl_navigation.autonomy.map_navigator.place_refusal` from the configured start, with
       the go-to step's :func:`navigation_params`: the map refuses it, or no path reaches it.
 
     Raises:
         ValueError: A place that is neither :data:`HERE` nor three numbers.
     """
+    loop = session.loop
     saved = loop.saved_map(meta=meta)
-    params = step.params
+    params = session.params
     navigator, follower = navigation_params(params.drive, params.period_ns, params.robot_radius)
     checked: dict[str, tuple[float, float, float]] = {}
     for name, place in places.items():
@@ -439,10 +638,7 @@ def _checked_places(
                 raise ValueError(
                     f"place {name!r} must be {HERE!r} or (x, y, theta), got {place!r}."
                 )
-            stale = _stale_here(step)
-            if stale is not None:
-                return stale
-            values = rest_pose(loop.pose, step.roll_out, step.odometry)
+            values = loop.pose
         else:
             values = np.asarray(place, dtype=np.float64)
             if values.shape != (3,):

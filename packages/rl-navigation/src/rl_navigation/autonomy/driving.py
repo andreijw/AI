@@ -10,10 +10,12 @@ front end of :class:`~rl_navigation.autonomy.slam_navigator.SlamNavigator` today
    again). The latch holds the goal array by identity: a retarget makes a new one.
 2. **Pose jumps.** The follower projects the robot onto its path within ``[progress, progress +
    lookahead + v_max dt]`` (0.20 m with the defaults), where ``progress`` is the projection of the
-   pose it was last given: the estimate before this step, which the loop hands to
-   :meth:`~GoalDrive.remember`. When the new estimate lies more than ``lookahead + v_max dt`` from
-   that one, the robot may have left the window, and the follower's progress would lag behind it,
-   so that it turned back; the drive replans from the new pose instead
+   pose it was last given: the estimate the drive last commanded from, which
+   :meth:`~GoalDrive.command` keeps, or the one the loop hands to :meth:`~GoalDrive.remember`
+   since (the estimate before this step; a loop perceiving while halted hands none). When the new
+   estimate lies more than ``lookahead + v_max dt`` from that one, the robot may have left the
+   window, and the follower's progress would lag behind it, so that it turned back; the drive
+   replans from the new pose instead
    (:meth:`~rl_navigation.planning.navigator.Navigator.invalidate`). The distance is measured from
    the last estimate, not from this step's prediction, which is already up to ``v_max dt`` ahead of
    it: a correction of 0.16 m on top of a 0.05 m prediction leaves the window too. A heading
@@ -141,6 +143,9 @@ class GoalDrive:
         self._reached: FloatArray | None = None
         # The goal array the last command found no path to, by identity as the latch is.
         self._no_path: FloatArray | None = None
+        # The goal array :meth:`go_to` gave a radius of its own, and that radius, by identity too:
+        # a retarget by anyone else (the explorer's) makes a new array, which it does not cover.
+        self._own_radius: tuple[FloatArray, float] | None = None
         self._halted = False
 
     @property
@@ -172,19 +177,31 @@ class GoalDrive:
 
     @property
     def reached(self) -> bool:
-        """Whether the estimate has arrived within ``goal_radius`` of the navigator's current goal
-        (always False without a ``goal_radius``): the drive commands zero until the navigator is
-        retargeted, to another goal or the same one."""
+        """Whether the estimate has arrived within the arrival radius of the navigator's current
+        goal (the radius :meth:`go_to` gave that goal, else ``goal_radius``; always False with
+        neither): the drive commands zero until the navigator is retargeted, to another goal or the
+        same one."""
         goal = self._navigator.goal
         return goal is not None and goal is self._reached
 
-    def go_to(self, goal: ArrayLike, problem: PlaceProblem | None) -> PlaceProblem | None:
+    def go_to(
+        self, goal: ArrayLike, problem: PlaceProblem | None, *, goal_radius: float | None = None
+    ) -> PlaceProblem | None:
         """Drive to ``goal`` ``(x, y)`` unless the loop found ``problem`` with the place: then
         nothing changes and the problem is returned. A goal clears the arrival latch, even the same
-        goal again; it does not undo a halt."""
+        goal again; it does not undo a halt. ``goal_radius`` is this goal's arrival radius in
+        metres, in place of the drive's own, until the next goal (a SLAM loop's go-to, on a loop
+        the explorer needs without one); None for the drive's.
+
+        Raises:
+            ValueError: A ``goal_radius`` that is not positive and finite.
+        """
+        radius = check_goal_radius(goal_radius, "GoalDrive.go_to goal_radius")
         if problem is not None:
             return problem
         self._navigator.retarget(goal)
+        target = self._navigator.goal
+        self._own_radius = None if radius is None or target is None else (target, radius)
         return None
 
     def halt(self) -> None:
@@ -203,6 +220,7 @@ class GoalDrive:
             return STOP
         if math.hypot(*(pose[:2] - self._previous[:2])) > self._jump:
             self._navigator.invalidate()
+        self._previous = pose  # the pose the follower is given, the next jump's reference
         command = self._navigator.command(pose, world_map)
         self._no_path = self._navigator.goal if self._navigator.status == NO_PATH else None
         return command
@@ -210,6 +228,8 @@ class GoalDrive:
     def _arrived(self, pose: FloatArray) -> bool:
         """Whether the drive has reached its goal, latching the arrival at ``pose``."""
         radius, goal = self.goal_radius, self._navigator.goal
+        if self._own_radius is not None and goal is self._own_radius[0]:
+            radius = self._own_radius[1]
         if radius is None or goal is None:
             return False
         if not self.reached and math.hypot(*(pose[:2] - goal)) < radius:

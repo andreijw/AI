@@ -1,6 +1,6 @@
 """rl_hardware.runtime.steering: the clock a steering runs on. ``SteeringStep`` steps a steering on
 its own grid, keeps the drive's watchdog fed, stops on a scan timeout and for good once the steering
-says it has ended, and adds up the wheels' travel after that.
+says it has ended, and, given a ``perceive``, hands it the halted ticks' travel and scans.
 
 The exploring step runs on it too: ``tests/test_runtime_explore.py`` holds the grid's cases."""
 
@@ -65,72 +65,52 @@ def test_a_steering_that_says_it_has_ended_is_not_stepped_and_stopped_for_good()
     assert [out.command for out in outputs] == [(0.0, 0.0)] * 3
 
 
-def test_the_travel_after_the_end_is_kept_tick_by_tick_as_the_roll_out():
-    steering = Steering(steps_to_end=2)
+def test_halted_ticks_neither_step_nor_perceive_without_a_perceive():
+    steering = Steering()
     step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS)
-    ticks(
+    outputs = ticks(step, [(t, Sensors(scan=scan(), drive_halted=True)) for t in (0, 100, 200)])
+    assert steering.calls == [] and step.steps == 0
+    assert [out.command for out in outputs] == [None] * 3, "nothing sent while halted"
+
+
+class Perceived:
+    """A ``perceive`` that keeps what it was given."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, wheel_travel, readings):
+        self.calls.append((np.array(wheel_travel, dtype=float), np.array(readings, dtype=float)))
+
+
+def test_a_halted_grid_tick_is_perceived_not_stepped_and_sends_nothing():
+    """The steering's budget waits, but its map and estimate follow the robot (the brake's roll, a
+    push): the travel since the last step and the scan go to ``perceive``, on the grid."""
+    steering, perceived = Steering(), Perceived()
+    step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS, perceive=perceived)
+    travel = np.array([0.01, 0.02])
+    outputs = ticks(
         step,
         [
-            (0, Sensors(scan=scan(), wheel_travel=np.array([0.02, 0.02]))),
-            (50, Sensors(wheel_travel=np.array([0.01, 0.0]))),  # before the ending step
+            (0, Sensors(scan=scan(), wheel_travel=travel)),  # stepped
+            (50, Sensors(wheel_travel=travel, drive_halted=True)),  # off the grid
+            (100, Sensors(scan=scan(), wheel_travel=travel, drive_halted=True)),  # perceived
+            (150, Sensors(scan=scan(), wheel_travel=travel, drive_halted=True)),  # not yet due
+            (200, Sensors(scan=scan(), wheel_travel=travel)),  # stepped again
         ],
     )
-    assert not step.ended and step.roll_out.shape == (0, 2), "travel waiting for a step"
-    ticks(
-        step,
-        [
-            (100, Sensors(scan=scan(), wheel_travel=np.array([0.01, 0.0]))),  # it ends here
-            (200, Sensors(scan=scan(), wheel_travel=np.array([0.04, -0.04]))),
-            (300, Sensors(wheel_travel=np.array([0.02, 0.01]), drive_halted=True)),
-        ],
-    )
-    np.testing.assert_allclose(steering.calls[1], [0.02, 0.0], err_msg="the end step's travel")
-    np.testing.assert_allclose(step.roll_out, [[0.04, -0.04], [0.02, 0.01]])
-    assert step.roll_out is not step.roll_out, "a copy each time"
+    assert len(steering.calls) == 2 and step.steps == 2, "a perceived tick is no step"
+    assert len(perceived.calls) == 1
+    np.testing.assert_allclose(perceived.calls[0][0], 2 * travel, err_msg="50 and 100 ms")
+    np.testing.assert_allclose(steering.calls[1], 2 * travel, err_msg="150 and 200 ms")
+    assert [out.command for out in outputs] == [FORWARD, None, None, None, FORWARD]
 
 
-def test_the_robot_comes_to_rest_on_the_first_tick_after_the_end_its_wheels_barely_turn():
-    """Rest: a tick after the end on which neither wheel turned faster than ``REST_SPEED``. The
-    roll-out runs from the end to that tick; the travel after it is the keys'."""
-    steering = Steering(steps_to_end=2)
-    step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS)
-    ticks(step, [(0, Sensors(scan=scan(), wheel_travel=np.zeros(2)))])  # still, but not ended
-    assert not step.at_rest
-    ticks(step, [(100, Sensors(scan=scan(), wheel_travel=np.array([0.04, 0.04])))])  # it ends
-    roll = [np.array([0.03, 0.03]), np.array([0.02, 0.025]), np.array([0.0005, -0.0005])]
-    ticks(step, [(200, Sensors(wheel_travel=roll[0])), (300, Sensors(wheel_travel=roll[1]))])
-    assert not step.at_rest
-    np.testing.assert_array_equal(step.travel_since_rest, [0.0, 0.0], "none before rest")
-    ticks(step, [(400, Sensors(wheel_travel=roll[2]))])  # 5 mm/s: at rest
-    assert step.at_rest
-    ticks(step, [(500, Sensors(wheel_travel=np.array([0.04, 0.01])))])
-    np.testing.assert_allclose(step.roll_out, roll)
-    ticks(step, [(600, Sensors(wheel_travel=np.array([-0.04, -0.03])))])
-    np.testing.assert_allclose(step.travel_since_rest, [0.08, 0.04], err_msg="either way counts")
-
-
-def test_rest_is_judged_on_the_wheels_speed_over_the_tick_not_their_travel():
-    """At 20 ms a tick's 0.5 mm is 25 mm/s: still rolling. A tick without a reading is not rest."""
-    steering = Steering(steps_to_end=1)
-    step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS)
-    ticks(step, [(0, Sensors(scan=scan(), wheel_travel=np.zeros(2)))])  # it ends
-    ticks(step, [(20, Sensors(wheel_travel=np.array([0.0005, 0.0005]))), (40, Sensors())])
-    assert not step.at_rest
-    ticks(step, [(60, Sensors(wheel_travel=np.array([0.0001, 0.0])))])  # 5 mm/s over 20 ms
-    assert step.at_rest and step.roll_out.shape == (2, 2)
-
-
-@pytest.mark.parametrize(
-    "wheel_travel",
-    [(0.02, 0.0), (0.0, -0.02), (-0.02, -0.02)],
-    ids=["turning about the right wheel", "the right wheel backward", "rolling backward"],
-)
-def test_a_tick_on_which_either_wheel_turns_either_way_is_not_rest(wheel_travel):
-    steering = Steering(steps_to_end=1)
-    step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS)
-    ticks(step, [(0, Sensors(scan=scan(), wheel_travel=np.zeros(2)))])  # it ends
-    ticks(step, [(100, Sensors(wheel_travel=np.array(wheel_travel)))])
-    assert not step.at_rest
+def test_an_ended_steering_is_not_perceived_either():
+    steering, perceived = Steering(steps_to_end=0), Perceived()
+    step = SteeringStep(steering, PERIOD_NS, TIMEOUT_NS, perceive=perceived)
+    ticks(step, [(0, Sensors(scan=scan(), drive_halted=True))])
+    assert perceived.calls == []
 
 
 @pytest.mark.parametrize(("period_ns", "timeout_ns"), [(0, TIMEOUT_NS), (PERIOD_NS, 0), (1.5, 2)])

@@ -19,6 +19,7 @@ from rl_hardware.runtime.executive import (
 MS = 1_000_000
 TICK = 100 * MS
 GO = Outputs(command=(0.2, 0.0))
+IDLE = Outputs(command=(0.0, 0.0))
 RUNNING = Sensors()
 HALTED = Sensors(drive_halted=True)
 DONE_OK = TaskResult(TaskEnd.SUCCEEDED, "reached")
@@ -40,9 +41,12 @@ class Body:
 class Task:
     """Ends with ``result`` once polled ``after`` times (never with None); ``start`` may end it."""
 
-    def __init__(self, name, result=DONE_OK, after=1, timeout_ns=10_000 * MS, start=None):
+    def __init__(
+        self, name, result=DONE_OK, after=1, timeout_ns=10_000 * MS, start=None, halts=True
+    ):
         self.name = name
         self.timeout_ns = timeout_ns
+        self.halt_on_failure = halts
         self.result = result
         self.after = after
         self.start_result = start
@@ -173,10 +177,48 @@ def test_a_failure_halts_once_skips_the_rest_and_abandons_the_task():
 
 
 def test_without_the_halt_a_failure_asks_for_zero_every_tick_and_skips_the_rest():
-    executive = Executive(Body(), [Task("a", result=FAILED), Task("b")], halt_on_failure=False)
+    executive = Executive(Body(), [Task("a", result=FAILED, halts=False), Task("b")])
     outputs = run(executive, 3)
     assert outputs == [Outputs(command=(0.0, 0.0))] * 3
     assert ends(executive) == [("a", TaskEnd.FAILED), ("b", TaskEnd.SKIPPED)]
+
+
+@pytest.mark.parametrize(
+    ("halts", "after_failure"),
+    [((False, True), [Outputs(halt=True), Outputs()]), ((True, False), [IDLE, IDLE])],
+    ids=["a leg after an exploration", "an exploration after a leg"],
+)
+def test_the_safe_state_is_the_one_the_failed_task_asks_for(halts, after_failure):
+    first, second = Task("a", halts=halts[0]), Task("b", result=FAILED, halts=halts[1])
+    executive = Executive(Body(), [first, second])
+    outputs = run(executive, 4)
+    assert outputs[1:3] == after_failure, "b fails on its first tick, the second"
+
+
+def test_a_result_that_goes_on_hands_over_to_the_next_task_as_a_success_does():
+    """An exploration whose own budget ran out has a map the legs can still use."""
+    budget = TaskResult(TaskEnd.TIMED_OUT, "the explorer's budget ran out", goes_on=True)
+    first, second = Task("a", result=budget), Task("b", after=2)
+    executive = Executive(Body(), [first, second])
+    outputs = run(executive, 4)
+    assert outputs == [GO] * 4, "neither a halt nor (0, 0)"
+    assert ends(executive) == [("a", TaskEnd.TIMED_OUT), ("b", TaskEnd.SUCCEEDED)]
+    assert first.abandoned == 1, "a task that did not succeed lets go of its goal"
+    assert second.started == [TICK] and executive.state is ExecutiveState.DONE
+
+
+def test_the_last_task_going_on_ends_the_list_done():
+    budget = TaskResult(TaskEnd.TIMED_OUT, "the explorer's budget ran out", goes_on=True)
+    executive = Executive(Body(), [Task("a", result=budget)])
+    assert run(executive, 2) == [GO, GO]
+    assert executive.state is ExecutiveState.DONE
+
+
+def test_the_executives_own_timeout_never_goes_on():
+    executive = Executive(Body(), [Task("a", after=None, timeout_ns=TICK), Task("b")])
+    run(executive, 3)
+    assert ends(executive) == [("a", TaskEnd.TIMED_OUT), ("b", TaskEnd.SKIPPED)]
+    assert executive.state is ExecutiveState.SAFE
 
 
 def test_the_last_task_failing_enters_the_safe_state_too():

@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from rl_hardware.runtime.executive import TaskEnd, TaskReport, TaskResult
-from rl_hardware.runtime.explore import ExploreStep
+from rl_hardware.runtime.explore import SlamSession
 from rl_hardware.virtual import cli
 from rl_hardware.virtual import explore as explore_module
 from rl_hardware.virtual import localize as localize_module
@@ -477,11 +477,11 @@ def test_a_place_too_close_to_a_wall_is_refused_and_nothing_written(tmp_path, ca
 
 
 def short_exploration(monkeypatch, max_steps=3):
-    """``--explore`` with a real exploring step that times out after ``max_steps`` steps."""
+    """``--explore`` on a real SLAM session whose exploration times out after ``max_steps``."""
     monkeypatch.setattr(
         explore_module,
-        "exploring_step",
-        lambda sim, start, arena: ExploreStep.build(
+        "exploring_session",
+        lambda sim, start, arena: SlamSession.build(
             sim.lidar.sensor,
             sim.encoders.odometry,
             dataclasses.replace(exploring_params(sim, start, arena), max_steps=max_steps),
@@ -490,22 +490,20 @@ def short_exploration(monkeypatch, max_steps=3):
 
 
 @needs_mujoco
-def test_here_is_refused_once_the_keys_drove_on_after_exploring(tmp_path, monkeypatch, capsys):
-    """The keys drive through the end: the robot never comes to rest before the run ends (a
-    headless run ends at rest, so the keys after rest are the unit tests' and the viewer's)."""
+def test_here_follows_the_keys_that_drove_on_after_exploring(tmp_path, monkeypatch, capsys):
+    """SLAM runs for the whole run (the maintainer's, 2026-12-24): the keys drive through the end
+    and on, and ``here`` is where SLAM has the robot when the map is saved, not refused."""
     short_exploration(monkeypatch)
     keys = tmp_path / "away.keys"
     keys.write_text(
-        "0.1 forward*2  # before the exploration times out, driving on after\n", encoding="utf-8"
+        "0.1 back*2  # before the exploration times out, reversing on after, away from the wall\n",
+        encoding="utf-8",
     )
     path = tmp_path / "m.npz"
     argv = ["--explore", "--headless", "--seconds", "3", "--keys", str(keys)]
     status = cli.main([*argv, "--save-map", str(path), "--place", "dock=here"])
-    assert status == cli.MAP_NOT_SAVED_EXIT
-    err = capsys.readouterr().err
-    assert "before it came to rest after exploring, more than its stop takes" in err
-    assert "'here' would be stale" in err
-    assert not path.exists()
+    assert status == 0, capsys.readouterr().err
+    assert "dock" in SavedMap.load(path).places
 
 
 @needs_mujoco
@@ -514,5 +512,5 @@ def test_a_place_given_by_its_position_is_saved_with_the_map(tmp_path, monkeypat
     path = tmp_path / "m.npz"
     argv = ["--explore", "--headless", "--seed", str(SEED), "--save-map", str(path)]
     x, y = (float(v) for v in cli.room(SEED, None)[0].start[:2])
-    assert cli.main([*argv, "--place", f"start={x},{y}"]) == 0
-    assert SavedMap.load(path).places["start"] == pytest.approx((x, y, 0.0))
+    assert cli.main([*argv, "--place", f"origin={x},{y}"]) == 0
+    assert SavedMap.load(path).places["origin"] == pytest.approx((x, y, 0.0))

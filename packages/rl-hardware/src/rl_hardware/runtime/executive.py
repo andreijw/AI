@@ -12,12 +12,14 @@ read twice in a tick and a change of task cannot count the wheels' travel twice.
   before the body's step (a result from it ends the task at once: a goal the map refuses); after
   the body's step, :meth:`Task.poll` says whether it has ended. Its first result is kept. The
   body's outputs pass through. A task that succeeds hands over to the next on the next tick; the
-  last one ends the list (DONE). A task that fails, or runs out of time, ends it (SAFE).
+  last one ends the list (DONE). A task that fails, or runs out of time, ends it (SAFE), unless its
+  result :attr:`~TaskResult.goes_on` (an exploration whose own budget ran out: its map is still of
+  use): that task is abandoned and the list goes on as after a success.
 - **SAFE**: the rest of the list is skipped and the failed task abandoned (:meth:`Task.abandon`: its
-  body lets go of the goal). With ``halt_on_failure`` the executive asks for a halt on that tick
-  only, held as its own stop behind the arbiter (the keys' Home or voice's resume lifts it), and
-  commands nothing after it. Without it, it asks for ``(0, 0)`` every tick, as an exploring step
-  that has ended does.
+  body lets go of the goal). A failed task whose :attr:`~Task.halt_on_failure` is set (a go-to leg)
+  has the executive ask for a halt on that tick only, held as its own stop behind the arbiter (the
+  keys' Home or voice's resume lifts it), and command nothing after it. One without (an
+  exploration) has it ask for ``(0, 0)`` every tick, as an exploring step that has ended does.
 - **DONE**: the body's outputs pass through, as they did while it ran (an exploring step asks for
   ``(0, 0)`` every tick once it has ended).
 
@@ -59,10 +61,13 @@ class TaskEnd(enum.Enum):
 
 @dataclass(frozen=True)
 class TaskResult:
-    """How a task ended, and why in words (``"reached (53 steps)"``, ``"localization lost"``)."""
+    """How a task ended, and why in words (``"reached (53 steps)"``, ``"localization lost"``).
+    ``goes_on``: the rest of the list runs after this end though it is no success (the executive's
+    own timeout never goes on)."""
 
     end: TaskEnd
     reason: str
+    goes_on: bool = False
 
 
 class Task(Protocol):
@@ -76,6 +81,12 @@ class Task(Protocol):
     @property
     def timeout_ns(self) -> int:
         """The most running time the task may take, in nanoseconds (see the module docstring)."""
+        ...
+
+    @property
+    def halt_on_failure(self) -> bool:
+        """Whether the task's failure halts the drive (SAFE); otherwise the executive asks for
+        ``(0, 0)`` from then on."""
         ...
 
     def start(self, now_ns: int) -> TaskResult | None:
@@ -136,23 +147,19 @@ class Executive:
     Args:
         body: The step that drives, stepped once every tick.
         tasks: The goals, in order.
-        halt_on_failure: Whether a failed task halts the drive (SAFE); otherwise the executive
-            asks for ``(0, 0)`` from then on.
 
     Raises:
         ValueError: No task, or a task whose timeout is not a positive whole number.
     """
 
-    def __init__(
-        self, body: RobotStep, tasks: Sequence[Task], *, halt_on_failure: bool = True
-    ) -> None:
+    def __init__(self, body: RobotStep, tasks: Sequence[Task]) -> None:
         if not tasks:
             raise ValueError("The executive needs at least one task.")
         for task in tasks:
             check_positive_int(f"Task {task.name!r}", "timeout_ns", task.timeout_ns)
         self._body = body
         self._tasks = tuple(tasks)
-        self._halt_on_failure = halt_on_failure
+        self._halts = False  # the failed task's halt_on_failure, once SAFE
         self._state = ExecutiveState.RUNNING
         self._index = 0
         self._started_ns: int | None = None  # the current task's first tick
@@ -239,12 +246,16 @@ class Executive:
         """The current task has ended with ``result`` on the tick ``now_ns``."""
         self._report(self._index, result, self._started_ns, now_ns)
         self._started_ns = None
-        if result.end is TaskEnd.SUCCEEDED:
+        if result.end is TaskEnd.SUCCEEDED or result.goes_on:
+            if result.end is not TaskEnd.SUCCEEDED:
+                self._tasks[self._index].abandon()
             self._index += 1
             if self._index == len(self._tasks):
                 self._state = ExecutiveState.DONE
             return
-        self._tasks[self._index].abandon()
+        failed = self._tasks[self._index]
+        failed.abandon()
+        self._halts = failed.halt_on_failure
         skipped = TaskResult(TaskEnd.SKIPPED, SKIPPED_REASON)
         for index in range(self._index + 1, len(self._tasks)):
             self._report(index, skipped, None, now_ns)
@@ -257,7 +268,7 @@ class Executive:
         )
 
     def _safe(self) -> Outputs:
-        if not self._halt_on_failure:
+        if not self._halts:
             return _IDLE
         if self._entered_safe:
             return Outputs()

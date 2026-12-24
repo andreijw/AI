@@ -20,8 +20,10 @@ an encoder reading (the wheels' travel since the last step) and a lidar scan, an
 5. **Pose jumps and arrival.** The drive replans when the estimate moves farther in one step than
    the follower's projection window, measured from the estimate before this step (which
    :meth:`~SlamNavigator.perceive` hands to
-   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts), and, with a
-   ``goal_radius``, commands zero once arrived (see :mod:`rl_navigation.autonomy.driving`).
+   :meth:`~rl_navigation.autonomy.driving.GoalDrive.remember` before it predicts; after steps
+   perceived while halted, the pose last commanded from, so that motion while halted adds up to a
+   jump), and, with a ``goal_radius``, commands zero once arrived (see
+   :mod:`rl_navigation.autonomy.driving`).
 
 :meth:`SlamNavigator.step` is :meth:`~SlamNavigator.perceive` (steps 1 to 3) then
 :meth:`~SlamNavigator.command` (steps 4 and 5), so that a caller can set the goal from this
@@ -150,6 +152,7 @@ class SlamNavigator:
         )
         self._detector = LostDetector(self.params.lost_after)
         self._first = True
+        self._held = False  # a halted perceive keeps the jump's reference through the next step
         self._ready = False
         self._last: ScanMatchUpdate | None = None
 
@@ -268,26 +271,42 @@ class SlamNavigator:
         and checks its places itself."""
         return SavedMap.from_grid(self._slam.grid, self._map.box, places=places, meta=meta)
 
-    def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
+    def go_to(self, goal: ArrayLike, *, goal_radius: float | None = None) -> PlaceProblem | None:
         """Drive to ``goal`` ``(x, y)`` in the map frame, unless the SLAM grid as it is now
         refuses the place for the robot's footprint (the navigator's ``robot_radius``): then the
         goal is unchanged and the problem returned (see
-        :func:`~rl_navigation.autonomy.driving.place_problem_on`)."""
-        clearance = self._drive.navigator.params.robot_radius
-        return self._drive.go_to(goal, place_problem_on(self._map, goal, clearance))
+        :func:`~rl_navigation.autonomy.driving.place_problem_on`). ``goal_radius`` is this goal's
+        arrival radius, in place of the loop's ``params.goal_radius`` (:meth:`GoalDrive.go_to`), so
+        a loop built for exploring, without one, can go to a place and stop there.
 
-    def perceive(self, wheel_travel: ArrayLike, readings: ArrayLike) -> bool:
+        Raises:
+            ValueError: A ``goal_radius`` that is not positive and finite.
+        """
+        clearance = self._drive.navigator.params.robot_radius
+        problem = place_problem_on(self._map, goal, clearance)
+        return self._drive.go_to(goal, problem, goal_radius=goal_radius)
+
+    def perceive(
+        self, wheel_travel: ArrayLike, readings: ArrayLike, *, halted: bool = False
+    ) -> bool:
         """The first half of :meth:`step`: predict, update, the lost check and the map's refresh
         (steps 1 to 3 of the module docstring). Returns whether the loop may command: a scan has
         been mapped and the robot is not lost. A caller that sets the goal from this step's map
         (:meth:`Navigator.retarget`) does so between this and :meth:`command`.
+
+        ``halted`` marks a step on which the drive is halted and no command follows (the robot
+        runtime's halted ticks): the pose jump is then measured, through the next step's command,
+        from the pose last commanded from, so that motion while halted, perceived in small steps,
+        still adds up to a jump. Otherwise it is measured from the estimate before this step.
 
         Raises:
             ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
         """
         if self._drive.halted:
             return False
-        self._drive.remember(self._slam.pose)  # the estimate the navigator was last given
+        if not (halted or self._held):
+            self._drive.remember(self._slam.pose)  # the estimate the navigator was last given
+        self._held = halted
         if not self._first:
             self._slam.predict(wheel_travel)
         self._first = False
