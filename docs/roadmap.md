@@ -318,7 +318,7 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1, 2 and 3 of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c). PR 1, the command
+  - **Progress**: PRs 1 to 4 of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c). PR 1, the command
     arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user source in
     `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md, 2026-12-23):
     `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes (`feature/arbiter-runtime-fixes`;
@@ -327,11 +327,17 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     CHANGELOG.md, 2026-12-23): `VoiceListener` posting typed voice events from a listener thread and its watch,
     `VoiceSource` a runtime step owning the lease, resume and light; PR 3b-2, the `listen` tool on `run_robot` and
     `VoiceDispatcher` removed (`feature/voice-listen-runtime`; CHANGELOG.md, 2026-12-23; breaking, rl-hardware 0.3.0);
-    PR 3c, `--voice FILE` on the virtual command line (`feature/virtual-voice`; CHANGELOG.md, 2026-12-24). Next: the
-    executive state machine (the safe state after a failed task is a decision for its plan); go to a pose and return to
-    the start; named places as tasks (saved with a map and reached by `--go-to`; CHANGELOG.md, 2026-12-23). The plan is
-    in the PR 3a description. Deferred: the arbiter giving the drive back to the source that held it before a reflex,
-    with the sonar reflex item, since nothing yet pre-empts a user source; an e-stop gets a hold of its own in its item.
+    PR 3c, `--voice FILE` on the virtual command line (`feature/virtual-voice`; CHANGELOG.md, 2026-12-24); PR 4, the
+    task executive and routes on a saved map (`feature/task-executive`; CHANGELOG.md, 2026-12-24): `Executive`,
+    `ExploreTask`, `MapSession` and `GoToTask`, `--go-to` repeatable, each task's end reported, a timeout on running
+    time, and a failed go-to leg halting the drive and skipping the rest. Next: PR 5, one SLAM session that explores,
+    then goes to a pose and returns to the start, settling exploring's safe state; the viewer's Reset there re-anchors
+    SLAM at the start pose and exploring goes on with the map so far, and a "continue exploring" command (a viewer key
+    now, voice later) restarts the explorer after it ended, timed out or the keys drove. PR 6: named places on that map,
+    and tasks from voice, with a refused command recorded with its reason and two commands of one priority in one step
+    (the acceptance criteria still open). The plan is in the PR 3a description. Deferred: the arbiter giving the drive
+    back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
+    source; an e-stop gets a hold of its own in its item.
   - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
     higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take the
     drive and hand it back at zero. On 2026-12-23, for the plain viewer on the runtime: the runtime's 100 ms tick; a
@@ -351,7 +357,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     that starts while the keys drive halts them once. Also on 2026-12-23, for `--voice` on the virtual command line: a
     script file; `--headless` with a task needs `--seconds`, with a note when a script ends with voice's stop holding;
     keys, then voice, then the task; a listener error ends a virtual run (voice's errors cannot be told from the world's
-    in the one-thread wait).
+    in the one-thread wait). Also on 2026-12-24, for the task executive (PR 4): the executive plus routes on a saved map
+    (`--go-to` repeatable), with PRs 5 and 6 reworded as above; after a failed go-to leg the drive halts once, held as
+    the executive's stop, and the rest of the route is skipped, while a timed-out or lost exploration ends asking for
+    `(0, 0)` as before (PR 5 settles exploring's); a stop pauses the running task and its timeout, and the resume
+    carries on. In PR 5, the viewer's Reset re-anchors SLAM at the start pose and exploring goes on with the map so far,
+    and a "continue exploring" command restarts the explorer.
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
     and stop. Named places are saved poses on the map (CHANGELOG.md, 2026-12-23). Commands come

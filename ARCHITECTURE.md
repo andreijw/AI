@@ -556,23 +556,24 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`cli.arbitrated_sources`: the keys, voice, then the task), so voice wins a same-tick tie; `VoiceLines` prints its
      records (`voice.lines`, shared with `python -m rl_hardware.voice listen`) before the arbiter's lines. The voice
      modules are imported only with `--voice`. Without `--explore` or `--map` the keys (and voice) are its only sources;
-     with `--explore`, the command line's one run (`_drive`) adds `runtime/explore.py`'s `ExploreStep` (below) as
-     autonomy, as `cli.explore` does from Python without voice, the step told the room's start pose and size by
-     `virtual/explore.py`'s `exploring_params`, never the robot's true pose; with `--map FILE --go-to NAME`, the CLI
-     adds `runtime/localize.py`'s go-to step (below), built by `virtual/localize.py`'s `going_to` from the room's start
-     pose (moved by `--start-error`), the saved map and the place, with the robot's noise on a stream of its own
-     (`localize_stream`), and ends once it has ended and the wheels have stopped. Every 100 ms tick the runner reads
-     `sensors.VirtualEncoders` (the wheels' travel since the last read, from the physics' wheel angles, with
-     `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor` read in the 2D arena from the base's true pose, as
-     the sonars are) and one sonar in turn. `keys.KeySource`, at user priority, turns the arrows into a speed and turn
-     rate it asks for while either is not zero, Enter and Home into a stop and a resume, and End into a blink of the
-     first LED, which the runner's `PatternPlayer` plays while the robot drives on; the `ExploreStep`, at autonomy
-     priority, asks for its command every tick. `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the
-     recording's caption) and `cli.SonarLines` a sonar line once every sonar has been read. The run ends once
-     `explore.finished` (the exploration or the go-to has ended and the wheels have stopped), at `--seconds`, or when
-     the window closes, with the drive halted; a run cut by `--seconds` has its world advanced to `--seconds`, halted,
-     so a recording has `--seconds` times `--fps` frames. `runtime.check_watchdog` refuses a `--drive-config` whose
-     watchdog is under two ticks, in every mode:
+     with `--explore`, the command line's one run (`_drive`) adds, as autonomy, the task executive (below) running
+     `runtime/explore.py`'s `ExploreStep` (below) as one `ExploreTask`, as `cli.explore` does from Python without voice,
+     the step told the room's start pose and size by `virtual/explore.py`'s `exploring_params`, never the robot's true
+     pose; with `--map FILE --go-to NAME [--go-to NAME ...]`, the CLI adds the executive over `runtime/localize.py`'s
+     `MapSession` with one `GoToTask` per place (below), built by `virtual/localize.py`'s `going_to` from the room's
+     start pose (moved by `--start-error`), the saved map and the places, with the robot's noise on a stream of its own
+     (`localize_stream`), every place checked first (`route_refusal`). `cli.ExecutiveLines` wraps the executive and
+     prints each task's end. Every 100 ms tick the runner reads `sensors.VirtualEncoders` (the wheels' travel since the
+     last read, from the physics' wheel angles, with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor`
+     read in the 2D arena from the base's true pose, as the sonars are) and one sonar in turn. `keys.KeySource`, at user
+     priority, turns the arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a
+     stop and a resume, and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot
+     drives on; the executive, at autonomy priority, asks every tick for its body's command, or for its safe state's.
+     `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the recording's caption) and `cli.SonarLines`
+     a sonar line once every sonar has been read. The run ends once `explore.finished` (the executive's list or route
+     has ended and the wheels have stopped), at `--seconds`, or when the window closes, with the drive halted; a run cut
+     by `--seconds` has its world advanced to `--seconds`, halted, so a recording has `--seconds` times `--fps` frames.
+     `runtime.check_watchdog` refuses a `--drive-config` whose watchdog is under two ticks, in every mode:
 
      ```mermaid
      flowchart LR
@@ -582,14 +583,14 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Sensors -- "travel, scan, range" --> Runner
          Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
          Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
-         Arbiter -. "Sensors, with --explore" .-> Step["runtime.explore.ExploreStep (autonomy)"]
+         Arbiter -. "Sensors, with --explore" .-> Step["runtime.executive.Executive over runtime.explore.ExploreStep (autonomy)"]
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
          Slam -- "Command" --> Step
          Keys -- "request: command, halt, resume, blink" --> Arbiter
          Arbiter -. "Sensors, with --voice" .-> VoiceSource["voice.source.VoiceSource (user, after the keys)"]
          VoiceSource -- "request: command, halt, resume, lights" --> Arbiter
          Step -- "request: command" --> Arbiter
-         Arbiter -. "Sensors, with --map" .-> GoTo["runtime.localize go-to step (autonomy)"]
+         Arbiter -. "Sensors, with --map" .-> GoTo["runtime.executive.Executive over runtime.localize.MapSession, a GoToTask a place (autonomy)"]
          GoTo -- "travel, scan" --> Mcl["rl_navigation.autonomy.MapNavigator on the saved map"]
          Mcl -- "Command" --> GoTo
          GoTo -- "request: command" --> Arbiter
@@ -665,6 +666,25 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      turned since rest, either way (`travel_since_rest`). `runtime/navigation.py` holds the settings both
      navigation steps plan with (`navigation_params`, `speed_limits`, `check_watchdog`, the 100 ms period and the
      scan timeout).
+
+     `runtime/executive.py`'s `Executive` runs a list of tasks over one body, the step that drives (an `ExploreStep`,
+     or a `MapSession` with a `GoToTask` a place): it steps the body exactly once every tick, and each task is a goal
+     over it, `start` on the task's first tick and `poll` after the body's step, its first result kept. A task times
+     out on running time (the ticks that start with the drive not halted, so a stop pauses it). Each end is a
+     `TaskReport` (`task_line` writes it; `cli.ExecutiveLines` prints it), and `finish` reports what the run cut short.
+     A failure skips the rest and, with `halt_on_failure` (the go-to's routes), halts the drive once, held as the
+     executive's stop; without it (exploring) the executive asks for `(0, 0)`, as an ended exploration does:
+
+     ```mermaid
+     stateDiagram-v2
+         [*] --> RUNNING
+         RUNNING --> RUNNING: a task succeeded, the next starts on the next tick
+         RUNNING --> DONE: the last task succeeded
+         RUNNING --> SAFE: a task failed or timed out (the rest skipped)
+         DONE: DONE, the body's outputs pass through
+         SAFE: SAFE, one halt, then nothing (or (0, 0) without the halt)
+     ```
+
      `runtime/explore.py` and `runtime/localize.py` are imported only explicitly. `runtime/explore.py` holds
      `ExploreStep`, a `RobotStep` that explores: it drives a `SlamExplorer` built by `explore_steering` from a
      configured start pose and arena size (`ExploreStepParams`), never from a simulator's truth, and steps it on a grid
@@ -677,14 +697,16 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      named places, each checked first by `rl_navigation.autonomy.map_navigator.place_refusal` from the configured start
      (`here` is SLAM's end estimate advanced over the roll-out to rest, `SteeringStep.roll_out`, with SLAM's
      odometry, and is refused once a wheel has turned more than 5 cm since rest or 20 cm before it), and writes nothing
-     when one fails. `runtime/localize.py`'s `go_to_step` builds a `MapNavigator` on a `load_saved_map` map from a
-     configured start pose (`LocalizeStepParams`) and runs it in a `SteeringStep` as a `GoTo`, which ends reached, lost,
-     with no path, refused at once (`refused:<problem>`) or after `max_steps` (`timeout`). `virtual/hardware.py`'s
-     `SimHardware.build(arena, start, params)` makes a `VirtualRobot` and its `HardwareBundle` (its drive, a
-     `VirtualLidar` and `VirtualEncoders`, and the sonar and LED drivers of `virtual/drivers.py`'s `robot_drivers`, by
-     the model's names), closed together. Its `DriveParams` are required, the robot's own, so the virtual drive ramps as
-     the robot's does; `VirtualRobot(clock=)` takes a `PacedClock` to keep the run to the wall clock. The virtual
-     robot's `--explore` runs on both (above).
+     when one fails. `runtime/localize.py`'s `go_to_session` builds a `MapSession`: a `MapNavigator` on a
+     `load_saved_map` map from a configured start pose (`LocalizeStepParams`), run in one `SteeringStep` that ends only
+     once the loop is lost, so the legs of a route share it and the wheels' travel between two legs reaches MCL. Each
+     `GoToTask` is one leg, a goal over the session that ends reached, lost or with no path, or at its start when the
+     map refuses the place; `MapSession.problem` checks a place without changing the goal, and `idle` lets go of it.
+     `virtual/hardware.py`'s `SimHardware.build(arena, start, params)` makes a `VirtualRobot` and its `HardwareBundle`
+     (its drive, a `VirtualLidar` and `VirtualEncoders`, and the sonar and LED drivers of `virtual/drivers.py`'s
+     `robot_drivers`, by the model's names), closed together. Its `DriveParams` are required, the robot's own, so the
+     virtual drive ramps as the robot's does; `VirtualRobot(clock=)` takes a `PacedClock` to keep the run to the wall
+     clock. The virtual robot's `--explore` runs on both (above).
 
      `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
      `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,

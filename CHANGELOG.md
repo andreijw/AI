@@ -16,6 +16,24 @@ Acrobot-v1) and
 
 ### Added
 
+- **The task executive, and routes on a saved map** (`feature/task-executive`; PR 4 of the "Behaviour layer").
+  `rl_hardware.runtime.executive.Executive` runs a list of tasks in order over one body, the step that drives, stepped
+  once every tick; each task is a goal over it (`start`, `poll`, `abandon`) with a timeout on running time, the ticks
+  that start with the drive not halted, so a stop pauses the task and its timeout and the resume carries on. Each task's
+  end is printed as `<t> s <source> task <n> of <count> (<name>) <end>: <reason>`. `--explore` runs as one task
+  (`runtime.explore.ExploreTask`, a backstop timeout of twice the explorer's budget), printing `explore task 1 of 1
+  (room) succeeded: complete (412 steps)` before its usual line; a timed-out or lost exploration still ends asking for
+  `(0, 0)`, as before. `--go-to` is repeatable: `--map FILE.npz --go-to A --go-to B` is a route on one localization
+  (`runtime.localize.MapSession`, its legs `GoToTask`), every place checked before the robot moves (a refused place
+  exits with 5 at once). A leg that ends lost, without a path or after 300 s of running time (`GO_TO_TIMEOUT_NS`,
+  replacing the 3000-step `GO_TO_MAX_STEPS`) halts the drive once, held as the go-to's stop until the keys' Home or
+  voice's resume, and the rest of the route is skipped. `GoTo`, `go_to_step` and `virtual.localize.Timed` are removed.
+  The maintainer's decisions (2026-12-24): the executive plus routes in this PR; the halt for go-to legs only,
+  exploring's safe state left to PR 5; a stop pauses the running task. Measured on ten rooms (seeds 10000 to 10009, each
+  explored and saved with `dock=here`, then the route dock, a point near the room's centre, dock): every leg of all 10
+  reached its place (30 of 30), the last ending 0.03 to 0.13 m from dock by the simulator's pose. `VR-10`'s two sessions
+  are unchanged but for the task lines (`5.20 s go_to task 1 of 1 (dock) succeeded: reached (53 steps)`, 0.07 m).
+  `VR-13` in TESTING.md, a route and a failed leg's halt (its viewer step not run yet).
 - **Voice on the virtual robot's command line, `--voice FILE`** (`feature/virtual-voice`; PR 3c of the "Behaviour
   layer", which completes PR 3, voice behind the arbiter). `python -m rl_hardware.virtual --voice FILE` plays a voice
   script, one phrase per line as `<seconds> <phrase> [@confidence] [@partial]`, through a scripted recogniser and the
