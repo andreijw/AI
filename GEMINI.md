@@ -193,13 +193,15 @@ To optimize token usage and context window limits:
     `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
     user > autonomy, every refusal recorded with its reason); `executive.py` (`Executive`, `Task`, `TaskEnd`,
     `TaskResult`, `TaskReport`, `task_line`: a list of tasks run in order over one step, each timed on running time and
-    reported, a safe state after a failure); `explore.py` (`ExploreStep`, `ExploreStepParams`,
-    `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`: a step that explores with SLAM from a
-    configured start pose and arena on its own 100 ms grid, and saves its map with named places, each checked before
-    it is written), `steering.py` (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is
-    halted), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`: the settings
-    the navigation steps share) and `localize.py` (`go_to_session`, `MapSession`, `GoToTask`, `LocalizeStepParams`,
-    `load_saved_map`: a step that localizes with `MapNavigator` on a saved map, and the legs of a route over it);
+    reported, a safe state after a failure); `explore.py` (`SlamSession`, `ExploreTask`, `slam_legs`, `ExploreStep`,
+    `ExploreStepParams`, `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`, `parse_leg`: one SLAM
+    for a whole run from a configured start pose and arena on its own 100 ms grid, which explores and then goes to
+    poses on its map, and saves its map with named places, each checked before it is written), `steering.py`
+    (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is halted, whose halted ticks a
+    `perceive` may map), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`:
+    the settings the navigation steps share) and `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
+    `LocalizeStepParams`, `load_saved_map`: a step that localizes with `MapNavigator` on a saved map, and the legs of a
+    route over it);
     `explore.py`, `localize.py` and `navigation.py` are imported only explicitly, the navigation-task modules of
     `rl_hardware`, which may import `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
     `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
@@ -215,8 +217,8 @@ To optimize token usage and context window limits:
     `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot), `drivers.py` (`robot_drivers`:
     the robot code's sonar and LED drivers on the virtual chip, by name), `hardware.py` (`SimHardware`: the virtual
     robot and its runtime `HardwareBundle`, from the robot's own `DriveParams`), `keys.py` (`KeySource`,
-    `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_step`,
-    `finished`: `--explore` runs the runtime's `ExploreStep` on `SimHardware`, told the room's start and size, behind
+    `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_session`,
+    `finished`: `--explore` runs the runtime's `SlamSession` on `SimHardware`, told the room's start and size, behind
     the arbiter with the viewer's keys), `localize.py` (`going_to`, `localize_stream`, `route_refusal`, `outcome`:
     `--map --go-to` runs a route, the runtime's `MapSession` and one `GoToTask` per place under the task executive, on
     `SimHardware` on a noise stream of its own), `voice.py` (`parse_voice_script`, `speaking`, `VoiceLines`,
@@ -227,9 +229,9 @@ To optimize token usage and context window limits:
     with no display; `--robot-xml FILE` for another robot model, `--drive-config FILE` for a robot's drive settings,
     `--check-model` to print what the drivers will find in it, `--explore` to explore the room on the lidar, the arrow
     keys taking over until both are back at zero, headless until the exploration ends without `--seconds`, `--save-map
-    FILE.npz` with `--place NAME=here|X,Y[,THETA]`, and `--map FILE.npz --go-to NAME [--go-to NAME ...] [--start-error
-    DX,DY,DTHETA]` to go to saved places in turn in a later session, and `--voice FILE` to speak a voice script to it in
-    any mode, voice a user source after the keys).
+    FILE.npz` with `--place NAME=here|X,Y[,THETA]`, `--go-to X,Y[,THETA]|start` after exploring, and `--map FILE.npz
+    --go-to NAME [--go-to NAME ...] [--start-error DX,DY,DTHETA]` to go to saved places in turn in a later session, and
+    `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and

@@ -96,6 +96,13 @@ STARTING, EXPLORING, COMPLETE, LOST, TIMEOUT = (
 _FINAL = (COMPLETE, LOST, TIMEOUT)
 
 
+def rescan_steps(follower: FollowerParams) -> int:
+    """How many control steps a full turn takes at the follower's top turn rate: how long the
+    explorer waits on a target with no path while it turns and scans before it bans the target, and
+    how long a go-to leg on a growing map may find no path (``rl_hardware.runtime.explore``)."""
+    return math.ceil(2.0 * math.pi / (follower.omega_max * follower.dt))
+
+
 @dataclass(frozen=True)
 class ExplorerParams:
     """The explorer's settings (starting values, to be tuned).
@@ -179,7 +186,7 @@ class FrontierExplorer:
     def __init__(self, params: ExplorerParams, follower: FollowerParams) -> None:
         self.params = params
         self._match_radius = follower.v_max * params.reselect_every * follower.dt
-        self._no_path_steps = math.ceil(2.0 * math.pi / (follower.omega_max * follower.dt))
+        self._no_path_steps = rescan_steps(follower)
         self._v_max, self._dt = follower.v_max, follower.dt
         self._status = STARTING
         self._steps = 0

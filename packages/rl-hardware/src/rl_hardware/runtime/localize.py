@@ -11,7 +11,9 @@ goal, it commands zero.
 
 Each :class:`GoToTask` is one leg of a route: a goal over the session, ended ``reached``, ``lost`` or
 ``no_path``, or at its start when the map refuses the place (see
-:func:`~rl_navigation.mapping.saved_map.place_problem`). The legs share the session, so the wheels'
+:func:`~rl_navigation.mapping.saved_map.place_problem`). A leg runs over any :class:`GoalSession`:
+this module's, or the SLAM session of :mod:`~rl_hardware.runtime.explore`, whose growing map may open
+a path after a rescan turn (``no_path_steps``). The legs share the session, so the wheels'
 travel between two legs reaches MCL, and each leg starts from where the last one left the estimate.
 The executive times each leg (:data:`GO_TO_TIMEOUT_NS` of running time by default) and, after a
 failure, abandons it: the session lets go of the goal and commands zero.
@@ -30,6 +32,7 @@ import math
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -44,7 +47,7 @@ from rl_hardware.runtime.navigation import (
     navigation_params,
 )
 from rl_hardware.runtime.steering import SteeringStep
-from rl_hardware.values import check_positive, check_positive_int
+from rl_hardware.values import check_non_negative, check_positive, check_positive_int, is_whole
 from rl_navigation.autonomy import MapNavigator
 from rl_navigation.autonomy.driving import LOST, NO_PATH, REACHED, place_problem_on
 from rl_navigation.mapping.saved_map import PlaceProblem, SavedMap
@@ -119,6 +122,29 @@ class _Localizing:
         return self.loop.step(wheel_travel, readings)
 
 
+class GoalSession(Protocol):
+    """What a :class:`GoToTask` drives: a loop's status and step count, a place's check, a goal and
+    letting go of it (:class:`MapSession` is one)."""
+
+    @property
+    def status(self) -> str:
+        """The loop's status (``rl_navigation.autonomy.driving``'s)."""
+        ...
+
+    @property
+    def steps(self) -> int:
+        """How many times the loop has been stepped."""
+        ...
+
+    def go_to(self, goal: ArrayLike) -> PlaceProblem | None:
+        """Drive to ``goal`` unless the map refuses it (then the problem)."""
+        ...
+
+    def idle(self) -> None:
+        """Let go of the goal."""
+        ...
+
+
 class MapSession:
     """A :class:`~rl_navigation.autonomy.MapNavigator` stepped as a robot step on its own grid (see
     the module docstring); :class:`GoToTask` sets its goals.
@@ -178,19 +204,37 @@ class GoToTask:
         name: The place's name, for the leg's line.
         goal: ``(x, y)`` or a place's ``(x, y, theta)`` in the map's frame.
         timeout_ns: The most running time the leg takes.
+        no_path_steps: How many of the loop's steps in a row may find no path before the leg fails:
+            0 (a saved map never changes) fails on the first; a SLAM session's legs wait a rescan
+            turn, as the explorer does.
+
+    Raises:
+        ValueError: A ``no_path_steps`` that is not a whole number at or above zero.
     """
+
+    #: A failed leg halts the drive, held as the executive's stop (the maintainer's, 2026-12-24).
+    halt_on_failure = True
 
     def __init__(
         self,
-        session: MapSession,
+        session: GoalSession,
         name: str,
         goal: ArrayLike,
         timeout_ns: int = GO_TO_TIMEOUT_NS,
+        *,
+        no_path_steps: int = 0,
     ) -> None:
+        if not is_whole(no_path_steps):
+            raise ValueError(
+                f"GoToTask no_path_steps must be a whole number, got {no_path_steps!r}."
+            )
+        check_non_negative("GoToTask", "no_path_steps", no_path_steps)
         self.session = session
         self.name = name
         self.goal = np.array(goal, dtype=np.float64).reshape(-1)
         self.timeout_ns = timeout_ns
+        self.no_path_steps = no_path_steps
+        self._no_path_from: int | None = None  # the step the run of no_path began on
         self._from: int | None = None
         self._steps: int | None = None  # kept once the leg has ended
         self._status: str | None = None  # likewise
@@ -222,11 +266,20 @@ class GoToTask:
         return None
 
     def poll(self) -> TaskResult | None:
-        """``reached`` succeeds; ``lost`` and ``no_path`` fail; None while the leg runs."""
+        """``reached`` succeeds; ``lost`` fails, and ``no_path`` once it has held for more than
+        ``no_path_steps`` steps; None while the leg runs."""
         status = self.session.status
         if status == REACHED:
             self._ended(status)
             return TaskResult(TaskEnd.SUCCEEDED, f"reached ({self._steps} steps)")
+        if status == NO_PATH:
+            steps = self.session.steps
+            if self._no_path_from is None:
+                self._no_path_from = steps
+            if steps - self._no_path_from < self.no_path_steps:
+                return None
+        else:
+            self._no_path_from = None
         if status in FAILURES:
             self._ended(status)
             return TaskResult(TaskEnd.FAILED, FAILURES[status])

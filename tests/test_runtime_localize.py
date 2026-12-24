@@ -267,3 +267,68 @@ def test_an_abandoned_leg_keeps_the_status_it_ended_on(saved):
     assert task.status == "settling"
     task.abandon()
     assert task.status == "settling" and session.loop.navigator.goal is None
+
+
+class GoalStub:
+    """A session as a leg sees it (``runtime.localize.GoalSession``), its status and steps set by
+    the test: no map, no loop."""
+
+    def __init__(self):
+        self.status, self.steps, self.goal = "idle", 0, None
+
+    def problem(self, goal):
+        return None
+
+    def go_to(self, goal):
+        self.goal, self.status = goal, "driving"
+        return None
+
+    def idle(self):
+        self.goal = None
+
+    def advance(self, status):
+        self.steps += 1
+        self.status = status
+
+
+def test_a_leg_halts_the_drive_when_it_fails():
+    assert GoToTask(GoalStub(), "dock", (1.0, 1.0)).halt_on_failure
+
+
+def test_a_leg_fails_on_the_first_no_path_by_default():
+    stub = GoalStub()
+    leg = GoToTask(stub, "dock", (1.0, 1.0))
+    leg.start(0)
+    stub.advance("no_path")
+    assert leg.poll() == TaskResult(TaskEnd.FAILED, "no path")
+
+
+def test_a_leg_given_no_path_steps_fails_only_after_that_many_steps_in_a_row():
+    """On SLAM's growing map the navigator turns and replans once the map changes: a rescan turn."""
+    stub = GoalStub()
+    leg = GoToTask(stub, "dock", (1.0, 1.0), no_path_steps=3)
+    leg.start(0)
+    for _ in range(3):
+        stub.advance("no_path")
+        assert leg.poll() is None
+        assert leg.poll() is None, "a poll without a new step counts nothing"
+    stub.advance("no_path")
+    assert leg.poll() == TaskResult(TaskEnd.FAILED, "no path")
+    assert leg.status == "no_path"
+
+
+def test_a_path_found_again_starts_the_count_over():
+    stub = GoalStub()
+    leg = GoToTask(stub, "dock", (1.0, 1.0), no_path_steps=2)
+    leg.start(0)
+    for status in ("no_path", "no_path", "driving", "no_path", "no_path"):
+        stub.advance(status)
+        assert leg.poll() is None, status
+    stub.advance("reached")
+    assert leg.poll() == TaskResult(TaskEnd.SUCCEEDED, "reached (6 steps)")
+
+
+@pytest.mark.parametrize("steps", [-1, 1.5])
+def test_no_path_steps_must_be_a_whole_number_not_below_zero(steps):
+    with pytest.raises(ValueError, match="no_path_steps"):
+        GoToTask(GoalStub(), "dock", (1.0, 1.0), no_path_steps=steps)

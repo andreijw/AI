@@ -18,7 +18,7 @@ from rl_hardware.runtime.explore import ExploreStep, ExploreStepParams
 from rl_hardware.runtime.navigation import EXPLORE_PERIOD_NS, speed_limits
 from rl_hardware.virtual import DEFAULT_PARAMS, cli
 from rl_hardware.virtual import explore as explore_module
-from rl_hardware.virtual.explore import exploring_params, exploring_step, finished
+from rl_hardware.virtual.explore import exploring_params, exploring_session, finished
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.robot import default_params
 from rl_hardware.virtual.sensors import VirtualEncoders, VirtualLidar
@@ -212,7 +212,9 @@ def test_exploring_is_told_the_rooms_start_and_size_and_the_robots_footprint_and
 def test_the_explorer_plans_for_the_packaged_robots_footprint_at_the_drives_limits():
     drive = params(max_accel=0.25)
     with SimHardware.build(ROOM, START, drive) as sim:
-        steering = exploring_step(sim, START, ROOM).steering
+        session = exploring_session(sim, START, ROOM)
+        assert session.explore() is None
+        steering = session.explorer
         footprint = sim.robot.geometry.footprint_radius
     navigator = steering.loop.navigator
     assert footprint > 0.13, "the packaged robot's footprint is about 0.136 m, wider than 0.1 m"
@@ -350,7 +352,7 @@ class ScriptedExplorers:
 @pytest.fixture
 def scripted_explorers(monkeypatch):
     explorers = ScriptedExplorers()
-    monkeypatch.setattr(explore_module, "exploring_step", explorers)
+    monkeypatch.setattr(explore_module, "exploring_session", explorers)
     return explorers
 
 
@@ -568,7 +570,7 @@ def test_the_robot_explores_a_room_on_its_lidar_without_touching_anything():
     layout = generate_layout(rng, LayoutParams())
     with SimHardware.build(layout.arena, layout.start, DEFAULT_PARAMS, seed=LAYOUT_SEED) as sim:
         touches = contacts(sim.robot)
-        step = exploring_step(sim, layout.start, layout.arena)
+        step = exploring_session(sim, layout.start, layout.arena)
         cli.explore(sim, step, None)  # as --explore --headless runs it, the sonars read
         assert step.status == "complete", f"the exploration ended {step.status}"
         assert touches == [], f"the robot touched the room: {touches[:3]}"
@@ -598,7 +600,7 @@ def test_the_keys_take_the_drive_from_the_explorer_and_hand_it_back():
     with SimHardware.build(layout.arena, layout.start, drive, seed=robot_seed) as sim:
         bot = sim.robot
         touches = contacts(bot)
-        step = exploring_step(sim, layout.start, layout.arena)
+        step = exploring_session(sim, layout.start, layout.arena)
         inbox = Inbox()
         bot.clock.schedule(10_050 * MS, press(inbox, "left", "left"))
         bot.clock.schedule(14_050 * MS, press(inbox, "right", "right"))
@@ -621,10 +623,11 @@ def test_without_keys_the_explorer_drives_as_it_would_alone():
     for arbitrated in (True, False):
         layout, robot_seed, drive = seed_one()  # a fresh SeedSequence: spawning from one moves it
         with SimHardware.build(layout.arena, layout.start, drive, seed=robot_seed) as sim:
-            step = exploring_step(sim, layout.start, layout.arena)
+            step = exploring_session(sim, layout.start, layout.arena)
             if arbitrated:
                 cli.explore(sim, step, 15.0, inbox=Inbox(), out=io.StringIO())
             else:
+                step.explore()  # as the executive's task starts it, on the first tick
                 run_virtual(step, sim.bundle, sim.robot, max_ns=15_000 * MS)
                 sim.robot.advance(15_000 * MS - sim.robot.clock.now_ns())  # as explore() ends
             ended.append((sim.robot.true_pose(), step.steps))

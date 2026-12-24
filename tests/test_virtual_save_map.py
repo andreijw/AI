@@ -109,7 +109,7 @@ def explore_ending(monkeypatch, status):
     """``--explore`` steers with a stub that ends ``status`` at its first step, keeping no map."""
     monkeypatch.setattr(
         explore_module,
-        "exploring_step",
+        "exploring_session",
         lambda hardware, start, arena: ExploreStep(
             EndingSteering(status, steps=1), exploring_params(hardware, start, arena)
         ),

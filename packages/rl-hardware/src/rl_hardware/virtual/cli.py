@@ -47,15 +47,22 @@ section is checked but has no effect: the virtual robot has its own motor board.
 file's too, and one under two of the runner's periods (200 ms) is refused
 (:func:`~rl_hardware.runtime.runner.check_watchdog`): a tick's sonar reading delays its command.
 
-``--explore`` adds the robot runtime's exploring step as a second source (:func:`explore`;
-:mod:`rl_hardware.virtual.explore`), run by the task executive (:mod:`rl_hardware.runtime.executive`)
-as a list of one task: SLAM and the frontier explorer map the room from the robot's lidar and wheel
-encoders and drive to its frontiers, told the room's start pose and size as a robot is. The task's
-end is printed as it comes (:class:`ExecutiveLines`); an exploration that times out or is lost asks
-for ``(0, 0)`` from then on, as one that completes does. The keys are the user and the explorer
+``--explore`` adds the robot runtime's SLAM session as a second source (:func:`explore`;
+:mod:`rl_hardware.virtual.explore`), run by the task executive (:mod:`rl_hardware.runtime.executive`):
+SLAM and the frontier explorer map the room from the robot's lidar and wheel encoders and drive to
+its frontiers, told the room's start pose and size as a robot is, and SLAM runs on to the run's end,
+the keys' driving included. Each task's end is printed as it comes (:class:`ExecutiveLines`); an
+exploration that is lost asks for ``(0, 0)`` from then on, as one that completes or times out does.
+``--go-to X,Y[,THETA]`` (again for more) adds a leg to that pose on the map SLAM has built, after
+exploring, and ``--go-to start`` one back to the start pose
+(:class:`~rl_hardware.runtime.localize.GoToTask`; :func:`~rl_hardware.runtime.explore.slam_legs`): a
+timed-out exploration still runs them, a lost one skips them, and a leg that fails (a place SLAM has
+not seen, lost, no path after a rescan turn, out of time) halts the drive and skips the rest, as a
+saved map's legs do; the exit status is then :data:`TASK_FAILED_EXIT`. The keys are the user and the explorer
 autonomy: the arrows take the drive from the explorer and hand it
 back once speed and turn are both back at zero. ``--headless`` and ``--record`` end once the
-exploration has ended and the wheels have stopped (or at ``--seconds``), and print how it ended; the
+exploration (with legs, the last leg) has ended and the wheels have stopped (or at ``--seconds``),
+and print how it ended; the
 viewer stays open on the stopped robot. ``--keys`` presses its keys into the same loop
 (``--headless`` then needs ``--seconds``: a script can leave the keys driving); the demo script
 (``--demo``) is refused, and so is a drive config whose watchdog is under the explorer's own floor,
@@ -66,10 +73,10 @@ has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later 
 :meth:`rl_navigation.mapping.saved_map.SavedMap.load`). It saves nothing when SLAM lost the robot,
 says why and exits with :data:`MAP_NOT_SAVED_EXIT`, and saves nothing when interrupted. An existing
 file, a missing folder and a ``.partial`` file left by a save that did not finish are refused
-before the robot starts. ``--place NAME=here`` or ``--place NAME=X,Y[,THETA]`` saves named places
-with it (:func:`~rl_hardware.runtime.explore.parse_place`); a place a later session could not go to,
-and a ``here`` the keys have driven away from, are refused at the save, with the reason, and nothing
-is written (:data:`MAP_NOT_SAVED_EXIT`).
+before the robot starts. ``--place NAME=here`` (SLAM's estimate as the map is saved) or ``--place
+NAME=X,Y[,THETA]`` saves named places with it (:func:`~rl_hardware.runtime.explore.parse_place`;
+``start`` is reserved); a place a later session could not go to is refused at the save, with the
+reason, and nothing is written (:data:`MAP_NOT_SAVED_EXIT`).
 
 ``--map FILE.npz --go-to NAME`` loads a saved map and goes to one of its places, in a session of
 its own; ``--go-to`` given again makes a route, visited in order on the one localize session
@@ -142,7 +149,8 @@ from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 if TYPE_CHECKING:
     import mujoco
 
-    from rl_hardware.runtime.explore import ExploreStep
+    from rl_hardware.runtime.executive import Task, TaskReport
+    from rl_hardware.runtime.explore import Exploration
     from rl_hardware.runtime.localize import (  # the go-to step's: mapping stays its own
         GoToTask,
         MapSession,
@@ -153,9 +161,7 @@ if TYPE_CHECKING:
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
-TASK_FAILED_EXIT = (
-    5  # --go-to: a place refused, or a leg lost, without a path, timed out or cut short
-)
+TASK_FAILED_EXIT = 5  # --go-to: a place refused, a leg lost, without a path, timed out or cut short
 SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 BLINK = Pattern.blink(5.0, repeat=2)
 #: The runner's settings for every run of the command line: its 100 ms tick, which the drive's
@@ -375,7 +381,7 @@ def run_arbitrated(
 
 def explore(
     hardware: SimHardware,
-    step: ExploreStep,
+    step: Exploration,
     seconds: float | None,
     *,
     params: RunParams | None = None,
@@ -385,7 +391,7 @@ def explore(
     decisions: Lines | None = None,
     until_done: bool = True,
 ) -> RunReport:
-    """Run the exploring ``step`` on ``hardware`` as ``--explore`` does, without voice:
+    """Run the exploration ``step`` on ``hardware`` as ``--explore`` does, without voice:
     :func:`run_arbitrated` with the step as autonomy, after the keys, for ``seconds`` of virtual time
     (None: no limit) while ``running()``. ``until_done`` ends the run once the exploration has ended
     and the wheels have stopped (:func:`~rl_hardware.virtual.explore.finished`). The step runs as the
@@ -406,16 +412,21 @@ def explore(
 
 
 def _exploring(
-    hardware: SimHardware, step: ExploreStep, until_done: bool, out: Lines | None
+    hardware: SimHardware,
+    step: Exploration,
+    until_done: bool,
+    out: Lines | None,
+    legs: Sequence[Task] = (),
 ) -> tuple[Sources, Callable[[], bool], ExecutiveLines | None]:
-    """``--explore``'s sources (the executive running the step as its one task,
-    :class:`~rl_hardware.runtime.explore.ExploreTask`, as autonomy), its end (the exploration ended
-    and the wheels stopped, with ``until_done``) and, with ``out``, the lines the task's end is
-    written with. A failed exploration does not halt: it asks for ``(0, 0)``, as an ended one does."""
+    """``--explore``'s sources (the executive running the exploration,
+    :class:`~rl_hardware.runtime.explore.ExploreTask`, then ``legs``, as autonomy), its end (the
+    list ended and the wheels stopped, with ``until_done``) and, with ``out``, the lines each task's
+    end is written with. A failed exploration does not halt: it asks for ``(0, 0)``, as an ended one
+    does; a failed leg halts."""
     from rl_hardware.runtime.explore import ExploreTask
     from rl_hardware.virtual.explore import finished
 
-    executive = Executive(step, [ExploreTask(step)], halt_on_failure=False)
+    executive = Executive(step, [ExploreTask(step), *legs])
     lines = None if out is None else ExecutiveLines(executive, "explore", out)
 
     def done() -> bool:
@@ -473,8 +484,8 @@ def _parser() -> argparse.ArgumentParser:
         "--explore",
         action="store_true",
         help="explore the room on the lidar: SLAM and the frontier explorer drive, the arrow keys "
-        "take over until both are back at zero; --headless runs until the exploration ends unless "
-        "--seconds is given (which it needs with --keys)",
+        "take over until both are back at zero; --headless runs until the exploration (or its last "
+        "--go-to leg) ends unless --seconds is given (which it needs with --keys)",
     )
     parser.add_argument(
         "--record", type=Path, metavar="OUT.mp4", help="render to a new MP4 instead of the viewer"
@@ -504,8 +515,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--go-to",
         action="append",
-        metavar="NAME",
-        help="with --map: the place to go to; again for a route, visited in order",
+        metavar="PLACE",
+        help="with --map: the place NAME to go to; with --explore: X,Y[,THETA] or start, gone to "
+        "after exploring; again for a route, visited in order",
     )
     parser.add_argument(
         "--start-error",
@@ -808,13 +820,14 @@ def check_model(robot_xml: str | Path | None, out: Lines) -> None:
 
 
 class _Exploring(NamedTuple):
-    """``--explore``'s parts: the exploring step, and where to save its map (``--save-map``) with
-    which places (``--place``)."""
+    """``--explore``'s parts: the exploration, where to save its map (``--save-map``) with which
+    places (``--place``), and the poses to go to after it (``--go-to``), by name."""
 
-    step: ExploreStep
+    exploration: Exploration
     save_map: Path | None = None
     seed: int = 0
     places: Mapping[str, tuple[float, float, float] | str] | None = None
+    legs: Sequence[tuple[str, tuple[float, float, float]]] = ()
 
 
 class CannotStartError(Exception):
@@ -870,8 +883,10 @@ def _session(
             return
         from rl_hardware.virtual import explore as explore_module
 
-        step = explore_module.exploring_step(hardware, layout.start, layout.arena)
-        yield hardware, _Exploring(step, args.save_map, args.seed, args.place)
+        exploration = explore_module.exploring_session(hardware, layout.start, layout.arena)
+        x, y, theta = (float(value) for value in layout.start)
+        legs = [(name, (x, y, theta) if pose == "start" else pose) for name, pose in args.legs]
+        yield hardware, _Exploring(exploration, args.save_map, args.seed, args.place, legs)
 
 
 class _Task(NamedTuple):
@@ -930,30 +945,82 @@ def _drive(
 
 
 def _explore_task(hardware: SimHardware, exploring: _Exploring, until_done: bool) -> _Task:
-    """``--explore``: the exploring step as autonomy (:func:`_exploring`); after the run, how it
-    ended, and its map saved if asked."""
+    """``--explore``: the exploration, then its legs (``--go-to``), as autonomy (:func:`_exploring`);
+    after the run, how the exploration ended and how the last leg run did, and its map saved if
+    asked. With legs the exit status is 0 only when every leg reached its place, else
+    :data:`TASK_FAILED_EXIT` (a map not saved still exits with :data:`MAP_NOT_SAVED_EXIT`)."""
     from rl_hardware.runtime.executive import TaskEnd
+    from rl_hardware.runtime.explore import SlamSession, slam_legs
 
-    step, save_map, seed, places = exploring
-    sources, done, lines = _exploring(hardware, step, until_done, sys.stdout)
+    exploration, save_map, seed, places, poses = exploring
+    legs = []
+    if poses:
+        if not isinstance(exploration, SlamSession):
+            raise TypeError("--go-to after exploring needs the SLAM session's map")
+        legs = slam_legs(exploration, list(poses))
+    sources, _, lines = _exploring(hardware, exploration, until_done, sys.stdout, legs)
     assert lines is not None  # written to stdout
+    route = _Route(hardware.robot, lines, until_done)
 
     def after() -> int:
         now = hardware.robot.clock.now_ns()
         lines.finish(now)
-        report = lines.executive.results[0]
-        if report.result.end is TaskEnd.TIMED_OUT and not step.ended:  # the executive's backstop
+        explored, *rest = lines.executive.results
+        steps = exploration.steps
+        if explored.result.end is TaskEnd.TIMED_OUT and not exploration.ended:  # the backstop
             print(
-                f"exploration stopped at {report.ended_ns / 1e9:.1f} s ({step.steps} steps): "
-                f"{report.result.reason}"
+                f"exploration stopped at {explored.ended_ns / 1e9:.1f} s ({steps} steps): "
+                f"{explored.result.reason}"
             )
-        else:
-            print(f"exploration {step.status} at {now / 1e9:.1f} s ({step.steps} steps)")
+        else:  # with legs the exploration ended at its task's end, long before the run's
+            ended = explored.ended_ns if legs else now
+            print(f"exploration {exploration.status} at {ended / 1e9:.1f} s ({steps} steps)")
+        status = 0
+        if legs:
+            status = route.closing(legs, rest)
         if save_map is None:
-            return 0
-        return _save_map(step, save_map, seed, places)
+            return status
+        return _save_map(exploration, save_map, seed, places) or status
 
-    return _Task(sources, done, after)
+    return _Task(sources, route.done, after)
+
+
+class _Route:
+    """When a route's run may end, and its closing line: the executive's list ended and the wheels
+    stopped (with ``until_done``), the robot's true pose kept from then for the distance."""
+
+    def __init__(
+        self,
+        robot: VirtualRobot,
+        lines: ExecutiveLines,
+        until_done: bool,
+    ) -> None:
+        self._robot, self._lines, self._until_done = robot, lines, until_done
+        self._stopped: list[np.ndarray] = []
+
+    def done(self) -> bool:
+        from rl_hardware.virtual.explore import finished
+
+        if not self._stopped and finished(self._lines.executive, self._robot.drive):
+            self._stopped.append(self._robot.true_pose())
+        return self._until_done and bool(self._stopped)
+
+    def closing(self, legs: Sequence[GoToTask], reports: Sequence[TaskReport]) -> int:
+        """Print how the last leg run (of ``legs``, whose ``reports`` these are) ended, if one
+        started; the exit status: 0 when every leg reached its place, else
+        :data:`TASK_FAILED_EXIT`."""
+        from rl_hardware.runtime.executive import TaskEnd
+        from rl_hardware.virtual.localize import outcome
+
+        ran = [(leg, report) for leg, report in zip(legs, reports, strict=True)]
+        started = [pair for pair in ran if pair[1].started_ns is not None]
+        if started:
+            leg, last = started[-1]
+            true_pose = self._stopped[0] if self._stopped else self._robot.true_pose()
+            line, _ = outcome(leg, last, true_pose)
+            print(line)
+        succeeded = all(report.result.end is TaskEnd.SUCCEEDED for report in reports)
+        return 0 if succeeded else TASK_FAILED_EXIT
 
 
 def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Task:
@@ -963,9 +1030,6 @@ def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Ta
     from the place is the simulator's, where the wheels stopped). A route with a place the map
     refuses ends before the robot starts: nothing runs. The exit status is 0 when every leg reached
     its place, else :data:`TASK_FAILED_EXIT`."""
-    from rl_hardware.runtime.executive import TaskEnd
-    from rl_hardware.virtual.explore import finished
-    from rl_hardware.virtual.localize import outcome
 
     session, tasks, refusal = going
     if refusal is not None:
@@ -977,29 +1041,17 @@ def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Ta
         return _Task(None, None, refused, runs=False)
     robot = hardware.robot
     lines = ExecutiveLines(Executive(session, tasks), "go_to", sys.stdout)
-    stopped: list[np.ndarray] = []
-
-    def done() -> bool:
-        if not stopped and finished(lines.executive, robot.drive):
-            stopped.append(robot.true_pose())
-        return until_done and bool(stopped)
+    route = _Route(robot, lines, until_done)
 
     def after() -> int:
         lines.finish(robot.clock.now_ns())
-        results = lines.executive.results
-        ran = [report for report in results if report.started_ns is not None] or results[:1]
-        last = ran[-1]
-        true_pose = stopped[0] if stopped else robot.true_pose()
-        line, _ = outcome(tasks[last.index - 1], last, true_pose)
-        print(line)
-        succeeded = all(report.result.end is TaskEnd.SUCCEEDED for report in results)
-        return 0 if succeeded else TASK_FAILED_EXIT
+        return route.closing(tasks, lines.executive.results)
 
-    return _Task({"go_to": (Priority.AUTONOMY, lines)}, done, after)
+    return _Task({"go_to": (Priority.AUTONOMY, lines)}, route.done, after)
 
 
 def _save_map(
-    step: ExploreStep,
+    step: Exploration,
     path: Path,
     seed: int,
     places: Mapping[str, tuple[float, float, float] | str] | None = None,
@@ -1060,7 +1112,7 @@ def _record(
             if isinstance(exploring, _Exploring):
                 from rl_hardware.runtime.explore import slam_map
 
-                recorder.slam_map = slam_map(exploring.step)
+                recorder.slam_map = slam_map(exploring.exploration)
             recorder.start(args.seconds)
             status = _drive(hardware, exploring, args.seconds, inbox, recorder.out, voice=voice)
     print(f"wrote {writer.count} frames to {args.record}")
@@ -1170,7 +1222,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """The go-to and place flags' company: ``--map`` with ``--go-to`` and neither ``--explore`` nor
-    ``--demo``; ``--start-error`` with ``--map``; ``--place`` with ``--explore --save-map``."""
+    ``--demo``; ``--go-to`` with ``--map`` or ``--explore``, each leg well formed after exploring
+    (``args.legs``); ``--start-error`` with ``--map``; ``--place`` with ``--explore --save-map``."""
+    args.legs = []
     if args.map is not None:
         for flag, given in (("--explore", args.explore), ("--demo", args.demo)):
             if given:
@@ -1178,7 +1232,15 @@ def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         if args.go_to is None:
             parser.error("--map needs --go-to: the place to go to")
     elif args.go_to is not None:
-        parser.error("--go-to needs --map")
+        if not args.explore:
+            parser.error("--go-to needs --map or --explore")
+        from rl_hardware.runtime.explore import parse_leg
+
+        for text in args.go_to:
+            try:
+                args.legs.append(parse_leg(text))
+            except ValueError as error:
+                parser.error(f"--go-to {text}: {error}")
     if args.start_error is not None and args.map is None:
         parser.error("--start-error needs --map")
     if args.place and (not args.explore or args.save_map is None):

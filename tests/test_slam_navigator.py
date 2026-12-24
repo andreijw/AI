@@ -222,6 +222,39 @@ def test_the_command_is_the_navigators_on_the_estimated_pose():
     np.testing.assert_array_equal(loop.pose, estimate)
 
 
+def test_perceives_without_a_command_do_not_hide_a_jump_from_the_next_command():
+    """A halted tick is perceived, not commanded (the robot runtime's ``SteeringStep``): the robot
+    pushed 0.3 m in steps of 0.1 m while halted has left the follower's 0.20 m window of the pose
+    it last commanded from, so the next command replans, though no one perceive moved 0.20 m."""
+    poses = [[1.0 + 0.05 * k, 2.5, 0.0] for k in range(1, 4)]
+    pushed = [[poses[-1][0] + 0.1 * k, 2.5, 0.0] for k in range(1, 4)]
+    updates = [_none(mapped=True)] + [_accepted(p) for p in poses + pushed]
+    loop = _navigator(ScriptedSlam(updates + [_accepted(pushed[-1])]))
+    for _ in range(4):
+        loop.step(TRAVEL, SCAN)
+    plans = loop.navigator.plans
+    for _ in pushed:
+        loop.perceive(TRAVEL, SCAN, halted=True)
+    loop.step(TRAVEL, SCAN)
+    assert loop.navigator.plans == plans + 1, "replanned from where the push left it"
+    np.testing.assert_allclose(loop.navigator.path[0], pushed[-1][:2])
+
+
+def test_a_perceive_without_a_command_still_moves_the_reference_when_not_halted():
+    """The explorer perceives without commanding on some steps of its own (it stops, it bans a
+    target): the next jump is measured from the estimate before that step, as it always was, so
+    0.15 m then 0.15 m keep the plan though the last command was 0.30 m back."""
+    poses = [[1.0 + 0.05 * k, 2.5, 0.0] for k in range(1, 4)]
+    on = [[poses[-1][0] + 0.15 * k, 2.5, 0.0] for k in range(1, 3)]
+    loop = _navigator(ScriptedSlam([_none(mapped=True)] + [_accepted(p) for p in poses + on]))
+    for _ in range(4):
+        loop.step(TRAVEL, SCAN)
+    plans = loop.navigator.plans
+    loop.perceive(TRAVEL, SCAN)
+    loop.step(TRAVEL, SCAN)
+    assert loop.navigator.plans == plans, "0.15 m from the estimate before the step: no jump"
+
+
 @pytest.mark.parametrize(
     "move, replans",
     [(0.35, True), (0.21, True), (0.19, False), (0.12, False)],
@@ -514,9 +547,9 @@ def test_a_lost_loop_says_lost_even_before_a_scan_is_mapped():
     assert loop.halted and loop.status == "lost"
 
 
-def _scanned_slam():
+def _scanned_slam(updates=()):
     """A scripted front end whose grid is all observed and free."""
-    slam = ScriptedSlam([])
+    slam = ScriptedSlam(list(updates))
     grid = slam.grid
     slam.grid = OccupancyGrid(
         grid.sensor,
@@ -539,3 +572,16 @@ def test_go_to_checks_the_place_on_the_slam_grid_and_keeps_the_goal_when_refused
     assert scanned.go_to([0.05, 2.0]) == "too_close", "within the footprint of the box's edge"
     assert scanned.go_to([4.0, 2.0]) is None
     np.testing.assert_array_equal(scanned.navigator.goal, [4.0, 2.0])
+
+
+def test_go_to_with_a_goal_radius_arrives_within_it_on_a_loop_without_one():
+    near = [3.81, 2.5, 0.0]  # 0.19 m from GOAL
+    slam = _scanned_slam([_none(mapped=True), _accepted(near), _accepted(near)])
+    loop = SlamNavigator(slam, None, PARAMS, FOLLOWER, planning_box=(0.0, 0.0, 5.0, 5.0))
+    assert loop.params.goal_radius is None
+    loop.step(TRAVEL, SCAN)  # maps the first scan
+    loop.navigator.retarget(GOAL)  # as the explorer does: no radius
+    loop.step(TRAVEL, SCAN)
+    assert loop.status == "driving", "no radius: 0.19 m from the goal is no arrival"
+    assert loop.go_to(GOAL, goal_radius=0.2) is None
+    assert loop.step(TRAVEL, SCAN) == STOP and loop.status == "reached"

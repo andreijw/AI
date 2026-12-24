@@ -55,9 +55,10 @@ keys from a key script at set virtual times (`rl_hardware.virtual.key_script`), 
 `demo.keys`; `--robot-xml` loads your own MJCF robot, following the robot model contract in the docstring of
 `rl_hardware.virtual.world`, and `--check-model` prints what the drivers will find in it (geometry, sonar and LED pins)
 or every problem with it; `--drive-config ROBOT.toml` drives with your robot's settings file, on virtual wheels wired as
-it says; `--explore` runs the robot runtime's exploring step, in which SLAM and the frontier explorer map the room from
+it says; `--explore` runs the robot runtime's SLAM session, in which SLAM and the frontier explorer map the room from
 the robot's lidar and wheel encoders (`rl_hardware.virtual.sensors`: `VirtualLidar`, `VirtualEncoders`;
-`rl_hardware.virtual.explore`) and drive to its frontiers, headless until the exploration ends (it refuses `--demo`);
+`rl_hardware.virtual.explore`) and drive to its frontiers, and `--explore --go-to X,Y[,THETA] ... --go-to start` then
+drives to poses on the map SLAM built, headless until the exploration (or its last leg) ends (it refuses `--demo`);
 [Driving your robot's model](https://github.com/andreijw/AI/blob/develop/docs/external-robot-model.md) walks
 through writing, exporting, checking and driving one. MuJoCo is imported only when a world is built or a frame
 rendered, so the package imports without it.
@@ -71,9 +72,10 @@ thread; `run_robot` runs it on the wall clock, where Ctrl-C, SIGTERM and Ctrl-Z 
 run. Both tick on a grid anchored at the run's start (100 ms by default), skip and report the deadlines a slow tick
 missed, advance LED patterns each tick without blocking (`PatternPlayer`), and leave the drive halted and the lights
 dark however the run ends (the repository's `docs/usage.md`). Importing it loads no SLAM, planner or virtual robot.
-`rl_hardware.runtime.explore.ExploreStep` is a step that explores a room with SLAM from a configured start pose and
-room size, and `rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own
-drive settings, so the step that explores the virtual room runs unchanged on the robot.
+`rl_hardware.runtime.explore.SlamSession` is one SLAM for a whole run from a configured start pose and room size,
+which explores a room and then goes to poses on its map, and `rl_hardware.virtual.hardware.SimHardware` builds the
+virtual robot and its bundle from the robot's own drive settings, so the session that explores the virtual room runs
+unchanged on the robot.
 
 For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`: a
 closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no command),

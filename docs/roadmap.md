@@ -318,7 +318,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1 to 4 of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c). PR 1, the command
+  - **Progress**: PRs 1 to 4 and 5a of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c; PR 5 as 5a
+    and 5b). PR 1, the command
     arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user source in
     `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md, 2026-12-23):
     `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes (`feature/arbiter-runtime-fixes`;
@@ -330,12 +331,16 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     PR 3c, `--voice FILE` on the virtual command line (`feature/virtual-voice`; CHANGELOG.md, 2026-12-24); PR 4, the
     task executive and routes on a saved map (`feature/task-executive`; CHANGELOG.md, 2026-12-24): `Executive`,
     `ExploreTask`, `MapSession` and `GoToTask`, `--go-to` repeatable, each task's end reported, a timeout on running
-    time, and a failed go-to leg halting the drive and skipping the rest. Next: PR 5, one SLAM session that explores,
-    then goes to a pose and returns to the start, settling exploring's safe state; the viewer's Reset there re-anchors
-    SLAM at the start pose and exploring goes on with the map so far, and a "continue exploring" command (a viewer key
-    now, voice later) restarts the explorer after it ended, timed out or the keys drove. PR 6: named places on that map,
-    and tasks from voice, with a refused command recorded with its reason and two commands of one priority in one step
-    (the acceptance criteria still open). The plan is in the PR 3a description. Deferred: the arbiter giving the drive
+    time, and a failed go-to leg halting the drive and skipping the rest; PR 5a, one SLAM session
+    (`feature/slam-session`; CHANGELOG.md, 2026-12-24): `SlamSession`, SLAM for the whole `--explore` run, `--explore
+    --go-to X,Y[,THETA]|start` legs on its map, `here` SLAM's pose at the save, a failure's halt per task. Next: PR 5b,
+    the viewer's Reset re-anchoring SLAM at the start pose (`reanchor` on the scan matcher and `SlamNavigator`), with
+    exploring carried on when it had ended (re-anchor, then an exploration appended to the executive's list), and a
+    "continue exploring" command (the Insert key now, voice later) that does the same without moving the robot; a
+    `reset` key-script word for tests, and the headless end of a run whose list can grow. PR 6: named places on that
+    map, and tasks from voice, with a refused command recorded with its reason and two commands of one priority in one
+    step (the acceptance criteria still open). The plan is in the PR 3a description. Deferred: the arbiter giving the
+    drive
     back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
     source; an e-stop gets a hold of its own in its item.
   - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
@@ -362,7 +367,11 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     the executive's stop, and the rest of the route is skipped, while a timed-out or lost exploration ends asking for
     `(0, 0)` as before (PR 5 settles exploring's); a stop pauses the running task and its timeout, and the resume
     carries on. In PR 5, the viewer's Reset re-anchors SLAM at the start pose and exploring goes on with the map so far,
-    and a "continue exploring" command restarts the explorer.
+    and a "continue exploring" command restarts the explorer. Also on 2026-12-24, for PR 5: SLAM runs for the whole
+    run, so `here` is SLAM's pose and the stale-`here` refusal retires; a lost exploration asks for `(0, 0)` without a
+    halt; a timed-out exploration still runs the legs, a lost one skips them; in 5b, Reset alone carries exploring on
+    when it had ended, and the continue command does the same without moving the robot; `--go-to start` with `start`
+    reserved as a place name; 5a, then 5b, stacked.
   - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
     explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
     and stop. Named places are saved poses on the map (CHANGELOG.md, 2026-12-23). Commands come

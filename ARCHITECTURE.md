@@ -262,10 +262,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      end's grid cropped to the arena, steering from SLAM's estimate. It commands zero until a scan is mapped, halts for
      good when `LostDetector` sees `lost_after` updates in a row without an accepted match (with an opt-in
      `goal_radius` it latches `reached` and commands zero until a new goal is given; `SlamExplorer` refuses one),
-     and replans when the estimate moves farther from the last one than the follower's projection window,
-     `lookahead + v_max dt`. The replan and the arrival latch, with the `Navigator` itself, are `GoalDrive`
+     and replans when the estimate moves farther from the last one (after steps perceived while halted, from the one
+     it last commanded from) than the follower's projection window, `lookahead + v_max dt`. The replan and the arrival
+     latch, with the `Navigator` itself, are `GoalDrive`
      (`autonomy.driving`), the command half of a loop on its own estimate, whatever made the estimate, with
-     `go_to(goal, problem)` (no goal when the loop's place check, `place_problem_on`, found a problem), `halt` and
+     `go_to(goal, problem, goal_radius=)` (no goal when the loop's place check, `place_problem_on`, found a problem; an
+     arrival radius for that goal alone, which a loop without one arrives within), `halt` and
      `status`, one of the statuses defined there (`"starting"`, `"settling"`, `"idle"`, `"driving"`, `"reached"`,
      `"no_path"`, `"lost"`), which an executive maps one to one onto a task's outcome. `LostDetector`
      (`autonomy.lost`) is the lost rule both loops halt by: `record(ok)` on an update's outcome, which `observe`
@@ -412,7 +414,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      robot's recordings) `rl_navigation.video`, nothing else of it, and nothing in `rl_navigation` imports `rl_hardware`
      (`tests/test_source_conventions.py`, `tests/test_import_footprint.py`). Nothing outside this repository uses
      `rl_hardware` yet. The navigation-task modules are the exception to that boundary (the maintainer's decisions,
-     2026-12-14 and 2026-12-22): `runtime/explore.py`, the robot runtime's exploring step, and `runtime/localize.py`,
+     2026-12-14 and 2026-12-22): `runtime/explore.py`, the robot runtime's SLAM session and exploring step, and
+     `runtime/localize.py`,
      its go-to step on a saved map, also import `rl_navigation.autonomy`, `rl_navigation.planning` and
      `rl_navigation.mapping.saved_map` (to save the map explored, and to load it in a later session), and
      `runtime/navigation.py`, the settings both plan with, imports `rl_navigation.planning`. `rl_hardware.runtime`
@@ -556,10 +559,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`cli.arbitrated_sources`: the keys, voice, then the task), so voice wins a same-tick tie; `VoiceLines` prints its
      records (`voice.lines`, shared with `python -m rl_hardware.voice listen`) before the arbiter's lines. The voice
      modules are imported only with `--voice`. Without `--explore` or `--map` the keys (and voice) are its only sources;
-     with `--explore`, the command line's one run (`_drive`) adds, as autonomy, the task executive (below) running
-     `runtime/explore.py`'s `ExploreStep` (below) as one `ExploreTask`, as `cli.explore` does from Python without voice,
-     the step told the room's start pose and size by `virtual/explore.py`'s `exploring_params`, never the robot's true
-     pose; with `--map FILE --go-to NAME [--go-to NAME ...]`, the CLI adds the executive over `runtime/localize.py`'s
+     with `--explore`, the command line's one run (`_drive`) adds, as autonomy, the task executive (below) over
+     `runtime/explore.py`'s `SlamSession` (below), running its `ExploreTask` and then, with `--explore --go-to
+     X,Y[,THETA]|start ...`, one `GoToTask` per leg on SLAM's map (`slam_legs`), as `cli.explore` does from Python
+     without voice and legs, the session told the room's start pose and size by `virtual/explore.py`'s
+     `exploring_params`, never the robot's true pose; with `--map FILE --go-to NAME [--go-to NAME ...]`, the CLI adds
+     the executive over `runtime/localize.py`'s
      `MapSession` with one `GoToTask` per place (below), built by `virtual/localize.py`'s `going_to` from the room's
      start pose (moved by `--start-error`), the saved map and the places, with the robot's noise on a stream of its own
      (`localize_stream`), every place checked first (`route_refusal`). `cli.ExecutiveLines` wraps the executive and
@@ -583,8 +588,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Sensors -- "travel, scan, range" --> Runner
          Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
          Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
-         Arbiter -. "Sensors, with --explore" .-> Step["runtime.executive.Executive over runtime.explore.ExploreStep (autonomy)"]
-         Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer"]
+         Arbiter -. "Sensors, with --explore" .-> Step["runtime.executive.Executive over runtime.explore.SlamSession (autonomy)"]
+         Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer, then SlamNavigator.go_to"]
          Slam -- "Command" --> Step
          Keys -- "request: command, halt, resume, blink" --> Arbiter
          Arbiter -. "Sensors, with --voice" .-> VoiceSource["voice.source.VoiceSource (user, after the keys)"]
@@ -661,24 +666,25 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      Three modules put a robot on the runtime. `runtime/steering.py`'s `SteeringStep` is the clock both navigation
      steps share: it steps a steering loop (anything with `step(travel, scan)`, `status` and `ended`) on a grid of its
      own whatever the runner's period, with the wheels' travel since its last step; it does not step while the drive is
-     halted, asks for a stop once the loop has ended, and keeps the travel after that: the roll-out until the first
-     tick on which neither wheel turns faster than `REST_SPEED` (`roll_out`, `at_rest`), then how far each wheel has
-     turned since rest, either way (`travel_since_rest`). `runtime/navigation.py` holds the settings both
+     halted (given a `perceive`, a halted tick that is due hands it the travel and scan instead, so SLAM maps them), and
+     asks for a stop once the loop has ended. `runtime/navigation.py` holds the settings both
      navigation steps plan with (`navigation_params`, `speed_limits`, `check_watchdog`, the 100 ms period and the
      scan timeout).
 
-     `runtime/executive.py`'s `Executive` runs a list of tasks over one body, the step that drives (an `ExploreStep`,
-     or a `MapSession` with a `GoToTask` a place): it steps the body exactly once every tick, and each task is a goal
+     `runtime/executive.py`'s `Executive` runs a list of tasks over one body, the step that drives (a `SlamSession`
+     with an `ExploreTask` and its legs, or a `MapSession` with a `GoToTask` a place): it steps the body exactly once
+     every tick, and each task is a goal
      over it, `start` on the task's first tick and `poll` after the body's step, its first result kept. A task times
      out on running time (the ticks that start with the drive not halted, so a stop pauses it). Each end is a
      `TaskReport` (`task_line` writes it; `cli.ExecutiveLines` prints it), and `finish` reports what the run cut short.
-     A failure skips the rest and, with `halt_on_failure` (the go-to's routes), halts the drive once, held as the
-     executive's stop; without it (exploring) the executive asks for `(0, 0)`, as an ended exploration does:
+     A result that `goes_on` (an exploration out of budget) hands over to the next task as a success does. A failure
+     skips the rest and, when the failed task's `halt_on_failure` is set (a go-to leg), halts the drive once, held as
+     the executive's stop; otherwise (exploring) the executive asks for `(0, 0)`, as an ended exploration does:
 
      ```mermaid
      stateDiagram-v2
          [*] --> RUNNING
-         RUNNING --> RUNNING: a task succeeded, the next starts on the next tick
+         RUNNING --> RUNNING: a task succeeded or goes on, the next starts on the next tick
          RUNNING --> DONE: the last task succeeded
          RUNNING --> SAFE: a task failed or timed out (the rest skipped)
          DONE: DONE, the body's outputs pass through
@@ -686,7 +692,13 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      ```
 
      `runtime/explore.py` and `runtime/localize.py` are imported only explicitly. `runtime/explore.py` holds
-     `ExploreStep`, a `RobotStep` that explores: it drives a `SlamExplorer` built by `explore_steering` from a
+     `SlamSession`, the one SLAM of an `--explore` run: a `SlamNavigator` stepped for the whole run by a
+     `SteeringStep` that never ends (halted ticks perceived), which explores while asked (`explore`, a fresh
+     `SlamExplorer` on the map so far, refused once SLAM has lost the robot; `stop_exploring`) and otherwise steps the
+     loop, whose goal its `goals` view sets for a `GoToTask` (`slam_legs`: arrival within `ARRIVAL_RADIUS`, a "no
+     path" tolerated for one rescan turn). `ExploreTask` is the exploration as a task: complete succeeds, a budget run
+     out `goes_on`, lost fails without a halt. The same module holds `ExploreStep`, a `RobotStep` that only explores,
+     which `evaluate_virtual_explorer.py` scores: it drives a `SlamExplorer` built by `explore_steering` from a
      configured start pose and arena size (`ExploreStepParams`), never from a simulator's truth, and steps it on a grid
      of its own (`EXPLORE_PERIOD_NS`, 100 ms, the follower's `dt`) whatever the runner's period: on the first tick at or
      after each grid time that brings a new scan, with the wheels' travel of every tick since its last step, the
@@ -695,9 +707,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `scan_timeout_ns` it asks for a stop, and once the exploration has ended it asks for one every tick. `slam_map`
      gives the map its SLAM has built, which the virtual robot's recording shows. `save_exploration_map` saves it with
      named places, each checked first by `rl_navigation.autonomy.map_navigator.place_refusal` from the configured start
-     (`here` is SLAM's end estimate advanced over the roll-out to rest, `SteeringStep.roll_out`, with SLAM's
-     odometry, and is refused once a wheel has turned more than 5 cm since rest or 20 cm before it), and writes nothing
-     when one fails. `runtime/localize.py`'s `go_to_session` builds a `MapSession`: a `MapNavigator` on a
+     (`here` is the session's SLAM pose when the map is saved), and writes nothing when one fails or SLAM has lost the
+     robot. `runtime/localize.py`'s `go_to_session` builds a `MapSession`: a `MapNavigator` on a
      `load_saved_map` map from a configured start pose (`LocalizeStepParams`), run in one `SteeringStep` that ends only
      once the loop is lost, so the legs of a route share it and the wheels' travel between two legs reaches MCL. Each
      `GoToTask` is one leg, a goal over the session that ends reached, lost or with no path, or at its start when the
