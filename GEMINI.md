@@ -191,12 +191,15 @@ To optimize token usage and context window limits:
     `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted and the lights
     dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py` (`ArbiterStep`,
     `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
-    user > autonomy, every refusal recorded with its reason); `executive.py` (`Executive`, `Task`, `TaskEnd`,
-    `TaskResult`, `TaskReport`, `task_line`: a list of tasks run in order over one step, each timed on running time and
-    reported, a safe state after a failure); `explore.py` (`SlamSession`, `ExploreTask`, `slam_legs`, `ExploreStep`,
+    user > autonomy, every refusal recorded with its reason); `events.py` (`AtStart`, `ExploreAgain`: the robot back at
+    its start, explore again, standard library only); `executive.py` (`Executive`, `Task`, `TaskEnd`, `TaskResult`,
+    `TaskReport`, `EventTask`, `task_line`: a list of tasks run in order over one step, each timed on running time and
+    reported, a safe state after a failure, tasks appended as the run goes, by an event too); `explore.py`
+    (`SlamSession`, `ExploreTask`, `exploring_events`, `slam_legs`, `ExploreStep`,
     `ExploreStepParams`, `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`, `parse_leg`: one SLAM
     for a whole run from a configured start pose and arena on its own 100 ms grid, which explores and then goes to
-    poses on its map, and saves its map with named places, each checked before it is written), `steering.py`
+    poses on its map, re-anchors at the start on a Reset, and saves its map with named places, each checked before it
+    is written), `steering.py`
     (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is halted, whose halted ticks a
     `perceive` may map), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`:
     the settings the navigation steps share) and `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
@@ -210,8 +213,9 @@ To optimize token usage and context window limits:
     `build_world`: the robot and a `sim` `Arena` as one MuJoCo model, refusing a model that breaks the contract with a
     `RobotModelError`; `robot_geometry`), `robot.py` (`VirtualRobot`:
     the fake board, chip and drive on one `VirtualClock` that also steps the physics, with
-    two `wheel_model.WheelTruth`, by default `believed_wheels(params)`), `key_script.py`
-    (`parse_key_script`, `play_keys`, `KEYS`: keys at set virtual times, standard library only) with `demo.keys` (the
+    two `wheel_model.WheelTruth`, by default `believed_wheels(params)`; `reset_to_start`, and `on_reset` called after a
+    reset), `key_script.py` (`parse_key_script`, `play_keys`, `KEYS`, `EXPLORE_KEY`: keys at set virtual times and
+    `reset`, standard library only) with `demo.keys` (the
     `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`), `sensors.py` (`VirtualLidar`,
     `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot), `drivers.py` (`robot_drivers`:
@@ -228,7 +232,8 @@ To optimize token usage and context window limits:
     `run_arbitrated`, `--headless --seconds S`, `--keys FILE`, `--demo`, or `--record OUT.mp4 --seconds S` to an MP4
     with no display; `--robot-xml FILE` for another robot model, `--drive-config FILE` for a robot's drive settings,
     `--check-model` to print what the drivers will find in it, `--explore` to explore the room on the lidar, the arrow
-    keys taking over until both are back at zero, headless until the exploration ends without `--seconds`, `--save-map
+    keys taking over until both are back at zero, Reset re-anchoring SLAM at the start and Insert exploring again,
+    headless until the exploration ends without `--seconds`, `--save-map
     FILE.npz` with `--place NAME=here|X,Y[,THETA]`, `--go-to X,Y[,THETA]|start` after exploring, and `--map FILE.npz
     --go-to NAME [--go-to NAME ...] [--start-error DX,DY,DTHETA]` to go to saved places in turn in a later session, and
     `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys).

@@ -38,6 +38,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   keeps the pose it commanded from as the next jump's reference, and `SlamNavigator.perceive(halted=True)` leaves it
   there through the next step's command, so motion perceived while halted (a robot pushed on) adds up to a jump that
   replans; any other perceive measures from the estimate before its step, as before.
+- `ScanMatchingSlam.reanchor(pose, covariance)` and `SlamNavigator.reanchor(pose, covariance=START_COVARIANCE)`: the
+  robot carried to a known pose (back to its start), the estimate put there and the map kept, the next scan matched
+  against it; the loop finds a lost robot again with a fresh lost count and replans (`GoalDrive.reanchor`). Lost is
+  no longer for good, only until a reanchor. The `Slam` protocol gains `reanchor`.
 - `mapping.saved_map.place_problem` and `SavedMap.place_problem(xy, clearance)`: `"off_map"`, `"unobserved"`,
   `"occupied"` or `"too_close"` (an occupied cell or the box's edge within the footprint), or None.
 - `OccupancyMap(unknown_blocked=True)`: the cells no scan reached are obstacles too.

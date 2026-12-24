@@ -23,6 +23,16 @@ read twice in a tick and a change of task cannot count the wheels' travel twice.
 - **DONE**: the body's outputs pass through, as they did while it ran (an exploring step asks for
   ``(0, 0)`` every tick once it has ended).
 
+**Tasks added as the run goes.** :meth:`Executive.append` puts a task at the end of the list; a
+list that has ended (DONE, or SAFE after a failure) runs again from it on the next tick, its safe
+state left, though nothing the arbiter holds is lifted (a held halt still needs the keys' Home or
+voice's resume). An event can add one: ``event_tasks`` maps an event's type to a function of the
+event and the tasks still to run (the current one first), giving the task to append or None; each
+event of :attr:`Sensors.events <rl_hardware.runtime.contract.Sensors.events>` of that type is
+handed to it before the tick's step, so the task starts on the event's tick
+(:func:`~rl_hardware.runtime.explore.exploring_events`: the viewer's Reset and Insert explore
+again). A report gives the list's length when it was made, so one made after an append counts more.
+
 **Timeouts are running time**: each tick that starts with the drive not halted adds the time since
 the executive's last tick, so a stop pauses a task and its timeout alike, and a task whose scans have
 stopped still runs out of time. Ticks while another source holds the drive count.
@@ -35,7 +45,7 @@ Standard library, :mod:`rl_hardware.values` and :mod:`rl_hardware.runtime.contra
 """
 
 import enum
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -133,6 +143,11 @@ def task_line(source: str, report: TaskReport) -> str:
     )
 
 
+#: What an event adds to the list: given the event and the tasks still to run (the current one
+#: first), the task to append, or None for none.
+EventTask = Callable[[object, tuple[Task, ...]], Task | None]
+
+
 class ExecutiveState(enum.Enum):
     """Where the executive stands (see the module docstring)."""
 
@@ -147,23 +162,33 @@ class Executive:
     Args:
         body: The step that drives, stepped once every tick.
         tasks: The goals, in order.
+        event_tasks: For an event's type, what it adds to the list (:data:`EventTask`); None for
+            none.
 
     Raises:
         ValueError: No task, or a task whose timeout is not a positive whole number.
     """
 
-    def __init__(self, body: RobotStep, tasks: Sequence[Task]) -> None:
+    def __init__(
+        self,
+        body: RobotStep,
+        tasks: Sequence[Task],
+        *,
+        event_tasks: Mapping[type, EventTask] | None = None,
+    ) -> None:
         if not tasks:
             raise ValueError("The executive needs at least one task.")
         for task in tasks:
-            check_positive_int(f"Task {task.name!r}", "timeout_ns", task.timeout_ns)
+            _check_timeout(task)
         self._body = body
-        self._tasks = tuple(tasks)
+        self._tasks = list(tasks)
+        self._event_tasks = dict(event_tasks or {})
         self._halts = False  # the failed task's halt_on_failure, once SAFE
         self._state = ExecutiveState.RUNNING
         self._index = 0
         self._started_ns: int | None = None  # the current task's first tick
         self._running_ns = 0
+        self._finished = False  # finish() was called: the run is over
         self._last_ns: int | None = None
         self._entered_safe = False
         self._results: list[TaskReport] = []
@@ -186,8 +211,32 @@ class Executive:
 
     @property
     def tasks(self) -> tuple[Task, ...]:
-        """The list."""
-        return self._tasks
+        """The list, appended tasks included."""
+        return tuple(self._tasks)
+
+    @property
+    def remaining(self) -> tuple[Task, ...]:
+        """The tasks still to run, the current one first; none once the list has ended."""
+        if self._state is not ExecutiveState.RUNNING:
+            return ()
+        return tuple(self._tasks[self._index :])
+
+    def append(self, task: Task) -> None:
+        """Put ``task`` at the end of the list; a list that has ended runs again from it (see the
+        module docstring).
+
+        Raises:
+            ValueError: A timeout that is not a positive whole number; the list is unchanged.
+            RuntimeError: :meth:`finish` was called: the run is over.
+        """
+        if self._finished:
+            raise RuntimeError("the executive has finished: the run is over")
+        _check_timeout(task)
+        self._tasks.append(task)
+        if self._state is not ExecutiveState.RUNNING:
+            self._state = ExecutiveState.RUNNING
+            self._index = len(self._tasks) - 1
+            self._halts = self._entered_safe = False
 
     @property
     def results(self) -> tuple[TaskReport, ...]:
@@ -204,6 +253,11 @@ class Executive:
         """This tick's outputs (see the module docstring)."""
         elapsed = 0 if self._last_ns is None else now_ns - self._last_ns
         self._last_ns = now_ns
+        for event in sensors.events:
+            make = self._event_tasks.get(type(event))
+            task = None if make is None else make(event, self.remaining)
+            if task is not None:
+                self.append(task)
         result = None
         if self._state is ExecutiveState.RUNNING:
             if self._started_ns is None:
@@ -223,7 +277,9 @@ class Executive:
 
     def finish(self, now_ns: int) -> None:
         """The run has ended: the running task and those not started are reported
-        :attr:`TaskEnd.UNFINISHED`, the running one abandoned. Once; nothing after the list ended."""
+        :attr:`TaskEnd.UNFINISHED`, the running one abandoned. Once; nothing after the list ended.
+        Nothing can be appended after it."""
+        self._finished = True
         if self._state is not ExecutiveState.RUNNING:
             return
         if self._started_ns is not None:
@@ -274,3 +330,7 @@ class Executive:
             return Outputs()
         self._entered_safe = True
         return Outputs(halt=True)
+
+
+def _check_timeout(task: Task) -> None:
+    check_positive_int(f"Task {task.name!r}", "timeout_ns", task.timeout_ns)

@@ -7,7 +7,7 @@ grid of its own, anchored at its first tick, whatever the runner's period: it st
 the first tick at or after each grid time that brings a new scan, then moves to the next grid time
 after that tick (a late step skips the times it missed; the phase is kept). A 20 ms runner still
 steps it every 100 ms. The wheels' travel of every tick in between, halted ones included, is added
-up and given to the next step.
+up and given to the next step (:meth:`SteeringStep.discard_travel` drops it: the robot was carried).
 
 **What it sends.** Every tick it sends the steering's last command again, which keeps the drive's
 watchdog fed. While the drive is halted it sends nothing and does not step, so the steering's
@@ -128,6 +128,10 @@ class SteeringStep:
         if now_ns - self._last_scan_ns >= self._scan_timeout_ns:
             return Outputs(command=_STOP)
         return Outputs(command=self._command)
+
+    def discard_travel(self) -> None:
+        """Drop the travel added up toward the next step (the robot was carried, not driven)."""
+        self._travel = np.zeros(2)
 
     def _take_travel(self, now_ns: int) -> FloatArray:
         """The travel since the last step or perceive, with the grid moved past ``now_ns`` (a late

@@ -16,6 +16,25 @@ Acrobot-v1) and
 
 ### Added
 
+- **Reset and exploring again** (`feature/slam-reset`; PR 5b of the "Behaviour layer", which completes PR 5). With
+  `--explore`, the viewer's Reset tells SLAM the robot stands at its start pose again
+  (`rl_hardware.runtime.events.AtStart`, posted from `VirtualRobot.on_reset`): the session re-anchors there
+  (`ScanMatchingSlam.reanchor`, `SlamNavigator.reanchor`: the map kept, a lost robot found again with a fresh lost
+  count, the plan redone) and drops the travel from before; the exploration or leg running goes on from the start,
+  and once the executive's list has ended an exploration is added and starts at once on the map so far. The new Insert
+  key (`ExploreAgain`) adds an exploration without moving the robot, after the rest, unless one is running or waiting.
+  Neither lifts a halt. The executive gains `append`, `remaining` and `event_tasks` (an event's type to what it adds;
+  `runtime.explore.exploring_events`), and an ended list runs again from an appended task; `SlamSession.explore` is now
+  acted on in the session's next step, after its events, so a Reset and an exploration on one tick explore from the
+  start. Key scripts gain `reset` and `explore`, and a headless `--explore` run with a key script ends no earlier
+  than the tick after its last key; its closing line gives the latest exploration's own end (VR-12's explore run now
+  prints 41.1 s, where it printed the run's end, 41.5 s). A map is not saved once SLAM has lost the robot, even after a
+  Reset found it again (`SlamSession.lost_once`), and a route's closing distance is where the route stopped, not where
+  the keys drove on to. Seed 1, headless: a Reset at 45 s, after the exploration completed at 41.10 s
+  (412 steps), explores again and completes at 45.20 s in 3 steps; a Reset at 20 s carries the exploration on to
+  44.40 s (445 steps); on room 10008 a Reset at 56 s, during the first leg, still reaches the centre (61.10 s) and the
+  start (66.90 s, 0.04 m from it by the true pose). `TESTING.md` `VR-15`. Voice's phrase for exploring again waits
+  for PR 6.
 - **One SLAM session: explore, then go to poses and back to the start** (`feature/slam-session`; PR 5a of the
   "Behaviour layer"). `--explore` now runs one SLAM for the whole run (`rl_hardware.runtime.explore.SlamSession`): it
   explores first, then keeps mapping and tracking the robot, through the drive's stop, the keys' driving and halted

@@ -84,8 +84,39 @@ def test_a_malformed_line_is_refused_naming_it(line, complaint):
 
 
 def test_the_unknown_key_message_lists_the_bound_keys():
-    with pytest.raises(ValueError, match="forward, back, left, right, halt, resume, blink"):
+    with pytest.raises(
+        ValueError, match="forward, back, left, right, halt, resume, blink, explore"
+    ):
         parse_key_script("1 jump")
+
+
+def test_a_key_script_may_reset_the_robot_and_ask_to_explore_again():
+    assert parse_key_script("1 reset\n2 explore  # Insert\n") == [
+        KeyEvent(1000 * MS, ("reset",), "reset"),
+        KeyEvent(2000 * MS, ("explore",), "Insert"),
+    ]
+
+
+def test_reset_takes_no_count():
+    with pytest.raises(ValueError, match="line 1: 'reset' takes no count"):
+        parse_key_script("1 reset*2")
+
+
+def test_a_scripted_reset_resets_the_robot_at_its_time_and_explore_is_insert():
+    from types import SimpleNamespace
+
+    from rl_hardware.fake_gpio import VirtualClock
+
+    clock, resets = VirtualClock(), []
+    bot = SimpleNamespace(clock=clock, reset_to_start=lambda: resets.append(clock.now_ns()))
+    inbox = Inbox()
+    clock.sleep_ns(500 * MS)  # the script starts when it is played
+    last = key_script.play_keys(bot, parse_key_script("1 reset\n2 explore\n"), into(inbox))
+    clock.sleep_ns(3000 * MS)
+    assert resets == [1500 * MS], "the robot is reset itself; nothing is posted for it"
+    assert inbox.drain() == (key_script.EXPLORE_KEY,) and key_script.EXPLORE_KEY == 260
+    assert last == 2500 * MS, "when the script's last event is due, on the robot's clock"
+    assert key_script.play_keys(bot, [], into(inbox)) is None
 
 
 def test_the_packaged_demo_script_parses():

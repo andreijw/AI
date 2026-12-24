@@ -184,7 +184,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     cells straddle a real 2 cm gap between two boxes (CHANGELOG.md, 2026-11-09).
   - **A SLAM report and CLI**, if wanted: the old item's possible PR 5.
   - **Relocalisation after a lost SLAM run** (from "Navigation without ground truth", CHANGELOG.md, 2026-12-03):
-    `LostDetector` halts the robot for good. A recovery (stop, turn and match against the map built so far, or MCL on
+    `LostDetector` halts the robot until it is told where it stands (`SlamNavigator.reanchor`, which the virtual
+    robot's Reset does at the start pose; CHANGELOG.md, 2026-12-24). A recovery of its own (stop, turn and match
+    against the map built so far, or MCL on
     the SLAM grid with the frozen-map tooling; `MapNavigator`, the localize mode on a saved map, builds the same
     pieces; CHANGELOG.md, 2026-12-23), judged on layouts where SLAM is made to lose track: no judged episode
     of `PLAN-7` ever halted, so that run does not exercise it.
@@ -318,8 +320,8 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
 - [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1 to 4 and 5a of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c; PR 5 as 5a
-    and 5b). PR 1, the command
+  - **Progress**: PRs 1 to 5 of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c; PR 5 as 5a and 5b).
+    PR 1, the command
     arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user source in
     `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md, 2026-12-23):
     `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes (`feature/arbiter-runtime-fixes`;
@@ -333,13 +335,13 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     `ExploreTask`, `MapSession` and `GoToTask`, `--go-to` repeatable, each task's end reported, a timeout on running
     time, and a failed go-to leg halting the drive and skipping the rest; PR 5a, one SLAM session
     (`feature/slam-session`; CHANGELOG.md, 2026-12-24): `SlamSession`, SLAM for the whole `--explore` run, `--explore
-    --go-to X,Y[,THETA]|start` legs on its map, `here` SLAM's pose at the save, a failure's halt per task. Next: PR 5b,
-    the viewer's Reset re-anchoring SLAM at the start pose (`reanchor` on the scan matcher and `SlamNavigator`), with
-    exploring carried on when it had ended (re-anchor, then an exploration appended to the executive's list), and a
-    "continue exploring" command (the Insert key now, voice later) that does the same without moving the robot; a
-    `reset` key-script word for tests, and the headless end of a run whose list can grow. PR 6: named places on that
-    map, and tasks from voice, with a refused command recorded with its reason and two commands of one priority in one
-    step (the acceptance criteria still open). The plan is in the PR 3a description. Deferred: the arbiter giving the
+    --go-to X,Y[,THETA]|start` legs on its map, `here` SLAM's pose at the save, a failure's halt per task; PR 5b,
+    Reset and exploring again (`feature/slam-reset`; CHANGELOG.md, 2026-12-24): the viewer's Reset re-anchors SLAM at
+    the start pose (`reanchor`), an ended list gets an exploration, Insert adds one, `Executive.append` and
+    `event_tasks`, `reset` and `explore` in key scripts. Next: PR 6, named places on that map, and tasks from voice
+    (voice's phrase for exploring again among them, through `event_tasks`), with a refused command recorded with its
+    reason and two commands of one priority in one step (the acceptance criteria still open).
+    The plan is in the PR 3a description. Deferred: the arbiter giving the
     drive
     back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
     source; an e-stop gets a hold of its own in its item.

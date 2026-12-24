@@ -16,19 +16,36 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   `halt_on_failure` is set (a go-to leg), halts the drive once, held as the executive's stop; otherwise the executive
   asks for `(0, 0)`. `TaskEnd` (`succeeded`, `failed`, `timed
   out`, `skipped`, `unfinished`), `TaskResult`, `TaskReport`, `ExecutiveState`, `task_line`, and `finish` for a list the
-  run cut short; also exported from `rl_hardware.runtime`. `runtime.explore.ExploreTask`, the exploration as a task (a
+  run cut short; also exported from `rl_hardware.runtime`. `append` adds a task as the run goes, and a list that has
+  ended runs again from it, lifting nothing the arbiter holds; `Executive(event_tasks=)` maps an event's type to what it
+  adds (`EventTask`, given the event and the tasks `remaining`), before the tick's step.
+  `runtime.explore.ExploreTask`, the exploration as a task (a
   backstop timeout of twice the explorer's budget; out of its own budget it `goes_on`, lost it fails without a halt).
   The virtual command line runs `--explore` and `--map` through it (`cli.ExecutiveLines` prints each task's end, as
   `<t> s  <source> task <n> of <count> (<name>) <end>: <reason>`).
 - `rl_hardware.runtime.explore.SlamSession`: one SLAM (`SlamNavigator`) for a whole run, on a `SteeringStep` that never
-  ends, which explores while asked (`explore`, a fresh `SlamExplorer` on the map so far, refused once SLAM has lost the
-  robot; `stop_exploring`) and otherwise steps the loop; its `goals` view is the session of a `GoToTask`, and
+  ends, which explores while asked (`explore`, a fresh `SlamExplorer` on the map so far, started in the next step after
+  that step's events, and ended `lost` there while SLAM has lost the robot; `stop_exploring`) and otherwise steps the
+  loop; on an `AtStart` event it re-anchors SLAM at the configured start pose, the map kept and a lost robot found
+  again, and drops the travel since its last step (`SteeringStep.discard_travel`); `exploring_events` gives what a
+  Reset (once the list has ended) and Insert (unless an exploration is running or waiting) add to the executive;
+  its `goals` view is the session of a `GoToTask`, and
   `slam_legs` makes one leg per pose (arrival within `ARRIVAL_RADIUS`, a "no path" tolerated for one rescan turn,
   `GoToTask(no_path_steps=)`). `parse_leg` reads `X,Y[,THETA]` or `start`; `start` is reserved as a place name. The
   virtual robot's `--explore` runs on it (`virtual.explore.exploring_session`), and `--explore --go-to
   X,Y[,THETA]|start ...` goes to poses on its map after exploring: a timed-out exploration still runs the legs, a lost
   one skips them, and a failed leg halts the drive and skips the rest (exit 5). `SteeringStep(perceive=)` hands a
   halted tick's travel and scan to SLAM, so a stop no longer loses the robot's motion.
+- `rl_hardware.runtime.events`: `AtStart` (the robot stands at its configured start pose again) and `ExploreAgain`,
+  events for the run's `Inbox`; also exported from `rl_hardware.runtime`. The virtual robot posts them with
+  `--explore`: the viewer's Reset (`VirtualRobot.on_reset`, called at the physics step after a reset;
+  `VirtualRobot.reset_to_start`) as `AtStart` (`cli.reset_poster`), and the new Insert key (`key_script.EXPLORE_KEY`)
+  as `ExploreAgain` (`cli.key_poster`). Key scripts gain `explore` and `reset` (no count); `play_keys` returns when the
+  last event is due, and a headless or recorded `--explore` run with a key script ends no earlier than the tick after
+  it. After the run, the command line prints how the latest exploration ended, at that exploration's end when a key
+  script ran (VR-12's explore run now prints 41.1 s, the run's end of 41.5 s before), and a route's closing distance
+  stays where the route stopped when the keys drive on. `SlamSession.lost_once`: a map is not saved once SLAM has lost
+  the robot, even after a Reset found it again (the scans mapped while it was being lost stay in the map).
 - The virtual robot's `--voice FILE`: a voice script (`<seconds> <phrase> [@confidence] [@partial] [# caption]`) spoken
   to the robot in every mode, through a scripted recogniser, the virtual microphone and voice's listener in the runner's
   wait, with `VoiceSource` a user source after the keys (the keys, voice, then the task: voice wins a same-tick tie).

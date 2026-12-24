@@ -30,6 +30,7 @@ from rl_hardware.virtual import (
     robot_geometry,
 )
 from rl_hardware.virtual.sensors import VirtualEncoders
+from rl_hardware.virtual.world import timestep_ns
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.kinematics import unicycle_step
 from rl_navigation.sim.odometry import WheelOdometry
@@ -262,6 +263,36 @@ def test_a_reset_puts_each_robot_back_at_its_own_start():
                 atol=1e-9,
                 err_msg="The viewer's Reset should put the robot back at its start, not at (0, 0).",
             )
+
+
+@needs_mujoco
+def test_a_reset_is_told_once_at_the_next_physics_step():
+    """The viewer's Reset is applied inside ``sync``, on the clock's thread, outside the robot's
+    physics step: the robot notices it at its next step (the time went back) and tells ``on_reset``,
+    which the command line posts."""
+    with robot() as bot:
+        told = []
+        bot.on_reset = lambda: told.append(bot.clock.now_ns())
+        drive_for(bot, 0.3, 0.0, 500 * MS)
+        assert told == [], "no reset, nothing told"
+        mujoco().mj_resetData(bot.model, bot.data)
+        reset_at = bot.clock.now_ns()
+        bot.advance(100 * MS)
+        assert len(told) == 1 and reset_at < told[0] <= reset_at + 2 * timestep_ns(bot.model)
+
+
+@needs_mujoco
+def test_reset_to_start_does_what_the_viewers_reset_does():
+    with robot() as bot:
+        told = []
+        bot.on_reset = lambda: told.append(bot.clock.now_ns())
+        drive_for(bot, 0.3, 0.5, 500 * MS)
+        before = bot.wheel_angles()
+        bot.reset_to_start()
+        np.testing.assert_allclose(bot.true_pose(), START, atol=1e-9)
+        np.testing.assert_array_equal(bot.wheel_angles(), before)
+        bot.advance(10 * MS)
+        assert len(told) == 1
 
 
 @needs_mujoco

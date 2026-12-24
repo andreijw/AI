@@ -16,6 +16,7 @@ import pytest
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
 from rl_hardware.runtime import explore as runtime_explore
+from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import Executive, TaskEnd, TaskResult
 from rl_hardware.runtime.explore import (
     HERE,
@@ -23,6 +24,7 @@ from rl_hardware.runtime.explore import (
     ExploreStepParams,
     ExploreTask,
     SlamSession,
+    exploring_events,
     parse_place,
     save_exploration_map,
     slam_legs,
@@ -616,18 +618,16 @@ def test_a_failed_exploration_asks_for_zero_rather_than_halting():
 
 
 class Exploration:
-    """An exploration as the task sees it: ``explore`` answers ``refusal``."""
+    """An exploration as the task sees it."""
 
     params = step_params()
     status, steps, ended = "starting", 0, False
 
-    def __init__(self, refusal=None):
-        self.refusal = refusal
+    def __init__(self):
         self.calls = []
 
     def explore(self):
         self.calls.append("explore")
-        return self.refusal
 
     def stop_exploring(self):
         self.calls.append("stop")
@@ -639,11 +639,6 @@ def test_the_task_starts_the_exploration_and_stops_it_when_abandoned():
     assert task.start(0) is None
     task.abandon()
     assert exploration.calls == ["explore", "stop"]
-
-
-def test_an_exploration_that_cannot_start_fails_the_task_at_once():
-    task = ExploreTask(Exploration("SLAM lost the robot"))
-    assert task.start(0) == TaskResult(TaskEnd.FAILED, "SLAM lost the robot")
 
 
 # --- The SLAM session ------------------------------------------------------------------------------
@@ -704,11 +699,139 @@ def test_stop_exploring_hands_the_loop_back_with_no_goal():
     assert session.steps == steps and out.command == (0.0, 0.0), "the explorer is not stepped"
 
 
-def test_a_lost_loop_refuses_to_explore(monkeypatch):
+def test_stop_exploring_cancels_an_exploration_asked_for_but_not_yet_started():
+    room, params = room_params()
+    session = SlamSession.build(SENSOR, ODOMETRY, params)
+    session.explore()
+    assert session.exploring, "asked for: exploring from the next step"
+    session.stop_exploring()
+    robot = Kinematic(room)
+    session.step(0, robot.sensors(0.0))
+    assert not session.exploring and session.explorer is None
+
+
+def lost_session():
+    """:func:`explored_session` whose lidar then read no echo until SLAM lost the robot (a scan
+    with nothing to match counts as a miss); its robot and the next tick."""
+    session, robot, tick = explored_session()
+    while not session.loop.halted:
+        blind = robot.sensors(0.1)
+        blind = dataclasses.replace(blind, scan=np.full(len(blind.scan), np.nan))
+        session.step(tick * EXPLORE_PERIOD_NS, blind)
+        tick += 1
+        assert tick < 100, "SLAM should lose a robot whose lidar reads nothing"
+    return session, robot, tick
+
+
+def carried_back(session, robot, tick):
+    """``robot`` put back at the session's start pose, as the viewer's Reset does, and the
+    sensors of the tick ``tick`` that bring the news (:class:`AtStart`)."""
+    robot.pose = np.asarray(session.params.start_pose, dtype=float)
+    robot.command = (0.0, 0.0)
+    return dataclasses.replace(robot.sensors(0.1), events=(AtStart(tick * EXPLORE_PERIOD_NS),))
+
+
+def test_an_exploration_asked_of_a_lost_session_fails_at_its_step_not_at_the_ask():
+    """The ask is acted on in the session's step, after a Reset there (``AtStart``): asked of a
+    lost session with no Reset, the exploration fails then, and its task with it."""
+    session, robot, tick = lost_session()
+    task = ExploreTask(session)
+    assert task.start(tick * EXPLORE_PERIOD_NS) is None
+    assert session.status == "starting" and not session.ended
+    session.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1))
+    assert session.status == "lost" and session.ended and not session.exploring
+    assert task.poll() == TaskResult(TaskEnd.FAILED, "SLAM lost the robot (0 steps)")
+
+
+def test_a_reset_finds_a_lost_session_and_an_exploration_asked_on_its_tick_starts():
+    session, robot, tick = lost_session()
+    session.explore()
+    session.step(tick * EXPLORE_PERIOD_NS, carried_back(session, robot, tick))
+    assert not session.loop.halted
+    assert session.exploring and session.status in ("starting", "exploring")
+    assert session.loop.pose[:2] == pytest.approx(session.params.start_pose[:2], abs=0.05)
+
+
+def test_no_map_is_saved_once_slam_has_lost_the_robot_even_after_a_reset_found_it(tmp_path):
+    """The scans mapped while SLAM was losing the robot stay in the map: a Reset lifts the halt and
+    a new exploration runs, but the map is still refused."""
+    session, robot, tick = lost_session()
+    session.explore()
+    session.step(tick * EXPLORE_PERIOD_NS, carried_back(session, robot, tick))
+    assert session.status != "lost" and not session.loop.halted
+    path = tmp_path / "room.npz"
+    result = save_exploration_map(session, path, {})
+    assert isinstance(result, str) and "SLAM lost the robot" in result and not path.exists()
+
+
+def test_a_reset_puts_slams_estimate_back_at_the_configured_start_pose():
+    """Driven 0.3 m on, then carried back: without the news SLAM would keep the estimate where the
+    robot was (the match is gated off), with it the estimate is the start pose."""
+    session, robot, tick = explored_session()
+    tick = drive_on(session, robot, tick, (0.1, 0.0), 30)
+    session.step(tick * EXPLORE_PERIOD_NS, carried_back(session, robot, tick))
+    start = session.params.start_pose
+    assert session.loop.pose[:2] == pytest.approx(start[:2], abs=0.03)
+    assert not session.loop.halted
+
+
+def test_a_reset_while_exploring_carries_the_same_exploration_on():
+    room, params = room_params()
+    session = SlamSession.build(SENSOR, ODOMETRY, params)
+    session.explore()
+    robot = Kinematic(room)
+    for tick in range(10):
+        robot.apply(session.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1 if tick else 0.0)))
+    explorer, steps = session.explorer, session.steps
+    session.step(10 * EXPLORE_PERIOD_NS, carried_back(session, robot, 10))
+    assert session.explorer is explorer and session.exploring and session.steps == steps + 1
+
+
+def test_the_travel_of_a_reset_tick_and_before_it_is_not_given_to_slam(monkeypatch):
+    """A 20 ms runner: the travel added up toward the next grid step is from before the robot was
+    carried back, so it is dropped, with the Reset tick's own; what comes after is kept."""
+    room, params = room_params()
+    session = SlamSession.build(SENSOR, ODOMETRY, params)
+    given = []
+    real = session.loop.step
+
+    def spy(wheel_travel, readings):
+        given.append(np.array(wheel_travel, dtype=float))
+        return real(wheel_travel, readings)
+
+    monkeypatch.setattr(session.loop, "step", spy)
+    robot = Kinematic(room)
+    for now_ms, wheels, events in [
+        (0, (0.0, 0.0), ()),
+        (20, (0.01, 0.01), ()),
+        (40, (0.02, 0.02), (AtStart(40 * MS),)),
+        (60, (0.004, 0.004), ()),
+        (100, (0.001, 0.001), ()),
+    ]:
+        sensors = dataclasses.replace(robot.sensors(0.0), wheel_travel=wheels, events=events)
+        session.step(now_ms * MS, sensors)
+    np.testing.assert_allclose(given[-1], [0.005, 0.005])
+
+
+def test_insert_adds_an_exploration_unless_one_is_running_or_waiting():
     session = SlamSession.build(SENSOR, ODOMETRY, step_params())
-    monkeypatch.setattr(SlamNavigator, "halted", property(lambda _: True))
-    assert session.explore() == "SLAM lost the robot"
-    assert not session.exploring
+    explore_again = exploring_events(session)[ExploreAgain]
+    task = explore_again(ExploreAgain(0), ())
+    assert isinstance(task, ExploreTask) and task.exploration is session
+    leg = object()
+    assert isinstance(explore_again(ExploreAgain(0), (leg,)), ExploreTask), "after the legs"
+    assert explore_again(ExploreAgain(0), (leg, task)) is None
+
+
+def test_a_reset_adds_an_exploration_only_once_the_list_has_ended():
+    """A Reset alone carries exploring on once it has ended (the maintainer's, 2026-12-24); while
+    the list runs (a leg, an exploration) it only re-anchors SLAM."""
+    session = SlamSession.build(SENSOR, ODOMETRY, step_params())
+    tasks = exploring_events(session)
+    assert set(tasks) == {AtStart, ExploreAgain}
+    task = tasks[AtStart](AtStart(0), ())
+    assert isinstance(task, ExploreTask) and task.exploration is session
+    assert tasks[AtStart](AtStart(0), (object(),)) is None
 
 
 def test_a_leg_on_the_session_reaches_its_place_on_slams_map_and_stops():

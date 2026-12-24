@@ -115,6 +115,7 @@ class ScriptedSlam:
         self._pose = np.array(start, dtype=float)
         self._updates = list(updates)
         self.predicted = []
+        self.reanchored = []
         self.updated = 0
         self.grid = OccupancyGrid(
             lidar(num_beams=4), (140, 140), RES, LIDAR_LOG_ODDS, origin=(-1.0, -1.0)
@@ -139,6 +140,10 @@ class ScriptedSlam:
         if update.match is not None and update.match.accepted:
             self._pose = update.match.pose.copy()
         return update
+
+    def reanchor(self, pose, covariance):
+        self.reanchored.append((np.array(pose, dtype=float), np.array(covariance, dtype=float)))
+        self._pose = np.array(pose, dtype=float)
 
 
 def _navigator(slam, lost_after=5):
@@ -292,6 +297,68 @@ def test_a_rejected_match_never_replans_for_a_jump():
     plans = loop.navigator.plans
     loop.step(TRAVEL, SCAN)
     assert loop.navigator.plans == plans
+
+
+def test_a_reanchor_finds_a_lost_loop_again():
+    """Lost is for good, but for a reanchor (the robot carried back to its start): the loop then
+    drives again, and needs ``lost_after`` new rejections in a row to be lost once more."""
+    rejected = [_rejected()] * 3
+    slam = ScriptedSlam([_none(mapped=True), *rejected, *_rejected_twice_then_accepted()])
+    loop = _navigator(slam, lost_after=3)
+    for _ in range(4):
+        loop.step(TRAVEL, SCAN)
+    assert loop.halted and loop.status == "lost"
+    loop.reanchor(START)
+    assert not loop.halted and loop.status != "lost"
+    commands = [loop.step(TRAVEL, SCAN) for _ in range(3)]
+    assert not loop.halted and commands[-1] != STOP, "two rejections are not three"
+
+
+def _rejected_twice_then_accepted():
+    return [_rejected(), _rejected(), _accepted()]
+
+
+def test_a_reanchor_starts_the_lost_count_afresh():
+    slam = ScriptedSlam(
+        [_none(mapped=True), _rejected(), _rejected(), *_rejected_twice_then_accepted()]
+    )
+    loop = _navigator(slam, lost_after=3)
+    for _ in range(3):
+        loop.step(TRAVEL, SCAN)  # mapped, then two rejections
+    loop.reanchor(START)
+    for _ in range(3):
+        loop.step(TRAVEL, SCAN)
+    assert not loop.halted, "the two rejections before the reanchor do not count"
+
+
+def test_a_reanchor_sets_slams_estimate_with_the_start_covariance_by_default():
+    from rl_navigation.autonomy.driving import START_COVARIANCE
+
+    slam = ScriptedSlam([])
+    loop = _navigator(slam)
+    loop.reanchor([1.5, 2.0, 0.3])
+    loop.reanchor(START, covariance=np.eye(3) * 4e-4)
+    (first, default), (second, given) = slam.reanchored
+    np.testing.assert_array_equal(first, [1.5, 2.0, 0.3])
+    np.testing.assert_array_equal(default, START_COVARIANCE)
+    np.testing.assert_array_equal(second, START)
+    np.testing.assert_array_equal(given, np.eye(3) * 4e-4)
+
+
+def test_a_reanchor_replans_from_the_new_pose_even_within_the_jump_window():
+    """Carried back 0.1 m, inside the follower's 0.20 m window: no jump would replan, but the
+    plan was made from where the robot no longer is."""
+    poses = [[1.0 + 0.05 * k, 2.5, 0.0] for k in range(1, 4)]
+    back = [poses[-1][0] - 0.1, 2.5, 0.0]
+    slam = ScriptedSlam([_none(mapped=True)] + [_accepted(p) for p in poses] + [_accepted(back)])
+    loop = _navigator(slam)
+    for _ in range(4):
+        loop.step(TRAVEL, SCAN)
+    plans = loop.navigator.plans
+    loop.reanchor(back)
+    loop.step(np.zeros(2), SCAN)
+    assert loop.navigator.plans == plans + 1
+    np.testing.assert_allclose(loop.navigator.path[0], back[:2])
 
 
 def test_the_loop_plans_in_the_arena_box_not_on_the_whole_slam_grid():
