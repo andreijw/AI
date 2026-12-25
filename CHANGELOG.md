@@ -93,6 +93,12 @@ Acrobot-v1) and
   GIF, `virtual_follow.gif` (`VR-18`'s first command recorded, every 15th frame, 1.5 times real time; 356,128 B); the
   media now take 5,110,195 B of the 6 MiB budget. The learning path, `docs/navigation.md`, GEMINI.md and doc-sync's
   table name the page.
+- **The learning page on sound** (`feature/learn-sound`; PR B1 of the robot learning pages, the last, after the
+  entries above). [Sound](docs/learn/robot/sound.md): clips made before the run, the speaker seam and its fake, the
+  player advanced once a tick, one `aplay` process per clip with a non-blocking pipe and bounded cuts, ALSA device names
+  as configuration, and the sound log the echo gate reads, with a sequence diagram; no video, since sound cannot be
+  shown. The real speaker is still untested on hardware (`AUD-1`). The learning path, the glossary's echo gate, voice's
+  closing note and doc-sync's table name the page, and `VR-17` no longer says there is no speaker backend.
 
 ### Changed
 
