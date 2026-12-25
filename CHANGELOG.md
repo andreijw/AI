@@ -16,6 +16,36 @@ Acrobot-v1) and
 
 ### Added
 
+- **Tasks by voice and named places on the virtual robot** (`feature/voice-tasks`; PR 6 of 6, which completes the
+  "Behaviour layer": a task executive under the command arbiter, routes on a saved map, one SLAM session with legs,
+  Reset and exploring again, and now tasks by voice). With `--explore` or `--map` and `--voice FILE`, "robot go to
+  <place>", "robot go home" (or "go to start") and "robot explore" (or "explore again") replace the running task, the
+  rest of the list following it; a stop still wins, a task heard under voice's stop or a failed leg's halt waiting
+  there until "robot resume" (or Home for the halt). The phrases are commands only when a task list listens
+  (`VoiceSettings(places=...)`), so the robot's `listen` grammar is unchanged; a place name no one gave is no command.
+  The executive's `event_tasks` functions now return an order, `Append`, `Replace` or `Refused` (recorded as a
+  `Refusal`, printed as `explore refused exploring again: an exploration is running or waiting`, so Insert during an
+  exploration is now recorded, not dropped); `Executive.replace` reports the running task `REPLACED` and inserts the
+  new one in the next slot; the function per event type decides, and the executive knows nothing of priority.
+  `runtime.explore.explore_order` and `slam_leg`, `runtime.localize.go_to_order`, `virtual.voice.voice_tasks`; voice's
+  source records a task as `task  handed to the task list`. Place names voice can take are words of the letters a to
+  z, with no stop word, `unk`, `home` or `start`, none two alike (`voice.settings.place_name_problem`); command words
+  and the wake word may name a place. `--place NAME=X,Y[,THETA]` now works with `--explore` alone, for `--go-to NAME`
+  and voice; `NAME=here` still needs `--save-map`, and a `--place` voice cannot take is refused with `--voice` (exit
+  2), a saved map's left out of voice with a note. A voice script's last phrase holds a headless `--explore` or `--map`
+  run open to the tick after it is acted on (a `--map` run now waits for a key script's last key too); the closing
+  line is the last go-to that started, and exit 0 means every go-to not replaced reached its place. The maintainer's
+  decisions (2026-12-24): a voice task replaces the running one; the phrases go to a place, go home and explore (no
+  "remember"); places from the command line; the virtual robot only. Seed 1, headless, `--place desk=4.3,3.95 --go-to
+  desk` with "robot explore" at 10 s (refused: exploring), "robot go to garage" at 11 s (no command) and "robot go
+  home" at 12 s: the exploration replaced at 12.0 s (120 steps), the start reached at 18.20 s (63 steps), the desk at
+  22.10 s (39 steps), 0.19 m from it by the true pose, exit 0; with "robot go to desk" at 45 s and no `--go-to`, the
+  exploration completes at 41.10 s (412 steps) and the desk is reached at 51.00 s (61 steps), 0.07 m from it; on room
+  10008's saved map, "robot go home" at 5 s replaces the leg to `dock` and reaches the start at 10.70 s (58 steps),
+  0.04 m from it, and "robot explore" is refused (`no SLAM session: explore needs --explore`). `TESTING.md` `VR-16`
+  (its viewer step not run yet). Left open, moved from the roadmap item to the items they belong to: the drive's
+  return after a reflex (the sonar reflex, "Hardware and ROS 2"), an e-stop's own hold (the same follow-ups), and a
+  bound on the `Inbox` once events have priorities ("Hardware and ROS 2").
 - **Reset and exploring again** (`feature/slam-reset`; PR 5b of the "Behaviour layer", which completes PR 5). With
   `--explore`, the viewer's Reset tells SLAM the robot stands at its start pose again
   (`rl_hardware.runtime.events.AtStart`, posted from `VirtualRobot.on_reset`): the session re-anchors there

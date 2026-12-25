@@ -634,7 +634,8 @@ lost asks for `(0, 0)` from then on, as one that completes does: it does not hal
 on the stopped robot. A Reset in the viewer puts SLAM's estimate back at the start pose too, and Insert explores
 again (below, Reset and exploring again). `--keys FILE` presses its keys into the same loop; with `--headless` it
 needs `--seconds`, since a script can leave the keys driving and the run would not end, and the run does not end
-before the tick after the script's last key, so that a `reset` or `explore` there is acted on.
+before the tick after the script's last key, so that a `reset` or `explore` there is acted on (nor before the tick
+after a voice script's last phrase is acted on: Tasks by voice, below).
 `--explore` refuses `--demo` (written for driving by hand), and its
 `--drive-config` is held to the explorer's own 200 ms floor as well as the run's (above); without `--drive-config` it
 drives on the built-in settings with the model's wheel base. SLAM is told the room's start pose
@@ -704,7 +705,9 @@ A map saved with named places lets a later session go to one of them. `--place N
 robot when the map is saved (below), and `--place NAME=X,Y` or `NAME=X,Y,THETA` a position in the room's frame,
 in metres and radians (heading 0 by default); give `--place` once per place. Then `--map FILE.npz --go-to NAME` starts
 a new session in the same room, which localizes on the saved map and drives to the place. Give `--go-to` again for
-a route: the places are visited in that order, on the one localization (below):
+a route: the places are visited in that order, on the one localization (below). A place given by position needs no
+`--save-map`: with `--explore` alone, `--go-to NAME` and voice go to it in the same run (Exploring, then going to
+poses, and Tasks by voice, below); `NAME=here` needs `--save-map`, since it is known only when the map is saved:
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 10008 --save-map dock.npz --place dock=here
@@ -731,15 +734,16 @@ filter's particles around it, and commands zero while the estimate settles; once
 on the saved map and drives it, until its estimate is within 0.2 m of the place. Its noise is drawn from a stream of its
 own (`rl_hardware.virtual.localize.localize_stream`), so it is not the exploring session's noise played again. Each
 leg's end is printed as it comes, as `go_to task <n> of <count> (<place>) <end>: <why>`. `--headless` and `--record` end
-once the route has ended and the wheels have stopped, or at `--seconds`; the viewer stays open on the stopped robot, the
-world running on, and prints how the last leg run ended once the window is closed. A Reset in the viewer puts the robot
-back at its start without telling the filter, and a go-to that has ended does not run again: the arrow keys still drive
-the robot, and restarting the command goes to the place again. Its `--drive-config` is held to the same 200 ms watchdog
-floor as `--explore`'s. A go-to that does not reach its place exits with 5 and says why. A leg that is lost, finds no
-path or runs out of time halts the drive, held as the go-to's stop (`go_to stop accepted`): the keys' Home, or voice's
-"robot resume", lifts it, and the rest of the route is skipped (`skipped: an earlier task failed`). A route with a place
-the map refuses is refused before the robot moves, and a route cut short by `--seconds` or by closing the window reports
-its legs `unfinished: the run ended`:
+once the route has ended and the wheels have stopped, but not before the tick after a key script's last key or after
+the tick that acts on a voice script's last phrase (Tasks by voice, below), or at `--seconds`; the viewer stays open on
+the stopped robot, the world running on, and prints how the last leg run ended once the window is closed. A Reset in
+the viewer puts the robot back at its start without telling the filter, and a go-to that has ended does not run
+again: the arrow keys still drive the robot, and restarting the command goes to the place again. Its `--drive-config`
+is held to the same 200 ms watchdog floor as `--explore`'s. A go-to that does not reach its place exits with 5 and
+says why. A leg that is lost, finds no path or runs out of time halts the drive, held as the go-to's stop (`go_to stop
+accepted`): the keys' Home, or voice's "robot resume", lifts it, and the rest of the route is skipped (`skipped: an
+earlier task failed`). A route with a place the map refuses is refused before the robot moves, and a route cut short
+by `--seconds` or by closing the window reports its legs `unfinished: the run ended`:
 
 | Line | When |
 | :--- | :--- |
@@ -771,16 +775,19 @@ SLAM runs for the whole run (the maintainer's decision, 2026-12-24): after the e
 and tracking the robot, through the drive's stop, any driving by the keys and halted ticks alike. So `here` is SLAM's
 estimate when the map is saved, wherever the robot has been driven since, and it is never refused as stale. `start` is
 reserved (`--go-to start` goes back to the start pose, below), so `--place start=...` is refused. A place that is not
-`NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore --save-map`, a map that does not
-load, a name the map does not hold (`--go-to kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map` with
-`--explore` or `--demo`, `--go-to` with neither `--map` nor `--explore`, and `--start-error` without `--map` each exit
-with 2 before the robot starts.
+`NAME=here` or `NAME=X,Y[,THETA]`, a name given twice, `--place` without `--explore` (`--place needs --explore`, with
+`--map` too), `--place NAME=here` without `--save-map` (`--place dock=here needs --save-map: it is where SLAM has the
+robot when the map is saved`), `--go-to` to a `here` place (`--go-to desk: place 'desk' is where SLAM is when the map
+is saved, not known while the robot runs`), a map that does not load, a name the map does not hold (`--go-to
+kitchen: the map has no place 'kitchen'; it has 'dock'`), `--map` with `--explore` or `--demo`, `--go-to` with neither
+`--map` nor `--explore`, and `--start-error` without `--map` each exit with 2 before the robot starts.
 In code, a saved map's places are `SavedMap.load(path).places`, a name to `(x, y, theta)`.
 
 #### Exploring, then going to poses (--explore --go-to)
 
 `--explore` takes `--go-to X,Y[,THETA]`, a pose in the room's frame in metres and radians (heading 0 by default), and
-`--go-to start`, the room's start pose; give `--go-to` once per leg. Once the exploration has ended, the same SLAM
+`--go-to start`, the room's start pose, and `--go-to NAME`, a place given as `--place NAME=X,Y[,THETA]` (no
+`--save-map` needed); give `--go-to` once per leg. Once the exploration has ended, the same SLAM
 session drives to each pose in turn on the map it has built, without saving it or starting another session. Each leg is
 a task after the exploration's under the task executive, so the keys, voice, Enter and Home share the drive with it as
 with a go-to on a saved map:
@@ -829,13 +836,15 @@ depends on what the run is doing (the maintainer's decisions, 2026-12-24):
 - **Ended** (the exploration complete, timed out or lost, or the last leg ended): the Reset adds a new exploration to
   the executive's list, which starts at once on the map so far. With seed 1 and a Reset at 45 s it prints `45.20 s
   explore task 2 of 2 (room) succeeded: complete (3 steps)`: the room was already mapped.
-- **Insert** adds an exploration after whatever is still to run, unless one is running or waiting; on an ended list it
-  starts at once, from where the robot is.
+- **Insert** adds an exploration after whatever is still to run; on an ended list it starts at once, from where the
+  robot is. While an exploration is running or waiting it is refused, and the refusal printed: `10.00 s  explore
+  refused exploring again: an exploration is running or waiting`. A Reset while the list runs prints nothing of the
+  kind: it has done its job, re-anchoring SLAM.
 
 A new exploration has a budget of its own and forgets the banned targets of the one before. Neither key lifts a halt:
 after Enter, or the halt of a failed leg, Home (or voice's "robot resume") is still needed before the explorer drives.
-A task line printed after an exploration was added counts the longer list (`task 2 of 2`). Voice's phrase for "explore
-again" comes with tasks from voice (the roadmap's Behaviour layer, PR 6).
+A task line printed after an exploration was added counts the longer list (`task 2 of 2`). Voice's "robot explore"
+also explores again, but in place of the running task, not after the rest (Tasks by voice, below).
 
 In a key script `reset` does what the viewer's Reset does and `explore` presses Insert (below, Key scripts), so this
 runs headless. With a key script `explore.keys` holding the line `45 reset`:
@@ -1096,8 +1105,10 @@ with `--voice`, then the task: `--explore` adds, as autonomy, the task executive
 (`rl_hardware.runtime.explore.SlamSession`, the step above's SLAM kept for the whole run), running its exploration and
 then any `--go-to` legs, and the explorations a Reset or Insert adds (`rl_hardware.runtime.explore.exploring_events`,
 the executive's `event_tasks`; the events are `rl_hardware.runtime.events.AtStart` and `ExploreAgain`, which the
-command line posts from `VirtualRobot.on_reset` and the Insert key). `rl_hardware.virtual.cli.explore` runs the
-exploration the same way from Python, without voice or legs. Without a task the keys and voice are its only sources.
+command line posts from `VirtualRobot.on_reset` and the Insert key), and with `--voice` the tasks voice asks for
+(`rl_hardware.virtual.voice.voice_tasks`, from voice's `Heard` events; Tasks by voice, below).
+`rl_hardware.virtual.cli.explore` runs the exploration the same way from Python, without voice or legs. Without a
+task the keys and voice are its only sources.
 `exploring_session(sim, start, arena)` in `rl_hardware.virtual.explore` builds the session from a room's start pose
 and size.
 `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
@@ -1176,6 +1187,7 @@ is no command:
 | `robot lights on` / `robot lights off` (`light on`, `turn on the lights`, `turn the lights on`, ...) | Switch the light |
 | `robot resume` | Lift voice's stop, or the listener's failure halt once voice has recovered; the robot stays still until the next move |
 | `stop`, `halt` or `freeze`, anywhere in an utterance, without the wake word | Halt as soon as it is heard (`DifferentialDrive.halt()`) |
+| `robot go to <place>`, `robot go home` (`go to start`), `robot explore` (`explore again`) | Only when a task list listens, on the virtual robot's `--explore` or `--map` with `--voice`: replace the running task (Tasks by voice, below); otherwise no command |
 
 How each transcript becomes a command (the defaults of `VoiceSettings`):
 
@@ -1246,17 +1258,22 @@ The rules keep the stop independent of the speech model:
 
 The stop words are `stop`, `halt` and `freeze` by default; `VoiceSettings(stop_words=...)` replaces them: single
 lower-case words, at least one, none of them a word of the wake word or of a command phrase (`back` would halt
-`robot back`), and not `unk` (Vosk hears noise as `[unk]`). `VoiceSettings.intent_of(transcript)` says what voice acts
+`robot back`), and not `unk` (Vosk hears noise as `[unk]`); with places (`VoiceSettings(places=...)`, below), none a
+word of a task phrase either (`go`, `to`, `home`, `start`, `explore`, `again`: `home` would make "robot go home" a
+stop). `VoiceSettings.intent_of(transcript)` says what voice acts
 on a transcript as, whatever the drive's state; the listener decides by it. `rl_hardware.voice.settings` holds
-`VoiceSettings` and `MAX_LEASE_NS`.
+`VoiceSettings` and `MAX_LEASE_NS`, and `place_name_problem` and `place_problems`, which say why voice cannot take a
+place name.
 
 The drive's watchdog and `halt()` (a physical stop button, a planner) remain the safety path. `VoiceSource.events`
 records what was done and why (the demos in Voice through the command arbiter, below).
 
 `ScriptedRecognizer` (`rl_hardware.voice.fake_speech`) returns a list of transcripts as the frames reach their times
 and records the frames it was given; with `delay_ns` it stands in for a slow model.
-`intents.grammar_words(wake_word, stop_words)` lists every word the grammar uses with that wake word and those stop
-words, for a recogniser that can be limited to a word list (`intents.VOCABULARY` is it with the defaults).
+`intents.grammar_words(wake_word, stop_words, places=None)` lists every word the grammar uses with that wake word,
+those stop words and those places (the task phrases' words, `intents.TASK_WORDS`, and each place's words, only with
+places), for a recogniser that can be limited to a word list (`intents.VOCABULARY` is it with the defaults);
+`VoiceSettings.vocabulary` is it for the settings, and Vosk's grammar is taken from it.
 
 #### Speaking to the virtual robot
 
@@ -1522,7 +1539,7 @@ its comment, or the phrase in quotes. `--voice` works with every mode:
 | `--headless` | Needs `--seconds`, as without voice |
 | `--keys FILE`, `--demo` | Both play: the keys from the key script, the phrases from the voice script; with `--demo` they must fit its 19.5 s |
 | `--record OUT.mp4` | As `--headless`, with the captions |
-| `--explore`, `--map FILE --go-to NAME` | Voice outranks the task, as the keys do; `--headless` needs `--seconds` |
+| `--explore`, `--map FILE --go-to NAME` | Voice outranks the task, as the keys do, and its task phrases replace the running task (Tasks by voice, below); `--headless` needs `--seconds` |
 | `--check-model` | Refused, as every flag that runs something is |
 
 Once the script has ended voice listens to silence until the run ends. A lease ends on its own, at most 3 s after its
@@ -1614,6 +1631,93 @@ to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end 
 `41.10 s  explore task 1 of 1 (room) succeeded: complete (401 steps)` and `exploration complete at 41.1 s (401
 steps)` (with a key script the closing line gives the exploration's own end, not the run's). SLAM maps the scans of
 the halted second too (the explorer waits), so the run differs from one without the stop.
+
+#### Tasks by voice (--explore, --map)
+
+With `--explore` or `--map` a task list runs under the task executive, and `--voice` can give it tasks
+(`rl_hardware.virtual.voice.voice_tasks`). The task phrases are commands only while a task list listens: with plain
+`--voice`, and in `python -m rl_hardware.voice listen` on the robot, they are no command, and the grammar is the one of
+Voice commands, above (`VoiceSettings(places=None)`). Tasks by voice are the virtual robot's only, and their places
+come from the command line (the maintainer's decisions, 2026-12-24):
+
+| Say | Does |
+| :--- | :--- |
+| `robot go to <place>` | Go to a named place: with `--explore` one given as `--place NAME=X,Y[,THETA]`, with `--map` one the saved map holds |
+| `robot go home`, `robot go to start` | Go back to the start pose: the room's with `--explore`; with `--map` the one the go-to was told (moved by `--start-error`) |
+| `robot explore`, `robot explore again` | Explore again on the map so far, with `--explore`; refused with `--map`, which has no SLAM session |
+
+**A voice task replaces the running task.** The task running ends, reported `replaced: replaced by <name>`, and the
+new one starts on the tick that acts on the phrase, the rest of the list following it; on a list that has ended it
+starts at once. Voice prints `task      handed to the task list` for it: voice asks nothing of the arbiter, and the
+executive takes the task from the same event. A stop still wins: a task heard while voice's stop holds, or in a stop's
+tick, is handed over all the same but waits under the stop, as a stop pauses any task, until "robot resume". After a
+failed leg the drive is halted, held as the task's stop; a task asked for then starts, but waits under that halt until
+the keys' Home or "robot resume" lifts it. What cannot be done is refused, and the refusal printed with its reason
+under the task's source:
+
+- "robot explore" while an exploration is running or waiting: `explore refused exploring again: an exploration is
+  running or waiting`, as for Insert (Reset and exploring again, above).
+- "robot explore" with `--map`: `go_to refused exploring again: no SLAM session: explore needs --explore`.
+
+A place no one gave ("robot go to garage") is no command at all (`ignore    no command`): the grammar holds only the
+places given.
+
+**The places voice can name** are, with `--explore`, the `--place` places given by position (`NAME=here` is known only
+when the map is saved) and, with `--map`, the saved map's; `home` and `start` always name the start pose. A place is
+said as its words in lower case: letters a to z and apostrophes, any other character a separator, so `--place
+living-room=1,2` is said "robot go to living room". Voice cannot take a name with no word, with a digit or another
+letter (`kitchen 2`, `café`: a recogniser hears only words), holding a stop word (`stop sign` would halt the robot),
+holding `unk` (Vosk hears noise as `[unk]`), that is `home` or `start`, or that sounds the same as another name once
+normalised. A command word or the wake word may name a place: with a place named `back`, "robot go to back" goes there
+and "robot go back" is still a move. With `--explore --voice`, a `--place` voice cannot take is refused before the
+robot starts, with exit status 2 (`--place stop sign: place 'stop sign' holds the stop word 'stop': saying it would
+halt the robot; voice could not take it`); without `--voice` the names are not checked for voice. A saved map's names
+cannot be changed, so with `--map` a place voice cannot take is left out of voice with a line before the run (`note:
+voice cannot go to the map's place 'kitchen 2': ...`), and `--go-to` still goes there.
+
+**The voice script holds the run open.** A headless or recorded `--explore` or `--map` run does not end before the
+tick after the one that acts on the voice script's last phrase, as for a key script's last key, so a task asked for
+after the list has ended still runs. The closing line is the last go-to that started, voice's or the command line's,
+measured where the robot stood when that go-to ended (`went to desk: replaced by room at 30.0 s` for a leg "robot
+explore" replaced), and the exit status is 0 when every go-to that was not replaced reached its place, else 5. A
+replaced exploration closes `exploration replaced at 12.0 s (120 steps)`. With `a.voice`:
+
+```text
+10  robot explore
+11  robot go to garage
+12  robot go home
+```
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --seconds 120 --place desk=4.3,3.95 --go-to desk --voice a.voice
+```
+
+it prints, besides the sonar lines, and exits with 0 (Windows, 2026-12-24):
+
+```text
+   0.00 s  explore drive accepted: took the drive
+  10.00 s  explore refused exploring again: an exploration is running or waiting
+  10.00 s  task      handed to the task list  ("robot explore" conf 0.90)
+  11.00 s  ignore    no command  ("robot go to garage" conf 0.90)
+  12.00 s  explore task 1 of 2 (room) replaced: replaced by start
+  12.00 s  task      handed to the task list  ("robot go home" conf 0.90)
+  18.20 s  explore task 2 of 3 (start) succeeded: reached (63 steps)
+  22.10 s  explore task 3 of 3 (desk) succeeded: reached (39 steps)
+exploration replaced at 12.0 s (120 steps)
+went to desk: reached at 22.1 s (39 steps); 0.19 m from the place (true pose)
+```
+
+The exploration was still running at 10 s, so "robot explore" is refused; `garage` is no place; at 12 s "robot go
+home" replaces the exploration, unfinished, with a leg to the start, and the leg to `desk` follows it on the map so far.
+A report counts the list as it was when made, so the replaced exploration is `1 of 2` and the legs `of 3`. With the
+same `--place` and no `--go-to`, a script holding `45 robot go to desk` lets the exploration complete (`41.10 s  explore
+task 1 of 1 (room) succeeded: complete (412 steps)`), holds the run open to the phrase, and ends `51.00 s  explore task
+2 of 2 (desk) succeeded: reached (61 steps)` and `went to desk: reached at 51.0 s (61 steps); 0.07 m from the place
+(true pose)`. On a saved map (`dock.npz` from Saving a map and going to a named place, above), `--map dock.npz --go-to
+dock --headless --seed 10008 --seconds 120 --voice c.voice` with `5 robot go home` and `6 robot explore` prints `5.00 s
+go_to task 1 of 1 (dock) replaced: replaced by start`, `6.00 s  go_to refused exploring again: no SLAM session:
+explore needs --explore`, `10.70 s  go_to task 2 of 2 (start) succeeded: reached (58 steps)` and `went to start:
+reached at 10.7 s (58 steps); 0.04 m from the place (true pose)`, exit status 0. `TESTING.md` `VR-16` runs the three.
 
 #### WAV clips
 

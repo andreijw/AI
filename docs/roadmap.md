@@ -22,7 +22,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
 | Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out, maps across sessions, step times on the Orin |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
-| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (in progress); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
+| Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (done; CHANGELOG.md, 2026-12-24); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
@@ -319,90 +319,12 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     layouts not read yet. A judged run on fresh layouts (82000 to 82499) is the maintainer's decision.
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
-- [~] **Behaviour layer** (picked 2026-12-22)
-  - **Progress**: PRs 1 to 5 of 6 (PR 3, voice behind the arbiter, came as 3a, 3b-1, 3b-2 and 3c; PR 5 as 5a and 5b).
-    PR 1, the command
-    arbiter (`feature/command-arbiter`; CHANGELOG.md, 2026-12-22): `ArbiterStep` and the keys as a user source in
-    `--explore`; PR 2, the plain viewer on the runtime (`feature/plain-viewer-runtime`; CHANGELOG.md, 2026-12-23):
-    `cli.run_arbitrated`, and `Teleop` retired; PR 3a, the runtime's fixes (`feature/arbiter-runtime-fixes`;
-    CHANGELOG.md, 2026-12-23): the latch read before the inbox, a halt on a stop's tick that stop's, and the forfeit
-    rule at equal priority; PR 3b-1, voice through the arbiter beside the old dispatcher (`feature/voice-listener`;
-    CHANGELOG.md, 2026-12-23): `VoiceListener` posting typed voice events from a listener thread and its watch,
-    `VoiceSource` a runtime step owning the lease, resume and light; PR 3b-2, the `listen` tool on `run_robot` and
-    `VoiceDispatcher` removed (`feature/voice-listen-runtime`; CHANGELOG.md, 2026-12-23; breaking, rl-hardware 0.3.0);
-    PR 3c, `--voice FILE` on the virtual command line (`feature/virtual-voice`; CHANGELOG.md, 2026-12-24); PR 4, the
-    task executive and routes on a saved map (`feature/task-executive`; CHANGELOG.md, 2026-12-24): `Executive`,
-    `ExploreTask`, `MapSession` and `GoToTask`, `--go-to` repeatable, each task's end reported, a timeout on running
-    time, and a failed go-to leg halting the drive and skipping the rest; PR 5a, one SLAM session
-    (`feature/slam-session`; CHANGELOG.md, 2026-12-24): `SlamSession`, SLAM for the whole `--explore` run, `--explore
-    --go-to X,Y[,THETA]|start` legs on its map, `here` SLAM's pose at the save, a failure's halt per task; PR 5b,
-    Reset and exploring again (`feature/slam-reset`; CHANGELOG.md, 2026-12-24): the viewer's Reset re-anchors SLAM at
-    the start pose (`reanchor`), an ended list gets an exploration, Insert adds one, `Executive.append` and
-    `event_tasks`, `reset` and `explore` in key scripts. Next: PR 6, named places on that map, and tasks from voice
-    (voice's phrase for exploring again among them, through `event_tasks`), with a refused command recorded with its
-    reason and two commands of one priority in one step (the acceptance criteria still open).
-    The plan is in the PR 3a description. Deferred: the arbiter giving the
-    drive
-    back to the source that held it before a reflex, with the sonar reflex item, since nothing yet pre-empts a user
-    source; an e-stop gets a hold of its own in its item.
-  - **Decisions** (the maintainer's, 2026-12-22): holds are per source, so a stop is lifted by its own source or a
-    higher one (Home lifts the explorer's stop and a halt nobody ordered, not voice's); in `--explore` the keys take the
-    drive and hand it back at zero. On 2026-12-23, for the plain viewer on the runtime: the runtime's 100 ms tick; a
-    drive watchdog under 200 ms (two ticks) refused in every mode; the arbiter's decisions printed in the plain viewer
-    too; End no longer stops the robot, sonar lines every 300 ms, keys read per tick and a timed run ending halted up to
-    100 ms before `--seconds`; one rule running the world on to `--seconds`, for `--explore` too; one PR with the
-    characterisation first; and `Teleop`, `cli.run` and `SONAR_PERIOD_NS` removed in a breaking commit. Also on
-    2026-12-23, for voice behind the arbiter: a source that lost the drive to a peer's new command at equal priority
-    needs a new command to take it back (the drive's return after a reflex waits for the sonar reflex); no generation
-    count on the drive's latch (the runner reads it before the inbox, a direct halt posts its stop first, and a halt
-    first seen on a stop's tick is that stop's); the `listen` tool ticks every 50 ms, keeping 100 to 300 ms watchdogs;
-    `VoiceDispatcher` is renamed `VoiceListener`, in an additive PR then a breaking one. Also on 2026-12-23, for voice
-    failures: a spoken stop is voice's hold, which the keys cannot lift; a failure (lag, lost audio, a deaf listener, an
-    error) halts once and is held as the drive's, so the keys' Home lifts it, with no halt again until voice has
-    recovered for 1 s; a deaf voice halts even while another source drives; a run with the keys goes on after a listener
-    error, and a run with voice alone ends with it; voice's own resume lifts a failure halt once recovered; a failure
-    that starts while the keys drive halts them once. Also on 2026-12-23, for `--voice` on the virtual command line: a
-    script file; `--headless` with a task needs `--seconds`, with a note when a script ends with voice's stop holding;
-    keys, then voice, then the task; a listener error ends a virtual run (voice's errors cannot be told from the world's
-    in the one-thread wait). Also on 2026-12-24, for the task executive (PR 4): the executive plus routes on a saved map
-    (`--go-to` repeatable), with PRs 5 and 6 reworded as above; after a failed go-to leg the drive halts once, held as
-    the executive's stop, and the rest of the route is skipped, while a timed-out or lost exploration ends asking for
-    `(0, 0)` as before (PR 5 settles exploring's); a stop pauses the running task and its timeout, and the resume
-    carries on. In PR 5, the viewer's Reset re-anchors SLAM at the start pose and exploring goes on with the map so far,
-    and a "continue exploring" command restarts the explorer. Also on 2026-12-24, for PR 5: SLAM runs for the whole
-    run, so `here` is SLAM's pose and the stale-`here` refusal retires; a lost exploration asks for `(0, 0)` without a
-    halt; a timed-out exploration still runs the legs, a lost one skips them; in 5b, Reset alone carries exploring on
-    when it had ended, and the continue command does the same without moving the robot; `--go-to start` with `start`
-    reserved as a place name; 5a, then 5b, stacked.
-  - **Description**: a small task executive above the navigator: a behaviour tree or state machine with tasks such as
-    explore, go to a named place, return to the start, follow a target (a simulated target until "Camera perception"),
-    and stop. Named places are saved poses on the map (CHANGELOG.md, 2026-12-23). Commands come
-    from a plain interface, so the voice module, a keyboard or ROS 2 can drive it.
-  - **Command arbitration** (added 2026-12-21): typed commands from several sources (keys, voice, behaviours, later a
-    language model) go through one arbiter, with the priority stop > safety reflex > user or voice > autonomy, and only
-    the arbiter commands the drive. Since PR 1, `--explore`'s explorer and keys go through `ArbiterStep`
-    (`rl_hardware.runtime.arbiter`); since PR 2 the plain viewer's keys too, and since PR 3b-2 voice only through
-    `VoiceSource` (the listener halts the drive itself on a stop or the first of a run of failures, never driving it; a
-    later language-model intent source goes through the arbiter too, never on the stop path). The arbiter runs in a
-    runtime step (`rl_hardware.runtime`; CHANGELOG.md, 2026-12-22), on its clock; the `Inbox` may need a bound once
-    events have priorities.
-  - **Acceptance criteria**: in simulation, a scripted list of commands runs to the end with each task's result
-    reported; a stop takes effect on the next step from any state; a failed task (unreachable place, lost
-    localization) ends in a defined safe state, not a crash; each task has a timeout; a command refused for its
-    priority is recorded with the reason.
-  - **Edge cases**: a new command while a task runs (it replaces the task when of equal or higher priority, so a
-    stop always wins); a named
-    place outside the current map; a task that never ends (a timeout); a voice move during exploring; two commands
-    of the same priority in one step; a goal SLAM has not observed, which `SlamNavigator.go_to` refuses (left open
-    when "Maps and named places across sessions" closed, 2026-12-23).
-  - **Techniques**: behaviour trees, task-level control, safety priorities.
-  - **Out of scope**: speech (the "Voice commands" item), learning behaviours, and a robot's own routines (what it
-    does when idle, its light and sound moods): they belong to the robot's repository, built on this layer.
-
 - [ ] **Camera perception (proposed)**
   - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow
     (a pretrained detector on the GPU), and fiducial markers (AprilTag or ArUco) as known landmarks for docking and for
-    relocalizing. The output is plain data (a bearing, a range, a pose) for the behaviour layer and the filters.
+    relocalizing. The output is plain data (a bearing, a range, a pose) for the behaviour layer and the filters. A
+    "follow a target" task for the task executive (`rl_hardware.runtime.executive`; CHANGELOG.md, 2026-12-24), on a
+    simulated target first, was left for this item when the "Behaviour layer" closed.
   - **Feasibility**: plausible on the Orin's GPU through ONNX Runtime or TensorRT; not prototyped.
   - **Needs**: the maintainer's choice of camera and of the new dependencies (a detector model, OpenCV or a marker
     library).
@@ -443,8 +365,14 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
       SLAM is the open "Sonar SLAM" item. The lidar is a part to buy and likely a new dependency (the maintainer's).
     - SLAM without a known arena size (out of scope of the first step, above): today `SlamNavigator.build` sizes
       its grid from the arena.
-    - A sonar proximity reflex (the arbiter's "safety reflex" priority, so after the "Behaviour layer"'s
-      arbitration) and a GPIO e-stop input that halts the drive as a stop command does.
+    - A sonar proximity reflex (the command arbiter's `REFLEX` priority, `rl_hardware.runtime.arbiter`; CHANGELOG.md,
+      2026-12-22) and a GPIO e-stop input that halts the drive as a stop command does. Left here when the "Behaviour
+      layer" closed (CHANGELOG.md, 2026-12-24): the arbiter giving the drive back, after a reflex, to the source that
+      held it before (today a source that lost the drive needs a new command to take it back, the maintainer's decision
+      of 2026-12-23; nothing pre-empts a user source yet), and an e-stop holding the drive under a hold of its own,
+      not a source's stop.
+    - A bound on the runtime's `Inbox` (`rl_hardware.runtime.contract`) once events have priorities, so a flood of
+      events cannot grow it without limit (left open by the "Behaviour layer", CHANGELOG.md, 2026-12-24).
     - Camera work stays the "Camera perception" item.
 
 - [ ] **GPU-parallel navigation simulation (proposed)**
@@ -601,8 +529,11 @@ them:
   - **Needs**: a USB microphone, and the maintainer's choice of speech model (a new dependency).
   - **Follow-ups (proposed, 2026-12-21)**:
     - An extensible grammar, so a robot registers its own phrases and intents without editing `voice.intents`
-      (`_PHRASES`, `COMMAND_WORDS`); it reaches the stop-word check in `voice.settings` (`_stop_words`), the
-      recogniser's word list (`grammar_words`, which `voice.vosk_recognizer` reads) and `voice.cli`.
+      (`_PHRASES`, `COMMAND_WORDS`, and the task phrases `_TASK_PHRASES` and `TASK_WORDS`); it reaches the stop-word
+      check in `voice.settings` (`_stop_words`), the recogniser's word list (`VoiceSettings.vocabulary`, from
+      `grammar_words`, which `voice.vosk_recognizer` reads) and `voice.cli`.
+    - A language-model intent source, a later source of the command arbiter as voice is, never on the stop path
+      (moved from the "Behaviour layer", CHANGELOG.md, 2026-12-24).
     - An injected clock, so a live wall-clock microphone can drive a paced simulation (`VoiceListener` refuses a frame
       timed on another clock).
     - A cross-platform microphone behind `audio.microphone.Microphone` (sounddevice: a new dependency, the
@@ -622,9 +553,9 @@ them:
   what makes a robot that robot lives in its own repository and builds on them: its model, pin map and calibration,
   the assembly of its real hardware, its routines, its phrases, sounds and place names, and the timing of its whole
   loop.
-- **Related items elsewhere**: command arbitration and tasks ("Behaviour layer"), an extensible voice grammar
-  ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS 2",
-  follow-ups for a real base).
+- **Related items elsewhere**: command arbitration and tasks (done; CHANGELOG.md, 2026-12-24), an extensible voice
+  grammar ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS
+  2", follow-ups for a real base).
 
 - [ ] **Audio out (proposed)**
   - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a

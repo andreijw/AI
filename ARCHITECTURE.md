@@ -572,8 +572,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `MapSession` with one `GoToTask` per place (below), built by `virtual/localize.py`'s `going_to` from the room's
      start pose (moved by `--start-error`), the saved map and the places, with the robot's noise on a stream of its own
      (`localize_stream`), every place checked first (`route_refusal`). `cli.ExecutiveLines` wraps the executive and
-     prints each task's end. Every 100 ms tick the runner reads `sensors.VirtualEncoders` (the wheels' travel since the
-     last read, from the physics' wheel angles, with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor`
+     prints each task's end and each refusal. With `--voice`, on `--explore` or `--map`, voice's `Heard` events reach
+     the executive too (`virtual/voice.py`'s `voice_tasks`, below), and `cli._voice_settings` hands voice the places it
+     may name (`VoiceSettings(places=...)`): the `--place` places given by position, or the saved map's; the legs voice
+     asks for resolve against those and the start pose, under `start`. A `--place` given by position is also a leg for
+     `--explore --go-to NAME`. Every 100 ms tick the runner reads `sensors.VirtualEncoders` (the wheels' travel since
+     the last read, from the physics' wheel angles, with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor`
      read in the 2D arena from the base's true pose, as the sonars are) and one sonar in turn. `keys.KeySource`, at user
      priority, turns the arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a
      stop and a resume, and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot
@@ -684,21 +688,50 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      A result that `goes_on` (an exploration out of budget) hands over to the next task as a success does. A failure
      skips the rest and, when the failed task's `halt_on_failure` is set (a go-to leg), halts the drive once, held as
      the executive's stop; otherwise (exploring) the executive asks for `(0, 0)`, as an ended exploration does.
-     `append` adds a task at the end, and a list that has ended runs again from it, lifting nothing the arbiter holds;
-     `event_tasks` maps an event type of `Sensors.events` to what it adds, given the event and the tasks `remaining`,
-     before the tick's step (`runtime/explore.py`'s `exploring_events`: a Reset once the list has ended, or Insert,
-     adds an exploration):
+     `append` adds a task at the end, and a list that has ended runs again from it, lifting nothing the arbiter holds.
+     `replace` ends the running task instead: abandoned if it had started, reported `TaskEnd.REPLACED` (`replaced by
+     <name>`), and the new task inserted in the next slot and run from this tick, the rest following it; so every report
+     keeps its slot (`tasks[report.index - 1]` is the task it reports), and on a list that has ended a replace is an
+     append. `event_tasks` maps an event type of `Sensors.events` to a function of the event and the tasks `remaining`
+     (`EventTask`), called before the tick's step, which gives an order: `Append(task)`, `Replace(task)`,
+     `Refused(what, reason)` (recorded as a `Refusal`), or None. **The function decides**, one per event type and so
+     per source; the executive knows nothing of where an order came from or of priority. Two orders on one tick follow
+     each other, so of two replaces the later wins and the earlier is reported `REPLACED` without a start. `reports()`
+     hands over the task reports and the refusals in one stream, in the order they happened (`results` holds the
+     reports only, `refusals` the refusals; `refusal_line` writes one as `explore refused exploring again: an
+     exploration is running or waiting`). The orders' builders know nothing of their source: `runtime/explore.py`'s
+     `exploring_events` (a Reset once the list has ended appends an exploration, as does Insert, refused while one
+     runs or waits) and `explore_order` (an exploration that replaces, refused the same way), `slam_leg` (a leg on
+     SLAM's map), and `runtime/localize.py`'s `go_to_order` (a leg to a named place that replaces, refused when no
+     place has the name). `virtual/voice.py`'s `voice_tasks` is the function for voice's `Heard`: a `GoTo` to
+     `go_to_order`, an `Explore` to `explore_order` (on `--map`, which has no SLAM session, a `Refused`), anything else
+     no order. Voice's tasks replace (the maintainer's decision, 2026-12-24); a stop still wins, since a task that
+     starts under a stop or a failed leg's halt waits there like any task:
 
      ```mermaid
      stateDiagram-v2
          [*] --> RUNNING
          RUNNING --> RUNNING: a task succeeded or goes on, the next starts on the next tick
+         RUNNING --> RUNNING: a task replaced (voice), the new one runs from this tick
          RUNNING --> DONE: the last task succeeded
          RUNNING --> SAFE: a task failed or timed out (the rest skipped)
-         DONE --> RUNNING: a task appended (a Reset, Insert)
-         SAFE --> RUNNING: a task appended
+         DONE --> RUNNING: a task appended or replacing (a Reset, Insert, voice)
+         SAFE --> RUNNING: a task appended or replacing
          DONE: DONE, the body's outputs pass through
          SAFE: SAFE, one halt, then nothing (or (0, 0) without the halt)
+     ```
+
+     How an event reaches the list, voice's for one (`cli._exploring`, `cli._go_to_task`):
+
+     ```mermaid
+     flowchart LR
+         Inbox["Inbox: Heard, AtStart, ExploreAgain"] -- "Sensors.events" --> Exec["Executive: event_tasks by event type"]
+         Exec -- "Heard" --> Voice["virtual.voice.voice_tasks"]
+         Exec -- "AtStart, ExploreAgain" --> Events["runtime.explore.exploring_events"]
+         Voice -- "GoTo" --> GoToOrder["runtime.localize.go_to_order"]
+         Voice -- "Explore" --> ExploreOrder["runtime.explore.explore_order"]
+         GoToOrder & ExploreOrder & Events -- "Append, Replace or Refused" --> Exec
+         Exec -- "TaskReport, Refusal" --> Lines["cli.ExecutiveLines: task_line, refusal_line"]
      ```
 
      `runtime/explore.py` and `runtime/localize.py` are imported only explicitly. `runtime/explore.py` holds
@@ -759,12 +792,14 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
-     only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, or None; `is_stop` alone for the stop words, which
-     `VoiceSettings.stop_words` sets; `grammar_words` the words a recogniser listens for, from the same wake word and
-     stop words); the intent types may move to a behaviour layer that takes commands from several sources, when there
-     is one.
+     only (`parse_intent` to `Stop`, `Resume`, `Move`, `Lights`, `GoTo`, `Explore`, or None; `is_stop` alone for the
+     stop words, which `VoiceSettings.stop_words` sets; `grammar_words` the words a recogniser listens for, from the
+     same wake word, stop words and places). The task intents, `GoTo(place)` (`HOME`, `"start"`, the start pose) and
+     `Explore`, are in the grammar only when a task list's place names are given (`places`, None otherwise), so the
+     robot's `listen` hears what it always did; `MOVING_INTENTS` are those a failing listener posts with no intent.
      `voice.settings.VoiceSettings` holds what voice acts on (the wake word, the stop words, the gate, the leases up
-     to `MAX_LEASE_NS`), with the stop kept independent of the model: `intent_of` makes a stop word a stop in any
+     to `MAX_LEASE_NS`, the `places`, each checked by `place_name_problem`, and the `vocabulary` a recogniser is limited
+     to), with the stop kept independent of the model: `intent_of` makes a stop word a stop in any
      transcript at any confidence, and a move pass the gate. Voice is a source of the command arbiter, the listen side
      split from the loop. `voice.listener.VoiceListener` applies that rule 1 and posts `voice.events` to the
      run's `Inbox`: a `VoiceHalt` for every stop word, posted **before** it halts the drive itself through
@@ -784,7 +819,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      step at user priority: it folds a tick's events in order, a stop winning whatever the order and asked for even when
      the drive is already halted (so the arbiter holds it as voice's), asks for a leased command every tick, and ends,
      without a halt, a lease whose listener has fallen more than `stale_ns` (`max_lag_ns`) behind; a `ListenFailed` ends
-     the lease and is recorded, and the run goes on for the other sources; `VoiceSource.events` are `voice.events`'
+     the lease and is recorded, and the run goes on for the other sources; a task (`GoTo`, `Explore`) asks nothing of
+     the arbiter and is recorded as `Action.TASK`, `handed to the task list`, since the executive takes it from the same
+     `Heard` event (`virtual/voice.py`'s `voice_tasks`, above); `VoiceSource.events` are `voice.events`'
      `VoiceEvent`s, each with an `Action`. Only the runner reaches a drive, the listener's halt apart
      (`tests/test_source_conventions.py`, by a receiver named `drive`).
      `voice.vosk_recognizer.VoskRecognizer` is the `SpeechRecognizer` on the robot: Vosk's `KaldiRecognizer` behind
