@@ -8,6 +8,29 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- Tasks by voice on the virtual robot: with `--explore` or `--map` and `--voice FILE`, "robot go to <place>", "robot go
+  home" (or "go to start", the start pose) and "robot explore" (or "explore again") replace the running task, the rest
+  of the list following it (`rl_hardware.virtual.voice.voice_tasks`); "robot explore" while an exploration runs or
+  waits, and on `--map`, is refused with a line (`go_to refused exploring again: no SLAM session: explore needs
+  --explore`).
+  `rl_hardware.voice.intents`: `GoTo(place)`, `Explore`, `HOME` (`"start"`), `MOVING_INTENTS`, `TASK_WORDS`, and
+  `parse_intent(places=)` and `grammar_words(places=)`: the task phrases are commands only when places are given, so
+  the robot's `listen` hears what it did. `rl_hardware.voice.settings`: `VoiceSettings(places=)`, its `vocabulary`
+  (Vosk's grammar now comes from it), `place_name_problem` and `place_problems` (a place must be said in words of the
+  letters a to z, hold no stop word or `unk`, not be `home` or `start`, and not sound like another; with places, no
+  stop word may be a task phrase's word). `VoiceSource` records a task as `Action.TASK` (`handed to the task list`),
+  asking nothing of the arbiter. `rl_hardware.runtime.executive`: `Executive.replace` (the running task reported
+  `TaskEnd.REPLACED`, the new one in the next slot), the orders `Append`, `Replace` and `Refused` an `EventTask` now
+  returns (also exported from `rl_hardware.runtime`, with `Order` and `Refusal`), `Refusal`, `refusal_line`,
+  `refusals`, and `reports()` handing over task reports and refusals in one stream. `runtime.explore.explore_order`
+  and `slam_leg`, `runtime.localize.go_to_order`. On `--explore`, `--place NAME=X,Y[,THETA]` no longer needs
+  `--save-map` and `--go-to NAME` goes to it; a `--place` voice cannot take is refused with `--voice` (exit 2), and a
+  saved map's is left out of voice with a note. A voice script's last phrase holds a headless or recorded `--explore`
+  or `--map` run open until the tick after it is acted on, and a `--map` run now waits for a key script's last key
+  too. The closing line is the last go-to that started, voice's included, measured where that go-to ended
+  (`went to desk: replaced by room at <t> s` for a leg "robot explore" replaced), and the exit status is 0 when
+  every go-to not replaced reached its place, else 5; a replaced exploration closes
+  `exploration replaced at <t> s (<n> steps)`.
 - `rl_hardware.runtime.executive`: the task executive, `Executive(body, tasks)`, a robot step that runs a list of tasks
   in order over one body (the step that drives, stepped once every tick), each `Task` a goal over
   it (`name`, `timeout_ns`, `halt_on_failure`, `start`, `poll`, `abandon`). A task times out on running time, the ticks
@@ -17,8 +40,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   asks for `(0, 0)`. `TaskEnd` (`succeeded`, `failed`, `timed
   out`, `skipped`, `unfinished`), `TaskResult`, `TaskReport`, `ExecutiveState`, `task_line`, and `finish` for a list the
   run cut short; also exported from `rl_hardware.runtime`. `append` adds a task as the run goes, and a list that has
-  ended runs again from it, lifting nothing the arbiter holds; `Executive(event_tasks=)` maps an event's type to what it
-  adds (`EventTask`, given the event and the tasks `remaining`), before the tick's step.
+  ended runs again from it, lifting nothing the arbiter holds; `Executive(event_tasks=)` maps an event's type to an
+  order (`EventTask`, given the event and the tasks `remaining`: `Append`, `Replace`, `Refused` or None), before the
+  tick's step.
   `runtime.explore.ExploreTask`, the exploration as a task (a
   backstop timeout of twice the explorer's budget; out of its own budget it `goes_on`, lost it fails without a halt).
   The virtual command line runs `--explore` and `--map` through it (`cli.ExecutiveLines` prints each task's end, as
@@ -28,7 +52,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   that step's events, and ended `lost` there while SLAM has lost the robot; `stop_exploring`) and otherwise steps the
   loop; on an `AtStart` event it re-anchors SLAM at the configured start pose, the map kept and a lost robot found
   again, and drops the travel since its last step (`SteeringStep.discard_travel`); `exploring_events` gives what a
-  Reset (once the list has ended) and Insert (unless an exploration is running or waiting) add to the executive;
+  Reset (once the list has ended) and Insert (refused, with a line, while an exploration is running or waiting) add to
+  the executive;
   its `goals` view is the session of a `GoToTask`, and
   `slam_legs` makes one leg per pose (arrival within `ARRIVAL_RADIUS`, a "no path" tolerated for one rescan turn,
   `GoToTask(no_path_steps=)`). `parse_leg` reads `X,Y[,THETA]` or `start`; `start` is reserved as a place name. The
@@ -65,9 +90,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   wheels stopped, and a note when the map was saved with another seed; it exits with 0 when every leg reached its place
   and with 5 (`TASK_FAILED_EXIT`) when the map refuses a place (before the robot moves), the filter cannot start, a leg
   ends lost, without a path or after 300 s of running time (the drive then halted, held as the go-to's stop, and the
-  rest skipped), or the run ends first. `--place NAME=here` or `NAME=X,Y[,THETA]` with `--explore --save-map` saves
-  named places (`runtime.explore.parse_place`); a stale `here` or a place a later session could not go to exits with 4
-  and writes nothing. Unknown names, maps that do not load and misplaced flags exit with 2 before the robot starts.
+  rest skipped), or the run ends first. `--place NAME=here` (with `--save-map`) or `NAME=X,Y[,THETA]` with `--explore`
+  names places, saved with the map by `--save-map` (`runtime.explore.parse_place`); a place a later session could not
+  go to exits with 4 and writes nothing. Unknown names, maps that do not load and misplaced flags exit with 2 before
+  the robot starts.
   `rl_hardware.virtual.localize`: `localize_stream(seed)`, the session's own noise stream, `going_to`, `route_refusal`
   and `outcome`.
 - `rl_hardware.runtime.localize`: `load_saved_map`, `LocalizeStepParams`, `go_to_session` and `MapSession`, a step

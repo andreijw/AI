@@ -8,7 +8,7 @@ import pytest
 
 from rl_hardware.runtime import Outputs, Sensors
 from rl_hardware.voice.events import Action, Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
-from rl_hardware.voice.intents import Direction, Lights, Move, Resume, Stop
+from rl_hardware.voice.intents import Direction, Explore, GoTo, Lights, Move, Resume, Stop
 from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
@@ -344,6 +344,27 @@ def test_a_command_with_no_handler_here_is_recorded(period):
     ticks = Ticks(period)
     assert asks(ticks.tick(heard(Stop(), text="stop"))) == (False, False, None)
     assert ticks.records() == [(Action.IGNORE, "no handler for Stop()")]
+
+
+@pytest.mark.parametrize("intent", [GoTo("dock"), Explore()], ids=["go to", "explore"])
+@pytest.mark.parametrize("halted", [False, True], ids=["running", "halted"])
+def test_a_task_is_handed_to_the_task_list_with_nothing_asked_of_the_arbiter(
+    period, intent, halted
+):
+    ticks = Ticks(period)
+    assert asks(ticks.tick(heard(intent), halted=halted)) == (False, False, None)
+    assert ticks.records() == [(Action.TASK, "handed to the task list")]
+
+
+def test_a_task_heard_with_a_stop_is_still_handed_over_the_stop_halting():
+    """The task list takes it, paused under voice's stop until "robot resume" (a stop pauses a
+    task, the maintainer's decision of 2026-12-24)."""
+    ticks = Ticks(100 * MS)
+    assert asks(ticks.tick(stop(), heard(GoTo("dock")))) == (True, False, None)
+    assert ticks.records() == [
+        (Action.HALT, "stop heard"),
+        (Action.TASK, "handed to the task list"),
+    ]
 
 
 class BrokenError(OSError):

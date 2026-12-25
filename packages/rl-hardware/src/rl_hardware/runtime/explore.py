@@ -23,7 +23,8 @@ at the configured start pose, the map kept and a lost robot found again
 (:meth:`~rl_navigation.autonomy.SlamNavigator.reanchor`), and the travel added up since the last
 step is dropped; then an exploration asked for since the last tick starts (refused, ``lost``, while
 SLAM has lost the robot), so a Reset and an ask on one tick explore from the start.
-:func:`exploring_events` gives what a Reset and Insert add to the executive's list. The virtual robot's ``--explore`` runs it
+:func:`exploring_events` gives what a Reset and Insert add to the executive's list, and
+:func:`explore_order` what an exploration asked for by another source (voice) does to it. The virtual robot's ``--explore`` runs it
 (:mod:`rl_hardware.virtual.explore`), and its recording shows the map SLAM builds (:func:`slam_map`).
 :func:`save_exploration_map` saves that map for a later session, with :data:`HERE`, SLAM's estimate
 when the map is saved, unless SLAM has lost the robot.
@@ -55,7 +56,15 @@ from numpy.typing import ArrayLike, NDArray
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import FloatArray, Outputs, Sensors
 from rl_hardware.runtime.events import AtStart, ExploreAgain
-from rl_hardware.runtime.executive import EventTask, Task, TaskEnd, TaskResult
+from rl_hardware.runtime.executive import (
+    Append,
+    EventTask,
+    Refused,
+    Replace,
+    Task,
+    TaskEnd,
+    TaskResult,
+)
 from rl_hardware.runtime.localize import GoalSession, GoToTask
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
@@ -100,6 +109,10 @@ START = "start"
 #: to start (only the robot carried back to its start, :class:`~rl_hardware.runtime.events.AtStart`,
 #: finds it again).
 LOST_REASON = "SLAM lost the robot"
+#: What an exploration asked for is called in a refusal's line.
+EXPLORE_AGAIN = "exploring again"
+#: Why an exploration asked for is refused: one is running, or still to run.
+EXPLORING_ALREADY = "an exploration is running or waiting"
 #: Why a place is refused, by :func:`~rl_navigation.autonomy.map_navigator.place_refusal`'s answer.
 PLACE_REFUSALS = {
     OFF_MAP: "outside the map's box",
@@ -525,13 +538,16 @@ class _SlamGoals:
         self._session.loop.navigator.retarget(None)
 
 
+def slam_leg(session: SlamSession, name: str, goal: ArrayLike) -> GoToTask:
+    """A leg on ``session``'s map to ``goal`` ``(x, y[, theta])``, called ``name``, waiting the
+    session's rescan turn before ``no_path`` fails it (the map is still growing)."""
+    return GoToTask(session.goals, name, goal, no_path_steps=session.no_path_steps)
+
+
 def slam_legs(session: SlamSession, places: Sequence[tuple[str, ArrayLike]]) -> list[GoToTask]:
-    """A leg on ``session``'s map for each ``(name, (x, y[, theta]))`` of ``places``, in order, each
-    waiting the session's rescan turn before ``no_path`` fails it (the map is still growing)."""
-    return [
-        GoToTask(session.goals, name, goal, no_path_steps=session.no_path_steps)
-        for name, goal in places
-    ]
+    """A leg on ``session``'s map for each ``(name, (x, y[, theta]))`` of ``places``, in order
+    (:func:`slam_leg`)."""
+    return [slam_leg(session, name, goal) for name, goal in places]
 
 
 class _Exploring:
@@ -698,19 +714,33 @@ def _checked_places(
 def exploring_events(session: SlamSession) -> dict[type, EventTask]:
     """What the viewer's Reset (:class:`~rl_hardware.runtime.events.AtStart`) and Insert
     (:class:`~rl_hardware.runtime.events.ExploreAgain`) add to an executive's list over
-    ``session``: an exploration (:class:`ExploreTask`). A Reset adds one only once the list has
+    ``session``: an exploration (:class:`ExploreTask`). A Reset appends one only once the list has
     ended (the maintainer's decision of 2026-12-24: a Reset alone carries exploring on once it has
-    ended; while the list runs it only re-anchors SLAM); Insert adds one unless one is running or
-    still to run, after the rest."""
+    ended; while the list runs it only re-anchors SLAM, and nothing is refused: it did its job);
+    Insert appends one after the rest, refused (:data:`EXPLORING_ALREADY`) while one is running or
+    still to run."""
 
-    def after_reset(event: object, remaining: tuple[Task, ...]) -> Task | None:
+    def after_reset(event: object, remaining: tuple[Task, ...]) -> Append | None:
         del event
-        return None if remaining else ExploreTask(session)
+        return None if remaining else Append(ExploreTask(session))
 
-    def explore_again(event: object, remaining: tuple[Task, ...]) -> Task | None:
+    def explore_again(event: object, remaining: tuple[Task, ...]) -> Append | Refused:
         del event
-        if any(isinstance(task, ExploreTask) for task in remaining):
-            return None
-        return ExploreTask(session)
+        if _exploring_in(remaining):
+            return Refused(EXPLORE_AGAIN, EXPLORING_ALREADY)
+        return Append(ExploreTask(session))
 
     return {AtStart: after_reset, ExploreAgain: explore_again}
+
+
+def explore_order(session: SlamSession, remaining: tuple[Task, ...]) -> Replace | Refused:
+    """An exploration asked for by a source that replaces the running task (voice's "robot
+    explore", the maintainer's decision of 2026-12-24), with ``remaining`` still to run: it replaces
+    it, refused (:data:`EXPLORING_ALREADY`) while an exploration is running or still to run."""
+    if _exploring_in(remaining):
+        return Refused(EXPLORE_AGAIN, EXPLORING_ALREADY)
+    return Replace(ExploreTask(session))
+
+
+def _exploring_in(tasks: tuple[Task, ...]) -> bool:
+    return any(isinstance(task, ExploreTask) for task in tasks)

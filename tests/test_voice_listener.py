@@ -29,7 +29,7 @@ from rl_hardware.runtime import (
 from rl_hardware.runtime.arbiter import DRIVE, ArbiterStep, Priority, decision_line
 from rl_hardware.voice.events import Action, Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
-from rl_hardware.voice.intents import Direction, Lights, Move, Resume, Stop
+from rl_hardware.voice.intents import Direction, GoTo, Lights, Move, Resume, Stop
 from rl_hardware.voice.listener import (
     LISTENER_FAILING,
     RECOVER_NS,
@@ -312,6 +312,24 @@ def test_a_resume_or_a_move_heard_in_a_frame_behind_is_posted_after_the_failure_
         Heard(320 * MS, transcript, None, LISTENER_FAILING),
         Listened(20 * MS),
     ]
+
+
+@pytest.mark.parametrize("words", ["robot go home", "robot go to dock", "robot explore"])
+def test_a_task_heard_in_a_frame_behind_is_posted_with_no_intent_as_a_move_is(words):
+    """A task sets the robot moving too: a failing listener's is not to be trusted."""
+    clock = VirtualClock()
+    listener, posts, _ = make_listener(clock, places=frozenset({"dock"}))
+    transcript = text(words)
+    mic, recognizer = frames_on(clock, [transcript], delay_ns=300 * MS)
+    listen(mic, recognizer, listener)
+    assert posts.events[1] == Heard(320 * MS, transcript, None, LISTENER_FAILING)
+
+
+def test_a_task_heard_in_time_is_posted_with_its_intent():
+    clock = VirtualClock()
+    listener, posts, _ = make_listener(clock, places=frozenset({"dock"}))
+    listener.hear(text("robot go to dock"))
+    assert posts.events == [Heard(0, text("robot go to dock"), GoTo("dock"))]
 
 
 def test_lights_and_a_stop_heard_in_a_frame_behind_still_count():

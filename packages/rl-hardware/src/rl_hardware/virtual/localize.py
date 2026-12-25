@@ -99,7 +99,8 @@ def route_refusal(session: MapSession, places: Sequence[tuple[str, ArrayLike]]) 
 def outcome(task: GoToTask, report: TaskReport, true_pose: ArrayLike) -> tuple[str, bool]:
     """The line that says how the leg ``task`` ended (its ``report``), and whether it reached its
     place: reached, with how far ``true_pose`` (where the robot stopped, by the simulator) is from
-    the place; refused; lost; no path; timed out; or still under way when the run ended."""
+    the place; replaced by a task asked for since; refused; lost; no path; timed out; or still
+    under way when the run ended."""
     name, at, result = task.name, report.ended_ns / 1e9, report.result
     if result.end is TaskEnd.SUCCEEDED:
         distance = float(np.hypot(*(np.asarray(true_pose)[:2] - task.goal[:2])))
@@ -108,6 +109,8 @@ def outcome(task: GoToTask, report: TaskReport, true_pose: ArrayLike) -> tuple[s
             "the place (true pose)",
             True,
         )
+    if result.end is TaskEnd.REPLACED:
+        return f"went to {name}: {result.reason} at {at:.1f} s", False
     if result.end is TaskEnd.UNFINISHED:
         return f"went to {name}: still {task.status} when the run ended at {at:.1f} s", False
     if task.status == REFUSED_STATUS:

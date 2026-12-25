@@ -8,11 +8,16 @@ import pytest
 from rl_hardware.runtime import Outputs, Sensors
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority
 from rl_hardware.runtime.executive import (
+    Append,
     Executive,
     ExecutiveState,
+    Refusal,
+    Refused,
+    Replace,
     TaskEnd,
     TaskReport,
     TaskResult,
+    refusal_line,
     task_line,
 )
 
@@ -387,7 +392,7 @@ def test_an_event_appends_the_task_its_factory_gives_and_it_starts_on_that_tick(
 
     def factory(event, remaining):
         given.append((event, remaining))
-        return room
+        return Append(room)
 
     executive = Executive(Body(), [first], event_tasks={Asked: factory})
     run(executive, 1)
@@ -408,6 +413,149 @@ def test_a_factory_that_gives_nothing_appends_nothing():
     run(executive, 1)
     executive.step(TICK, Sensors(events=(Asked(),)))
     assert executive.state is ExecutiveState.DONE and len(executive.tasks) == 1
+
+
+# --- Orders: replace and refuse ------------------------------------------------------------------
+
+
+def test_replace_abandons_the_running_task_reports_it_replaced_and_runs_the_new_one_at_once():
+    first, rest = Task("room", after=None), Task("desk")
+    executive = Executive(Body(), [first, rest])
+    run(executive, 2)
+    dock = Task("dock", after=2)
+    executive.replace(dock, 2 * TICK)
+    assert first.abandoned == 1, "the running task lets go of its goal"
+    assert executive.current is dock and executive.remaining == (dock, rest), "the rest follows"
+    [report] = executive.reports()
+    assert (report.index, report.name, report.result.end) == (1, "room", TaskEnd.REPLACED)
+    assert report.result.reason == "replaced by dock"
+    assert (report.started_ns, report.ended_ns) == (0, 2 * TICK)
+    run(executive, 4, start=2 * TICK)
+    assert dock.started == [2 * TICK], "started on the replace's tick"
+    assert ends(executive) == [
+        ("room", TaskEnd.REPLACED),
+        ("dock", TaskEnd.SUCCEEDED),
+        ("desk", TaskEnd.SUCCEEDED),
+    ]
+
+
+def test_the_replacing_task_takes_the_next_slot_so_every_report_names_its_own_task():
+    """The command line maps a report to its task by ``tasks[report.index - 1]``."""
+    executive = Executive(Body(), [Task("room", after=None), Task("desk")])
+    run(executive, 1)
+    executive.replace(Task("dock"), TICK)
+    run(executive, 3, start=TICK)
+    assert [t.name for t in executive.tasks] == ["room", "dock", "desk"]
+    for report in executive.results:
+        assert executive.tasks[report.index - 1].name == report.name, report
+
+
+def test_a_task_replaced_before_it_started_is_not_abandoned_and_has_no_start():
+    first = Task("room", after=None)
+    executive = Executive(Body(), [first])
+    executive.replace(Task("dock"), 0)
+    assert first.abandoned == 0 and first.started == []
+    [report] = executive.results
+    assert report.result.end is TaskEnd.REPLACED and report.started_ns is None
+
+
+def test_two_replaces_on_one_tick_the_later_wins_and_the_earlier_never_starts():
+    executive = Executive(Body(), [Task("room", after=None)])
+    run(executive, 1)
+    desk, dock = Task("desk"), Task("dock")
+    executive.replace(desk, TICK)
+    executive.replace(dock, TICK)
+    run(executive, 1, start=TICK)
+    assert desk.started == [] and dock.started == [TICK]
+    assert ends(executive)[:2] == [("room", TaskEnd.REPLACED), ("desk", TaskEnd.REPLACED)]
+    assert executive.results[1].started_ns is None
+    assert executive.results[1].result.reason == "replaced by dock"
+
+
+@pytest.mark.parametrize("first", [Task("dock"), Task("dock", FAILED)], ids=["done", "safe"])
+def test_replace_once_the_list_has_ended_runs_the_task_as_an_append(first):
+    executive = Executive(Body(), [first])
+    run(executive, 2)
+    room = Task("room")
+    executive.replace(room, 2 * TICK)
+    assert executive.current is room
+    assert [r.result.end for r in executive.results] == [first.result.end], "nothing replaced"
+    run(executive, 2, start=2 * TICK)
+    assert room.started == [2 * TICK] and ends(executive)[-1] == ("room", TaskEnd.SUCCEEDED)
+
+
+def test_nothing_is_replaced_once_the_run_has_finished():
+    executive = Executive(Body(), [Task("dock", after=None)])
+    run(executive, 1)
+    executive.finish(TICK)
+    with pytest.raises(RuntimeError, match="finished"):
+        executive.replace(Task("room"), TICK)
+
+
+def test_a_replacing_task_whose_timeout_is_not_a_positive_whole_number_is_refused():
+    first = Task("dock", after=None)
+    executive = Executive(Body(), [first])
+    run(executive, 1)
+    with pytest.raises(ValueError, match="timeout_ns"):
+        executive.replace(Task("room", timeout_ns=0), TICK)
+    assert executive.current is first and first.abandoned == 0 and executive.results == ()
+
+
+def test_an_event_s_replace_order_replaces_and_its_refused_order_is_recorded_in_order():
+    first = Task("room", after=None)
+    dock = Task("dock", after=None)
+    orders = iter([Refused("explore", "an exploration is running or waiting"), Replace(dock)])
+    executive = Executive(
+        Body(), [first], event_tasks={Asked: lambda event, remaining: next(orders)}
+    )
+    run(executive, 1)
+    executive.step(TICK, Sensors(events=(Asked(), Asked())))
+    assert executive.current is dock and dock.started == [TICK]
+    records = executive.reports()
+    assert records == [
+        Refusal(TICK, "explore", "an exploration is running or waiting"),
+        TaskReport(1, 1, "room", TaskResult(TaskEnd.REPLACED, "replaced by dock"), 0, TICK),
+    ], "one stream, in the order they happened"
+    assert executive.refusals == (records[0],)
+    assert executive.results == (records[1],), "results hold the task reports only"
+
+
+def test_a_refused_order_leaves_the_list_as_it_was():
+    first = Task("room", after=None)
+    executive = Executive(
+        Body(), [first], event_tasks={Asked: lambda event, remaining: Refused("go to x", "no")}
+    )
+    run(executive, 1)
+    executive.step(TICK, Sensors(events=(Asked(),)))
+    assert executive.tasks == (first,) and executive.current is first and first.abandoned == 0
+
+
+def test_a_task_replacing_on_a_halted_tick_starts_but_does_not_run_its_time():
+    """A voice task heard with a stop: taken, and paused under the stop as any task is."""
+    dock = Task("dock", after=None, timeout_ns=3 * TICK)
+    executive = Executive(
+        Body(), [Task("room", after=None)], event_tasks={Asked: lambda e, r: Replace(dock)}
+    )
+    run(executive, 1)
+    executive.step(TICK, Sensors(events=(Asked(),), drive_halted=True))
+    run(executive, 10, sensors=HALTED, start=2 * TICK)
+    assert dock.started == [TICK] and executive.current is dock, "no running time while halted"
+    run(executive, 4, start=12 * TICK)
+    assert ends(executive)[-1] == ("dock", TaskEnd.TIMED_OUT)
+
+
+def test_a_refusal_line_names_the_source_what_was_refused_and_why():
+    refusal = Refusal(3_200 * MS, "go to kitchen", "no place named kitchen")
+    assert refusal_line("explore", refusal) == (
+        "   3.20 s  explore refused go to kitchen: no place named kitchen"
+    )
+
+
+def test_a_replaced_task_s_line_says_by_what():
+    report = TaskReport(1, 2, "room", TaskResult(TaskEnd.REPLACED, "replaced by desk"), 0, 5 * TICK)
+    assert task_line("explore", report) == (
+        "   0.50 s  explore task 1 of 2 (room) replaced: replaced by desk"
+    )
 
 
 # --- Refusals -------------------------------------------------------------------------------------

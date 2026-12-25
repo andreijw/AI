@@ -5,8 +5,17 @@ import math
 
 import pytest
 
-from rl_hardware.voice.intents import STOP_WORDS, Direction, Lights, Move, Stop
-from rl_hardware.voice.settings import MAX_LEASE_NS, VoiceSettings
+from rl_hardware.voice.intents import (
+    STOP_WORDS,
+    VOCABULARY,
+    Direction,
+    GoTo,
+    Lights,
+    Move,
+    Stop,
+    grammar_words,
+)
+from rl_hardware.voice.settings import MAX_LEASE_NS, VoiceSettings, place_name_problem
 from rl_hardware.voice.speech import Transcript
 
 MS = 1_000_000
@@ -100,3 +109,67 @@ def test_the_gate_follows_the_settings():
     assert settings.intent_of(Transcript("rover forward", None, True, 0)) == Move(Direction.FORWARD)
     assert settings.intent_of(Transcript("whoa", None, False, 0)) == Stop()
     assert settings.intent_of(Transcript("stop", 1.0, True, 0)) is None
+
+
+# --- Places: what a task list can be asked to go to -----------------------------------------------
+
+
+def test_without_places_the_settings_hear_no_task():
+    settings = VoiceSettings()
+    assert settings.places is None and settings.vocabulary == VOCABULARY
+    assert settings.intent_of(Transcript("robot go home", 0.9, True, 0)) is None
+
+
+def test_with_places_the_settings_hear_a_go_to_and_listen_for_its_words():
+    settings = VoiceSettings(places={"kitchen", "dock"})
+    assert settings.places == frozenset({"kitchen", "dock"})
+    assert settings.vocabulary == grammar_words(places=settings.places)
+    assert settings.intent_of(Transcript("robot go to dock", 0.9, True, 0)) == GoTo("dock")
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        ("#", "no word"),
+        ("stop sign", "stop word"),
+        ("[unk]", "unk"),
+        ("start", "sounds like 'go home'"),
+        ("Home", "sounds like 'go home'"),
+        ("kitchen 2", "letters"),
+        ("café", "letters"),
+    ],
+)
+def test_a_place_name_voice_could_not_take_is_refused_with_the_rule(name, why):
+    problem = place_name_problem(name)
+    assert problem is not None and why in problem, problem
+    with pytest.raises(ValueError, match="place"):
+        VoiceSettings(places={name})
+
+
+@pytest.mark.parametrize("name", ["back", "resume", "robot", "living-room", "Bob's desk"])
+def test_command_words_and_the_wake_word_may_name_a_place(name):
+    assert place_name_problem(name) is None
+    VoiceSettings(places={name})
+
+
+def test_a_place_name_is_checked_against_the_configured_stop_words():
+    assert place_name_problem("stop sign", frozenset({"whoa"})) is None
+    with pytest.raises(ValueError, match="whoa"):
+        VoiceSettings(places={"whoa there"}, stop_words={"whoa"})
+
+
+def test_two_place_names_that_sound_the_same_are_refused():
+    with pytest.raises(ValueError, match="same"):
+        VoiceSettings(places={"living-room", "Living Room"})
+
+
+@pytest.mark.parametrize("word", ["home", "explore", "again", "to", "start"])
+def test_with_places_a_stop_word_may_not_be_a_word_of_a_task_phrase(word):
+    VoiceSettings(stop_words={word})  # no task list: allowed as before
+    with pytest.raises(ValueError, match="task"):
+        VoiceSettings(stop_words={word}, places=frozenset())
+
+
+def test_places_must_be_a_collection_of_names():
+    with pytest.raises(ValueError, match="collection"):
+        VoiceSettings(places="kitchen")

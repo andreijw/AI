@@ -102,7 +102,17 @@ from rl_hardware.runtime import (
     run_robot,
 )
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
-from rl_hardware.voice.intents import STOP_WORDS, Intent, Lights, Move, Resume, Stop, parse_intent
+from rl_hardware.voice.intents import (
+    STOP_WORDS,
+    Explore,
+    GoTo,
+    Intent,
+    Lights,
+    Move,
+    Resume,
+    Stop,
+    parse_intent,
+)
 from rl_hardware.voice.lines import VoiceLog, after_speech_ns, at, speech_delay, voice_line
 from rl_hardware.voice.listener import VoiceListener, start_listening
 from rl_hardware.voice.settings import VoiceSettings
@@ -230,6 +240,10 @@ def describe(intent: Intent | None) -> str:
             return "resume"
         case Stop():
             return "stop"
+        case GoTo(place=place):
+            return f"go to {place}"
+        case Explore():
+            return "explore"
 
 
 def expected_intent(path: Path, settings: VoiceSettings) -> tuple[bool, Intent | None]:

@@ -161,8 +161,10 @@ To optimize token usage and context window limits:
     (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `voice/` (`speech.py`,
     the `SpeechRecognizer` seam and `Transcript`;
     `fake_speech.py`,
-    `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`; `settings.py`, `VoiceSettings` (stop words
-    too, and the intent of a transcript, with a stop that does not depend on the model) and `MAX_LEASE_NS`;
+    `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`, with the task intents `GoTo` and `Explore`
+    only when a task list's places are given; `settings.py`, `VoiceSettings` (stop words and places too, the
+    `vocabulary`, and the intent of a transcript, with a stop that does not depend on the model), `MAX_LEASE_NS`,
+    `place_name_problem` and `place_problems`;
     `events.py`, `VoiceHalt`, `VoiceFault`, `Heard`, `Listened` and `ListenFailed`, and `Action` and `VoiceEvent`;
     `listener.py`, `VoiceListener`,
     `listen`, `start_listening` and `Listening`, `listening_world` and `listening_clock`, the listen side for the
@@ -193,9 +195,10 @@ To optimize token usage and context window limits:
     `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
     user > autonomy, every refusal recorded with its reason); `events.py` (`AtStart`, `ExploreAgain`: the robot back at
     its start, explore again, standard library only); `executive.py` (`Executive`, `Task`, `TaskEnd`, `TaskResult`,
-    `TaskReport`, `EventTask`, `task_line`: a list of tasks run in order over one step, each timed on running time and
-    reported, a safe state after a failure, tasks appended as the run goes, by an event too); `explore.py`
-    (`SlamSession`, `ExploreTask`, `exploring_events`, `slam_legs`, `ExploreStep`,
+    `TaskReport`, `EventTask`, `Append`, `Replace`, `Refused`, `Refusal`, `task_line`, `refusal_line`: a list of tasks
+    run in order over one step, each timed on running time and reported, a safe state after a failure, tasks appended
+    or the running one replaced as the run goes, by an event's order too, and refusals recorded); `explore.py`
+    (`SlamSession`, `ExploreTask`, `exploring_events`, `explore_order`, `slam_leg`, `slam_legs`, `ExploreStep`,
     `ExploreStepParams`, `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`, `parse_leg`: one SLAM
     for a whole run from a configured start pose and arena on its own 100 ms grid, which explores and then goes to
     poses on its map, re-anchors at the start on a Reset, and saves its map with named places, each checked before it
@@ -203,8 +206,8 @@ To optimize token usage and context window limits:
     (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is halted, whose halted ticks a
     `perceive` may map), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`:
     the settings the navigation steps share) and `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
-    `LocalizeStepParams`, `load_saved_map`: a step that localizes with `MapNavigator` on a saved map, and the legs of a
-    route over it);
+    `go_to_order`, `LocalizeStepParams`, `load_saved_map`: a step that localizes with `MapNavigator` on a saved map,
+    and the legs of a route over it);
     `explore.py`, `localize.py` and `navigation.py` are imported only explicitly, the navigation-task modules of
     `rl_hardware`, which may import `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
     `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
@@ -226,17 +229,19 @@ To optimize token usage and context window limits:
     the arbiter with the viewer's keys), `localize.py` (`going_to`, `localize_stream`, `route_refusal`, `outcome`:
     `--map --go-to` runs a route, the runtime's `MapSession` and one `GoToTask` per place under the task executive, on
     `SimHardware` on a noise stream of its own), `voice.py` (`parse_voice_script`, `speaking`, `VoiceLines`,
-    `ends_on_a_stop`: a voice script's phrases through a scripted recogniser, the listener in the runner's wait and
-    `VoiceSource` behind the arbiter, for `--voice`) and `cli.py` with `__main__.py` (`python -m rl_hardware.virtual`:
+    `ends_on_a_stop`, `voice_tasks`: a voice script's phrases through a scripted recogniser, the listener in the
+    runner's wait and `VoiceSource` behind the arbiter, for `--voice`, and voice's tasks handed to the executive) and
+    `cli.py` with `__main__.py` (`python -m rl_hardware.virtual`:
     keyboard driving in MuJoCo's viewer, every mode on the runtime with the keys as the arbiter's user through
     `run_arbitrated`, `--headless --seconds S`, `--keys FILE`, `--demo`, or `--record OUT.mp4 --seconds S` to an MP4
     with no display; `--robot-xml FILE` for another robot model, `--drive-config FILE` for a robot's drive settings,
     `--check-model` to print what the drivers will find in it, `--explore` to explore the room on the lidar, the arrow
     keys taking over until both are back at zero, Reset re-anchoring SLAM at the start and Insert exploring again,
-    headless until the exploration ends without `--seconds`, `--save-map
-    FILE.npz` with `--place NAME=here|X,Y[,THETA]`, `--go-to X,Y[,THETA]|start` after exploring, and `--map FILE.npz
+    headless until the exploration ends without `--seconds`, `--place NAME=X,Y[,THETA]` (or `NAME=here` with
+    `--save-map FILE.npz`), `--go-to X,Y[,THETA]|start|NAME` after exploring, and `--map FILE.npz
     --go-to NAME [--go-to NAME ...] [--start-error DX,DY,DTHETA]` to go to saved places in turn in a later session, and
-    `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys).
+    `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys, whose "robot go to
+    NAME", "robot go home" and "robot explore" replace the running task with `--explore` or `--map`).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and

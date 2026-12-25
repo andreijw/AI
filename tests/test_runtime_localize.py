@@ -14,11 +14,12 @@ import pytest
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
-from rl_hardware.runtime.executive import Executive, TaskEnd, TaskResult
+from rl_hardware.runtime.executive import Executive, Refused, Replace, TaskEnd, TaskResult
 from rl_hardware.runtime.localize import (
     GO_TO_TIMEOUT_NS,
     GoToTask,
     LocalizeStepParams,
+    go_to_order,
     go_to_session,
     load_saved_map,
 )
@@ -332,3 +333,45 @@ def test_a_path_found_again_starts_the_count_over():
 def test_no_path_steps_must_be_a_whole_number_not_below_zero(steps):
     with pytest.raises(ValueError, match="no_path_steps"):
         GoToTask(GoalStub(), "dock", (1.0, 1.0), no_path_steps=steps)
+
+
+# --- A go-to asked for as the run goes (voice) ----------------------------------------------------
+
+
+def test_a_go_to_order_replaces_with_a_leg_to_the_named_place_or_is_refused():
+    built = []
+
+    def leg(name, goal):
+        built.append((name, goal))
+        return f"leg to {name}"
+
+    places = {"dock": (1.0, 2.0, 0.0), "start": (0.5, 0.5, 0.0)}
+    assert go_to_order(places, "dock", leg) == Replace("leg to dock")
+    assert built == [("dock", (1.0, 2.0, 0.0))]
+    assert go_to_order(places, "kitchen", leg) == Refused("go to kitchen", "no place named kitchen")
+    assert len(built) == 1, "no leg is built for a refused name"
+
+
+def test_a_leg_replaced_on_a_saved_map_hands_over_to_the_new_leg_which_reaches_its_place(saved):
+    room = layout(MAP_SEED)
+    away = free_place(saved, room.start)
+    back = np.asarray(room.start[:2], dtype=float)
+    session = session_for(saved)
+    executive = Executive(session, [GoToTask(session, "away", away)])
+    robot = Session(room, SENSOR, MAP_SEED)
+    run(executive, robot, 60)
+    order = go_to_order({"start": back}, "start", lambda n, g: GoToTask(session, n, g))
+    executive.replace(order.task, 60 * EXPLORE_PERIOD_NS)
+    for tick in range(60, 1200):
+        readings, travel = robot.sense()
+        outputs = executive.step(
+            tick * EXPLORE_PERIOD_NS, Sensors(scan=readings, wheel_travel=travel)
+        )
+        if executive.ended:
+            break
+        robot.move(*outputs.command)
+    assert [(r.name, r.result.end) for r in executive.results] == [
+        ("away", TaskEnd.REPLACED),
+        ("start", TaskEnd.SUCCEEDED),
+    ]
+    assert np.hypot(*(robot.world.pose[:2] - back)) < 0.3

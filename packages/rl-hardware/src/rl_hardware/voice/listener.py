@@ -67,7 +67,7 @@ from rl_hardware.gpio import Clock
 from rl_hardware.motors import Halts
 from rl_hardware.values import check_positive, check_positive_int
 from rl_hardware.voice.events import Heard, Listened, ListenFailed, VoiceFault, VoiceHalt
-from rl_hardware.voice.intents import Move, Resume, Stop
+from rl_hardware.voice.intents import MOVING_INTENTS, Stop
 from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import SpeechRecognizer, Transcript
 
@@ -162,7 +162,8 @@ class VoiceListener:
 
     def hear(self, transcript: Transcript) -> None:
         """Act on ``transcript``: a stop halts (posted first); any other final one is posted as
-        :class:`~rl_hardware.voice.events.Heard`, a resume or a move with no intent while the
+        :class:`~rl_hardware.voice.events.Heard`, one that can set the robot moving (a resume, a
+        move, a task: :data:`~rl_hardware.voice.intents.MOVING_INTENTS`) with no intent while the
         listener is failing; a partial one that is not a stop is dropped.
 
         Raises:
@@ -171,7 +172,7 @@ class VoiceListener:
         intent = self.settings.intent_of(transcript)  # the one rule; below, only why not
         if isinstance(intent, Stop):
             self.halt("stop heard", transcript)
-        elif isinstance(intent, Resume | Move):
+        elif isinstance(intent, MOVING_INTENTS):
             with self._lock:  # read and posted together, as fail() posts: no tick sees one between
                 if self._failing:
                     self.post(Heard(self.clock.now_ns(), transcript, None, LISTENER_FAILING))
