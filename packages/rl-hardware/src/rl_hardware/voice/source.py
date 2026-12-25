@@ -26,7 +26,11 @@ events, in order, into one request:
 4. **A move** starts a lease from the tick's time: ``move_lease_ns`` for forward and back,
    ``turn_lease_ns`` for a turn. While halted it is ignored (``halted: say "robot resume" first``).
 5. **The lights** switch the source's ``light``, halted or not; with none, ``no lights``.
-6. **A transcript with no command**, or a command with no handler here, is recorded as ignored.
+6. **A task** (:class:`~rl_hardware.voice.intents.GoTo`, :class:`~rl_hardware.voice.intents.Explore`)
+   is the task list's: the executive takes it from the same event (its ``event_tasks``), so this step
+   asks nothing of the arbiter and records it as ``handed to the task list``, also in a stop's tick
+   (the task waits under the stop, as a stop pauses any task, until "robot resume").
+7. **A transcript with no command**, or a command with no handler here, is recorded as ignored.
 
 After the fold: a drive halted at the tick's start, with no resume asked, ends the lease, whoever
 halted it. **A lease asks for its command every tick** until it ends, then falls silent and records
@@ -78,10 +82,12 @@ from rl_hardware.voice.events import (
     VoiceFault,
     VoiceHalt,
 )
-from rl_hardware.voice.intents import Direction, Intent, Lights, Move, Resume
+from rl_hardware.voice.intents import Direction, Explore, GoTo, Intent, Lights, Move, Resume
 from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import Transcript
 
+#: How a task heard is recorded: the executive takes it from the same event.
+TASK_HANDED = "handed to the task list"
 #: Why a resume or a move heard with a stop is not acted on.
 SAME_TICK = "a stop heard in the same tick"
 #: Why a resume or a move heard with one of the listener's failures is not acted on.
@@ -220,6 +226,8 @@ class VoiceSource:
                 else:
                     tick.lights[self._light] = on
                     self._record(time_ns, Action.LIGHTS, "on" if on else "off", transcript, intent)
+            case GoTo() | Explore():
+                self._record(time_ns, Action.TASK, TASK_HANDED, transcript, intent)
             case Resume() | Move() if tick.stopping is not None:
                 self._record(time_ns, Action.IGNORE, tick.stopping, transcript, intent)
             case Resume():

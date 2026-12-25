@@ -56,7 +56,8 @@ its frontiers, told the room's start pose and size as a robot is, and SLAM runs 
 the keys' driving included. Each task's end is printed as it comes (:class:`ExecutiveLines`); an
 exploration that is lost asks for ``(0, 0)`` from then on, as one that completes or times out does.
 ``--go-to X,Y[,THETA]`` (again for more) adds a leg to that pose on the map SLAM has built, after
-exploring, and ``--go-to start`` one back to the start pose
+exploring, ``--go-to NAME`` one to a ``--place NAME=X,Y[,THETA]``, and ``--go-to start`` one back
+to the start pose
 (:class:`~rl_hardware.runtime.localize.GoToTask`; :func:`~rl_hardware.runtime.explore.slam_legs`): a
 timed-out exploration still runs them, a lost one skips them, and a leg that fails (a place SLAM has
 not seen, lost, no path after a rescan turn, out of time) halts the drive and skips the rest, as a
@@ -77,8 +78,22 @@ to the run as :class:`~rl_hardware.runtime.events.AtStart` (:func:`reset_poster`
 re-anchors at the start pose and the exploration or leg running goes on from there, and once the
 list has ended an exploration is added (:func:`~rl_hardware.runtime.explore.exploring_events`).
 Insert (``explore`` in a key script) is posted as
-:class:`~rl_hardware.runtime.events.ExploreAgain`: an exploration is added, after the rest, unless
-one is running or waiting. After the run, how the latest exploration ended is printed.
+:class:`~rl_hardware.runtime.events.ExploreAgain`: an exploration is added, after the rest; while
+one is running or waiting it is refused, and the refusal printed (``explore refused exploring
+again: ...``). After the run, how the latest exploration ended is printed.
+
+**Tasks by voice.** With ``--explore`` or ``--map``, ``--voice``'s task phrases are commands
+(:mod:`rl_hardware.voice.intents`): "robot go to <place>", "robot go home" (the start pose) and,
+with ``--explore``, "robot explore" each replace the running task, the rest of the list following
+(:func:`~rl_hardware.virtual.voice.voice_tasks`; :meth:`Executive.replace
+<rl_hardware.runtime.executive.Executive.replace>`); "robot explore" while an exploration runs or
+waits, and on ``--map``, is refused with its line. The places voice may name are the ``--place``
+places given by position, or the saved map's; a ``--place`` voice cannot take ("stop sign",
+"kitchen 2", "home") is refused before the robot starts, a saved map's left out with a note
+(:func:`_voice_settings`). The run does not end before the tick after the voice script's last
+phrase is acted on, as for a key script's last key. The closing line is the last go-to that started,
+voice's or the command line's, and the exit status is 0 when every go-to not replaced reached its
+place (:func:`route_status`).
 
 ``--explore --save-map FILE.npz`` saves the map SLAM built, in the room's box, once the exploration
 has stopped (:func:`~rl_hardware.runtime.explore.save_exploration_map`; a later session loads it with
@@ -88,7 +103,9 @@ file, a missing folder and a ``.partial`` file left by a save that did not finis
 before the robot starts. ``--place NAME=here`` (SLAM's estimate as the map is saved) or ``--place
 NAME=X,Y[,THETA]`` saves named places with it (:func:`~rl_hardware.runtime.explore.parse_place`;
 ``start`` is reserved); a place a later session could not go to is refused at the save, with the
-reason, and nothing is written (:data:`MAP_NOT_SAVED_EXIT`).
+reason, and nothing is written (:data:`MAP_NOT_SAVED_EXIT`). A place given by position needs no
+``--save-map``: ``--go-to NAME`` and voice go to it in the run; ``NAME=here`` needs it, and is no
+leg (it is known only at the save).
 
 ``--map FILE.npz --go-to NAME`` loads a saved map and goes to one of its places, in a session of
 its own; ``--go-to`` given again makes a route, visited in order on the one localize session
@@ -141,7 +158,7 @@ from rl_hardware.runtime import (
 )
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
 from rl_hardware.runtime.events import AtStart, ExploreAgain
-from rl_hardware.runtime.executive import Executive, task_line
+from rl_hardware.runtime.executive import Executive, Refusal, refusal_line, task_line
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -162,9 +179,10 @@ from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 
 if TYPE_CHECKING:
     import mujoco
+    from numpy.typing import ArrayLike
 
     from rl_hardware.fake_gpio import VirtualClock
-    from rl_hardware.runtime.executive import Task, TaskReport
+    from rl_hardware.runtime.executive import EventTask, Order, Task, TaskReport
     from rl_hardware.runtime.explore import Exploration
     from rl_hardware.runtime.localize import (  # the go-to step's: mapping stays its own
         GoToTask,
@@ -172,11 +190,14 @@ if TYPE_CHECKING:
         SavedMap,
     )
     from rl_hardware.virtual.voice import Phrase, Speaking  # loads voice: only with --voice
+    from rl_hardware.voice.settings import VoiceSettings
 
 FRAME_NS = 16_666_667  # 60 frames a second
 MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
 TASK_FAILED_EXIT = 5  # --go-to: a place refused, a leg lost, without a path, timed out or cut short
+#: Why voice's "robot explore" is refused on a saved map.
+NO_SLAM = "no SLAM session: explore needs --explore"
 SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 BLINK = Pattern.blink(5.0, repeat=2)
 #: The runner's settings for every run of the command line: its 100 ms tick, which the drive's
@@ -252,8 +273,9 @@ class ArbiterLines:
 
 
 class ExecutiveLines:
-    """A robot step that steps ``executive`` and writes each task's end to ``out`` as it comes
-    (:func:`~rl_hardware.runtime.executive.task_line`, under the arbiter source's name
+    """A robot step that steps ``executive`` and writes each task's end and each refused task to
+    ``out`` as they come (:func:`~rl_hardware.runtime.executive.task_line`,
+    :func:`~rl_hardware.runtime.executive.refusal_line`, under the arbiter source's name
     ``source``).
 
     Args:
@@ -279,8 +301,11 @@ class ExecutiveLines:
         self._write()
 
     def _write(self) -> None:
-        for report in self.executive.reports():
-            print(task_line(self._source, report), file=self._out)
+        for record in self.executive.reports():
+            if isinstance(record, Refusal):
+                print(refusal_line(self._source, record), file=self._out)
+            else:
+                print(task_line(self._source, record), file=self._out)
 
 
 def key_poster(inbox: Inbox, clock: VirtualClock) -> Callable[[int], None]:
@@ -462,16 +487,32 @@ def _exploring(
     until_done: bool,
     out: Lines | None,
     legs: Sequence[Task] = (),
+    voice: Mapping[str, ArrayLike] | None = None,
 ) -> tuple[Sources, Callable[[], bool], ExecutiveLines | None]:
     """``--explore``'s sources (the executive running the exploration,
-    :class:`~rl_hardware.runtime.explore.ExploreTask`, then ``legs``, as autonomy), its end (the
-    list ended and the wheels stopped, with ``until_done``) and, with ``out``, the lines each task's
-    end is written with. A failed exploration does not halt: it asks for ``(0, 0)``, as an ended one
-    does; a failed leg halts."""
-    from rl_hardware.runtime.explore import ExploreTask, SlamSession, exploring_events
+    :class:`~rl_hardware.runtime.explore.ExploreTask`, then ``legs``, as autonomy, with the
+    explorations a Reset or Insert adds and, given ``voice``'s places, the tasks voice asks for:
+    :func:`_voice_events`), its end (the list ended and the wheels stopped, with ``until_done``)
+    and, with ``out``, the lines each task's end is written with. A failed exploration does not
+    halt: it asks for ``(0, 0)``, as an ended one does; a failed leg halts."""
+    from rl_hardware.runtime.explore import (
+        ExploreTask,
+        SlamSession,
+        explore_order,
+        exploring_events,
+        slam_leg,
+    )
     from rl_hardware.virtual.explore import finished
 
-    events = exploring_events(step) if isinstance(step, SlamSession) else None
+    events: dict[type, EventTask] = {}
+    if isinstance(step, SlamSession):
+        events.update(exploring_events(step))
+        if voice is not None:
+            events.update(
+                _voice_events(voice, partial(slam_leg, step), partial(explore_order, step))
+            )
+    elif voice is not None:
+        raise TypeError("voice's tasks need the SLAM session")
     executive = Executive(step, [ExploreTask(step), *legs], event_tasks=events)
     lines = None if out is None else ExecutiveLines(executive, "explore", out)
 
@@ -480,6 +521,22 @@ def _exploring(
 
     source: RobotStep = executive if lines is None else lines
     return {"explore": (Priority.AUTONOMY, source)}, done, lines
+
+
+def _voice_events(
+    places: Mapping[str, ArrayLike],
+    leg: Callable[[str, ArrayLike], Task],
+    explore: Callable[[tuple[Task, ...]], Order],
+) -> dict[type, EventTask]:
+    """The executive's function for what voice hears
+    (:func:`~rl_hardware.virtual.voice.voice_tasks`): "robot go to <place>" and "robot go home"
+    replace the running task with ``leg(name, place)`` to the place in ``places`` (the start pose
+    under :data:`~rl_hardware.voice.intents.HOME`), and "robot explore" is ``explore(remaining)``."""
+    from rl_hardware.runtime.localize import go_to_order
+    from rl_hardware.virtual.voice import voice_tasks
+    from rl_hardware.voice.events import Heard
+
+    return {Heard: voice_tasks(partial(go_to_order, places, leg=leg), explore)}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -524,7 +581,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="a voice script: phrases heard at set times, through voice's listener and step at "
-        "user priority after the keys (rl_hardware.virtual.voice)",
+        "user priority after the keys (rl_hardware.virtual.voice); with --explore or --map, "
+        '"robot go to NAME", "robot go home" and "robot explore" replace the running task',
     )
     parser.add_argument(
         "--explore",
@@ -549,9 +607,9 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="NAME=X,Y[,THETA]",
-        help="with --explore --save-map: save a named place with the map, at X,Y (metres; THETA "
-        "radians, default 0) or NAME=here, where the robot came to rest after exploring; "
-        "repeatable",
+        help="with --explore: a named place at X,Y (metres; THETA radians, default 0), for "
+        "--go-to NAME and voice, saved with --save-map; or NAME=here (needs --save-map), where "
+        "SLAM has the robot when the map is saved; repeatable",
     )
     parser.add_argument(
         "--map",
@@ -563,8 +621,8 @@ def _parser() -> argparse.ArgumentParser:
         "--go-to",
         action="append",
         metavar="PLACE",
-        help="with --map: the place NAME to go to; with --explore: X,Y[,THETA] or start, gone to "
-        "after exploring; again for a route, visited in order",
+        help="with --map: the place NAME to go to; with --explore: X,Y[,THETA], start or a "
+        "--place NAME, gone to after exploring; again for a route, visited in order",
     )
     parser.add_argument(
         "--start-error",
@@ -775,11 +833,11 @@ def _in_the_run(
         parser.error(f"{what} at {time_ns / 1e9:g} s, after the {seconds:g} s run.")
 
 
-def _stop_note(phrases: Sequence[Phrase]) -> str | None:
+def _stop_note(phrases: Sequence[Phrase], settings: VoiceSettings | None = None) -> str | None:
     """The note for a voice script that leaves voice's stop holding; None for one that does not."""
     from rl_hardware.virtual.voice import ends_on_a_stop
 
-    held_ns = ends_on_a_stop(phrases, RUN_PARAMS.period_ns)
+    held_ns = ends_on_a_stop(phrases, RUN_PARAMS.period_ns, settings)
     if held_ns is None:
         return None
     return (
@@ -883,12 +941,14 @@ class CannotStartError(Exception):
 
 
 class _GoingTo(NamedTuple):
-    """``--map``'s parts: the localize session, a leg for each place, and why the map refuses the
-    route (None when it does not)."""
+    """``--map``'s parts: the localize session, a leg for each place, why the map refuses the
+    route (None when it does not), and every place voice may ask for, the start pose the robot is
+    told under :data:`~rl_hardware.voice.intents.HOME` among them."""
 
     session: MapSession
     tasks: list[GoToTask]
     refusal: str | None
+    places: Mapping[str, ArrayLike]
 
 
 @contextlib.contextmanager
@@ -923,7 +983,10 @@ def _session(
                     f"cannot start the go-to to {', '.join(args.go_to)}: {error}"
                 ) from error
             refusal = localize.route_refusal(session, places)
-            yield hardware, _GoingTo(session, tasks, refusal)
+            from rl_hardware.voice.intents import HOME
+
+            every = {**args.saved_map.places, HOME: told}
+            yield hardware, _GoingTo(session, tasks, refusal, every)
             return
         if not args.explore:
             yield hardware, None
@@ -956,21 +1019,25 @@ def _drive(
     running: Callable[[], bool] = lambda: True,
     until_done: bool = True,
     voice: Sequence[Phrase] | None = None,
-    keys_end_ns: int | None = None,
+    voice_settings: VoiceSettings | None = None,
+    scripts_end_ns: int | None = None,
 ) -> int:
     """Drive from the keys, explore (:func:`_explore_task`) or go to a place
     (:func:`_go_to_task`), with ``voice``'s phrases when given
-    (:func:`~rl_hardware.virtual.voice.speaking`, built as the run starts), in one
-    :func:`run_arbitrated`; print how it ended and save its map if asked; returns the exit status.
-    The arbiter's decisions and voice's lines go to stdout, not to a recording's sonar caption.
-    ``keys_end_ns`` is when a key script's last event is due: an exploring run does not end before
-    the tick after it (a Reset or Insert there adds an exploration)."""
+    (:func:`~rl_hardware.virtual.voice.speaking` with ``voice_settings``, built as the run starts;
+    the tasks it asks for go to the executive), in one :func:`run_arbitrated`; print how it ended
+    and save its map if asked; returns the exit status. The arbiter's decisions and voice's lines
+    go to stdout, not to a recording's sonar caption. ``scripts_end_ns`` is when the key script's
+    last event is due or the voice script's last phrase is acted on, the later: a run with a task
+    does not end before the tick after it (a Reset, Insert or a task by voice there adds one)."""
+    # The places voice may name (_voice_settings); None: no task by voice.
+    spoken = None if voice is None or voice_settings is None else voice_settings.places
     if isinstance(exploring, _GoingTo):
-        task = _go_to_task(hardware, exploring, until_done)
+        task = _go_to_task(hardware, exploring, until_done, scripts_end_ns, spoken)
     elif exploring is None:
         task = _Task(None, None, lambda: 0)
     else:
-        task = _explore_task(hardware, exploring, until_done, keys_end_ns)
+        task = _explore_task(hardware, exploring, until_done, scripts_end_ns, spoken)
     if task.runs:
         speaking = None
         if voice is not None:
@@ -978,7 +1045,7 @@ def _drive(
 
             said = [phrase.transcript for phrase in voice]
             light = next(iter(hardware.bundle.lights), None)  # the LED End blinks
-            speaking = speak(hardware.robot, inbox, said, light=light)
+            speaking = speak(hardware.robot, inbox, said, light=light, settings=voice_settings)
         run_arbitrated(
             hardware,
             seconds,
@@ -995,13 +1062,19 @@ def _drive(
 
 
 def _explore_task(
-    hardware: SimHardware, exploring: _Exploring, until_done: bool, keys_end_ns: int | None = None
+    hardware: SimHardware,
+    exploring: _Exploring,
+    until_done: bool,
+    scripts_end_ns: int | None = None,
+    spoken: frozenset[str] | None = None,
 ) -> _Task:
     """``--explore``: the exploration, then its legs (``--go-to``), as autonomy (:func:`_exploring`),
-    with the explorations a Reset or Insert adds; after the run, how the latest exploration ended
-    and how the last leg run did, and its map saved if asked. With legs the exit status is 0 only
-    when every leg reached its place, else :data:`TASK_FAILED_EXIT` (a map not saved still exits
-    with :data:`MAP_NOT_SAVED_EXIT`). The run does not end before the tick after ``keys_end_ns``
+    with the explorations a Reset or Insert adds and, given the names voice may say (``spoken``,
+    ``--place`` places given by position), the tasks voice asks for (to those places, and home);
+    after the run, how the latest exploration
+    ended and how the last go-to run did (:meth:`_Route.closing`), and its map saved if asked. With
+    a go-to the exit status is :func:`route_status` (a map not saved still exits with
+    :data:`MAP_NOT_SAVED_EXIT`). The run does not end before the tick after ``scripts_end_ns``
     (when given)."""
     from rl_hardware.runtime.executive import TaskEnd
     from rl_hardware.runtime.explore import ExploreTask, SlamSession, slam_legs
@@ -1012,10 +1085,18 @@ def _explore_task(
         if not isinstance(exploration, SlamSession):
             raise TypeError("--go-to after exploring needs the SLAM session's map")
         legs = slam_legs(exploration, list(poses))
-    sources, _, lines = _exploring(hardware, exploration, until_done, sys.stdout, legs)
+    voice_places = None
+    if spoken is not None:
+        from rl_hardware.voice.intents import HOME
+
+        given = {name: (places or {})[name] for name in spoken}
+        voice_places = {**given, HOME: exploration.params.start_pose}
+    sources, _, lines = _exploring(
+        hardware, exploration, until_done, sys.stdout, legs, voice_places
+    )
     assert lines is not None  # written to stdout
-    keys_end = None if keys_end_ns is None else keys_end_ns + RUN_PARAMS.period_ns
-    route = _Route(hardware.robot, lines, until_done, keys_end)
+    not_before = None if scripts_end_ns is None else scripts_end_ns + RUN_PARAMS.period_ns
+    route = _Route(hardware.robot, lines, until_done, not_before)
 
     def after() -> int:
         now = hardware.robot.clock.now_ns()
@@ -1023,24 +1104,33 @@ def _explore_task(
         executive = lines.executive
         ended_as = [(executive.tasks[report.index - 1], report) for report in executive.results]
         explored = [report for task, report in ended_as if isinstance(task, ExploreTask)][-1]
-        rest = [report for task, report in ended_as if any(task is leg for leg in legs)]
         steps = exploration.steps
-        if explored.result.end is TaskEnd.TIMED_OUT and not exploration.ended:  # the backstop
+        if explored.result.end is TaskEnd.REPLACED:
+            print(f"exploration replaced at {explored.ended_ns / 1e9:.1f} s ({steps} steps)")
+        elif explored.result.end is TaskEnd.TIMED_OUT and not exploration.ended:  # the backstop
             print(
                 f"exploration stopped at {explored.ended_ns / 1e9:.1f} s ({steps} steps): "
                 f"{explored.result.reason}"
             )
-        else:  # with legs or a key script, at its task's end, which can be long before the run's
-            ended = explored.ended_ns if legs or keys_end_ns is not None else now
+        else:  # with legs or a script, at its task's end, which can be long before the run's
+            ended = explored.ended_ns if legs or scripts_end_ns is not None else now
             print(f"exploration {exploration.status} at {ended / 1e9:.1f} s ({steps} steps)")
-        status = 0
-        if legs:
-            status = route.closing(legs, rest)
+        status = route.closing()
         if save_map is None:
             return status
         return _save_map(exploration, save_map, seed, places) or status
 
     return _Task(sources, route.done, after)
+
+
+def route_status(reports: Sequence[TaskReport]) -> int:
+    """The exit status of a run whose go-to tasks ended as ``reports``: 0 when every one that was
+    not replaced reached its place (a replaced one neither succeeded nor failed: a task asked for
+    since took its place), else :data:`TASK_FAILED_EXIT`."""
+    from rl_hardware.runtime.executive import TaskEnd
+
+    ends = (TaskEnd.SUCCEEDED, TaskEnd.REPLACED)
+    return 0 if all(report.result.end in ends for report in reports) else TASK_FAILED_EXIT
 
 
 class _Route:
@@ -1059,11 +1149,16 @@ class _Route:
         self._robot, self._lines, self._until_done = robot, lines, until_done
         self._not_before_ns = not_before_ns
         self._stopped: list[np.ndarray] = []
+        self._at_report: list[np.ndarray] = []  # the true pose on each task report's tick
 
     def done(self) -> bool:
         from rl_hardware.virtual.explore import finished
 
         executive = self._lines.executive
+        reported = len(executive.results)
+        if reported > len(self._at_report):
+            pose = self._robot.true_pose()
+            self._at_report.extend([pose] * (reported - len(self._at_report)))
         if not executive.ended:
             self._stopped.clear()
         elif not self._stopped and finished(executive, self._robot.drive):
@@ -1071,33 +1166,55 @@ class _Route:
         early = self._not_before_ns is not None and self._robot.clock.now_ns() < self._not_before_ns
         return self._until_done and bool(self._stopped) and not early
 
-    def closing(self, legs: Sequence[GoToTask], reports: Sequence[TaskReport]) -> int:
-        """Print how the last leg run (of ``legs``, whose ``reports`` these are) ended, if one
-        started; the exit status: 0 when every leg reached its place, else
-        :data:`TASK_FAILED_EXIT`."""
-        from rl_hardware.runtime.executive import TaskEnd
+    def closing(self) -> int:
+        """Print how the last go-to task that started ended (a leg of the command line's, or one
+        voice asked for), if one did, measured where the robot stood when it ended: where the
+        wheels stopped if it was the list's last task, else on its report's tick (a task after it
+        moves the robot on); the exit status of every go-to's end (:func:`route_status`), 0 with
+        none."""
+        from rl_hardware.runtime.localize import GoToTask
         from rl_hardware.virtual.localize import outcome
 
-        ran = [(leg, report) for leg, report in zip(legs, reports, strict=True)]
-        started = [pair for pair in ran if pair[1].started_ns is not None]
+        executive = self._lines.executive
+        results = executive.results
+        ran = [(k, executive.tasks[report.index - 1], report) for k, report in enumerate(results)]
+        went = [(k, task, report) for k, task, report in ran if isinstance(task, GoToTask)]
+        started = [entry for entry in went if entry[2].started_ns is not None]
         if started:
-            leg, last = started[-1]
-            true_pose = self._stopped[0] if self._stopped else self._robot.true_pose()
+            k, leg, last = started[-1]
+            if k == len(results) - 1 and self._stopped:
+                true_pose = self._stopped[0]
+            elif k < len(self._at_report):
+                true_pose = self._at_report[k]
+            else:  # reported by the run's end (finish): where the robot is now
+                true_pose = self._robot.true_pose()
             line, _ = outcome(leg, last, true_pose)
             print(line)
-        succeeded = all(report.result.end is TaskEnd.SUCCEEDED for report in reports)
-        return 0 if succeeded else TASK_FAILED_EXIT
+        return route_status([report for _, _, report in went])
 
 
-def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Task:
+def _go_to_task(
+    hardware: SimHardware,
+    going: _GoingTo,
+    until_done: bool,
+    scripts_end_ns: int | None = None,
+    spoken: frozenset[str] | None = None,
+) -> _Task:
     """``--go-to``: the executive running a leg for each place over the localize session, as
-    autonomy, until the route has ended and the wheels have stopped (with ``until_done``); a failed
-    leg halts the drive and skips the rest. After the run, how the last leg run ended (the distance
-    from the place is the simulator's, where the wheels stopped). A route with a place the map
-    refuses ends before the robot starts: nothing runs. The exit status is 0 when every leg reached
-    its place, else :data:`TASK_FAILED_EXIT`."""
+    autonomy, until the route has ended and the wheels have stopped (with ``until_done``), not
+    before the tick after ``scripts_end_ns`` (when given); a failed leg halts the drive and skips
+    the rest. Given the names voice may say (``spoken``, the map's places it can take), "robot go
+    to <place>" and "robot go home" replace the running leg (those places, and the start pose the
+    robot was told), and "robot explore" is refused
+    (:data:`NO_SLAM`). After the run, how the last go-to run ended (the distance from the place is
+    the simulator's, where the wheels stopped). A route with a place the map refuses ends before
+    the robot starts: nothing runs. The exit status is :func:`route_status`."""
+    from rl_hardware.runtime.executive import Refused
+    from rl_hardware.runtime.explore import EXPLORE_AGAIN
+    from rl_hardware.runtime.localize import GoToTask
+    from rl_hardware.voice.intents import HOME
 
-    session, tasks, refusal = going
+    session, tasks, refusal, places = going
     if refusal is not None:
 
         def refused() -> int:
@@ -1106,12 +1223,18 @@ def _go_to_task(hardware: SimHardware, going: _GoingTo, until_done: bool) -> _Ta
 
         return _Task(None, None, refused, runs=False)
     robot = hardware.robot
-    lines = ExecutiveLines(Executive(session, tasks), "go_to", sys.stdout)
-    route = _Route(robot, lines, until_done)
+    events = None
+    if spoken is not None:
+        no_slam = Refused(EXPLORE_AGAIN, NO_SLAM)
+        voice_places = {name: place for name, place in places.items() if name in spoken | {HOME}}
+        events = _voice_events(voice_places, partial(GoToTask, session), lambda remaining: no_slam)
+    lines = ExecutiveLines(Executive(session, tasks, event_tasks=events), "go_to", sys.stdout)
+    not_before = None if scripts_end_ns is None else scripts_end_ns + RUN_PARAMS.period_ns
+    route = _Route(robot, lines, until_done, not_before)
 
     def after() -> int:
         lines.finish(robot.clock.now_ns())
-        return route.closing(tasks, lines.executive.results)
+        return route.closing()
 
     return _Task({"go_to": (Priority.AUTONOMY, lines)}, route.done, after)
 
@@ -1172,6 +1295,7 @@ def _record(
             inbox = _inbox(robot)
             caption = partial(setattr, recorder, "caption")
             keys_end = play_keys(robot, events, _Posted(inbox, robot.clock), caption)
+            scripts_end = _scripts_end(robot.clock.now_ns(), keys_end, voice)
             if voice:
                 from rl_hardware.virtual.voice import play_captions
 
@@ -1188,7 +1312,8 @@ def _record(
                 inbox,
                 recorder.out,
                 voice=voice,
-                keys_end_ns=keys_end,
+                voice_settings=args.voice_settings,
+                scripts_end_ns=scripts_end,
             )
     print(f"wrote {writer.count} frames to {args.record}")
     return status
@@ -1260,11 +1385,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(
                 f"--save-map: {unfinished} is left from a save that did not finish; move or delete it."
             )
-    args.place = _places(parser, args.place)
     events = _events(parser, args)
     voice = _voice_script(parser, args)
     if args.map is not None:
         args.saved_map = _saved_map(parser, args)
+    args.voice_settings = None if voice is None else _voice_settings(parser, args)
     if args.drive_config is not None:
         try:
             args.drive_config = load_drive_config(args.drive_config)
@@ -1289,7 +1414,7 @@ def main(argv: list[str] | None = None) -> int:
     elif not args.headless and not _has_display():
         print(NO_DISPLAY, file=sys.stderr)
         return NO_DISPLAY_EXIT
-    note = None if voice is None else _stop_note(voice)
+    note = None if voice is None else _stop_note(voice, args.voice_settings)
     if note is not None:
         print(note)
     return _refused_or(partial(_run, args, events, voice))
@@ -1297,8 +1422,19 @@ def main(argv: list[str] | None = None) -> int:
 
 def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """The go-to and place flags' company: ``--map`` with ``--go-to`` and neither ``--explore`` nor
-    ``--demo``; ``--go-to`` with ``--map`` or ``--explore``, each leg well formed after exploring
-    (``args.legs``); ``--start-error`` with ``--map``; ``--place`` with ``--explore --save-map``."""
+    ``--demo``; ``--place`` with ``--explore``, each well formed (``args.place``), ``NAME=here``
+    with ``--save-map``; ``--go-to`` with ``--map`` or ``--explore``, each leg after exploring a
+    pose, ``start`` or a ``--place`` given by position (``args.legs``); ``--start-error`` with
+    ``--map``."""
+    if args.place and not args.explore:
+        parser.error("--place needs --explore")
+    args.place = _places(parser, args.place)
+    for name, place in args.place.items():
+        if isinstance(place, str) and args.save_map is None:
+            parser.error(
+                f"--place {name}={place} needs --save-map: it is where SLAM has the robot when "
+                "the map is saved"
+            )
     args.legs = []
     if args.map is not None:
         for flag, given in (("--explore", args.explore), ("--demo", args.demo)):
@@ -1312,14 +1448,21 @@ def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         from rl_hardware.runtime.explore import parse_leg
 
         for text in args.go_to:
+            place = args.place.get(text)
+            if isinstance(place, str):
+                parser.error(
+                    f"--go-to {text}: place {text!r} is where SLAM is when the map is saved, "
+                    "not known while the robot runs"
+                )
+            if place is not None:
+                args.legs.append((text, place))
+                continue
             try:
                 args.legs.append(parse_leg(text))
             except ValueError as error:
                 parser.error(f"--go-to {text}: {error}")
     if args.start_error is not None and args.map is None:
         parser.error("--start-error needs --map")
-    if args.place and (not args.explore or args.save_map is None):
-        parser.error("--place needs --explore --save-map")
 
 
 def _places(
@@ -1343,6 +1486,29 @@ def _places(
     return places
 
 
+def _voice_settings(parser: argparse.ArgumentParser, args: argparse.Namespace) -> VoiceSettings:
+    """``--voice``'s settings: with ``--explore`` or ``--map`` a task list listens, so the task
+    phrases are commands, with the places voice may name: the ``--place`` places given by position
+    (one voice cannot take is refused here, before the robot starts), or the saved map's (one voice
+    cannot take is left out, with a note: a saved map's names cannot be changed)."""
+    from rl_hardware.voice.settings import VoiceSettings, place_problems
+
+    if args.explore:
+        names = [name for name, place in args.place.items() if not isinstance(place, str)]
+    elif args.map is not None:
+        names = list(args.saved_map.places)
+    else:
+        return VoiceSettings()
+    problems = place_problems(names)
+    if problems and args.explore:
+        name, problem = problems[0]
+        parser.error(f"--place {name}: {problem}; voice could not take it")
+    for name, problem in problems:
+        print(f"note: voice cannot go to the map's place {name!r}: {problem}")
+    dropped = {name for name, _ in problems}
+    return VoiceSettings(places=frozenset(name for name in names if name not in dropped))
+
+
 def _saved_map(parser: argparse.ArgumentParser, args: argparse.Namespace) -> SavedMap:
     """``--map``'s map, loaded now, holding every ``--go-to`` place; a note when it was saved in
     another seed's room."""
@@ -1360,6 +1526,21 @@ def _saved_map(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Sav
     if seed is not None and seed != args.seed:
         print(f"note: the map was saved in the room of seed {seed}; this is seed {args.seed}")
     return saved
+
+
+def _scripts_end(
+    start_ns: int, keys_end_ns: int | None, voice: Sequence[Phrase] | None
+) -> int | None:
+    """When the scripts of a run starting at ``start_ns`` are over: the key script's last event
+    (``keys_end_ns``, already on the clock) or the tick that acts on the voice script's last phrase
+    (:func:`~rl_hardware.virtual.voice.acting_tick_ns`), the later; None with neither."""
+    ends = [] if keys_end_ns is None else [keys_end_ns]
+    if voice:
+        from rl_hardware.virtual.voice import acting_tick_ns
+
+        last_ns = voice[-1].transcript.timestamp_ns
+        ends.append(start_ns + acting_tick_ns(last_ns, RUN_PARAMS.period_ns))
+    return max(ends, default=None)
 
 
 def _refused_or(action: Callable[[], int | None]) -> int:
@@ -1388,6 +1569,7 @@ def _run(
             inbox = _inbox(robot)
             keys_end = play_keys(robot, events, _Posted(inbox, robot.clock))
             if args.headless:
+                scripts_end = _scripts_end(robot.clock.now_ns(), keys_end, voice)
                 return _drive(
                     hardware,
                     exploring,
@@ -1395,7 +1577,8 @@ def _run(
                     inbox,
                     sys.stdout,
                     voice=voice,
-                    keys_end_ns=keys_end,
+                    voice_settings=args.voice_settings,
+                    scripts_end_ns=scripts_end,
                 )
             import mujoco.viewer
 
@@ -1418,6 +1601,7 @@ def _run(
                     running=viewer.is_running,
                     until_done=False,  # the window stays open on the stopped robot
                     voice=voice,
+                    voice_settings=args.voice_settings,
                 )
     except KeyboardInterrupt:
         print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)

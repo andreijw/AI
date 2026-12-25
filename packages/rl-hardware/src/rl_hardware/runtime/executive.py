@@ -26,20 +26,32 @@ read twice in a tick and a change of task cannot count the wheels' travel twice.
 **Tasks added as the run goes.** :meth:`Executive.append` puts a task at the end of the list; a
 list that has ended (DONE, or SAFE after a failure) runs again from it on the next tick, its safe
 state left, though nothing the arbiter holds is lifted (a held halt still needs the keys' Home or
-voice's resume). An event can add one: ``event_tasks`` maps an event's type to a function of the
-event and the tasks still to run (the current one first), giving the task to append or None; each
-event of :attr:`Sensors.events <rl_hardware.runtime.contract.Sensors.events>` of that type is
-handed to it before the tick's step, so the task starts on the event's tick
-(:func:`~rl_hardware.runtime.explore.exploring_events`: the viewer's Reset and Insert explore
-again). A report gives the list's length when it was made, so one made after an append counts more.
+voice's resume). :meth:`Executive.replace` ends the running task instead: abandoned if it had
+started, reported :attr:`TaskEnd.REPLACED` (``replaced by <name>``), and the new task put in the next
+slot and run from this tick, the rest of the list following it. Every report already made keeps its
+slot, so ``tasks[report.index - 1]`` is always the task it reports. A list that has ended takes a
+replace as an append. A report gives the list's length when it was made, so one made after either
+counts more.
+
+**Orders from events.** ``event_tasks`` maps an event's type to a function of the event and the
+tasks still to run (the current one first), its :data:`EventTask`, giving an :data:`Order`:
+:class:`Append`, :class:`Replace`, or :class:`Refused` with what was asked for and why not, which is
+recorded as a :class:`Refusal`; or None when the event asks nothing of the list. Each event of
+:attr:`Sensors.events <rl_hardware.runtime.contract.Sensors.events>` of that type is handed to it, in
+the events' order, before the tick's step, so the task starts on the event's tick. Two orders on one
+tick follow each other: a second replace replaces the first's task, which is reported REPLACED
+without a start. **The function decides**, one for each event type and so for each source: the
+executive knows nothing of where an order came from or of priority
+(:func:`~rl_hardware.runtime.explore.exploring_events`: the viewer's Reset and Insert;
+:func:`~rl_hardware.virtual.voice.voice_tasks`: voice's tasks, which replace).
 
 **Timeouts are running time**: each tick that starts with the drive not halted adds the time since
 the executive's last tick, so a stop pauses a task and its timeout alike, and a task whose scans have
 stopped still runs out of time. Ticks while another source holds the drive count.
 
-Each end is a :class:`TaskReport`, handed over once by :meth:`Executive.reports`;
-:func:`task_line` writes one as a line of text. :meth:`Executive.finish` reports a list the run cut
-short.
+Each end is a :class:`TaskReport`, and each refusal a :class:`Refusal`, handed over once each and in
+the order they happened by :meth:`Executive.reports`; :func:`task_line` and :func:`refusal_line`
+write them as lines of text. :meth:`Executive.finish` reports a list the run cut short.
 
 Standard library, :mod:`rl_hardware.values` and :mod:`rl_hardware.runtime.contract` only: no SLAM.
 """
@@ -67,6 +79,7 @@ class TaskEnd(enum.Enum):
     TIMED_OUT = "timed out"
     SKIPPED = "skipped"  # not started: an earlier task failed
     UNFINISHED = "unfinished"  # running, or not started, when the run ended
+    REPLACED = "replaced"  # ended, or not started, for a task asked for since (Executive.replace)
 
 
 @dataclass(frozen=True)
@@ -134,6 +147,16 @@ class TaskReport:
     ended_ns: int
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """A task asked for and refused by the event's function (:class:`Refused`), at the tick
+    ``time_ns``: ``what`` was asked for (``"go to kitchen"``), and ``reason`` why not."""
+
+    time_ns: int
+    what: str
+    reason: str
+
+
 def task_line(source: str, report: TaskReport) -> str:
     """``report`` as one line, time first, under the arbiter source's name ``source``:
     ``   5.20 s  go_to task 1 of 3 (dock) succeeded: reached (53 steps)``."""
@@ -143,9 +166,40 @@ def task_line(source: str, report: TaskReport) -> str:
     )
 
 
-#: What an event adds to the list: given the event and the tasks still to run (the current one
-#: first), the task to append, or None for none.
-EventTask = Callable[[object, tuple[Task, ...]], Task | None]
+def refusal_line(source: str, refusal: Refusal) -> str:
+    """``refusal`` as one line, time first, under the arbiter source's name ``source``:
+    ``   3.20 s  explore refused go to kitchen: no place named kitchen``."""
+    return f"{refusal.time_ns / 1e9:7.2f} s  {source} refused {refusal.what}: {refusal.reason}"
+
+
+@dataclass(frozen=True)
+class Append:
+    """Put ``task`` at the end of the list (:meth:`Executive.append`)."""
+
+    task: Task
+
+
+@dataclass(frozen=True)
+class Replace:
+    """End the running task for ``task`` (:meth:`Executive.replace`)."""
+
+    task: Task
+
+
+@dataclass(frozen=True)
+class Refused:
+    """Change nothing, and record that ``what`` was asked for and why not (``reason``)."""
+
+    what: str
+    reason: str
+
+
+#: What an event asks of the list.
+type Order = Append | Replace | Refused
+
+#: What an event asks of the list: given the event and the tasks still to run (the current one
+#: first), an :data:`Order`, or None for nothing.
+EventTask = Callable[[object, tuple[Task, ...]], Order | None]
 
 
 class ExecutiveState(enum.Enum):
@@ -191,7 +245,7 @@ class Executive:
         self._finished = False  # finish() was called: the run is over
         self._last_ns: int | None = None
         self._entered_safe = False
-        self._results: list[TaskReport] = []
+        self._records: list[TaskReport | Refusal] = []  # in the order they happened
         self._handed = 0
 
     @property
@@ -229,8 +283,7 @@ class Executive:
             ValueError: A timeout that is not a positive whole number; the list is unchanged.
             RuntimeError: :meth:`finish` was called: the run is over.
         """
-        if self._finished:
-            raise RuntimeError("the executive has finished: the run is over")
+        self._check_open()
         _check_timeout(task)
         self._tasks.append(task)
         if self._state is not ExecutiveState.RUNNING:
@@ -238,15 +291,41 @@ class Executive:
             self._index = len(self._tasks) - 1
             self._halts = self._entered_safe = False
 
+    def replace(self, task: Task, now_ns: int) -> None:
+        """End the running task for ``task`` on the tick ``now_ns`` (see the module docstring);
+        once the list has ended, :meth:`append` it.
+
+        Raises:
+            ValueError: A timeout that is not a positive whole number; the list is unchanged.
+            RuntimeError: :meth:`finish` was called: the run is over.
+        """
+        self._check_open()
+        _check_timeout(task)
+        if self._state is not ExecutiveState.RUNNING:
+            self.append(task)
+            return
+        if self._started_ns is not None:
+            self._tasks[self._index].abandon()
+        replaced = TaskResult(TaskEnd.REPLACED, f"replaced by {task.name}")
+        self._report(self._index, replaced, self._started_ns, now_ns)
+        self._index += 1
+        self._tasks.insert(self._index, task)
+        self._started_ns = None
+
     @property
     def results(self) -> tuple[TaskReport, ...]:
-        """Every report so far, in order."""
-        return tuple(self._results)
+        """Every task report so far, in order."""
+        return tuple(record for record in self._records if isinstance(record, TaskReport))
 
-    def reports(self) -> list[TaskReport]:
-        """The reports since the last call."""
-        new = self._results[self._handed :]
-        self._handed = len(self._results)
+    @property
+    def refusals(self) -> tuple[Refusal, ...]:
+        """Every refusal so far, in order."""
+        return tuple(record for record in self._records if isinstance(record, Refusal))
+
+    def reports(self) -> list[TaskReport | Refusal]:
+        """The task reports and refusals since the last call, in the order they happened."""
+        new = self._records[self._handed :]
+        self._handed = len(self._records)
         return new
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
@@ -255,9 +334,14 @@ class Executive:
         self._last_ns = now_ns
         for event in sensors.events:
             make = self._event_tasks.get(type(event))
-            task = None if make is None else make(event, self.remaining)
-            if task is not None:
-                self.append(task)
+            order = None if make is None else make(event, self.remaining)
+            match order:
+                case Append(task=task):
+                    self.append(task)
+                case Replace(task=task):
+                    self.replace(task, now_ns)
+                case Refused(what=what, reason=reason):
+                    self._records.append(Refusal(now_ns, what, reason))
         result = None
         if self._state is ExecutiveState.RUNNING:
             if self._started_ns is None:
@@ -278,7 +362,7 @@ class Executive:
     def finish(self, now_ns: int) -> None:
         """The run has ended: the running task and those not started are reported
         :attr:`TaskEnd.UNFINISHED`, the running one abandoned. Once; nothing after the list ended.
-        Nothing can be appended after it."""
+        Nothing can be appended or replaced after it."""
         self._finished = True
         if self._state is not ExecutiveState.RUNNING:
             return
@@ -289,6 +373,10 @@ class Executive:
         for index in range(self._index + 1, len(self._tasks)):
             self._report(index, unfinished, None, now_ns)
         self._state = ExecutiveState.DONE
+
+    def _check_open(self) -> None:
+        if self._finished:
+            raise RuntimeError("the executive has finished: the run is over")
 
     def _poll(self, task: Task) -> TaskResult | None:
         result = task.poll()
@@ -319,7 +407,7 @@ class Executive:
 
     def _report(self, index: int, result: TaskResult, started_ns: int | None, now_ns: int) -> None:
         task = self._tasks[index]
-        self._results.append(
+        self._records.append(
             TaskReport(index + 1, len(self._tasks), task.name, result, started_ns, now_ns)
         )
 

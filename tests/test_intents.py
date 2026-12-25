@@ -5,9 +5,14 @@ import pytest
 from rl_hardware.voice.intents import (
     COMMAND_WORDS,
     DEFAULT_WAKE_WORD,
+    HOME,
+    MOVING_INTENTS,
     STOP_WORDS,
+    TASK_WORDS,
     VOCABULARY,
     Direction,
+    Explore,
+    GoTo,
     Lights,
     Move,
     Resume,
@@ -159,3 +164,60 @@ def test_the_grammar_follows_the_stop_words():
     words = grammar_words("robot", frozenset({"whoa"}))
     assert "whoa" in words
     assert STOP_WORDS.isdisjoint(words), "a stop word that no longer stops is not listened for"
+
+
+# --- Task phrases: only when a task list listens ---------------------------------------------------
+
+PLACES = frozenset({"kitchen", "Living-Room", "back"})
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [
+        ("robot go to kitchen", GoTo("kitchen")),
+        ("Robot, go to the living room", None),
+        ("robot go to living room", GoTo("Living-Room")),
+        ("robot go home", GoTo(HOME)),
+        ("robot go to start", GoTo(HOME)),
+        ("robot explore", Explore()),
+        ("robot explore again", Explore()),
+        ("robot go to kitchen now", None),
+        ("robot go to garage", None),
+        ("go to kitchen", None),
+        ("robot kitchen", None),
+        ("robot go kitchen", None),
+        ("robot go to back", GoTo("back")),
+        ("robot go back", Move(Direction.BACK)),
+        ("robot go to kitchen stop", Stop()),
+    ],
+)
+def test_with_places_the_task_phrases_are_commands(text, intent):
+    assert parse_intent(text, places=PLACES) == intent, text
+
+
+@pytest.mark.parametrize(
+    "text", ["robot go to kitchen", "robot go home", "robot go to start", "robot explore"]
+)
+def test_without_places_no_task_phrase_is_a_command(text):
+    assert parse_intent(text) is None, "no task list listens: the grammar is as it was"
+
+
+def test_with_no_places_named_go_home_and_explore_are_still_commands():
+    assert parse_intent("robot go home", places=frozenset()) == GoTo(HOME)
+    assert parse_intent("robot explore", places=frozenset()) == Explore()
+    assert parse_intent("robot go to kitchen", places=frozenset()) is None
+
+
+def test_home_is_the_start_pose_s_name():
+    assert HOME == "start"
+
+
+def test_the_moving_intents_are_the_ones_that_can_set_the_robot_moving():
+    assert (Resume, Move, GoTo, Explore) == MOVING_INTENTS
+
+
+def test_the_grammar_with_places_holds_the_task_words_and_the_places_words():
+    words = grammar_words(places=PLACES)
+    assert words == VOCABULARY | TASK_WORDS | {"kitchen", "living", "room", "back"}
+    assert {"go", "to", "home", "start", "explore", "again"} == TASK_WORDS
+    assert grammar_words(places=None) == VOCABULARY, "unchanged without a task list"

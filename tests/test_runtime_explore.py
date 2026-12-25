@@ -8,6 +8,7 @@ layout, with a robot that moves exactly as commanded.
 import dataclasses
 import math
 import time
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -17,19 +18,31 @@ from rl_hardware.drive import DriveParams
 from rl_hardware.runtime import Sensors
 from rl_hardware.runtime import explore as runtime_explore
 from rl_hardware.runtime.events import AtStart, ExploreAgain
-from rl_hardware.runtime.executive import Executive, TaskEnd, TaskResult
+from rl_hardware.runtime.executive import (
+    Append,
+    Executive,
+    Refused,
+    Replace,
+    TaskEnd,
+    TaskResult,
+)
 from rl_hardware.runtime.explore import (
+    EXPLORE_AGAIN,
+    EXPLORING_ALREADY,
     HERE,
     ExploreStep,
     ExploreStepParams,
     ExploreTask,
     SlamSession,
+    explore_order,
     exploring_events,
     parse_place,
     save_exploration_map,
+    slam_leg,
     slam_legs,
     slam_map,
 )
+from rl_hardware.runtime.localize import go_to_order
 from rl_hardware.runtime.navigation import (
     EXPLORE_PERIOD_NS,
     check_watchdog,
@@ -813,25 +826,85 @@ def test_the_travel_of_a_reset_tick_and_before_it_is_not_given_to_slam(monkeypat
     np.testing.assert_allclose(given[-1], [0.005, 0.005])
 
 
-def test_insert_adds_an_exploration_unless_one_is_running_or_waiting():
+def test_insert_adds_an_exploration_after_the_rest_and_is_refused_while_one_runs_or_waits():
     session = SlamSession.build(SENSOR, ODOMETRY, step_params())
     explore_again = exploring_events(session)[ExploreAgain]
-    task = explore_again(ExploreAgain(0), ())
-    assert isinstance(task, ExploreTask) and task.exploration is session
+    order = explore_again(ExploreAgain(0), ())
+    assert isinstance(order, Append) and isinstance(order.task, ExploreTask)
+    assert order.task.exploration is session
     leg = object()
-    assert isinstance(explore_again(ExploreAgain(0), (leg,)), ExploreTask), "after the legs"
-    assert explore_again(ExploreAgain(0), (leg, task)) is None
+    assert isinstance(explore_again(ExploreAgain(0), (leg,)), Append), "after the legs"
+    assert explore_again(ExploreAgain(0), (leg, order.task)) == Refused(
+        EXPLORE_AGAIN, EXPLORING_ALREADY
+    ), "recorded with its reason"
 
 
 def test_a_reset_adds_an_exploration_only_once_the_list_has_ended():
     """A Reset alone carries exploring on once it has ended (the maintainer's, 2026-12-24); while
-    the list runs (a leg, an exploration) it only re-anchors SLAM."""
+    the list runs (a leg, an exploration) it only re-anchors SLAM, and nothing is refused: the
+    Reset did its job."""
     session = SlamSession.build(SENSOR, ODOMETRY, step_params())
     tasks = exploring_events(session)
     assert set(tasks) == {AtStart, ExploreAgain}
-    task = tasks[AtStart](AtStart(0), ())
-    assert isinstance(task, ExploreTask) and task.exploration is session
+    order = tasks[AtStart](AtStart(0), ())
+    assert isinstance(order, Append) and isinstance(order.task, ExploreTask)
+    assert order.task.exploration is session
     assert tasks[AtStart](AtStart(0), (object(),)) is None
+
+
+def test_an_exploration_asked_for_replaces_the_running_task_unless_one_runs_or_waits():
+    session = SlamSession.build(SENSOR, ODOMETRY, step_params())
+    order = explore_order(session, (object(),))
+    assert isinstance(order, Replace) and isinstance(order.task, ExploreTask)
+    assert order.task.exploration is session
+    assert isinstance(explore_order(session, ()), Replace), "the list ended: it runs again"
+    waiting = ExploreTask(session)
+    assert explore_order(session, (object(), waiting)) == Refused(EXPLORE_AGAIN, EXPLORING_ALREADY)
+
+
+def test_a_go_to_asked_while_exploring_replaces_the_exploration_and_reaches_the_place():
+    room, params = room_params()
+    session = SlamSession.build(SENSOR, ODOMETRY, params)
+    x, y, _ = params.start_pose
+    places = {"start": (x, y, 0.0)}
+    executive = Executive(
+        session,
+        [ExploreTask(session)],
+        event_tasks={
+            Asked: lambda event, remaining: go_to_order(places, "start", partial(slam_leg, session))
+        },
+    )
+    robot = Kinematic(room)
+    for tick in range(30):
+        robot.apply(executive.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1 if tick else 0.0)))
+    assert session.exploring
+    asked = dataclasses.replace(robot.sensors(0.1), events=(Asked(),))
+    robot.apply(executive.step(30 * EXPLORE_PERIOD_NS, asked))
+    assert not session.exploring, "the exploration let go"
+    for tick in range(31, 400):
+        robot.apply(executive.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1)))
+        if executive.ended:
+            break
+    assert [(r.name, r.result.end) for r in executive.results] == [
+        ("room", TaskEnd.REPLACED),
+        ("start", TaskEnd.SUCCEEDED),
+    ]
+    assert robot.pose[:2] == pytest.approx((x, y), abs=0.25)
+
+
+def test_a_go_to_a_place_slam_has_not_observed_fails_at_its_start_and_halts():
+    session, robot, tick = explored_session()
+    far = (session.params.arena_size[0] - 0.3, session.params.arena_size[1] - 0.3, 0.0)
+    order = go_to_order({"far": far}, "far", partial(slam_leg, session))
+    executive = Executive(session, [order.task])
+    outputs = executive.step(tick * EXPLORE_PERIOD_NS, robot.sensors(0.1))
+    [report] = executive.results
+    assert report.result == TaskResult(TaskEnd.FAILED, "the map refuses the place (unobserved)")
+    assert outputs.halt, "a failed leg halts the drive, held as the executive's stop"
+
+
+class Asked:
+    """An event a test posts."""
 
 
 def test_a_leg_on_the_session_reaches_its_place_on_slams_map_and_stops():

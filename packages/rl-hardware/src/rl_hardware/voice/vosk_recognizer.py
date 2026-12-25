@@ -2,8 +2,8 @@
 
 :func:`open_vosk` loads a Vosk model from its directory and returns a :class:`VoskRecognizer`, a
 :class:`~rl_hardware.voice.speech.SpeechRecognizer` limited to the grammar's words
-(:func:`~rl_hardware.voice.intents.grammar_words` of the settings' wake word and stop words, plus
-``[unk]`` for any other speech, :func:`grammar_json`). Every word is checked against the model's
+(the settings' :attr:`~rl_hardware.voice.settings.VoiceSettings.vocabulary`, plus ``[unk]`` for any
+other speech, :func:`grammar_json`). Every word is checked against the model's
 vocabulary when it opens: Vosk silently drops a grammar word it does not know, and a stop word it can
 never hear would be a stop that never comes. The model is loaded by its path only, never by
 ``model_name`` or ``lang``, which download from the network.
@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame
-from rl_hardware.voice.intents import UNKNOWN_WORD, grammar_words
+from rl_hardware.voice.intents import UNKNOWN_WORD
 from rl_hardware.voice.settings import VoiceSettings
 from rl_hardware.voice.speech import Transcript
 
@@ -209,7 +209,7 @@ def open_vosk(
     except ImportError as error:
         raise ImportError(f"Speech recognition needs vosk: {VOICE_EXTRA}.") from error
     settings = settings or VoiceSettings()
-    words = grammar_words(settings.wake_word, settings.stop_words)
+    words = settings.vocabulary
     vosk.SetLogLevel(-1)  # Kaldi's log lines would flood stderr
     try:
         model = vosk.Model(str(path))  # by its path only: model_name and lang download

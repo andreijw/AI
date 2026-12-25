@@ -3,8 +3,10 @@ grammar, the listener's gate and the source's leases.
 
 The listener (:class:`~rl_hardware.voice.listener.VoiceListener`) takes the gate, the wake word, the
 stop words and ``max_lag_ns``; the source (:class:`~rl_hardware.voice.source.VoiceSource`) the speeds
-and the leases; a recogniser its grammar (:func:`~rl_hardware.voice.intents.grammar_words`). Give all
-three the same settings, so that what is heard and what is acted on agree.
+and the leases; a recogniser its grammar (:attr:`VoiceSettings.vocabulary`). Give all three the
+same settings, so that what is heard and what is acted on agree. A task list's place names are
+settings too (``places``): with them the task phrases are commands (:mod:`~rl_hardware.voice.intents`),
+and :func:`place_name_problem` says why a name cannot be one of them.
 
 Standard library and :mod:`rl_hardware`'s portable modules only.
 """
@@ -17,10 +19,13 @@ from rl_hardware.values import check_positive, check_positive_int, is_number
 from rl_hardware.voice.intents import (
     COMMAND_WORDS,
     DEFAULT_WAKE_WORD,
+    HOME,
     STOP_WORDS,
+    TASK_WORDS,
     UNKNOWN_WORD,
     Intent,
     Stop,
+    grammar_words,
     is_stop,
     normalise,
     parse_intent,
@@ -50,8 +55,11 @@ class VoiceSettings:
             normalised word (:func:`~rl_hardware.voice.intents.normalise`), none of them a word of
             the wake word or of a command phrase (``robot back`` would halt), and not ``unk`` (a
             recogniser hears noise as ``[unk]``). Any collection of words; kept as a frozenset. A
-            recogniser's grammar takes them from here too
-            (:func:`~rl_hardware.voice.intents.grammar_words`).
+            recogniser's grammar takes them from here too (:attr:`vocabulary`). With ``places``,
+            none of them a word of a task phrase either (``home`` would make "robot go home" a stop).
+        places: The task list's place names, as given; None when no task list listens (the task
+            phrases are then no command). Each a name :func:`place_name_problem` passes, no two
+            alike once normalised. Any collection of names; kept as a frozenset.
 
     Raises:
         ValueError: A value out of its range, not a number, or a bool where a number is due.
@@ -66,6 +74,7 @@ class VoiceSettings:
     wake_word: str = DEFAULT_WAKE_WORD
     max_lag_ns: int = 250_000_000
     stop_words: frozenset[str] = STOP_WORDS
+    places: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         for name in ("forward_speed", "turn_rate"):
@@ -94,6 +103,15 @@ class VoiceSettings:
                 f"VoiceSettings wake_word must not hold one of the stop_words "
                 f"{sorted(self.stop_words)}, got {wake!r}."
             )
+        if self.places is not None:
+            object.__setattr__(self, "places", _places(self.places, self.stop_words))
+
+    @property
+    def vocabulary(self) -> frozenset[str]:
+        """Every word a recogniser should listen for with these settings
+        (:func:`~rl_hardware.voice.intents.grammar_words` of the wake word, the stop words and the
+        places)."""
+        return grammar_words(self.wake_word, self.stop_words, self.places)
 
     def confident(self, transcript: Transcript) -> bool:
         """Whether ``transcript``'s confidence passes the gate for a command other than a stop."""
@@ -110,7 +128,76 @@ class VoiceSettings:
             return Stop()
         if not transcript.final or not self.confident(transcript):
             return None
-        return parse_intent(transcript.text, self.wake_word, self.stop_words)
+        return parse_intent(transcript.text, self.wake_word, self.stop_words, self.places)
+
+
+def place_name_problem(name: object, stop_words: frozenset[str] = STOP_WORDS) -> str | None:
+    """Why voice cannot take ``name`` as a place, or None: it must be said in words of the letters
+    a to z (Vosk's vocabulary is words: "kitchen 2" cannot be heard), with no stop word in it
+    ("stop sign" would halt the robot), not ``[unk]``'s word, and not the start pose's names
+    ("home", "start": "go home" goes there). Command words and the wake word may name a place.
+
+    Args:
+        name: The place's name, as given.
+        stop_words: The stop words voice listens for.
+    """
+    if not isinstance(name, str):
+        return f"place {name!r} is not text"
+    words = normalise(name).split()
+    if not words:
+        return f"place {name!r} has no word to say"
+    if any(char.isalnum() and not "a" <= char <= "z" for char in name.lower()):
+        return f"place {name!r} must be said in letters, a to z: a recogniser hears only words"
+    if normalise(UNKNOWN_WORD) in words:
+        return f"place {name!r} holds 'unk': a recogniser hears noise as {UNKNOWN_WORD!r}"
+    stops = sorted(stop_words.intersection(words))
+    if stops:
+        return f"place {name!r} holds the stop word {stops[0]!r}: saying it would halt the robot"
+    if " ".join(words) in {HOME, "home"}:
+        return f"place {name!r} sounds like 'go home' or 'go to start', the start pose"
+    return None
+
+
+def _places(names: object, stop_words: frozenset[str]) -> frozenset[str]:
+    """``names`` as a frozenset of place names, checked as :class:`VoiceSettings` documents, and
+    ``stop_words`` checked against the task phrases' words.
+
+    Raises:
+        ValueError: Not a collection of names, a name voice cannot take, two names alike once
+            normalised, or a stop word that is a word of a task phrase.
+    """
+    if isinstance(names, str | bytes) or not isinstance(names, Iterable):
+        raise ValueError(f"VoiceSettings places must be a collection of names, got {names!r}.")
+    shared = stop_words & TASK_WORDS
+    if shared:
+        raise ValueError(
+            f"VoiceSettings stop_words must not be words of a task phrase, got {sorted(shared)}."
+        )
+    found = frozenset(names)
+    for _, problem in place_problems(found, stop_words):
+        raise ValueError(f"VoiceSettings places: {problem}.")
+    return found
+
+
+def place_problems(
+    names: Iterable[object], stop_words: frozenset[str] = STOP_WORDS
+) -> list[tuple[object, str]]:
+    """Each of ``names`` voice cannot take as a place, with why, in sorted order: its
+    :func:`place_name_problem`, or that it sounds the same as a name before it (equal once
+    normalised). An empty list when voice can take them all."""
+    problems: list[tuple[object, str]] = []
+    said: dict[str, object] = {}
+    for name in sorted(names, key=str):
+        problem = place_name_problem(name, stop_words)
+        if problem is None:
+            spoken = normalise(str(name))
+            if spoken in said:
+                problem = f"places {said[spoken]!r} and {name!r} sound the same"
+            else:
+                said[spoken] = name
+        if problem is not None:
+            problems.append((name, problem))
+    return problems
 
 
 def _stop_words(words: object) -> frozenset[str]:

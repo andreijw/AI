@@ -43,6 +43,7 @@ class Action(Enum):
     LIGHTS = "lights"
     RESUME = "resume"
     LEASE_END = "lease_end"
+    TASK = "task"  # handed to the task list (the executive's Heard factory)
     IGNORE = "ignore"
 
 

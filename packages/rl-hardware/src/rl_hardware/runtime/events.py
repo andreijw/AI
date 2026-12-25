@@ -5,11 +5,14 @@ events posted to the run's :class:`~rl_hardware.runtime.contract.Inbox`, read fr
 - :class:`AtStart`: the robot stands at its configured start pose again (the virtual robot's Reset,
   a person carrying the robot back). The SLAM session re-anchors there
   (:class:`~rl_hardware.runtime.explore.SlamSession`), and an exploration that had ended goes on.
-- :class:`ExploreAgain`: explore again, from where the robot is, on the map so far (the virtual
-  robot's Insert key; voice's phrase comes with PR 6's tasks from voice).
+- :class:`ExploreAgain`: explore again, from where the robot is, on the map so far, after the rest
+  of the list (the virtual robot's Insert key). Voice's "robot explore" is not one: it comes as a
+  :class:`~rl_hardware.voice.events.Heard`, handed to
+  :func:`~rl_hardware.runtime.explore.explore_order`, and replaces the running task.
 
-The executive turns either into a task (:class:`~rl_hardware.runtime.executive.Executive`'s
-``event_tasks``; :func:`~rl_hardware.runtime.explore.exploring_events`).
+The executive's ``event_tasks`` turn either into an order (:class:`~rl_hardware.runtime.executive.Executive`;
+:func:`~rl_hardware.runtime.explore.exploring_events`): an exploration appended, or for Insert while
+one runs or waits a refusal, recorded.
 
 Each carries the time it was posted, on the run's clock. Standard library only.
 """

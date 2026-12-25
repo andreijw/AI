@@ -374,6 +374,16 @@ def test_the_default_settings_give_the_vocabulary(monkeypatch, model_dir):
     assert json.loads(fake.calls[2][2])[:-1] == sorted(grammar_words())
 
 
+def test_with_places_the_grammar_holds_the_task_words_and_the_place_names(monkeypatch, model_dir):
+    fake = FakeVosk()
+    monkeypatch.setitem(sys.modules, "vosk", fake)
+    settings = VoiceSettings(places=frozenset({"living-room"}))
+    open_vosk(str(model_dir), settings)
+    words = json.loads(fake.calls[2][2])[:-1]
+    assert words == sorted(settings.vocabulary)
+    assert {"go", "to", "home", "explore", "living", "room"} <= set(words)
+
+
 def test_a_word_the_model_does_not_know_is_refused_by_name(monkeypatch, model_dir):
     monkeypatch.setitem(sys.modules, "vosk", FakeVosk(missing={"rover", "whoa"}))
     settings = VoiceSettings(wake_word="hey rover", stop_words=frozenset({"whoa"}))

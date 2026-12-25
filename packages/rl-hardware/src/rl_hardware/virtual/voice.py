@@ -30,6 +30,13 @@ next tick (:func:`acting_tick_ns`); a stop halts the drive in its frame, before 
 :func:`ends_on_a_stop` finds a script that leaves voice's stop holding, which only voice lifts.
 :class:`VoiceLines` prints voice's lines as the ``listen`` tool does (:mod:`rl_hardware.voice.lines`),
 and :func:`play_captions` shows each phrase in a recording's caption.
+
+:func:`voice_tasks` is where voice meets the task list: the executive's function for
+:class:`~rl_hardware.voice.events.Heard` (its ``event_tasks``), handing a heard
+:class:`~rl_hardware.voice.intents.GoTo` or :class:`~rl_hardware.voice.intents.Explore` to the
+run's builders, which know nothing of voice (:func:`~rl_hardware.runtime.localize.go_to_order`,
+:func:`~rl_hardware.runtime.explore.explore_order`). Voice's tasks replace the running task (the
+maintainer's decision, 2026-12-24).
 """
 
 from collections.abc import Callable, Sequence
@@ -40,10 +47,12 @@ from rl_hardware.audio.microphone import DEFAULT_FORMAT, FRAME_SAMPLES, Micropho
 from rl_hardware.audio.virtual_microphone import VirtualMicrophone
 from rl_hardware.gpio import Clock
 from rl_hardware.motors import Halts
-from rl_hardware.runtime import Inbox, Outputs, RobotStep, Sensors
+from rl_hardware.runtime import Inbox, Order, Outputs, RobotStep, Sensors, Task
+from rl_hardware.runtime.executive import EventTask
 from rl_hardware.virtual.key_script import timed_lines
+from rl_hardware.voice.events import Heard
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
-from rl_hardware.voice.intents import Resume, Stop
+from rl_hardware.voice.intents import Explore, GoTo, Resume, Stop
 from rl_hardware.voice.lines import VoiceLog, voice_line
 from rl_hardware.voice.listener import ListeningWorld, VoiceListener, listening_world
 from rl_hardware.voice.settings import VoiceSettings
@@ -143,6 +152,27 @@ def ends_on_a_stop(
         elif isinstance(intent, Resume) and holding is not None and tick_ns > holding[0]:
             holding = None
     return None if holding is None else holding[1]
+
+
+def voice_tasks(
+    go_to: Callable[[str], Order], explore: Callable[[tuple[Task, ...]], Order]
+) -> EventTask:
+    """The executive's function for :class:`~rl_hardware.voice.events.Heard`: a go-to to a place
+    is ``go_to(name)`` (:data:`~rl_hardware.voice.intents.HOME` is the start pose's name,
+    ``"start"``), an exploration ``explore(remaining)``; anything else, voice's own or heard with no
+    intent, is no order (None)."""
+
+    def heard(event: object, remaining: tuple[Task, ...]) -> Order | None:
+        if not isinstance(event, Heard):
+            return None
+        match event.intent:
+            case GoTo(place=place):
+                return go_to(place)
+            case Explore():
+                return explore(remaining)
+        return None
+
+    return heard
 
 
 class _Robot(Protocol):

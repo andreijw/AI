@@ -30,7 +30,7 @@ loads MCL and the planner only when it goes to a place.
 
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -39,7 +39,7 @@ from numpy.typing import ArrayLike
 
 from rl_hardware.drive import DriveParams
 from rl_hardware.runtime.contract import Outputs, Sensors
-from rl_hardware.runtime.executive import TaskEnd, TaskResult
+from rl_hardware.runtime.executive import Refused, Replace, Task, TaskEnd, TaskResult
 from rl_hardware.runtime.navigation import (
     DEFAULT_SCAN_TIMEOUT_NS,
     EXPLORE_PERIOD_NS,
@@ -326,3 +326,17 @@ def go_to_session(
 def go_to_tasks(session: MapSession, places: Sequence[tuple[str, ArrayLike]]) -> list[GoToTask]:
     """One :class:`GoToTask` on ``session`` for each ``(name, place)``, in order."""
     return [GoToTask(session, name, place) for name, place in places]
+
+
+def go_to_order[Leg: Task](
+    places: Mapping[str, ArrayLike], name: str, leg: Callable[[str, ArrayLike], Leg]
+) -> Replace | Refused:
+    """A go-to asked for by a source that replaces the running task (voice's "robot go to
+    <place>"): a leg to the place called ``name`` among ``places``, built by ``leg(name, place)``
+    (a saved map's :class:`GoToTask`, a SLAM session's leg), replacing it; refused when no place
+    has that name. Where the leg can go is its own business: a place outside the map, or in a cell
+    no scan reached, fails it at its start (:meth:`GoToTask.start`), the drive halted."""
+    place = places.get(name)
+    if place is None:
+        return Refused(f"go to {name}", f"no place named {name}")
+    return Replace(leg(name, place))
