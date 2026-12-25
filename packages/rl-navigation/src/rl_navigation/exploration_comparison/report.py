@@ -26,10 +26,11 @@ def _rows_table(rows: Sequence[Row]) -> list[str]:
         "| Row | Episodes | Complete | Wilson 95 % (%) | Collisions | Least clearance (m) "
         "| Episodes that squeezed | Least clearance in a squeeze (m) "
         "| Coverage median / p5 / min | Occupied precision mean / min | Free precision mean "
-        "| Surface recall mean / min | Distance median (m) | Time median (s) | Timeouts | Lost "
+        "| Surface recall mean / min | Uncovered never seen / seen not free mean "
+        "| Distance median (m) | Time median (s) | Timeouts | Lost "
         "| Premature | Switches mean | Blacklisted | Position RMSE mean (m) "
         f"| Sliding {PERIOD}-step p99 (ms) | Worst step (ms) | Evaluation step median (ms) |",
-        "| :--- |" + " ---: |" * 22,
+        "| :--- |" + " ---: |" * 23,
     ]
     for row in rows:
         s = summarize(row.episodes)
@@ -41,6 +42,7 @@ def _rows_table(rows: Sequence[Row]) -> list[str]:
             f"| {_n(s.occupied_precision_mean)} / {_n(s.occupied_precision_min)} "
             f"| {_n(s.free_precision_mean)} "
             f"| {_n(s.surface_recall_mean)} / {_n(s.surface_recall_min)} "
+            f"| {_n(s.never_seen_mean, 4)} / {_n(s.seen_not_free_mean, 4)} "
             f"| {_n(s.distance_median, 1)} | {_n(s.time_median, 1)} | {s.timeouts} | {s.lost} "
             f"| {s.premature} | {_n(s.switches_mean, 2)} | {s.blacklisted} "
             f"| {_n(s.position_rmse_mean, 4)} | {_n(s.step_p99_ms, 2)} | {_n(s.worst_step_ms, 1)} "

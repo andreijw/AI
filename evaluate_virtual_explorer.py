@@ -202,6 +202,8 @@ def run_layout(seed: int, *, max_steps: int = ExplorerParams.max_steps) -> Explo
         lost=slam.loop.halted,
         squeezed_steps=scored.squeezed_steps,
         squeezed_clearance=scored.squeezed_least,
+        never_seen=scores["never_seen"],
+        seen_not_free=scores["seen_not_free"],
     )
 
 

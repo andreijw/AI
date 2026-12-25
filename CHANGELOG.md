@@ -36,6 +36,46 @@ Acrobot-v1) and
   `own_sound` nothing is gated. The virtual robot's `--voice` passes its bundle's log; a voice-script line has no
   speech end, so it is judged at its time. Manual check `TESTING.md` `VR-17`. No real speaker backend yet (PR 3).
 
+### Changed
+
+- **The explorer's small pockets: closed with the diagnosis** (`feature/explorer-pockets`; roadmap item "The explorer
+  leaves small pockets never seen", added 2026-12-17). The cause is the map's 5 cm wall quantisation, not a frontier
+  threshold: a cell a ray hits is mapped wholly occupied and the planner inflates from the cell's square, so a neck
+  with 0.126 to 0.175 m of true clearance at its centre closes on the map. By the end of a run the pocket behind it
+  has a frontier only for the last resort's search at the robot's radius alone, which refuses an unknown region under
+  `last_resort_area` (1.5 m²); the frontiers bordering the pockets were found 8 to 62 times during exploration and
+  chosen up to 15 times, receding into the neck.
+  - **Where the misses are** (tuning layouts 12000 to 12099, develop 6cfcf9b): `E-truepose` reaches coverage 0.99 on
+    91 and `E-slam` on 87 (85 when the item was written). On the 9 true-pose misses, 1498 of the 1755 uncovered cells
+    (85.4 %) were never seen: 965 in 12 pockets reachable only at the radius, 527 in 2 not reachable even at it, 6 in
+    view gaps. On 12038, 12061, 12084 and 12091 more than 1 % of the region is mapped occupied on `E-slam` (84 to 181
+    cells, against 17 to 45 on the true pose), so `E-slam` cannot pass 96 of 100 by seeing pockets: those walls are
+    the grid's quantisation plus SLAM's pose error.
+  - **Lowering the area** (tuning only, not judged): at 1.0 or 0.75 m² `E-slam` gains one layout (12015), and
+    `E-truepose` one and five, with an `E-slam` time ratio to `E-oracle` of 1.434 and 1.499 (`EXPL-2`'s bound is 1.472,
+    and the judged base sits about 0.09 above the tuning base); at 0.75 the unknown regions behind the pockets of 12080
+    and 12085 (0.70 to 0.77 m²) straddle the threshold, so a few cells of map noise decide. At 0.5 m² or below it gains
+    4 to 7 layouts but collides on 12011 in a squeeze (least clearance 0.100 m). The other variants probed either
+    collided (the area counted only where passable, +4 to +7 on `E-slam`; nearby radius-only frontiers taken first
+    within 1.5 m, -1), gained at most one layout (radius-only frontiers within 2 m with a small area, +1; gain without
+    the unknown next to occupied cells, none), or gained 3 or 4 on `E-slam` at a time ratio of 1.50 to 1.55 (the same
+    with an extent rule; nearby radius-only frontiers taken first within 2 m).
+  - **Looking into a pocket from outside also failed**: driving to a reachable pose that sees into it, in the last
+    resort only, gained 4 on `E-slam` (12008, 12015, 12080, 12085) but collided 4 times (least clearance 0.101 m outside
+    a squeeze) at a time ratio of 1.85; only about 60 % of the pockets' cells are visible from a reachable pose even in
+    an idealised count, and the ray cast cannot tell a pocket from an obstacle's inside.
+  - **The virtual robot** (tuning rooms 10000 to 10047): 44 of 48 reach 0.99, and 1918 of the 2142 uncovered cells
+    (90 %) are mapped occupied, not unseen; turning the runtime's last resort on changes no run. `VR-6`'s judged rooms
+    were not diagnosed.
+  - **The maintainer's decisions** (2026-12-25): close the item with the diagnosis, radius-only pockets staying a known
+    limit; `VR-6`'s miss, wall blur on the tuning rooms, moves to the new roadmap item "The map draws walls a cell too
+    thick"; the runtime's last resort stays off.
+  - **Landed**: `exploration_comparison.map_scores` splits what coverage misses into `never_seen` and `seen_not_free`,
+    shares of the region that add up to one minus coverage, reported only as a column of both exploration reports
+    (records written before load with the split as NaN; packages/rl-navigation/CHANGELOG.md).
+  - **Not run**: no judged run; `last_resort_area` and the explorer's tour are unchanged, and layouts 12100 to 12199,
+    86000 to 86499 and 87000 to 87499 stay unread.
+
 ## 2026-12-24
 
 ### Added
