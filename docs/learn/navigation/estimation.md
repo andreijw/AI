@@ -178,7 +178,8 @@ its budget is lost before it has moved at all. While it stands still the filter 
 start either is lost or finds a pose its scan agrees with and settles there, in both cases before it moves. In the rooms
 tried that pose was the true one; in a symmetric room it could be a look-alike, which the scan alone cannot tell apart.
 Once it drives, a run of poorly explained scans or an estimate that jumps further than the robot could have driven is
-lost too, and lost stays lost: the robot stops and waits to be placed again rather than drive on a guess.
+lost too, and lost stays lost: the robot stops and waits to be placed again rather than drive on a guess. What the robot
+does with such a map, going to named places one after another, is [Behaviour](../robot/behaviour.md).
 
 ## EKF against MCL
 

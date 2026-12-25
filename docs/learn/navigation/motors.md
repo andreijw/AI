@@ -122,3 +122,6 @@ No wheel of the robot has been calibrated yet. `MOT-1` (the board answers) and `
 are written and rehearsed, not run on the robot, and the floor runs that check the unloaded speeds against the ground
 and fit `wheel_base` are the next piece of the open item "Motor driving" in [docs/roadmap.md](../../roadmap.md). Until
 then the drive's settings in the simulator are placeholders, as the sensors' are.
+
+Continue with [The virtual robot](../robot/virtual-robot.md), the first page of the robot section: the drivers of this
+track on a simulated robot, and the software that drives it.

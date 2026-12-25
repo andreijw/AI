@@ -170,6 +170,9 @@ logs, script injection from PR titles or branch names). Most algorithm changes t
 - A new agent is in `docs/agents.md`'s class list and has its section on an algorithm page under
   `docs/learn/algorithms/`, and a changed update rule, option, committed config or measured result is reflected on that
   page and in the challenge's row of the at-a-glance table in `docs/learn/README.md`.
+- A new capability someone can use or watch (`dev-loop` step 8) has its `docs/learn/` page, added or updated in this
+  PR, and its video when it can be watched in the virtual robot or a simulation; a missing one with no reason given in
+  the description is a Warning.
 - `docs/usage.md`, the README front page, ARCHITECTURE.md (the class diagram, the extension steps) and config
   comments still describe the code, `python scripts/check_doc_links.py` reports no broken link, and
   `python scripts/check_doc_sources.py` reports no problem.

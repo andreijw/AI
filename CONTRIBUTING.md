@@ -310,7 +310,10 @@ Training runs and the test suite write bulky outputs that must never be committe
   4 frames a second as played, near the environment's own). A trained agent's
   recipe names its `checkpoint` under the git-ignored `checkpoints/release/` and the `release_asset` a GitHub Release
   carries it as (`seed1-<challenge>-<agent>.pt`); the checkpoint itself is never committed, and the script stops,
-  naming the asset to download, when it is missing (TESTING.md `CI-13`).
+  naming the asset to download, when it is missing (TESTING.md `CI-13`). The virtual robot's clips are the exception
+  (the maintainer's decision, 2026-12-25): a `--record` run of `python -m rl_hardware.virtual`, every 10th or 20th
+  frame resized to 427x240, 64 colours, at 333 ms a frame, so a minute of driving and its captions stay readable;
+  their `made_by` gives the whole command chain (`virtual_explore.gif`, `virtual_arbiter.gif`, `virtual_route.gif`).
 
 - **Gitignored artifact directories** — keep these out of git (already blocked in `.gitignore`):
   - `logs/` (TensorBoard and raw metrics logs)

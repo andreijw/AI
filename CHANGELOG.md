@@ -74,6 +74,19 @@ Acrobot-v1) and
   `TESTING.md` `AUD-1`, not run yet: nothing has played on a real speaker. "Audio out" leaves the roadmap; its
   follow-ups (running `AUD-1`, `list_playback_devices()`, a cut `aplay` that never ends, custom device names) are "Audio
   out follow-ups".
+- **Learning pages for the robot** (`feature/learn-robot`; PR A of three). A new section of the learning track,
+  `docs/learn/robot/`, after the navigation track: [the virtual robot](docs/learn/robot/virtual-robot.md), [the runtime
+  and the arbiter](docs/learn/robot/runtime.md), [stopping](docs/learn/robot/stopping.md), [behaviour: places, routes
+  and tasks](docs/learn/robot/behaviour.md) and [voice](docs/learn/robot/voice.md), with the echo gate. They teach the
+  why, the trade-offs and the dated lessons, and link `docs/usage.md` and ARCHITECTURE.md for commands and orders. Two
+  new GIFs, made from `--record` runs in `virtual_explore.gif`'s format (427x240, a frame shown for 333 ms; these two in
+  real time, every 10th frame, where the explore clip runs at twice it; the maintainer's decision, 2026-12-25):
+  `virtual_arbiter.gif` (`VR-12`'s explore run: voice, the keys and the explorer share the drive; 439,494 B) and
+  `virtual_route.gif` (a saved map's `dock`, then "robot go home"; 320,570 B); the media now take 4,754,067 B of the 6
+  MiB budget. `docs/learn/README.md` gains the section, the `virtual` extra and seven glossary terms (tick, robot step,
+  arbiter, lease, task, leg, echo gate). The `dev-loop`, `doc-sync` and `pr-reviewer` skills now make a learning page,
+  and a video where there is something to watch, part of every new capability's own PR (the maintainer's decision,
+  2026-12-25). Pages on sound and on following come in their own PRs.
 
 ### Changed
 
