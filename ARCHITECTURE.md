@@ -580,11 +580,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      the last read, from the physics' wheel angles, with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor`
      read in the 2D arena from the base's true pose, as the sonars are) and one sonar in turn, and with `--follow` the
      camera, `sensors.VirtualPersonSensor`: it sees `person.WalkingPerson`, a person walking a route as a pure
-     function of the clock, from the true poses (a field of view, a range and the arena's obstacles about a mount
-     0.1 m ahead), takes a frame every 100 ms on the robot's clock and delivers each 100 ms later, stamped with its
-     capture, with noise and dropouts from `person.person_stream` (the room's fourth stream, so the robot's are as
-     without it). In MuJoCo the person is a mocap capsule that collides with nothing (`build_world(person_at=...)`,
-     moved before every physics step); `cli._follow_task` runs a `FollowTask` over `FollowingStep(IdleBody())`, and
+     function of the clock from a start the follow task's start sets (`person.StartsTheWalk`, 2 s later), from the
+     true poses (a field of view, a range and the arena's obstacles about a mount 0.1 m ahead), takes a frame every
+     100 ms on the robot's clock and delivers each 100 ms later, stamped with its capture, with noise and dropouts
+     from `person.person_stream` (the room's fourth stream, so the robot's are as without it). In MuJoCo the person is
+     a mocap capsule that collides with nothing (`build_world(person_at=...)`, moved before every physics step);
+     `cli._follow_task` runs a `FollowTask` (wrapped by `cli._follow_and_walk`) over `FollowingStep(IdleBody())`, and
      with `--explore` the follow is the list's last task over the `SlamSession` (`_exploring(body=...)`);
      `person.PersonWatch` measures the true distance for the closing line. `keys.KeySource`, at user
      priority, turns the arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a

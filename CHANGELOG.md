@@ -47,8 +47,16 @@ Acrobot-v1) and
   dropouts, walls blocking the view) on its own seeded stream; `person` and `person_` are reserved names in a robot
   model. On the fixed seed the robot stayed within [0.6, 1.85] m on 100 % of 248 ticks (mean 1.04 m, closest
   0.78 m); over seeds 0 to 19, alone and over SLAM, 40 of 40 runs stayed in that band on every tick, with no contact
-  and SLAM never lost (an assistant's run, not a benchmark). `--explore --follow` usually ends "no target seen" (the
-  roadmap item, Open). Manual check `TESTING.md` `VR-18`. No new dependency; no real camera yet.
+  and SLAM never lost (an assistant's run, not a benchmark). `--explore --follow` usually ended "no target seen" (the
+  roadmap item, Open) until the entry below. Manual check `TESTING.md` `VR-18`. No new dependency; no real camera yet.
+- **The simulated person waits for the follow** (`feature/follow-walk-start`; a follow-up to "Following a simulated
+  person", the maintainer's decision, 2026-12-25). The virtual robot's person now starts walking 2 s after the follow
+  task starts, not 2 s into the run (`rl_hardware.virtual.person.WalkingPerson.start_walking`, set once, and
+  `StartsTheWalk`, the task wrapper that sets it), so after `--explore` the robot finds a person whose route starts
+  in view: `--explore --follow --seed 2 --person 2.6,0.8 --person 2.4,2.6` explored to 30.7 s, then kept the person
+  within [0.6, 1.85] m on 100 % of 292 ticks (mean 1.01 m, closest 0.92 m); the old timing ends "no target seen" on
+  that route. A person out of view when the follow starts is still never seen, since the follow does not search (the
+  roadmap item, Open). `--follow` alone is unchanged. Simulation only; nothing changes on a real robot.
 
 ### Changed
 

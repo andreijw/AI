@@ -124,8 +124,8 @@ short, exits with :data:`TASK_FAILED_EXIT`, and a route whose every place was re
 ``--seconds``).
 
 ``--follow --person X,Y [--person X,Y ...]`` puts a simulated person in the room, standing at the
-first waypoint for 2 s and then walking them in order at ``--person-speed`` (0.25 m/s), and has the
-robot follow it on a camera (:mod:`rl_hardware.virtual.person`;
+first waypoint until 2 s after the follow starts and then walking them in order at
+``--person-speed`` (0.25 m/s), and has the robot follow it on a camera (:mod:`rl_hardware.virtual.person`;
 :class:`~rl_hardware.virtual.sensors.VirtualPersonSensor`): the executive runs a
 :class:`~rl_hardware.runtime.follow.FollowTask` over a
 :class:`~rl_hardware.runtime.follow.FollowingStep`, as autonomy after the keys
@@ -665,7 +665,7 @@ def _parser() -> argparse.ArgumentParser:
         type=_waypoint,
         metavar="X,Y",
         help="with --follow: a waypoint of the person's walk (metres); again for a route, walked "
-        "in order from 2 s into the run; one for a person who stands",
+        "in order from 2 s after the follow starts; one for a person who stands",
     )
     parser.add_argument(
         "--person-speed",
@@ -1049,7 +1049,7 @@ def _session(
         )
 
         speed = DEFAULT_SPEED if args.person_speed is None else args.person_speed
-        person = WalkingPerson(args.person, speed)
+        person = WalkingPerson(args.person, speed, start_ns=None)  # the follow's start sets it
         person_seed = person_stream(args.seed)  # beside the room's streams, not the robot's
         problem = route_problem(person, layout.arena)
         if problem is not None:
@@ -1201,10 +1201,10 @@ def _explore_task(
         voice_places = {**given, HOME: exploration.params.start_pose}
     following, watch = None, None
     if follows:
-        from rl_hardware.runtime.follow import FollowingStep, FollowTask
+        from rl_hardware.runtime.follow import FollowingStep
 
         following = FollowingStep(exploration, FollowParams(), hardware.robot.params.odometry)
-        legs.append(FollowTask(following))
+        legs.append(_follow_and_walk(hardware, following))
     sources, _, lines = _exploring(
         hardware, exploration, until_done, sys.stdout, legs, voice_places, body=following
     )
@@ -1247,6 +1247,19 @@ def _speed(hardware: SimHardware) -> float:
     return person.speed
 
 
+def _follow_and_walk(hardware: SimHardware, following: FollowingStep) -> Task:
+    """The follow task over ``following``, whose start starts ``hardware``'s person walking
+    :data:`~rl_hardware.virtual.person.WALK_DELAY_NS` later
+    (:class:`~rl_hardware.virtual.person.StartsTheWalk`): the person waits for the follow, however
+    long the tasks before it take, and the robot sees it standing first."""
+    from rl_hardware.runtime.follow import FollowTask
+    from rl_hardware.virtual.person import StartsTheWalk
+
+    person = hardware.person
+    assert person is not None  # built with --follow
+    return StartsTheWalk(FollowTask(following), person)
+
+
 def _watched(
     hardware: SimHardware, sources: Sources, name: str, following: FollowingStep
 ) -> tuple[Sources, PersonWatch]:
@@ -1274,11 +1287,12 @@ def _follow_task(
     given). After the run, how far the person kept from the robot (the simulator's measure,
     :meth:`PersonWatch.closing <rl_hardware.virtual.person.PersonWatch.closing>`). The exit status
     is 0 however the follow ended: losing the person is no failure of the run (the list goes on)."""
-    from rl_hardware.runtime.follow import FollowingStep, FollowTask, IdleBody
+    from rl_hardware.runtime.follow import FollowingStep, IdleBody
 
     robot = hardware.robot
     following = FollowingStep(IdleBody(), params, robot.params.odometry)
-    lines = ExecutiveLines(Executive(following, [FollowTask(following)]), "follow", sys.stdout)
+    task = _follow_and_walk(hardware, following)
+    lines = ExecutiveLines(Executive(following, [task]), "follow", sys.stdout)
     sources, watch = _watched(hardware, {"follow": (Priority.AUTONOMY, lines)}, "follow", following)
     not_before = None if scripts_end_ns is None else scripts_end_ns + RUN_PARAMS.period_ns
     route = _Route(robot, lines, until_done, not_before)

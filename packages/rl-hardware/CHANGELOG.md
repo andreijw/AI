@@ -19,7 +19,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   k_v`), `FollowingStep` (the follow over a body that keeps running, overriding the body's own stops while following),
   `FollowTask` (fails with "no target seen", "target lost" or "camera stopped", the list going on; at most 600 s) and
   `IdleBody`. The virtual robot: `--follow --person X,Y [--person X,Y ...] [--person-speed M/S]`, a simulated person
-  walking a route from 2 s into the run (`rl_hardware.virtual.person`: `WalkingPerson`, `route_problem`, refusing a
+  walking a route from 2 s after the follow starts, so that it waits however long `--explore` takes
+  (`rl_hardware.virtual.person`: `WalkingPerson`, whose walk starts at `start_ns` or, given None, once
+  `start_walking` sets it, `StartsTheWalk`, the task wrapper that sets it, `route_problem`, refusing a
   route through the room's obstacles before the robot starts, `person_stream`, the room's fourth stream, and
   `PersonWatch`, the closing line's measure from the simulator), seen by
   `rl_hardware.virtual.sensors.VirtualPersonSensor` (`CameraSettings`: a 62-degree view, 6 m, 10 frames a second

@@ -359,9 +359,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **PR 1, acceptance criteria**: on the fixed seed the robot stays within [0.6, 1.85] m of the person on at least
     80 % of ticks after first sighting, with no contacts; the 20-seed counts are reported; the three endings ("no
     target seen", "target lost", "camera stopped") each end the task; a follow over SLAM leaves SLAM not lost.
-  - **Open, from PR 1**: `--explore --follow` usually ends "no target seen", because the person has walked off while
-    the robot explored and the follow stands still while searching. Turning in place to search, or starting the
-    person's walk with the follow, is a scope decision for the maintainer.
+  - **Open, from PR 1**: the simulated person now starts walking with the follow (`feature/follow-walk-start`;
+    CHANGELOG.md, 2026-12-25), so `--explore --follow` finds a person whose route starts in view when the exploration
+    ends. A person out of view when the follow starts is still never seen: the follow stands still while searching.
+    Turning in place to search changes the robot's behaviour on a real robot too, and is the maintainer's decision.
   - **Follow-ups**: velocity feed-forward if the 0.25 m lag matters on the robot; no real-robot follow before the
     sonar proximity reflex ("Hardware and ROS 2", follow-ups).
   - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow
