@@ -798,7 +798,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`play`, `poll`, `stop`, `close`, none of the first three blocking), `Clip` (PCM with its `AudioFormat`),
      `SpeakerError` and `SoundLog` (when the robot sounded, with a 500 ms tail); `audio.clips` makes clips from
      samples, WAV files and tones; `audio.fake_speaker.FakeSpeaker` records them on a clock. There is no real speaker
-     backend yet, and the voice listener does not consult the log. `voice.speech` is the recogniser seam:
+     backend yet. Given the log (`own_sound=bundle.sound_log.covers`), the voice listener ignores all but a stop
+     while the robot sounds. `voice.speech` is the recogniser seam:
      `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
@@ -819,13 +820,15 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      while it fails, posted after the frame's failure), a `Listened` after each frame, a `ListenFailed` for its error.
      A failure's halt is no source's request, so the arbiter holds it as `DRIVE`'s, and the keys' Home or, once voice
      has recovered, voice's own resume lifts it (the maintainer's decisions, 2026-12-23); a spoken stop holds as
-     voice's. `listen(mic, recognizer, listener)` is one frame. It runs on a daemon
-     thread on the robot (`start_listening`, which owns the microphone, reopens it after lost audio and closes it, and
-     a watch thread that fails the listener once when no frame is done within `max_lag_ns`; `Listening.stop()` joins
-     both with a timeout and says whether both ended), or in the runner's wait on the virtual
+     voice's. Given `own_sound`, a final transcript that is no stop, whose words ended while the robot sounded or within
+     the tail after it (`speech_end_ns`, else when it was returned), is posted with no intent (`OWN_SOUND`); a stop
+     always counts (the maintainer's decisions, 2026-12-25). `listen(mic, recognizer, listener)` is one frame. It runs
+     on a daemon thread on the robot (`start_listening`, which owns the microphone, reopens it after lost audio and
+     closes it, and a watch thread that fails the listener once when no frame is done within `max_lag_ns`;
+     `Listening.stop()` joins both with a timeout and says whether both ended), or in the runner's wait on the virtual
      robot and in tests (`listening_world` for `run_virtual`, `listening_clock` for `run_robot`, which reopens the
-     microphone when given `reopen=`), which hears only the frames that end by the wait's deadline, so the ticks stay
-     on their grid. `voice.source.VoiceSource` is the loop's
+     microphone when given `reopen=`), which hears only the frames that end by the wait's deadline, so the ticks stay on
+     their grid. `voice.source.VoiceSource` is the loop's
      step at user priority: it folds a tick's events in order, a stop winning whatever the order and asked for even when
      the drive is already halted (so the arbiter holds it as voice's), asks for a leased command every tick, and ends,
      without a halt, a lease whose listener has fallen more than `stale_ns` (`max_lag_ns`) behind; a `ListenFailed` ends
@@ -854,6 +857,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Listener -- "a stop word, any confidence" --> Halt["post VoiceHalt, then drive.halt()"]
          Listener -- "lag, lost audio, an error, no frame: the first of a run" --> Fault["post VoiceFault, then drive.halt()"]
          Listener -- "final, confident: Heard" --> Inbox["Inbox"]
+         Log["SoundLog: when the robot sounded"] -. "own_sound: all but a stop has no intent" .-> Listener
          Halt --> Inbox
          Fault --> Inbox
          Inbox -- "drained each tick" --> Source["VoiceSource: lease, resume, lights"]

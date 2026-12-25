@@ -25,8 +25,16 @@ Acrobot-v1) and
   arbiter merges `sound` (the later source wins); the executive's SAFE state drops it. `rl_hardware.audio.clips` makes
   clips from samples, from WAV files (resampled to the speaker's rate at load) and from tones; `Speaker.play` refuses
   a clip at another rate. `HardwareBundle` gains `speaker`, `microphone` and `sound_log`, and the virtual robot's bundle
-  holds a recording `FakeSpeaker`. No new dependency; no real speaker backend and no echo gate yet (the roadmap item
+  holds a recording `FakeSpeaker`. No new dependency; no real speaker backend yet (the roadmap item
   stays open; packages/rl-hardware/CHANGELOG.md).
+- **Audio out, the echo gate** (`feature/audio-echo-gate`; PR 2 of 3 of "Audio out"). The voice listener no longer
+  acts on the robot's own sounds: given `own_sound=bundle.sound_log.covers`, a final transcript that is not a stop,
+  whose words ended while the robot was sounding or within the sound log's 500 ms tail, is posted as `Heard` with no
+  intent and the reason "heard while the robot was playing a sound" (`rl_hardware.voice.listener.OWN_SOUND`). The gate
+  judges the transcript's `speech_end_ns`, not when the recogniser returned it (0.7 to 1.0 s later with Vosk), and
+  falls back to its `timestamp_ns`. A stop word always counts, so a robot phrase that holds one halts it; without
+  `own_sound` nothing is gated. The virtual robot's `--voice` passes its bundle's log; a voice-script line has no
+  speech end, so it is judged at its time. Manual check `TESTING.md` `VR-17`. No real speaker backend yet (PR 3).
 
 ## 2026-12-24
 
