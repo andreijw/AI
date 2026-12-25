@@ -494,6 +494,18 @@ needs_audio_device = pytest.mark.skipif(
     reason=NEEDS_AUDIO_DEVICE_REASON,
 )
 
+# The robot's speaker, played through aplay only when RL_SPEAKER_DEVICE names its ALSA device. CI sets
+# none (test_aplay_speaker.test_ci_has_no_speaker_device).
+SPEAKER_DEVICE_ENV = "RL_SPEAKER_DEVICE"
+NEEDS_SPEAKER_DEVICE_REASON = (
+    f"the robot's speaker is played only when {SPEAKER_DEVICE_ENV} names its ALSA device "
+    "(plughw:C,D) and aplay (alsa-utils) is on PATH"
+)
+needs_speaker_device = pytest.mark.skipif(
+    not os.environ.get(SPEAKER_DEVICE_ENV) or shutil.which("aplay") is None,
+    reason=NEEDS_SPEAKER_DEVICE_REASON,
+)
+
 # Sending SIGHUP, or any signal with os.kill, to this process: Windows has no SIGHUP or job control, and
 # there os.kill ends the process (TerminateProcess) instead of raising a signal in it, SIGINT included.
 # Such a test names its signals as strings, read with signal.Signals[name] in its body, so that the

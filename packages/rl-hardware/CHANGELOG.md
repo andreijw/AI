@@ -29,6 +29,12 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   map inset; alone it follows over a body that stands, with `--explore` after the exploration and its legs.
   `SimHardware.build(person=, person_seed=, camera=)` and `SimHardware.camera`; `VirtualRobot(person=)`;
   `build_world(person_at=)`.
+- A real speaker: `rl_hardware.audio.aplay_speaker.AplaySpeaker` plays clips through ALSA's `aplay` (`alsa-utils`,
+  Linux), one process per clip, without blocking a tick. Opening plays a short silence, so a missing or busy device
+  raises `SpeakerError` before the run; a cut kills the process. `rl_hardware.audio.alsa` holds what it shares with
+  `ArecordMicrophone`.
+- `SoundPlayer` keeps `sound_log` open while a speaker it stopped still says it plays, and counts a failure when it
+  still says so 1 s after the cut.
 - Voice ignores the robot's own sounds: `VoiceListener(own_sound=bundle.sound_log.covers)` posts a final transcript
   whose words ended while the robot was sounding, or within 500 ms after, with no intent
   (`rl_hardware.voice.listener.OWN_SOUND`, `heard while the robot was playing a sound`). A stop word always counts.
@@ -41,8 +47,7 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   it with `Silence()`; the runner's `rl_hardware.runtime.SoundPlayer` advances it each tick, cuts it however the run
   ends, and logs when it sounded in `HardwareBundle.sound_log`. A speaker's failure is counted
   (`RunReport.sound_failures`) and warned about, never ending the run. `HardwareBundle` gains `speaker`, `microphone`
-  and `sound_log`; `SimHardware.build(speaker=None)` puts a `FakeSpeaker` on the virtual robot. No real speaker backend
-  yet.
+  and `sound_log`; `SimHardware.build(speaker=None)` puts a `FakeSpeaker` on the virtual robot.
 - Tasks by voice on the virtual robot: with `--explore` or `--map` and `--voice FILE`, "robot go to <place>", "robot go
   home" (or "go to start", the start pose) and "robot explore" (or "explore again") replace the running task, the rest
   of the list following it (`rl_hardware.virtual.voice.voice_tasks`); "robot explore" while an exploration runs or
@@ -208,7 +213,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 - A robot model may not name a geom or a body `person` or one starting `person_`, the simulated person's
   (`rl_hardware.virtual.world.RESERVED_NAMES`, `RESERVED_PREFIXES`, `PERSON_NAMES`, `PERSON_PREFIXES`).
-
+- `ArecordMicrophone` (and `python -m rl_hardware.voice listen --device`) takes only the ALSA devices `default`,
+  `sysdefault`, `hw`, `plughw`, `dmix`, `dsnoop` and `front`, alone or with plain arguments (`plughw:1,0`,
+  `plughw:CARD=Device,DEV=0`); a name of your own from `.asoundrc` is now refused. ALSA reads a name as configuration,
+  in which its `file` and `tee` plugins write files and run commands.
 - `rl_hardware.virtual.cli.run_arbitrated` refuses a caller's source named `"voice"` (ValueError), as it refuses
   `"keys"`, with or without voice, and refuses either name before it uses the hardware. The command line's modes all
   go through its one run (`_drive`); `cli.explore` still runs the explorer from Python, without voice.

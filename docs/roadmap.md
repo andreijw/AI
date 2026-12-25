@@ -20,7 +20,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | GPU-parallel simulation | Phase 8 "GPU-parallel navigation simulation" (proposed): the simulator as PyTorch tensors on the Orin's GPU; builds on `training.num_envs` (CHANGELOG.md, 2026-11-10) |
 | Isaac Lab, deployed to the Jetson | Phase 8 "Isaac Lab on cloud or x86" (proposed, blocked on hardware): training needs an x86-64 RTX machine or cloud, deployment goes through the ONNX export |
 | Robot components | "Robot Components": GPIO pins and LED lights, the HC-SR04 sonar library, motor driving, voice commands, each with a fake backend for tests |
-| Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out, maps across sessions, step times on the Orin |
+| Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out (done; CHANGELOG.md, 2026-12-25), maps across sessions, step times on the Orin |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
 | Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (done; CHANGELOG.md, 2026-12-24); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
 | Camera perception | Phase 8 "Camera perception" (in progress): following a simulated person first (CHANGELOG.md, 2026-12-25), then fiducial markers, person tracking on the GPU and a camera on the robot |
@@ -585,8 +585,8 @@ them:
       maintainer's decision), and the `voice` extra on Windows: vosk 0.3.45 has a `win_amd64` wheel but no macOS one
       (PyPI, 2026-12-21). The extra is Linux-only by the maintainer's decision of 2026-12-11; widening it reopens
       that decision, which stays theirs.
-  - **Out of scope**: speaking back (the "Audio out" item); a robot's own phrases and intents, which it registers
-    from its own repository.
+  - **Out of scope**: speaking back (done: Audio out, CHANGELOG.md, 2026-12-25); a robot's own phrases and intents,
+    which it registers from its own repository.
 
 ### Robot Platform (added 2026-12-21)
 
@@ -602,30 +602,18 @@ them:
   grammar ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS
   2", follow-ups for a real base).
 
-- [~] **Audio out** (approved 2026-12-25; PR 2 of 3)
-  - **Progress**: PR 1, the core (`feature/audio-out`): the `Speaker` protocol, `Clip`, `SoundLog`, the fake, clips and
-    tones, the runner's `SoundPlayer` under `Outputs.sound`, and the bundle's `speaker`, `microphone` and `sound_log`.
-    PR 2, the echo gate (`feature/audio-echo-gate`): the voice listener posts a final transcript that is not a stop,
-    whose speech ended while the robot sounded or within the log's 500 ms tail, with no intent; a stop always counts
-    (both CHANGELOG.md, 2026-12-25). Next: PR 3, the `aplay` backend and `TESTING.md` `AUD-1`, with what `poll`
-    reports for a child not reaped after a failed stop (PR 1's review). The maintainer's decisions (2026-12-25):
-    `aplay` only, no cross-platform backend; clips resampled at load and refused at play; the virtual robot's speaker
-    a recording fake, with no flag; the gate on the time the speech ended, without echo cancellation; no beeps in this
-    item, the robot's sounds living in its repository.
-  - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a
-    real backend, and a clip and tone player that advances each tick like the LED patterns. On Linux an `aplay`
-    backend mirrors the `arecord` microphone with no new dependency; a cross-platform sounddevice backend is a new
-    dependency and the maintainer's decision. The virtual robot plays to a file or a fake.
-  - **Acceptance criteria**: the fake records each clip and tone with its time on the robot's clock; a clip in another
-    sample rate is resampled or refused with a clear error; a stop or a new clip cuts the one playing; `TESTING.md`
-    gains a row for the real speaker.
-  - **Edge cases**: no audio device; the device busy; the microphone hearing the speaker (the voice listener must
-    not act on the robot's own sounds).
-  - **Techniques**: audio output, non-blocking playback, acoustic echo on a robot.
-  - **Runtime** (CHANGELOG.md, 2026-12-22): the player runs in a runtime step, ticked like the LED patterns, and the
-    speaker and the microphone join `HardwareBundle` as optional fields.
-  - **Needs**: a speaker on the robot, and the maintainer's choice of the cross-platform backend.
-  - **Out of scope**: speech synthesis; a robot's own sounds, which live in its repository.
+- [ ] **Audio out follow-ups** (left open when "Audio out" closed, 2026-12-25; CHANGELOG.md, 2026-12-25; not picked)
+  - **The real speaker on the robot**: run `TESTING.md` `AUD-1` (the maintainer, on the robot with a USB speaker).
+    Nothing has played on a real speaker yet, and `aplay`'s flags and messages are written from its documentation
+    and source; the run also measures `aplay`'s start latency and whether a clip on a USB speaker can overrun the
+    player's 1 s hung deadline.
+  - **`list_playback_devices()`**, to match the microphone's `list_capture_devices()`.
+  - **A cut `aplay` that never ends** keeps the sound log open, so voice ignores everything but a stop; it is counted
+    once, 1 s after the cut, and at 4 of them the speaker refuses to play. Whether to close the gate after a longer
+    wait, trading the echo gate for commands, is open.
+  - **Custom ALSA device names** (an `.asoundrc` alias): refused since the device allowlist (CHANGELOG.md,
+    2026-12-25); an explicit opt-in is the maintainer's decision, if a robot needs one.
+  - **A cross-platform speaker backend** (sounddevice, a new dependency): the maintainer's decision, not taken.
 
 - [ ] **Step times on the Orin, and C++ only where measured (proposed)**
   - **Description**: each module's step time on the Jetson Orin Nano, pinned to one core: SLAM and exploring, voice

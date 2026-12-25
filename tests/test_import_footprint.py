@@ -225,6 +225,8 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.audio.arecord_microphone",
         "rl_hardware.audio.speaker",
         "rl_hardware.audio.fake_speaker",
+        "rl_hardware.audio.alsa",
+        "rl_hardware.audio.aplay_speaker",
         "rl_hardware.audio.clips",
         "rl_hardware.voice",
         "rl_hardware.voice.speech",

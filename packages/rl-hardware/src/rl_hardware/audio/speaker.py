@@ -1,11 +1,11 @@
 """The interface a speaker implements, the clips it plays, and the record of when the robot sounded.
 
-A :class:`Speaker` (a fake, :class:`~rl_hardware.audio.fake_speaker.FakeSpeaker`, or a real device's
-backend) plays one :class:`Clip` at a time without blocking: :meth:`~Speaker.play` starts a clip,
-cutting the one playing, :meth:`~Speaker.poll` feeds the device and says whether it still plays, and
-:meth:`~Speaker.stop` cuts it. A clip is 16-bit signed little-endian PCM with its format, and a
-speaker refuses one in another format: :func:`~rl_hardware.audio.clips.load_clip` makes a clip at a
-speaker's rate.
+A :class:`Speaker` (a fake, :class:`~rl_hardware.audio.fake_speaker.FakeSpeaker`, or a real one,
+:class:`~rl_hardware.audio.aplay_speaker.AplaySpeaker`) plays one :class:`Clip` at a time without
+blocking: :meth:`~Speaker.play` starts a clip, cutting the one playing, :meth:`~Speaker.poll` feeds
+the device and says whether it still plays, and :meth:`~Speaker.stop` cuts it. A clip is 16-bit
+signed little-endian PCM with its format, and a speaker refuses one in another format:
+:func:`~rl_hardware.audio.clips.load_clip` makes a clip at a speaker's rate.
 
 A :class:`SoundLog` records when the robot was sounding, so that voice can ignore what it hears of
 itself: the runner's :class:`~rl_hardware.runtime.sound.SoundPlayer` writes it, and a listener asks
@@ -77,7 +77,8 @@ class Speaker(Protocol):
         ...
 
     def poll(self) -> bool:
-        """Feed the device, without blocking; True while a clip still plays.
+        """Feed the device, without blocking; True while a clip still plays, or a cut one may still
+        be heard.
 
         Raises:
             SpeakerError: The speaker is closed, or the device failed.
