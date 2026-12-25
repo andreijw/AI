@@ -43,9 +43,10 @@ Acrobot-v1) and
   exploration completes at 41.10 s (412 steps) and the desk is reached at 51.00 s (61 steps), 0.07 m from it; on room
   10008's saved map, "robot go home" at 5 s replaces the leg to `dock` and reaches the start at 10.70 s (58 steps),
   0.04 m from it, and "robot explore" is refused (`no SLAM session: explore needs --explore`). `TESTING.md` `VR-16`
-  (its viewer step not run yet). Left open, moved from the roadmap item to the items they belong to: the drive's
-  return after a reflex (the sonar reflex, "Hardware and ROS 2"), an e-stop's own hold (the same follow-ups), and a
-  bound on the `Inbox` once events have priorities ("Hardware and ROS 2").
+  (its viewer step run by the maintainer on 2026-12-25, with the same task lines at the same times). Left open,
+  moved from the roadmap item to the items they belong to: the drive's return after a reflex (the sonar reflex,
+  "Hardware and ROS 2"), an e-stop's own hold (the same follow-ups), and a bound on the `Inbox` once events have
+  priorities ("Hardware and ROS 2").
 - **Reset and exploring again** (`feature/slam-reset`; PR 5b of the "Behaviour layer", which completes PR 5). With
   `--explore`, the viewer's Reset tells SLAM the robot stands at its start pose again
   (`rl_hardware.runtime.events.AtStart`, posted from `VirtualRobot.on_reset`): the session re-anchors there
