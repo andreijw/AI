@@ -10,6 +10,8 @@ from collections.abc import Callable, Iterator
 
 import numpy as np
 
+from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
@@ -18,8 +20,14 @@ from rl_hardware.runtime import Outputs, Sensors
 from rl_navigation.planning import Command
 
 MS = 1_000_000
+S = 1000 * MS
 PERIOD_NS = 100 * MS  # the runner's period in these tests
 DRIVE_PERIOD_NS = 20 * MS  # the drive's tick, as on the virtual robot
+
+
+def clip(seconds: float = 1.0, fmt: AudioFormat = DEFAULT_FORMAT) -> Clip:
+    """A silent clip ``seconds`` long."""
+    return Clip(bytes(fmt.bytes_for(round(seconds * fmt.sample_rate))), fmt)
 
 
 class ClockWorld:
@@ -143,7 +151,7 @@ class RecordingActuator:
 
 
 class TickedActuator(RecordingActuator):
-    """An actuator that also advances each tick, as a sound player would."""
+    """An actuator that also advances each tick, as a turret that sweeps would."""
 
     def __init__(self):
         super().__init__()

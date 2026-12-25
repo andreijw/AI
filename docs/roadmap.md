@@ -582,7 +582,15 @@ them:
   grammar ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS
   2", follow-ups for a real base).
 
-- [ ] **Audio out (proposed)**
+- [~] **Audio out** (approved 2026-12-25; PR 1 of 3)
+  - **Progress**: PR 1, the core (`feature/audio-out`): the `Speaker` protocol, `Clip`, `SoundLog`, the fake, clips and
+    tones, the runner's `SoundPlayer` under `Outputs.sound`, and the bundle's `speaker`, `microphone` and `sound_log`
+    (CHANGELOG.md, 2026-12-25). Next: PR 2, the echo gate in the voice listener (a final transcript whose speech ended
+    while the robot sounded, or within 500 ms after, carries no intent; a stop always counts); PR 3, the `aplay`
+    backend and `TESTING.md` `AUD-1`. The maintainer's decisions (2026-12-25): `aplay` only, no cross-platform
+    backend; clips resampled at load and refused at play; the virtual robot's speaker a recording fake, with no flag;
+    the gate on the time the speech ended, without echo cancellation; no beeps in this item, the robot's sounds living
+    in its repository.
   - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a
     real backend, and a clip and tone player that advances each tick like the LED patterns. On Linux an `aplay`
     backend mirrors the `arecord` microphone with no new dependency; a cross-platform sounddevice backend is a new

@@ -7,6 +7,8 @@ import dataclasses
 import numpy as np
 import pytest
 
+from rl_hardware.audio.fake_speaker import FakeSpeaker
+from rl_hardware.audio.speaker import Clip, SpeakerError
 from rl_hardware.fake_gpio import PacedClock
 from rl_hardware.runtime import Outputs, RunParams, run_robot, run_virtual
 from rl_hardware.runtime.explore import ExploreStep, ExploreStepParams
@@ -50,6 +52,26 @@ def test_sim_hardware_bundles_the_robots_parts():
         assert set(bundle.lights) == set(robot.led_pins), "every LED, by name"
         assert bundle.actuators == {}
     assert robot.closed, "closing the hardware closes the robot"
+
+
+@needs_mujoco
+def test_sim_hardware_has_a_recording_fake_speaker_on_the_robots_clock_and_closes_it():
+    with SimHardware.build(ROOM, START, params()) as sim:
+        speaker = sim.bundle.speaker
+        assert isinstance(speaker, FakeSpeaker) and sim.bundle.microphone is None
+        sim.robot.advance(100 * MS)
+        speaker.play(Clip(bytes(3200), speaker.format))
+        assert speaker.played[0].start_ns == 100 * MS
+    with pytest.raises(SpeakerError, match="closed"):
+        speaker.poll()
+
+
+@needs_mujoco
+def test_sim_hardware_leaves_a_speaker_it_is_given_to_its_owner():
+    speaker = FakeSpeaker(PacedClock())
+    with SimHardware.build(ROOM, START, params(), speaker=speaker) as sim:
+        assert sim.bundle.speaker is speaker
+    assert not speaker.poll(), "still open"
 
 
 @needs_mujoco

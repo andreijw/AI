@@ -36,12 +36,15 @@ written and tested before anything is wired.
   :mod:`~rl_hardware.voice.cli` (``python -m rl_hardware.voice``) lists microphones, transcribes clips and
   runs voice commands on the runtime's loop, dry on a fake motor board or on the MOTORplate; the lines it
   prints come from :mod:`~rl_hardware.voice.lines`, which the virtual robot's ``--voice`` prints too.
+- :mod:`~rl_hardware.audio.speaker`: the speaker interface, the clips it plays and the log of when the robot
+  sounded; :mod:`~rl_hardware.audio.fake_speaker`, a speaker that records them; and
+  :mod:`~rl_hardware.audio.clips`, clips from samples, WAV files and tones (NumPy).
 - :mod:`~rl_hardware.wheel_model`: a wheel's speed for a duty (``MotorModel``, ``WheelTruth``), the truth of
   the simulated wheels and the virtual robot's motors.
 - :mod:`~rl_hardware.runtime`: one step function for the virtual robot and the real one: the step
-  contract, a robot's :class:`~rl_hardware.runtime.hardware.HardwareBundle`, LED patterns that advance
-  each tick, and the runners, on a virtual clock or the wall clock, that leave the drive halted and the
-  lights dark however the run ends (NumPy).
+  contract, a robot's :class:`~rl_hardware.runtime.hardware.HardwareBundle`, LED patterns and sounds that
+  advance each tick, and the runners, on a virtual clock or the wall clock, that leave the drive halted, the
+  speaker silent and the lights dark however the run ends (NumPy).
 
 - :mod:`~rl_hardware.calibration` and :mod:`~rl_hardware.drive_calibration`: desk tools that fit an HC-SR04's
   log of pings and the wheels' spins, on the least-squares line of :mod:`~rl_hardware.line_fit`.
@@ -55,8 +58,8 @@ written and tested before anything is wired.
 The package imports nothing at load time. The interface and fake modules (``gpio``, ``fake_gpio``,
 ``range_finder``, ``fake_range_finder``, ``pin_map``, ``orin_nano_pins``, ``led``, ``motors``,
 ``fake_motors``, ``spi``, ``fake_spi``, ``linux_spi``, ``motorplate``, ``motorplate_device``,
-``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``
-and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``settings``, ``events``,
+``motorplate_sim``, ``wheel_model``, ``cli_args``, ``values``, ``audio.microphone``, ``audio.arecord_microphone``,
+``audio.speaker``, ``audio.fake_speaker`` and the ``voice`` subpackage's ``speech``, ``fake_speech``, ``intents``, ``settings``, ``events``,
 ``listener`` and ``lines``) import
 the standard library and each other only (``voice.vosk_recognizer`` imports vosk too, when a model is opened); the simulated devices, drivers,
 the drive and the calibration build on

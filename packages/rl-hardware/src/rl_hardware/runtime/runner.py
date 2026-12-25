@@ -14,11 +14,13 @@ Both share one loop. Each tick, in order:
    is seen on the next tick, its stop on this one or the next.
 4. The step is called.
 5. Its outputs are applied: halt, then resume (skipped when halt is set: a stop wins), then the
-   command, which a halted drive ignores; lights to their :class:`PatternPlayer`, actuators by name.
-   A light or actuator the bundle lacks is dropped, counted in :attr:`RunReport.dropped` and warned
-   about once.
-6. Every pattern player, and every actuator that is :class:`~rl_hardware.runtime.hardware.Ticked`,
-   is ticked with ``now_ns``.
+   command, which a halted drive ignores; lights to their :class:`PatternPlayer`, actuators by name,
+   a sound or :class:`~rl_hardware.runtime.contract.Silence` to the speaker's
+   :class:`~rl_hardware.runtime.sound.SoundPlayer`. A light, actuator or speaker the bundle lacks
+   is dropped, counted in :attr:`RunReport.dropped` and warned about once.
+6. Every pattern player, every actuator that is :class:`~rl_hardware.runtime.hardware.Ticked`, and
+   the sound player are ticked with ``now_ns``. A speaker's failure does not end the run or halt
+   the drive: it is counted in :attr:`RunReport.sound_failures` and warned about once.
 
 **Time.** Ticks fall on a grid anchored at the run's start, one ``period_ns`` apart
 (:func:`next_deadline`). A tick that ends after the next deadline has *overrun*: it is reported
@@ -32,10 +34,10 @@ thus a whole number of periods; on the wall clock ``now_ns`` is when the tick ac
 more after its start, or on an exception, a signal included. ``until()`` is checked before every
 tick and both limits after every tick, before the wait, so the run ends as the tick that met them
 ends: the last command does not stand for one more period. However it ends, the drive is halted,
-then every light is written dark, its pattern ended (whatever the player last wrote: something else
-may have lit it). The halt's latch stays set, so the next run starts halted and its step sees
-``drive_halted``. A halt or a light that fails (a hung motor write, a Ctrl-C) neither stops the
-rest nor hides the error that ended the run. One exception is raised, the others added to it as
+then the speaker's sound is cut, then every light is written dark, its pattern ended (whatever the
+player last wrote: something else may have lit it). The halt's latch stays set, so the next run starts halted and its step sees
+``drive_halted``. A halt, a speaker or a light that fails (a hung motor write, a Ctrl-C) neither
+stops the rest nor hides the error that ended the run. One exception is raised, the others added to it as
 notes: an interrupt or exit (not an :class:`Exception`) first, then the run's own error, then the
 first failure to stop.
 
@@ -54,16 +56,21 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.gpio import Clock
 from rl_hardware.led import Pattern
 from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
-from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors
+from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors, Silence
 from rl_hardware.runtime.hardware import HardwareBundle, Ticked
 from rl_hardware.runtime.lights import PatternPlayer
+from rl_hardware.runtime.sound import SoundPlayer
 from rl_hardware.values import check_positive_int
 
 #: The default tick period: 100 ms, the period SLAM and the follower are tuned for.
 DEFAULT_PERIOD_NS = 100_000_000
+# Frames from a warning given in a tick or a stop back to run_*'s caller: _warn_once, the _Loop
+# method, _run, run_*, the caller. A drop from _apply's helper is one frame deeper.
+_LOOP_WARNING = 6
 
 
 @dataclass(frozen=True)
@@ -133,8 +140,9 @@ class RunReport:
         worst_tick_ns: The longest tick.
         quantised_patterns: Patterns started whose shortest step is under the period: they play,
             but only the steps a tick falls in are seen.
-        dropped: Outputs for a light (``light:<name>``) or an actuator (``actuator:<name>``) the
-            bundle lacks, counted by name.
+        dropped: Outputs for a light (``light:<name>``), an actuator (``actuator:<name>``) or a
+            speaker (``speaker``) the bundle lacks, counted by name.
+        sound_failures: How many times the speaker failed.
     """
 
     ticks: int = 0
@@ -142,6 +150,7 @@ class RunReport:
     worst_tick_ns: int = 0
     quantised_patterns: int = 0
     dropped: Counter[str] = field(default_factory=Counter)
+    sound_failures: int = 0
 
 
 class VirtualWorld(Protocol):
@@ -173,8 +182,14 @@ class _Loop:
     """One run's state: the players, whose turn it is among the range finders, the warnings given
     and the report."""
 
-    def __init__(self, step: RobotStep, bundle: HardwareBundle, period_ns: int) -> None:
+    def __init__(
+        self, step: RobotStep, bundle: HardwareBundle, period_ns: int, clock: Clock
+    ) -> None:
         self._step = step
+        self._clock = clock
+        self._sound = (
+            None if bundle.speaker is None else SoundPlayer(bundle.speaker, bundle.sound_log)
+        )
         self._bundle = bundle
         self._period_ns = period_ns
         self._players = {name: PatternPlayer(light) for name, light in bundle.lights.items()}
@@ -191,13 +206,21 @@ class _Loop:
         for actuator in self._bundle.actuators.values():
             if isinstance(actuator, Ticked):
                 actuator.tick(now_ns)
+        if self._sound is not None:
+            self._sound.tick(now_ns)
+            self._note_sound_failures()
         self.report.ticks += 1
 
     def stop(self) -> list[BaseException]:
-        """Halt the drive, then darken every light (ending its pattern), each whatever the others
-        did, a Ctrl-C included; returns what failed, in that order."""
+        """Halt the drive, cut the sound, then darken every light (ending its pattern), each
+        whatever the others did, a Ctrl-C included; returns what failed, in that order."""
         actions: list[Callable[[], object]] = [self._bundle.drive.halt]
+        sound = self._sound
+        if sound is not None:
+            actions.append(lambda: sound.stop(self._clock.now_ns()))
         actions += [player.darken for player in self._players.values()]
+        if sound is not None:
+            actions.append(self._note_sound_failures)
         failures = []
         for action in actions:
             try:
@@ -250,6 +273,30 @@ class _Loop:
                 self._drop("actuator", name)
             else:
                 actuator.command(value)
+        if outputs.sound is not None:
+            self._apply_sound(outputs.sound, now_ns)
+
+    def _apply_sound(self, sound: Clip | Silence, now_ns: int) -> None:
+        if self._sound is None:
+            self.report.dropped["speaker"] += 1
+            self._warn_once(
+                "speaker", "The robot has no speaker: its sounds are dropped.", _LOOP_WARNING + 1
+            )
+        elif isinstance(sound, Silence):
+            self._sound.stop(now_ns)
+        else:
+            self._sound.start(sound, now_ns)
+
+    def _note_sound_failures(self) -> None:
+        """Copy the speaker's failures into the report, warning of the first."""
+        if self._sound is None or not self._sound.failures:
+            return
+        self.report.sound_failures = self._sound.failures
+        self._warn_once(
+            "sound",
+            f"The speaker failed, and the run goes on: {self._sound.last_error}",
+            _LOOP_WARNING,
+        )
 
     def _drop(self, kind: str, name: str) -> None:
         key = f"{kind}:{name}"
@@ -265,10 +312,12 @@ class _Loop:
                 f"({self._period_ns / 1e6:g} ms): it is seen only when a tick falls in it.",
             )
 
-    def _warn_once(self, key: str, message: str) -> None:
+    def _warn_once(self, key: str, message: str, stacklevel: int = 7) -> None:
+        """Warn once for ``key``, at run_*'s caller: ``stacklevel`` frames up (7 from a helper of
+        :meth:`_apply`)."""
         if key not in self._warned:
             self._warned.add(key)
-            warnings.warn(message, RuntimeWarning, stacklevel=7)  # at run_*'s caller
+            warnings.warn(message, RuntimeWarning, stacklevel=stacklevel)
 
 
 def _run(
@@ -284,7 +333,7 @@ def _run(
 ) -> RunReport:
     """The loop both runners share; ``wait`` waits a duration on ``clock``."""
     params = RunParams() if params is None else params
-    loop = _Loop(step, bundle, params.period_ns)
+    loop = _Loop(step, bundle, params.period_ns, clock)
     report = loop.report
     try:
         due = clock.now_ns()

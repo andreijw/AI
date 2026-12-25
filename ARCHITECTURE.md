@@ -83,7 +83,7 @@ flowchart LR
         NavChallenge["rl_navigation.environments, benchmark (extra challenge)"]
     end
     subgraph Hardware ["rl-hardware (packages/rl-hardware)"]
-        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, voice commands, Vosk speech recognition and the robot runtime (one step, two runners, a command arbiter)"]
+        HwLib["rl_hardware: gpio, spi and their fakes, range_finder, HC-SR04 model, driver and calibration, motors, drive, its settings file and calibration, the MOTORplate backend, the microphone interface, an arecord microphone, a virtual microphone, WAV clips, a speaker interface with a fake, voice commands, Vosk speech recognition and the robot runtime (one step, two runners, a command arbiter)"]
         HwVirtual["rl_hardware.virtual: the virtual robot, its key scripts and MP4 recorder (extra virtual)"]
     end
     subgraph Ros ["rl-ros (packages/rl-ros)"]
@@ -621,14 +621,19 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      is written once. `contract` holds what a step sees and returns: `RobotStep.step(now_ns, sensors) -> Outputs`
      reads no clock and touches no hardware; `Sensors` carry only what is new this tick (`scan`, `wheel_travel`,
      `ranges`, the halt latch as `drive_halted`, and `events`); `Outputs` are this tick's requests, not state
-     (`command`, `halt`, `resume`, `lights` by name, `actuators` by name). `Inbox` is the one place another thread
+     (`command`, `halt`, `resume`, `lights` by name, `actuators` by name, and `sound`: a `Clip` to start, `Silence`
+     to cut it, None to leave it). `Inbox` is the one place another thread
      reaches the loop: `post` and `drain` under one lock, drained once a tick into `Sensors.events` (a stop that must
      not wait for a tick, voice's, still halts the drive directly, after posting its stop: the runner drains the inbox
      after reading the latch, so a halt a step sees comes with its stop). `hardware` is what a robot's parts are to the
      runner: the `HardwareBundle` dataclass, where only `drive` (a `motors.DriveLike`) is required and the rest are
      optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a `Reader`,
      moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`) and `actuators` (`Actuator`)
-     by name), and `Ticked`, a part that advances each tick. `lights.PatternPlayer` plays a `led.Pattern` one tick at
+     by name; `speaker`, `microphone`, which voice's listener reads and not the runner, and `sound_log`, when the
+     speaker sounded), and `Ticked`, a part that advances each tick. The bundle's owner closes its parts.
+     `sound.SoundPlayer` plays a step's clips on the speaker, polling it each tick: every way a sound stops closes its
+     window in the `audio.speaker.SoundLog`, a `SpeakerError` (and a clip still playing 1 s past its length) is
+     counted and not raised, and nothing blocks. `lights.PatternPlayer` plays a `led.Pattern` one tick at
      a time through `Pattern.step_at`, writing only on a change, so a pattern never blocks or needs a thread.
      `arbiter` puts several command sources on one drive: `ArbiterStep({name: (Priority, step)})` steps each source,
      itself a `RobotStep` whose `Outputs` are its request, and its `Arbiter` decides, with the priority stop >
@@ -653,11 +658,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Latch --> Inbox["Inbox.drain: events, last"]
          Inbox --> Step["RobotStep.step(now_ns, Sensors)"]
          Step -- "Outputs" --> Drive["halt, else resume; then command"]
-         Drive --> Named["lights to PatternPlayer, actuators by name; a missing name dropped and counted"]
-         Named --> Tick["PatternPlayer.tick, Ticked.tick"]
+         Drive --> Named["lights to PatternPlayer, actuators by name, sound to SoundPlayer; a missing part dropped and counted"]
+         Named --> Tick["PatternPlayer.tick, Ticked.tick, SoundPlayer.tick: Speaker.poll, SoundLog"]
          Tick --> Wait["next_deadline: wait, or skip missed deadlines and report an Overrun"]
          Wait --> Now
-         Wait -- "until(), max_ns, an exception or a signal" --> End["drive.halt(), every light dark"]
+         Wait -- "until(), max_ns, an exception or a signal" --> End["drive.halt(), sound cut, every light dark"]
      ```
 
      Halt is applied before resume, and a resume in the same tick as a halt is skipped, so a stop wins; a command
@@ -665,10 +670,10 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`RunParams`, 100 ms by default): `next_deadline` gives the first deadline at or after a tick's end, so a tick that
      overran skips the deadlines it passed (counted in `RunReport.overruns` and passed to `on_overrun` as an
      `Overrun`), none runs twice and the phase is kept, as `PacedClock` and `Led.play` keep theirs. A run ends as the
-     tick that met `until()` or `max_ns` ends, before any wait. However it ends, the drive is halted and every light
-     is written dark; the latch stays set, so the next run starts halted. A Ctrl-C or exit raised while stopping is
-     raised in place of the run's error, and every other failure is added as a note to the one raised. `runtime`
-     imports NumPy and other `rl_hardware` modules only, never SLAM, a planner or `virtual`
+     tick that met `until()` or `max_ns` ends, before any wait. However it ends, the drive is halted, the sound is
+     cut and every light is written dark; the latch stays set, so the next run starts halted. A Ctrl-C or exit raised
+     while stopping is raised in place of the run's error, and every other failure is added as a note to the one raised.
+     `runtime` imports NumPy and other `rl_hardware` modules only, never SLAM, a planner or `virtual`
      (`tests/test_import_footprint.py`).
 
      Three modules put a robot on the runtime. `runtime/steering.py`'s `SteeringStep` is the clock both navigation
@@ -761,14 +766,15 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      map refuses the place; `MapSession.problem` checks a place without changing the goal, and `idle` lets go of it.
      `virtual/hardware.py`'s `SimHardware.build(arena, start, params)` makes a `VirtualRobot` and its `HardwareBundle`
      (its drive, a `VirtualLidar` and `VirtualEncoders`, and the sonar and LED drivers of `virtual/drivers.py`'s
-     `robot_drivers`, by the model's names), closed together. Its `DriveParams` are required, the robot's own, so the
+     `robot_drivers`, by the model's names, and a recording `FakeSpeaker` unless `speaker=` gives one), closed
+     together (a speaker given stays the caller's). Its `DriveParams` are required, the robot's own, so the
      virtual drive ramps as the robot's does; `VirtualRobot(clock=)` takes a `PacedClock` to keep the run to the wall
      clock. The virtual robot's `--explore` runs on both (above).
 
-     `audio` and `voice` are voice commands, standard library only but for `audio.pcm`,
-     `audio.virtual_microphone`, `audio.wav` and `audio.resample`, which use NumPy, `voice.cli`, which uses them,
-     `voice.source`, which imports the runtime's contract, and `voice.vosk_recognizer`, which imports vosk (the
-     `voice` extra) when a model is opened and is the only
+     `audio` and `voice` are voice commands and audio out, standard library only but for `audio.pcm`,
+     `audio.virtual_microphone`, `audio.wav`, `audio.resample` and `audio.clips`, which use NumPy, `voice.cli`, which
+     uses them, `voice.source`, which imports the runtime's contract, and `voice.vosk_recognizer`, which imports vosk
+     (the `voice` extra) when a model is opened and is the only
      module that does (`tests/test_source_conventions.py`).
      `audio.microphone` is the interface a microphone implements: `AudioFormat` (16-bit mono PCM at a rate, with
      `ns_at`, exact integer sample times), `AudioFrame` (the samples, the first one's capture time and the frame's end
@@ -788,7 +794,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      timeline only after the audio already in the pipe); `clock` is required, so it stays portable
      (`linux_gpio.MonotonicClock` on the robot).
      `audio.wav` reads and writes 16-bit WAV clips and plays one into a `Playable` (a `VirtualMicrophone`),
-     resampled by `audio.resample` (windowed sinc, Kaiser). `voice.speech` is the recogniser seam:
+     resampled by `audio.resample` (windowed sinc, Kaiser). For audio out, `audio.speaker` has the `Speaker` protocol
+     (`play`, `poll`, `stop`, `close`, none of the first three blocking), `Clip` (PCM with its `AudioFormat`),
+     `SpeakerError` and `SoundLog` (when the robot sounded, with a 500 ms tail); `audio.clips` makes clips from
+     samples, WAV files and tones; `audio.fake_speaker.FakeSpeaker` records them on a clock. There is no real speaker
+     backend yet, and the voice listener does not consult the log. `voice.speech` is the recogniser seam:
      `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text
@@ -985,7 +995,7 @@ flowchart TD
     end
 
     subgraph Hw ["rl_hardware (rl-hardware, requires rl-navigation)"]
-        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, settings, events, listener (stdlib); voice.source (runtime); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config + runtime, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore through runtime.explore); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
+        NavHw["rl_hardware: gpio, fake_gpio, range_finder, fake_range_finder, pin_map, orin_nano_pins, led, motors, fake_motors (stdlib); drive (sim); linux_gpio (stdlib + gpiod, extra gpio); spi, fake_spi, motorplate, motorplate_device (stdlib); motor_guardian (stdlib, a child process); linux_spi (stdlib + fcntl); motorplate_sim, wheel_model, values (stdlib); audio.microphone, audio.arecord_microphone (arecord, a child process) and voice: speech, fake_speech, intents, settings, events, listener (stdlib); audio.speaker, audio.fake_speaker (stdlib); audio.clips (NumPy); voice.source (runtime); audio.pcm, audio.virtual_microphone, audio.wav, audio.resample (NumPy); voice.vosk_recognizer (stdlib + vosk, extra voice); voice.cli (NumPy + drive + drive_config + runtime, a fake motor board); motorplate_cli (linux_gpio, extra gpio; NumPy for a simulated spin); cli_args (stdlib); hcsr04_device (NumPy + sim); hcsr04 driver (sim); line_fit (stats); calibration and drive_calibration desk tools (line_fit; drive_calibration also motorplate_sim); drive_config (drive + sim, tomllib); virtual (NumPy + sim + video + mujoco and imageio-ffmpeg, extra virtual; virtual.explore through runtime.explore); runtime (NumPy + the interfaces above); runtime.explore also autonomy + planning"]
     end
 
     subgraph Core ["rl_core Framework (rl-core)"]
