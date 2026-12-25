@@ -114,4 +114,5 @@ The robot drives, halts on "stop", accepts "robot resume" and turns. More script
 sharing the robot, are in
 [usage.md, `--voice`](../../usage.md#voice-on-the-virtual-robots-command-line---voice).
 
-Two pages are still to come: one on the sounds the robot makes, and one on following.
+Continue with [Following](following.md): how a camera's sightings of a person become wheel speeds, and how a follow
+ends. A page on the sounds the robot makes is still to come.

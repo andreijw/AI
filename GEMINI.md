@@ -372,7 +372,7 @@ To optimize token usage and context window limits:
   * `docs/learn/`: the teaching track, starting at `README.md` (learning path, challenges and algorithms at a glance,
     glossary): `foundations.md`, `challenges/` (a page per challenge), `algorithms/` (a page per algorithm family) and
     `navigation/` (sensors, estimation, mapping, SLAM, planning, exploration, motors, export to the robot) and `robot/`
-    (the virtual robot, the runtime, stopping, behaviour, voice). `docs/images/` holds its media.
+    (the virtual robot, the runtime, stopping, behaviour, voice, following). `docs/images/` holds its media.
 * **`examples/`** (located at [examples/](examples/)): Demonstration scripts showcasing
   features (e.g., [demo_env_features.py](examples/demo_env_features.py)).
 * **`train.py`** (located at [train.py](train.py)): The main command-line entrypoint for

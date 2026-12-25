@@ -87,6 +87,12 @@ Acrobot-v1) and
   arbiter, lease, task, leg, echo gate). The `dev-loop`, `doc-sync` and `pr-reviewer` skills now make a learning page,
   and a video where there is something to watch, part of every new capability's own PR (the maintainer's decision,
   2026-12-25). Pages on sound and on following come in their own PRs.
+- **The learning page on following** (`feature/learn-following`; PR B2 of the robot learning pages, after the entry
+  above). [Following a person](docs/learn/robot/following.md): detections as plain data, the tracker in the odometry
+  frame, latency compensation, the gates, the follow law and its lag, the endings, and what is simulation only. A new
+  GIF, `virtual_follow.gif` (`VR-18`'s first command recorded, every 15th frame, 1.5 times real time; 356,128 B); the
+  media now take 5,110,195 B of the 6 MiB budget. The learning path, `docs/navigation.md`, GEMINI.md and doc-sync's
+  table name the page.
 
 ### Changed
 
