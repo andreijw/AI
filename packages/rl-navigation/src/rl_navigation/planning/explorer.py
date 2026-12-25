@@ -130,7 +130,9 @@ class ExplorerParams:
             complete without the last resort (see the module docstring, step 5). A compromise: the
             arenas left unexplored had 9.7 m2 or more behind the gap, but regions of 1.5 to 2.1 m2
             are mostly the inside of an obstacle and only sometimes worth the trip
-            (CHANGELOG.md, 2026-12-13).
+            (CHANGELOG.md, 2026-12-13). Narrow pockets the map's thick walls close stay unseen
+            under it: 0.75 and 1.0 m2 gained one layout in 100 on SLAM, and 0.5 m2 and below
+            gained 4 to 7 but collided (CHANGELOG.md, 2026-12-25).
 
     Raises:
         ValueError: A value out of range.

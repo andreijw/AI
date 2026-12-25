@@ -112,4 +112,6 @@ def run_episode(
         lost=runner.lost,
         squeezed_steps=squeezed_steps,
         squeezed_clearance=squeezed_least,
+        never_seen=scores["never_seen"],
+        seen_not_free=scores["seen_not_free"],
     )

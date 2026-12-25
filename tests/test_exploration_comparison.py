@@ -73,6 +73,56 @@ def test_a_perfect_map_scores_one_and_an_empty_one_covers_nothing():
     assert undecided["coverage"] == 0.0, "a cell seen but at log-odds 0 is not known free"
 
 
+def test_the_uncovered_region_splits_into_cells_never_seen_and_cells_seen_but_not_free():
+    """A pocket the lidar never reached and a wall drawn a cell too thick are both uncovered;
+    the split tells them apart, as shares of the region that add up to what coverage misses."""
+    arena = Arena(3.0, 3.0, boxes=[[1.0, 1.0, 1.6, 1.6]])
+    region = coverage_region(arena, RES, 0.1, [0.5, 0.5])
+    touching = true_maps(arena, RES).touching
+    logs = np.where(touching, 1.0, -1.0)
+    seen = np.ones(logs.shape, dtype=bool)
+    pocket = np.zeros_like(region)
+    pocket[50:52, 50:55] = True  # 10 cells the lidar never reached
+    blur = np.zeros_like(region)
+    blur[18, 22:28] = True  # 6 cells beside the box, mapped occupied
+    assert region[pocket].all() and region[blur].all(), "both are in the region"
+    assert not region[30, 26], "a cell inside the box is not"
+    seen[pocket] = False
+    logs[pocket] = 2.0  # never seen: its log-odds do not matter
+    logs[blur] = 1.0
+    seen[30, 26] = False  # unseen, but outside the region: not counted
+    scores = map_scores(logs, seen, arena, region)
+    n = region.sum()
+    assert scores["never_seen"] == pytest.approx(10 / n), "the pocket's 10 cells"
+    assert scores["seen_not_free"] == pytest.approx(6 / n), "the blurred wall's 6 cells"
+    assert scores["never_seen"] + scores["seen_not_free"] == pytest.approx(
+        1.0 - scores["coverage"]
+    ), "the two parts make up exactly what coverage misses"
+
+
+def test_the_split_of_a_perfect_an_empty_and_an_undecided_map():
+    arena = Arena(3.0, 3.0, boxes=[[1.0, 1.0, 1.6, 1.6]])
+    region = coverage_region(arena, RES, 0.1, [0.5, 0.5])
+    perfect = np.where(true_maps(arena, RES).touching, 1.0, -1.0)
+    everywhere, nowhere = np.ones(perfect.shape, dtype=bool), np.zeros(perfect.shape, dtype=bool)
+    split = [
+        (s["never_seen"], s["seen_not_free"])
+        for s in (
+            map_scores(perfect, everywhere, arena, region),
+            map_scores(np.zeros_like(perfect), nowhere, arena, region),
+            map_scores(np.zeros_like(perfect), everywhere, arena, region),
+        )
+    ]
+    assert split == [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)], (
+        "a perfect map leaves nothing uncovered; an empty one has seen nothing; a map seen "
+        "everywhere at log-odds 0 has seen every cell and mapped none free"
+    )
+    empty = map_scores(perfect, everywhere, arena, np.zeros_like(region))
+    assert math.isnan(empty["never_seen"]) and math.isnan(empty["seen_not_free"]), (
+        "an empty region has no share to split"
+    )
+
+
 def test_free_precision_faults_free_cells_inside_an_obstacle_only():
     """A cell within half a cell of the box but with its centre outside may be mapped free; one
     with its centre inside may not."""
@@ -156,6 +206,9 @@ def test_an_episode_records_what_the_explorer_did():
     t90, t95, t99 = record.coverage_times
     assert t90 <= t95 <= record.time
     assert t90 < t99, "the first step at each level, not the last"
+    assert record.never_seen + record.seen_not_free == pytest.approx(1.0 - record.coverage), (
+        "the record splits what coverage misses into cells never seen and cells seen not free"
+    )
 
 
 def test_an_episode_counts_the_steps_the_robot_drove():
@@ -182,6 +235,16 @@ def test_an_episode_splits_the_least_clearance_into_squeezed_and_other_steps():
     assert record.status == "complete" and record.coverage > 0.95, "it went through"
     assert 0 < record.squeezed_steps < record.steps
     assert 0.1 < record.squeezed_clearance <= 0.16 < record.least_clearance
+
+
+def test_an_episode_stopped_early_records_the_far_room_as_never_seen():
+    """After 5 steps the start has seen little of the room beyond the opening: that is unseen,
+    not mapped occupied."""
+    record = run_episode(ROWS["E-truepose"], NARROW, seed=0, max_steps=5)
+    assert record.status == "timeout"
+    assert record.never_seen > 0.3, f"the far room was never seen: {record.never_seen}"
+    assert record.seen_not_free < 0.05, f"the true pose blurs no wall: {record.seen_not_free}"
+    assert record.never_seen + record.seen_not_free == pytest.approx(1.0 - record.coverage)
 
 
 def test_an_episode_that_never_squeezes_says_so():
@@ -304,6 +367,42 @@ def test_records_written_before_the_squeeze_still_load(tmp_path):
     path.write_text(json.dumps(data))
     ((row,), _) = load_records(path)
     assert row.episodes[0].squeezed_steps == 0 and row.episodes[0].least_clearance == 0.2
+
+
+def test_records_written_before_the_split_still_load_without_one(tmp_path):
+    assert math.isnan(_record(0).never_seen) and math.isnan(_record(0).seen_not_free), (
+        "a record built without the split has none: NaN, not a zero that reads as all seen"
+    )
+    path = tmp_path / "old.json"
+    save_records(path, [Row("E-slam", (_record(0, never_seen=0.004, seen_not_free=0.006),))], [])
+    data = json.loads(path.read_text())
+    for name in ("never_seen", "seen_not_free"):
+        del data["rows"][0]["episodes"][0][name]
+    path.write_text(json.dumps(data))
+    ((row,), _) = load_records(path)
+    episode = row.episodes[0]
+    assert math.isnan(episode.never_seen) and math.isnan(episode.seen_not_free), (
+        "an old record loads with the split unknown"
+    )
+    assert episode.coverage == 0.99, "and its coverage as it was"
+
+
+def test_a_summary_and_the_report_show_the_split():
+    records = [
+        _record(0, never_seen=0.002, seen_not_free=0.001),
+        _record(1, never_seen=0.004, seen_not_free=0.003),
+    ]
+    summary = summarize(records)
+    assert summary.never_seen_mean == pytest.approx(0.003), "the mean of 0.002 and 0.004"
+    assert summary.seen_not_free_mean == pytest.approx(0.002), "the mean of 0.001 and 0.003"
+    assert math.isnan(summarize([_record(0)]).never_seen_mean), "no split recorded: none shown"
+    mixed = summarize([_record(0, never_seen=0.002, seen_not_free=0.001), _record(1)])
+    assert math.isnan(mixed.never_seen_mean) and math.isnan(mixed.seen_not_free_mean), (
+        "a row mixing old and new records averages over none of it, not over the new part"
+    )
+    text = render_report([Row("E-slam", tuple(records))], title="Exploration", header=[])
+    assert "| Uncovered never seen / seen not free mean |" in text, text
+    assert "| 0.0030 / 0.0020 |" in text, "the row shows both means"
 
 
 def test_a_summary_skips_an_episode_without_step_times(recwarn):

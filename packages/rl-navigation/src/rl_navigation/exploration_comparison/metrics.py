@@ -13,13 +13,17 @@ in its configuration space while the region still counts the space behind it.
 **A map's figures** (:func:`map_scores`), on the arena's frame: ``coverage``, the share of the
 region known free (observed, ``l < 0``); ``free_precision``, the share of cells mapped free whose
 centre is not inside an obstacle; ``surface_recall``, the share of the obstacle surfaces next to
-the region with an occupied cell within one cell (the surfaces the robot could have seen); and
+the region with an occupied cell within one cell (the surfaces the robot could have seen);
 :func:`~rl_navigation.mapping.evaluation.score_cells`'s ``occupied_precision`` and
-``cell_accuracy``.
+``cell_accuracy``; and what coverage misses, split in two shares of the region that add up to
+``1 - coverage``: ``never_seen``, the cells never observed (a pocket no ray reached), and
+``seen_not_free``, the cells observed but not free (``l >= 0``: in practice mapped occupied, a
+wall drawn thicker than it is). Reported only: no gate reads them.
 
 **A row** (:func:`summarize`): completions with their Wilson interval, collisions, the least
 clearance outside and inside a squeeze and the episodes that squeezed, coverage's median, 5th
-percentile and minimum, the map figures' means and minima, the medians of distance and time,
+percentile and minimum, the map figures' means and minima, the means of the two uncovered
+shares, the medians of distance and time,
 timeouts, lost runs, premature stops (complete below 90 % coverage), switches and blacklisted
 targets, and the step times (sliding 10-step 99th percentile, worst, and the median of the steps
 that ran an evaluation).
@@ -103,6 +107,8 @@ def map_scores(
         "free_precision": mean_or_nan(~truth.inside[free]),
         "surface_recall": mean_or_nan(dilate(logs > 0.0)[near_region]),
         "cell_accuracy": cells["cell_accuracy"],
+        "never_seen": mean_or_nan(~seen[region]),
+        "seen_not_free": mean_or_nan((seen & ~free)[region]),
     }
 
 
@@ -126,6 +132,8 @@ class RowSummary:
     free_precision_mean: float
     surface_recall_mean: float
     surface_recall_min: float
+    never_seen_mean: float
+    seen_not_free_mean: float
     distance_median: float
     time_median: float
     timeouts: int
@@ -176,6 +184,8 @@ def summarize(records: Sequence[ExplorationRecord]) -> RowSummary:
         free_precision_mean=mean_or_nan([r.free_precision for r in records]),
         surface_recall_mean=mean_or_nan([r.surface_recall for r in records]),
         surface_recall_min=_min([r.surface_recall for r in records]),
+        never_seen_mean=mean_or_nan([r.never_seen for r in records]),
+        seen_not_free_mean=mean_or_nan([r.seen_not_free for r in records]),
         distance_median=median_or_nan([r.distance for r in records if r.complete]),
         time_median=median_or_nan([r.time for r in records if r.complete]),
         timeouts=sum(r.status == "timeout" for r in records),
