@@ -145,7 +145,16 @@ def test_a_silent_voice_script_changes_nothing_and_voice_still_listens(
     assert frames.given == 5 * (ticks - 1), "voice heard every 20 ms frame of the run"
 
 
-def test_a_run_without_a_voice_script_loads_neither_voice_nor_the_microphone():
+#: What of rl_hardware.audio every virtual robot loads: its fake speaker and what that needs.
+SPEAKER_MODULES = [
+    "rl_hardware.audio",
+    "rl_hardware.audio.fake_speaker",
+    "rl_hardware.audio.microphone",
+    "rl_hardware.audio.speaker",
+]
+
+
+def test_a_run_without_a_voice_script_loads_neither_voice_nor_a_microphone_backend():
     code = (
         "import sys; from rl_hardware.virtual import cli; "
         "assert cli.main(['--headless', '--seconds', '0.5']) == 0; "
@@ -156,7 +165,7 @@ def test_a_run_without_a_voice_script_loads_neither_voice_nor_the_microphone():
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[-1] == "[]", result.stdout
+    assert result.stdout.splitlines()[-1] == str(SPEAKER_MODULES), result.stdout
 
 
 def test_keys_and_voice_share_the_plain_robot(built, tmp_path, capsys):  # noqa: F811

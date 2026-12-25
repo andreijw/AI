@@ -8,6 +8,8 @@ hand, and on :class:`ArbiterStep` around recording steps; no clock, no drive.
 
 import pytest
 
+from rl_hardware.audio.microphone import DEFAULT_FORMAT
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.runtime import Outputs, Sensors
 from rl_hardware.runtime.arbiter import (
     DRIVE,
@@ -653,6 +655,19 @@ class Recording:
     def step(self, now_ns, sensors):
         self.seen.append((now_ns, sensors))
         return self.outputs
+
+
+def test_a_sources_sound_passes_the_arbiter_the_later_sources_winning():
+    first, second = Clip(bytes(2), DEFAULT_FORMAT), Clip(bytes(4), DEFAULT_FORMAT)
+    sources = {
+        "explore": (Priority.AUTONOMY, Recording(Outputs(sound=first))),
+        "keys": (Priority.USER, Recording(Outputs(sound=second))),
+        "quiet": (Priority.USER, Recording(Outputs())),
+    }
+    assert ArbiterStep(sources).step(0, Sensors()).sound == second
+    alone = {"explore": sources["explore"], "quiet": sources["quiet"]}
+    assert ArbiterStep(alone).step(0, Sensors()).sound == first
+    assert ArbiterStep({"quiet": sources["quiet"]}).step(0, Sensors()).sound is None
 
 
 def test_the_step_asks_each_source_with_the_ticks_sensors_and_merges_their_lights():
