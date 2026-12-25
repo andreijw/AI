@@ -798,8 +798,12 @@ def test_a_halt_that_gave_up_on_a_hung_write_holds_once_the_write_returns(hung):
     with pytest.raises(MotorError):
         drive.halt()
     assert drive.halted
+    written = len(right.duties)  # ticks before the command may have written a 0 already
     left.proceed.set()
-    wait_until(lambda: left.duties and left.duties[-1] == 0.0 and right.duties[-1] == 0.0)
+    # The hung tick's own write, then a halted tick's 0: a 0 from before the command would let the
+    # command in while the hung tick still holds the lock, and a known hang is not waited for.
+    wait_until(lambda: len(right.duties) > written + 1 and right.duties[-1] == 0.0)
+    assert left.duties[-1] == 0.0
     drive.command(0.5, 0.0)  # ignored
     marks = len(left.duties), len(right.duties)
     wait_until(lambda: len(right.duties) >= marks[1] + 3)
