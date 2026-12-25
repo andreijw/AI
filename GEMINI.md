@@ -231,8 +231,9 @@ To optimize token usage and context window limits:
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`), `sensors.py` (`VirtualLidar`,
     `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot; `VirtualPersonSensor`,
     `CameraSettings`: a camera with a person detector, for `--follow`), `person.py` (`WalkingPerson`,
-    `route_problem`, `person_stream`, `PersonWatch`, `band`: the simulated person, its route check, its camera's noise
-    stream and the follow's measure), `drivers.py` (`robot_drivers`:
+    `StartsTheWalk`, `route_problem`, `person_stream`, `PersonWatch`, `band`: the simulated person, the task wrapper
+    that starts its walk with the follow, its route check, its camera's noise stream and the follow's measure),
+    `drivers.py` (`robot_drivers`:
     the robot code's sonar and LED drivers on the virtual chip, by name), `hardware.py` (`SimHardware`: the virtual
     robot and its runtime `HardwareBundle`, from the robot's own `DriveParams`), `keys.py` (`KeySource`,
     `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_session`,

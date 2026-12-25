@@ -862,8 +862,10 @@ at the earliest.
 
 `--follow` puts a simulated person in the room and has the robot follow it on a camera, the follow of the robot
 runtime (`rl_hardware.runtime.follow`) run as a task, as on a robot with a real camera and detector. Each `--person
-X,Y` is a waypoint, in metres in the room's frame: the person stands at the first for 2 s, then walks them in order at
-`--person-speed` (0.25 m/s unless given) and stands at the last; one `--person` is a person who stands. A route that
+X,Y` is a waypoint, in metres in the room's frame: the person stands at the first until 2 s after the follow starts
+(so the robot sees it standing first), then walks them in order at `--person-speed` (0.25 m/s unless given) and stands
+at the last; one `--person` is a person who stands. Alone the follow starts on the run's first tick, so the walk starts
+at 2 s. A route that
 comes within 0.2 m (the person's radius) of an obstacle, or leaves the room, is refused before the robot starts, naming
 the leg, with exit status 5.
 
@@ -898,10 +900,21 @@ A person behind the robot at the start is never found: `--follow --seed 2 --pers
 do the explorer, and Enter halts it; the follow's clocks run on while halted, so a person may be lost in a halt.
 
 With `--explore` the follow is the last task, after the exploration and its legs, over the SLAM session, which maps on
-under it: the follow overrides SLAM's stop if SLAM loses the robot. It starts where the exploration ended, so the person
-must be in the camera's view then: with seed 2 and a person standing at `2.5,2.5` the exploration completes at 30.7 s
-and the follow ends `33.80 s  explore task 2 of 2 (follow) failed: no target seen`. `--follow` is refused with `--map`
-and `--demo`. The viewer shows the person as a blue capsule, and a recording's map inset as a blue dot.
+under it: the follow overrides SLAM's stop if SLAM loses the robot. It starts where the exploration ended, and the
+person waits at the first waypoint until 2 s after it starts, so the first waypoint must be in the camera's view from
+there:
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --headless --explore --follow --seed 2 --person 2.6,0.8 --person 2.4,2.6 \
+  --seconds 60
+```
+
+prints `30.70 s  explore task 1 of 2 (room) succeeded: complete (308 steps)`, `60.00 s  explore task 2 of 2 (follow)
+unfinished: the run ended` and `follow: the person was within 0.60-1.85 m on 100 % of 292 ticks after it was found (mean
+1.01 m, closest 0.92 m)`, exit status 0: the person, 0.9 m ahead when the exploration completes, is found at once and
+trailed to the second waypoint. A person out of view there is never found: with `--person 2.5,2.5` the follow ends
+`33.80 s  explore task 2 of 2 (follow) failed: no target seen`. `--follow` is refused with `--map` and `--demo`. The
+viewer shows the person as a blue capsule, and a recording's map inset as a blue dot.
 
 #### Recording the virtual robot
 

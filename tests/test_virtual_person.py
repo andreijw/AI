@@ -26,6 +26,7 @@ from rl_hardware.virtual.person import (
     DEFAULT_SPEED,
     WALK_DELAY_NS,
     PersonWatch,
+    StartsTheWalk,
     WalkingPerson,
     band,
     person_stream,
@@ -78,6 +79,76 @@ def test_by_default_the_person_waits_two_seconds_then_walks_at_a_quarter_metre_a
 def test_a_person_refuses_a_route_it_cannot_walk(args, match):
     with pytest.raises(ValueError, match=match):
         WalkingPerson(*args)
+
+
+def test_a_person_with_no_start_stands_at_the_first_waypoint_until_the_walk_is_started():
+    person = WalkingPerson([(1.0, 1.0), (3.0, 1.0)], speed=0.5, start_ns=None)
+    assert (person.start_ns, person.end_ns) == (None, None)
+    np.testing.assert_allclose(person.position(0), [1.0, 1.0])
+    np.testing.assert_allclose(person.position(600 * S), [1.0, 1.0])  # it waits however long
+    person.start_walking(30 * S)
+    assert (person.start_ns, person.end_ns) == (30 * S, 34 * S)  # 2 m at 0.5 m/s
+    np.testing.assert_allclose(person.position(31 * S), [1.5, 1.0])
+
+
+def test_the_walk_starts_once_so_the_position_stays_a_function_of_the_clock():
+    person = WalkingPerson([(1.0, 1.0), (3.0, 1.0)], speed=0.5, start_ns=None)
+    person.start_walking(4 * S)
+    person.start_walking(9 * S)  # a later start changes nothing
+    assert person.start_ns == 4 * S
+    np.testing.assert_allclose(person.position(5 * S), [1.5, 1.0])
+    timed = WalkingPerson([(1.0, 1.0), (3.0, 1.0)], speed=0.5, start_ns=2 * S)
+    timed.start_walking(9 * S)  # nor does one on a person given its start
+    assert timed.start_ns == 2 * S
+
+
+def test_a_walk_cannot_start_before_the_clock():
+    person = WalkingPerson([(1.0, 1.0)], start_ns=None)
+    with pytest.raises(ValueError, match="start"):
+        person.start_walking(-1)
+    assert person.start_ns is None
+
+
+class _Recorded:
+    """A task that records its calls, for the wrapper's delegation."""
+
+    name, timeout_ns, halt_on_failure = "follow", 7 * S, False
+
+    def __init__(self):
+        self.calls = []
+
+    def start(self, now_ns):
+        self.calls.append(("start", now_ns))
+        return "started"
+
+    def poll(self):
+        self.calls.append(("poll",))
+        return "polled"
+
+    def abandon(self):
+        self.calls.append(("abandon",))
+
+
+def test_the_task_that_starts_the_walk_sets_it_going_a_lead_after_its_own_start():
+    person = WalkingPerson([(1.0, 1.0), (3.0, 1.0)], start_ns=None)
+    task = _Recorded()
+    walked = StartsTheWalk(task, person)
+    assert (walked.name, walked.timeout_ns, walked.halt_on_failure) == ("follow", 7 * S, False)
+    assert person.start_ns is None, "nothing moves before the task starts"
+    assert walked.start(31 * S) == "started"
+    assert person.start_ns == 31 * S + WALK_DELAY_NS  # the robot sees the person stand first
+    assert (walked.poll(), walked.abandon()) == ("polled", None)
+    assert task.calls == [("start", 31 * S), ("poll",), ("abandon",)]
+
+
+def test_a_lead_of_zero_starts_the_walk_with_the_task():
+    person = WalkingPerson([(1.0, 1.0), (3.0, 1.0)], start_ns=None)
+    StartsTheWalk(_Recorded(), person, lead_ns=0).start(5 * S)
+    assert person.start_ns == 5 * S
+
+
+def test_the_lead_before_the_walk_is_shorter_than_the_follow_waits_for_a_first_sighting():
+    assert 0 < WALK_DELAY_NS < FOLLOW.lost_timeout_ns
 
 
 def test_a_route_through_an_obstacle_or_out_of_the_room_is_named():
@@ -327,18 +398,69 @@ def test_follow_headless_runs_and_closes_with_the_band():
 
 
 @needs_mujoco
-def test_exploring_then_following_runs_the_follow_as_the_lists_last_task():
+def test_exploring_then_following_finds_the_person_who_waited_for_the_follow():
     """``--explore --follow``: the follow is the task after the exploration, over the SLAM session.
-    It starts where the exploration ended, and this person is out of the camera's view there."""
+    Seed 2's exploration ends at 30.7 s with the person's first waypoint 0.9 m ahead: the person
+    stands there until 2 s after the follow starts, so the follow finds it, and keeps behind it to
+    the second waypoint, which a robot that stood would lose from view (the person is lost by
+    36.8 s), the distance changing as the person walks (a person who never walked stays 0.91 m
+    off). On the clock from 2 s, the walk had ended out of view: no target seen at 33.8 s."""
     out = io.StringIO()
     with redirect_stdout(out):
         status = cli.main(
-            ["--headless", "--explore", "--follow", "--seed", "2", "--person", "2.5,2.5"]
-            + ["--seconds", "120"]
+            ["--headless", "--explore", "--follow", "--seed", "2", "--seconds", "60"]
+            + ["--person", "2.6,0.8", "--person", "2.4,2.6"]
         )
     assert status == 0
     text = out.getvalue()
-    assert "explore task 2 of 2 (follow) failed: no target seen" in text
+    assert "explore task 1 of 2 (room) succeeded" in text
+    assert "explore task 2 of 2 (follow) unfinished: the run ended" in text, "never lost"
+    found = re.search(
+        r"^follow: the person was within 0\.60-1\.85 m on (\d+) % of (\d+) ticks after it was "
+        r"found \(mean ([\d.]+) m, closest ([\d.]+) m\)",
+        text,
+        re.M,
+    )
+    assert found, text[-2000:]
+    share, ticks, mean, closest = int(found[1]), int(found[2]), float(found[3]), float(found[4])
+    assert ticks > 250, "found at once: the 29 s from the follow's start are 292 ticks"
+    assert share >= 80
+    assert mean - closest >= 0.05, "the person walked, and the robot trailed it"
+
+
+@needs_mujoco
+def test_follow_alone_starts_the_walk_with_the_follow_and_loses_the_person_once_it_leaves_view():
+    """``--follow`` alone starts the follow on the first tick, and the person's walk 2 s later: at
+    1 m/s this route leaves the robot's view, and the follow ends "target lost" no sooner than
+    the 2 s stand and the 3 s the follow waits on an unseen target, and soon after them (5.5 s
+    on the virtual clock). A walk that never started would be followed to the run's end."""
+    out = io.StringIO()
+    with redirect_stdout(out):
+        status = cli.main(
+            ["--headless", "--follow", "--seed", "2", "--seconds", "20", "--person-speed", "1"]
+            + ["--person", "0.75,4.25", "--person", "4.6,4.4"]
+        )
+    assert status == 0
+    text = out.getvalue()
+    lost = re.search(
+        r"^ *([\d.]+) s  follow task 1 of 1 \(follow\) failed: target lost", text, re.M
+    )
+    assert lost, text[-2000:]
+    assert WALK_DELAY_NS + FOLLOW.lost_timeout_ns <= float(lost[1]) * S <= 7 * S, lost[0]
+
+
+@needs_mujoco
+def test_a_person_out_of_view_when_the_follow_starts_is_still_never_seen():
+    """A person standing behind the robot, out of the camera's view, is not found: the follow ends
+    with no target seen, the robot standing, and the run exits 0."""
+    out = io.StringIO()
+    with redirect_stdout(out):
+        status = cli.main(
+            ["--headless", "--follow", "--seed", "2", "--person", "2.5,2.0", "--seconds", "12"]
+        )
+    assert status == 0
+    text = out.getvalue()
+    assert "follow task 1 of 1 (follow) failed: no target seen" in text
     assert "follow: the person was never found" in text
 
 
