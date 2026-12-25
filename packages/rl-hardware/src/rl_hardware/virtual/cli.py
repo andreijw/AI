@@ -1146,7 +1146,14 @@ def _drive(
 
             said = [phrase.transcript for phrase in voice]
             light = next(iter(hardware.bundle.lights), None)  # the LED End blinks
-            speaking = speak(hardware.robot, inbox, said, light=light, settings=voice_settings)
+            speaking = speak(
+                hardware.robot,
+                inbox,
+                said,
+                light=light,
+                settings=voice_settings,
+                own_sound=hardware.bundle.sound_log.covers,
+            )
         run_arbitrated(
             hardware,
             seconds,

@@ -131,7 +131,10 @@ So the third empty search in a row now starts a *last resort*, once, which lasts
 - Where the normal search finds nothing, a second one uses the robot's radius alone, without the half cell: 5 free cells
   pass. A gap found that way is tried only when at least 1.5 m² of unknown space lies behind it, `last_resort_area`
   (CHANGELOG.md, 2026-12-13), so that the robot does not squeeze through gaps to look at a corner
-  (`rl_navigation.planning.frontiers.opens_onto`).
+  (`rl_navigation.planning.frontiers.opens_onto`). That leaves a known limit: a narrow dead-end strip beside an
+  obstacle, open in truth but closed on the map because the 5 cm grid draws its walls up to a cell thick, opens onto
+  less than that and is never seen. Lowering the area gained one layout in 100 on SLAM at a cost in time, or more
+  layouts with a collision, so the fix belongs to the map (CHANGELOG.md, 2026-12-25).
 - The navigator may follow it there: `Navigator.retarget(goal, squeeze=True)` adds one last rung to the
   [margin ladder](planning.md#the-navigator), and the wider rungs are still tried first. Once it plans on that rung, a
   wider one counts again only when the robot's own cell is free on it. Otherwise the navigator's way out of an inflated
@@ -180,7 +183,9 @@ cannot pass is not in it. So a run can complete at full coverage without ever en
 completes below 90 % coverage is counted a *premature stop*. **Occupied precision** is the share of the cells the map
 calls occupied that really hold an obstacle; **surface recall** is the share of the obstacle surfaces next to the region
 with an occupied cell within one cell of them: how much of the true wall is on the map
-(`rl_navigation.exploration_comparison.map_scores`). The other columns are completion with its Wilson interval,
+(`rl_navigation.exploration_comparison.map_scores`). What coverage misses is split in two, reported only: cells
+**never seen**, a pocket no lidar ray reached, and cells **seen but not free**, in practice a wall the map draws thicker
+than it is; the two shares add up to one minus coverage. The other columns are completion with its Wilson interval,
 collisions, the least clearance (apart for the steps in a squeeze), the distance and time medians, target switches and
 blacklistings, and each row paired with the references layout by layout (CHANGELOG.md, 2026-12-08).
 

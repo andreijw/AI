@@ -15,11 +15,17 @@ from ``rl_hardware.virtual``. Each part is an interface the drivers already meet
 - the range finders are :class:`~rl_hardware.range_finder.RangeFinder`\\ s, read one a tick, in turn;
 - the lights are :class:`~rl_hardware.led.LightsLike` (an :class:`~rl_hardware.led.Led`), whose
   patterns the runner advances each tick;
+- the speaker is a :class:`~rl_hardware.audio.speaker.Speaker`, which the runner plays a step's
+  sounds on, recording in :attr:`~HardwareBundle.sound_log` when the robot sounded;
+- the microphone is a :class:`~rl_hardware.audio.microphone.Microphone`, which the runner does not
+  read: voice's listener does;
 - an extra actuator (a pan head, a turret) is an :class:`Actuator`, and one that is also
-  :class:`Ticked` (a sound player) is advanced each tick;
+  :class:`Ticked` (a turret that sweeps) is advanced each tick;
 - a detector (a camera's person detector) is a
   :class:`~rl_hardware.perception.detection.DetectionReader`, read each tick, which may say there is
   no new frame.
+
+The bundle's owner closes its parts: the runner only stops the drive, the speaker and the lights.
 
 Imports NumPy and :mod:`rl_hardware`'s interfaces, :mod:`rl_hardware.perception`'s among them.
 """
@@ -31,6 +37,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 from numpy.typing import NDArray
 
+from rl_hardware.audio.microphone import Microphone
+from rl_hardware.audio.speaker import SoundLog, Speaker
 from rl_hardware.led import LightsLike
 from rl_hardware.motors import DriveLike
 from rl_hardware.perception.detection import DetectionReader
@@ -59,7 +67,7 @@ class Actuator(Protocol):
 
 @runtime_checkable
 class Ticked(Protocol):
-    """A part that advances each tick, without blocking: a light's pattern, a sound player."""
+    """A part that advances each tick, without blocking: a turret that sweeps."""
 
     def tick(self, now_ns: int) -> None: ...
 
@@ -75,6 +83,11 @@ class HardwareBundle:
         range_finders: The range finders by name.
         lights: The lights by name.
         actuators: Extra actuators by name.
+        speaker: The speaker, or None.
+        microphone: The microphone the robot assembled, or None. Once it is handed to
+            :func:`~rl_hardware.voice.listener.start_listening`, the listener owns, replaces and
+            closes it, so this field may hold a closed or replaced device; nothing else reads it.
+        sound_log: When the speaker sounded, for voice to ignore the robot's own sounds.
         detectors: The detectors by name, as their detections reach a step
             (``Sensors.detections``).
     """
@@ -85,10 +98,14 @@ class HardwareBundle:
     range_finders: Mapping[str, RangeFinder] = field(default_factory=dict)
     lights: Mapping[str, LightsLike] = field(default_factory=dict)
     actuators: Mapping[str, Actuator] = field(default_factory=dict)
+    speaker: Speaker | None = None
+    microphone: Microphone | None = None
+    sound_log: SoundLog = field(default_factory=SoundLog)
     detectors: Mapping[str, DetectionReader] = field(default_factory=dict)
 
 
 if TYPE_CHECKING:  # mypy checks that the drivers meet these interfaces; nothing runs
+    from rl_hardware.audio.fake_speaker import FakeSpeaker
     from rl_hardware.drive import DifferentialDrive
     from rl_hardware.hcsr04 import HcSr04
     from rl_hardware.led import Led
@@ -98,3 +115,6 @@ if TYPE_CHECKING:  # mypy checks that the drivers meet these interfaces; nothing
         _light: LightsLike = led
         _sonar: RangeFinder = sonar
         _scans: ScanReader = reader  # every Reader is a ScanReader that always has a new scan
+
+    def _speakers_conform(fake: FakeSpeaker) -> None:
+        _speaker: Speaker = fake

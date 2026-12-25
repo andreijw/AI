@@ -25,6 +25,15 @@ drive on while voice still fails, where a spoken stop holds as voice's. While th
 failing, a resume or a move it hears is posted with no intent (:data:`LISTENER_FAILING`), after the
 frame's failure, so that nothing voice heard can lift the halt before voice has recovered; once it
 has, voice's own "robot resume" lifts it, as the keys' Home does. A stop and the lights still count.
+
+**The robot's own sounds are not commands** (the maintainer's decisions, 2026-12-25). Given
+``own_sound``, what is heard as the robot sounds, or within the tail after it, is posted with no
+intent (:data:`OWN_SOUND`): a move, a resume, the lights, a task or a phrase that is no command. **A
+stop word always counts**, so a phrase of the robot's own that holds one halts it. The gate judges
+when the words ended (:attr:`Transcript.speech_end_ns <rl_hardware.voice.speech.Transcript>`), not
+when the recogniser returned them, up to a second later; with no speech end, when they were
+returned. A robot passes ``own_sound=bundle.sound_log.covers``: without it nothing is gated.
+
 Every other final transcript is posted as a :class:`~rl_hardware.voice.events.Heard`; the loop's
 :class:`~rl_hardware.voice.source.VoiceSource` leases, resumes and lights. Its drive is a
 :class:`~rl_hardware.motors.Halts`: halt only.
@@ -85,6 +94,8 @@ RECOVER_NS = 1_000_000_000
 WATCH_S = 0.05
 #: Why a resume or a move heard while the listener is failing is posted with no intent.
 LISTENER_FAILING = "heard while the listener is failing"
+#: Why anything but a stop, heard as the robot sounds, is posted with no intent.
+OWN_SOUND = "heard while the robot was playing a sound"
 _NS_PER_S = 1_000_000_000
 
 
@@ -104,6 +115,10 @@ class VoiceListener:
             <rl_hardware.runtime.contract.Inbox.post>`.
         recover_ns: How long the frames must be heard whole and in time, by their capture times,
             to end a run of failures.
+        own_sound: Whether the robot was sounding at a time on ``clock``, asked from the listener's
+            thread: ``own_sound=bundle.sound_log.covers``
+            (:class:`~rl_hardware.audio.speaker.SoundLog`). None gates nothing, so a robot with a
+            speaker that omits it acts on its own voice.
 
     Raises:
         ValueError: ``recover_ns`` is not a positive whole number.
@@ -117,6 +132,7 @@ class VoiceListener:
         *,
         post: Callable[[object], None],
         recover_ns: int = RECOVER_NS,
+        own_sound: Callable[[int], bool] | None = None,
     ) -> None:
         check_positive_int("VoiceListener", "recover_ns", recover_ns)
         self._drive = drive
@@ -124,6 +140,7 @@ class VoiceListener:
         self.settings = VoiceSettings() if settings is None else settings
         self.post = post
         self._recover_ns = recover_ns
+        self._own_sound = own_sound
         self._lock = threading.Lock()
         self._failing = False  # a failure halted the drive, and it has not recovered since
         self._in_time_from_ns: int | None = None  # the start of the frames in time since a failure
@@ -164,7 +181,8 @@ class VoiceListener:
         """Act on ``transcript``: a stop halts (posted first); any other final one is posted as
         :class:`~rl_hardware.voice.events.Heard`, one that can set the robot moving (a resume, a
         move, a task: :data:`~rl_hardware.voice.intents.MOVING_INTENTS`) with no intent while the
-        listener is failing; a partial one that is not a stop is dropped.
+        listener is failing; a partial one that is not a stop is dropped. A final one that is not
+        a stop, heard as the robot sounded, is posted with no intent (:data:`OWN_SOUND`).
 
         Raises:
             Exception: The drive's halt failed.
@@ -172,6 +190,8 @@ class VoiceListener:
         intent = self.settings.intent_of(transcript)  # the one rule; below, only why not
         if isinstance(intent, Stop):
             self.halt("stop heard", transcript)
+        elif transcript.final and self._heard_itself(transcript):
+            self.post(Heard(self.clock.now_ns(), transcript, None, OWN_SOUND))
         elif isinstance(intent, MOVING_INTENTS):
             with self._lock:  # read and posted together, as fail() posts: no tick sees one between
                 if self._failing:
@@ -183,6 +203,13 @@ class VoiceListener:
         elif transcript.final:
             reason = "no command" if self.settings.confident(transcript) else "not confident enough"
             self.post(Heard(self.clock.now_ns(), transcript, None, reason))
+
+    def _heard_itself(self, transcript: Transcript) -> bool:
+        """Whether the robot was sounding when ``transcript``'s words ended."""
+        if self._own_sound is None:
+            return False
+        said_ns = transcript.speech_end_ns
+        return self._own_sound(transcript.timestamp_ns if said_ns is None else said_ns)
 
     def hear_frame(self, frame: AudioFrame, transcripts: Iterable[Transcript]) -> None:
         """A frame recognised: fail if the listener is more than ``max_lag_ns`` behind its end,
@@ -524,7 +551,8 @@ def start_listening(
     Args:
         mic: The open microphone; the thread closes it when it ends.
         recognizer: The speech recogniser, used by the thread only from now on.
-        listener: Posts the events and halts the drive.
+        listener: Posts the events and halts the drive. On a robot with a speaker, make it with
+            ``own_sound=bundle.sound_log.covers``, so that it ignores the robot's own sounds.
         reopen: Opens a new microphone after a frame with lost audio (the old one is closed first,
             and the recogniser reset); None keeps the same one.
         samples: Samples per frame.

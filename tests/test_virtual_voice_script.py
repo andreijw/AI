@@ -8,6 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from rl_hardware.audio.fake_speaker import FakeSpeaker
+from rl_hardware.audio.microphone import DEFAULT_FORMAT
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.runtime import HardwareBundle, Inbox, Outputs, RunParams, Sensors, run_virtual
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
@@ -27,6 +30,7 @@ from rl_hardware.virtual.voice import (
 from rl_hardware.voice.events import Heard
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.intents import Direction, Move
+from rl_hardware.voice.listener import OWN_SOUND
 from rl_hardware.voice.source import VoiceSource
 from rl_hardware.voice.speech import Transcript
 from tests.runtime_helpers import RecordingLight, SpyDrive
@@ -373,3 +377,70 @@ def test_an_error_in_the_world_during_a_microphone_read_closes_the_robot_and_end
     assert robot.drive.halted_at and robot.drive.halted_at[0] == 310 * MS, (
         "the listener's failure halted the drive at the read"
     )
+
+
+# --- The robot's own sounds -------------------------------------------------------------------
+
+
+class Chimes:
+    """A step that plays a one second clip on the tick at 1 s."""
+
+    def step(self, now_ns, sensors):
+        if now_ns != 1000 * MS:
+            return Outputs()
+        return Outputs(sound=Clip(bytes(32_000), DEFAULT_FORMAT))
+
+
+def test_speaking_ignores_commands_during_the_robots_sound_and_its_tail_and_obeys_after():
+    """The sound plays from 1 s to 2 s, and its tail lasts to 2.5 s."""
+    robot = Robot()
+    bundle = HardwareBundle(drive=robot.drive, speaker=FakeSpeaker(robot.clock))
+    inbox = Inbox()
+    said = [
+        t.transcript for t in phrases("1.5 robot forward\n2.3 robot forward\n3 robot forward\n")
+    ]
+    voice = speaking(robot, inbox, said, own_sound=bundle.sound_log.covers)
+    step = ArbiterStep(
+        {"chime": (Priority.AUTONOMY, Chimes()), "voice": (Priority.USER, voice.source)}
+    )
+    run_virtual(step, bundle, voice.world, inbox=inbox, max_ns=3500 * MS)
+    assert [(e.time_ns, e.action.value, e.reason) for e in voice.source.events] == [
+        (1500 * MS, "ignore", OWN_SOUND),
+        (2300 * MS, "ignore", OWN_SOUND),
+        (3000 * MS, "move", "forward for 3 s"),
+    ]
+    assert robot.drive.halted_at == [3400 * MS], "only the run's end halts, as its last tick ends"
+
+
+def test_speaking_halts_on_a_stop_heard_during_the_robots_own_sound():
+    robot = Robot()
+    bundle = HardwareBundle(drive=robot.drive, speaker=FakeSpeaker(robot.clock))
+    inbox = Inbox()
+    voice = speaking(
+        robot,
+        inbox,
+        [t.transcript for t in phrases("1.5 stop\n")],
+        own_sound=bundle.sound_log.covers,
+    )
+    step = ArbiterStep(
+        {"chime": (Priority.AUTONOMY, Chimes()), "voice": (Priority.USER, voice.source)}
+    )
+    run_virtual(step, bundle, voice.world, inbox=inbox, max_ns=2000 * MS)
+    assert robot.drive.halted_at[0] == 1500 * MS
+
+
+def test_speaking_times_a_scripts_speech_end_from_the_runs_start_too():
+    robot = Robot()
+    robot.clock.sleep_ns(1000 * MS)
+    asked = []
+
+    def own_sound(time_ns):
+        asked.append(time_ns)
+        return False
+
+    said = [
+        Transcript("robot forward", 0.9, True, 500 * MS, 300 * MS),
+        Transcript("robot back", 0.9, True, 600 * MS),
+    ]
+    run_voice(robot, said, own_sound=own_sound, seconds=1.0)
+    assert asked == [1300 * MS, 1600 * MS]

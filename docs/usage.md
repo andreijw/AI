@@ -971,11 +971,11 @@ defaults to 0.
 `rl_hardware.runtime` runs a robot's loop body, its step, the same way on the virtual robot, on fakes and on the robot.
 A step is any object with `step(now_ns, sensors) -> Outputs` (`RobotStep`): it gets the tick's time and the
 `Sensors` (`scan`, `wheel_travel`, `ranges`, `drive_halted`, `events` and `detections`, each holding only what is new
-this tick) and
-returns this tick's requests (`Outputs`: `command`, `halt`, `resume`, `lights` and `actuators`). It reads no clock and
-touches no hardware, so its outputs follow from its inputs alone. The robot's parts are a `HardwareBundle`: only
-`drive` is required; `lidar`, `encoders`, and `range_finders`, `lights`, `actuators` and `detectors` by name are
-optional, and a sensor the robot lacks reads None or nothing.
+this tick) and returns this tick's requests (`Outputs`: `command`, `halt`, `resume`, `lights`, `actuators` and
+`sound`). It reads no clock and touches no hardware, so its outputs follow from its inputs alone. The robot's parts are
+a `HardwareBundle`: only `drive` is required; `lidar`, `encoders`, `speaker` and `microphone`, and `range_finders`,
+`lights`, `actuators` and `detectors` by name are optional, and a sensor the robot lacks reads None or nothing. The
+runner reads no microphone: voice's listener does (below, Voice commands).
 
 `run_virtual(step, bundle, world)` runs it on a virtual clock, single-threaded: `world` is the `VirtualRobot` (or
 anything with a `clock` and `advance`), advanced from one tick to the next. `run_robot(step, bundle)` runs it on the
@@ -990,9 +990,11 @@ wall clock, from the main thread. Each tick, in order, the runner:
    the next tick's;
 4. calls the step;
 5. applies its outputs: halt, then resume (skipped when halt is set too, so a stop wins), then the command, which a
-   halted drive ignores; then each light (a `Pattern` starts on it, True or False sets it steady) and each actuator by
-   name. A name the bundle lacks is dropped, counted in `RunReport.dropped` and warned about once;
-6. advances every light's pattern (`PatternPlayer`) and every actuator with a `tick` method (`Ticked`).
+   halted drive ignores; then each light (a `Pattern` starts on it, True or False sets it steady), each actuator by
+   name and the sound, if any (below, Playing a sound). A light or actuator the bundle lacks, or a sound for a bundle
+   with no speaker, is dropped, counted in `RunReport.dropped` and warned about once;
+6. advances every light's pattern (`PatternPlayer`), every actuator with a `tick` method (`Ticked`) and the speaker's
+   sound (`SoundPlayer`).
 
 Patterns never block: a light is set each tick to the step of its pattern in force then (`Pattern.step_at`), so a
 step shorter than the period is seen only if a tick falls in it; such a pattern is warned about once and counted in
@@ -1002,11 +1004,11 @@ skipped, never run late or twice, so the grid's phase is kept, and the overrun g
 (`run_robot` prints it to stderr by default). A run ends when `until()` returns True, when the next tick would be due
 `max_ns` or more after its start, or on an exception. Both are checked as each tick ends, before the wait (and
 `until()` again before the next tick), so the run ends as the tick that met them ends and its last command does not
-stand for another period. However it ends, the drive is halted and every light is written dark, even one its player
-last wrote dark; the halt latch stays set, so a later run starts halted until its step returns `resume=True`. A halt
-or a light that fails, a Ctrl-C during the halt included, neither stops the rest nor hides the error that ended the
-run: one exception is raised (an interrupt or exit first, then the run's own error) and the others are added to it as
-notes.
+stand for another period. However it ends, the drive is halted, the sound playing is cut and every light is written
+dark, even one its player last wrote dark; the halt latch stays set, so a later run starts halted until its step
+returns `resume=True`. A halt, a speaker or a light that fails, a Ctrl-C during the halt included, neither stops the
+rest nor hides the error that ended the run: one exception is raised (an interrupt or exit first, then the run's own
+error) and the others are added to it as notes.
 
 On the virtual robot (the `virtual` extra), a step that drives ahead for 2 s while the LED on top blinks, then halts:
 
@@ -1101,7 +1103,8 @@ the robot's `max_accel` rather than the 1.0 m/s² of the virtual robot's `DEFAUL
 the simulation to the wall clock for a person watching; it counts from when it is made, so the build's time (loading
 the MuJoCo model) counts as passed and the run's first moments are not paced. Run it with
 `run_virtual(step, sim.bundle, sim.robot)`, or with `run_robot(step, sim.bundle, clock=sim.robot.clock)`: waiting on
-the robot's clock runs the physics, so the same step gives the same run under either runner.
+the robot's clock runs the physics, so the same step gives the same run under either runner. Its bundle's speaker is
+a `FakeSpeaker` on the robot's clock unless `speaker=` gives another (below, Playing a sound).
 
 `rl_hardware.runtime.explore.ExploreStep` is a step that explores with SLAM and the frontier explorer
 (`SlamExplorer`), built from a configured start pose and room size (`ExploreStepParams`), not from the simulator's
@@ -1161,12 +1164,67 @@ and size.
 `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the
 runner's periods, the rule the command line holds every `--drive-config` to.
 
+#### Playing a sound
+
+A step plays a `Clip` with `Outputs(sound=clip)`, cuts the one playing with `Outputs(sound=Silence())` (from
+`rl_hardware.runtime`) and leaves it alone with None, the default. A clip is 16-bit mono PCM at the speaker's rate:
+make it before the run, with `tone_clip` (`(Hz, seconds)` notes, 0 Hz a rest), `load_clip(path, speaker.format)`,
+which resamples a 16-bit WAV file to that rate, or `clip_from_samples` (all in `rl_hardware.audio.clips`). Playing
+never blocks a tick. The only speaker so far is `rl_hardware.audio.fake_speaker.FakeSpeaker`, which records each clip
+with its start and cut time; there is no backend for a real device yet. On the virtual robot (the `virtual` extra), a
+chime on the first tick:
+
+```python
+import numpy as np
+
+from rl_hardware.audio.clips import tone_clip
+from rl_hardware.runtime import Outputs, Sensors, run_virtual
+from rl_hardware.virtual import DEFAULT_PARAMS
+from rl_hardware.virtual.hardware import SimHardware
+from rl_navigation.sim.layouts import generate_layout
+
+
+class Chime:
+    """Two notes on the first tick, then nothing more: the clip plays on by itself."""
+
+    def __init__(self, clip) -> None:
+        self.clip = clip
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        clip, self.clip = self.clip, None
+        return Outputs(sound=clip)
+
+
+layout = generate_layout(np.random.default_rng(1))
+with SimHardware.build(layout.arena, layout.start, DEFAULT_PARAMS, seed=1) as sim:
+    speaker = sim.bundle.speaker  # the FakeSpeaker
+    chime = tone_clip(speaker.format, (880.0, 0.2), (0.0, 0.1), (660.0, 0.3))
+    report = run_virtual(Chime(chime), sim.bundle, sim.robot, max_ns=2_000_000_000)
+    played = speaker.played[0]
+    print(played.clip.duration_ns, played.cut_ns)  # 600000000 None: played to its end
+    # Sounding until the tick that found the clip over, then 0.5 s of tail.
+    log = sim.bundle.sound_log
+    print(log.covers(1_000_000_000), log.covers(1_500_000_000))  # True False
+    print(report.sound_failures)  # 0
+```
+
+- `sound` asks once: a clip given every tick starts again every tick.
+- The bundle's `sound_log` (a `SoundLog`) records when the speaker sounded: `covers(time_ns)` is True while a clip
+  plays and for 500 ms after it. Only sounds sent through `Outputs.sound` are logged. Voice's listener ignores what it
+  hears then, given the log (The robot's own sounds, under Voice commands, below).
+- A speaker that fails (`SpeakerError`) never ends the run or halts the robot: it is counted in
+  `RunReport.sound_failures` and warned about once. One still playing 1 s past its clip's length is cut and counted so.
+- A clip in another format than the speaker's raises `ValueError`, which ends the run.
+- Under a task executive, a tick in its safe state replaces its step's outputs, so that tick's sound is not played.
+- The runner cuts the sound when the run ends but does not close the speaker: its owner does.
+
 #### The command arbiter: several sources, one drive
 
 `rl_hardware.runtime.arbiter.ArbiterStep` is a step over named sources, each a step of its own with a `Priority`
 (`AUTONOMY`, `USER`, `REFLEX`). Every tick it steps each source, reads its `Outputs` as a request (a `command` asks for
 the drive this tick, `halt` is a stop, `resume` asks for a resume), and only its own halt, resume and command reach the
-drive; the sources' lights and actuators pass through.
+drive; the sources' lights, actuators and sounds pass through (of the sounds asked in a tick, the last source's
+wins).
 
 - **A stop wins**, from any source, on its tick, whatever else was asked for then. It holds until its own source or
   one of higher priority resumes: the keys lift the explorer's stop, not one of equal rank, and a refused resume
@@ -1205,7 +1263,7 @@ arbitrated = ArbiterStep(
     }
 )
 print(arbitrated.step(0, Sensors()))
-# Outputs(command=(0.2, 0.0), halt=False, resume=False, lights={}, actuators={})
+# Outputs(command=(0.2, 0.0), halt=False, resume=False, lights={}, actuators={}, sound=None)
 print(arbitrated.arbiter.decisions())
 # (Decision(time_ns=0, source='explore', kind='drive', outcome=<Outcome.ACCEPTED: 'accepted'>,
 #           reason='took the drive'),)
@@ -1250,7 +1308,9 @@ flowchart TD
 
     S -- no --> F{"Final transcript?"}
     F -- no --> IGN1["Ignored: partial"]
-    F -- yes --> C{"Confidence at least 0.6?"}
+    F -- yes --> O{"Robot sounding when the words ended?"}
+    O -- yes --> IGN5["Ignored: the robot's own sound"]
+    O -- no --> C{"Confidence at least 0.6?"}
     C -- no --> IGN2["Ignored: not confident enough"]
     C -- yes --> W{"Starts with the wake word 'robot'?"}
     W -- no --> IGN3["Ignored: no command"]
@@ -1321,6 +1381,79 @@ and records the frames it was given; with `delay_ns` it stands in for a slow mod
 those stop words and those places (the task phrases' words, `intents.TASK_WORDS`, and each place's words, only with
 places), for a recogniser that can be limited to a word list (`intents.VOCABULARY` is it with the defaults);
 `VoiceSettings.vocabulary` is it for the settings, and Vosk's grammar is taken from it.
+
+#### The robot's own sounds
+
+A robot with a speaker hears itself. Make its listener with the bundle's record of when it sounded, so that what it
+plays is not taken as a command:
+
+```python
+listener = VoiceListener(drive, clock, post=inbox.post, own_sound=bundle.sound_log.covers)
+```
+
+- **What is ignored.** A final transcript whose words ended while the robot was sounding, or within the tail after it
+  (500 ms; `SoundLog(tail_ns=...)`), is posted with no intent, `heard while the robot was playing a sound`, and
+  `VoiceSource` records it as ignored: a move, a resume, the lights, a task or a phrase that is no command.
+- **A stop always counts**, whatever is playing. So a phrase of the robot's own that holds a stop word halts the robot,
+  under voice's stop: keep stop words out of the robot's clips.
+- **When the words ended** (`Transcript.speech_end_ns`) is what is judged, not when the recogniser returned them, which
+  with Vosk is up to a second later: a command finished before a sound starts still counts. A transcript with no
+  speech end is judged by when it was returned.
+- **Without `own_sound` nothing is ignored**, with no warning.
+- **What is not covered.** Only sounds sent through `Outputs.sound` are logged, not a direct `speaker.play`. A clip
+  sent every tick restarts every tick and keeps voice ignoring everything but a stop, as does a speaker that fails on
+  every clip for as long as clips keep being sent. There is no echo cancellation: a command said over the robot's
+  sound is ignored too, and must be said again.
+
+On the virtual robot (the `virtual` extra, no display or microphone) a scripted command said during a tone is ignored
+and the same one after it drives:
+
+```python
+import numpy as np
+
+from rl_hardware.audio.clips import tone_clip
+from rl_hardware.runtime import Inbox, Outputs, Sensors, run_virtual
+from rl_hardware.runtime.arbiter import ArbiterStep, Priority
+from rl_hardware.virtual import DEFAULT_PARAMS
+from rl_hardware.virtual.hardware import SimHardware
+from rl_hardware.virtual.voice import speaking
+from rl_hardware.voice.speech import Transcript
+from rl_navigation.sim.layouts import generate_layout
+
+
+class Chime:
+    """A two second tone on the first tick."""
+
+    def __init__(self, clip) -> None:
+        self.clip = clip
+
+    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
+        clip, self.clip = self.clip, None
+        return Outputs(sound=clip)
+
+
+S = 1_000_000_000
+said = [  # (what the recogniser returns, when it returns it, from the run's start)
+    Transcript("robot forward", 0.9, True, 1 * S),  # during the tone
+    Transcript("robot forward", 0.9, True, 3 * S),  # after its tail
+]
+layout = generate_layout(np.random.default_rng(1))
+with SimHardware.build(layout.arena, layout.start, DEFAULT_PARAMS, seed=1) as sim:
+    inbox = Inbox()
+    voice = speaking(sim.robot, inbox, said, own_sound=sim.bundle.sound_log.covers)
+    chime = Chime(tone_clip(sim.bundle.speaker.format, (440.0, 2.0)))
+    step = ArbiterStep(
+        {"chime": (Priority.AUTONOMY, chime), "voice": (Priority.USER, voice.source)}
+    )
+    run_virtual(step, sim.bundle, voice.world, inbox=inbox, max_ns=4 * S)
+    for event in voice.source.events:
+        print(f"{event.time_ns / S:.2f} s  {event.action.value} - {event.reason}")
+```
+
+```text
+1.00 s  ignore - heard while the robot was playing a sound
+3.00 s  move - forward for 3 s
+```
 
 #### Speaking to the virtual robot
 
@@ -1544,7 +1677,8 @@ microphone, model or display. One phrase per line:
 ```
 
 A phrase's time is when the recogniser returns it, from the run's start, as a key's time is when it is pressed; not
-when the speech started (Vosk returns a final 0.5 to 1 s after the speech ends). The options come after the phrase: a
+when the speech started (Vosk returns a final 0.7 to 1.0 s after the speech ends). A line has no speech end, so the
+echo gate (The robot's own sounds, above) judges it at its time. The options come after the phrase: a
 number from 0 to 1 is the confidence (0.9 without one), and `@partial` makes it a partial transcript. A phrase is free
 text, read with the default settings (the wake word "robot"; Voice commands, above), so a misspelt command prints
 `ignore    no command`. A line is refused, naming its number, for a time a key script would refuse, no phrase, an

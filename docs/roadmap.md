@@ -210,26 +210,55 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     NEES ratio (1.86, then 2.22) sits at its 2.0 gate. A better 64-beam map, or a measurement model that inflates its
     noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
-- [ ] **The explorer leaves small pockets never seen** (added 2026-12-17; found by "SLAM accuracy on the virtual
-  robot", CHANGELOG.md, 2026-12-17).
-  - **Description**: with the true pose, the frontier explorer still ends 9 of the 2D tuning layouts 12000 to 12099
-    below coverage 0.99, and 85 % of the cells it leaves uncovered on them were never seen: small pockets behind
-    obstacles or in corners that no frontier it chose looked into. On SLAM, 85 of those 100 layouts reach 0.99 against
-    91 on the true pose; this is most of the rest of the gap to the registered share of 95 (`VR-6`, `EXPL-2`). Find why
-    those pockets yield no frontier the explorer takes (frontier size and gain thresholds, the stop rule, the
-    last-resort area) and fix it.
-  - **Acceptance criteria**: on the tuning layouts, more layouts reach 0.99 on the true pose and on SLAM, with no lost
-    run, collision or timeout added and the distance and time ratios to `E-oracle` within `EXPL-2`'s gates; judged on
-    layouts never read before, registered before the run. The two misses accepted when the SLAM item closed
-    (CHANGELOG.md, 2026-12-19) are the ones to beat: `VR-6`'s coverage (94 of 100 against 95) and `EXPL-2`'s time ratio
-    (1.4847 against 1.472; 1.4906 in the rerun with the 0.999999 gate on layouts 85000 to 85499, CHANGELOG.md,
-    2026-12-21). `VR-6`'s was measured on the virtual robot's old `Explorer`; `--explore` runs on the robot runtime
-    since (CHANGELOG.md, 2026-12-22), so a rerun is on the runtime. Rooms 90000 to 90099 and 91000 to 91099 and
-    layouts 83000 to 83499 and 85000 to 85499 are not run again.
-  - **Edge cases**: a pocket smaller than the robot or out of the lidar's reach from every free pose cannot be seen and
-    should not hold the explorer. On the virtual robot, tuning layout 10008 misses with the true pose too (65 cells
-    never seen).
-  - **Out of scope**: changing how coverage is measured; SLAM itself.
+- [ ] **The map draws walls a cell too thick** (added 2026-12-25; from "The explorer leaves small pockets never seen",
+  CHANGELOG.md, 2026-12-25; not picked)
+  - **Description**: the occupancy grid marks every cell a lidar return falls in as wholly occupied, and the planner
+    inflates from the cell's square, so on the 5 cm grid a wall reads up to a cell thicker on each side than it is. Two
+    misses come from it. Necks with 0.126 to 0.175 m of true clearance at their centre close in the map's configuration
+    space, and the explorer leaves the pockets behind them unseen (965 of the 1755 uncovered cells on `E-truepose`'s 9
+    misses on layouts 12000 to 12099), as do passages 0.35 to 0.45 m wide (tuning layouts 12025 and 12057 at coverage
+    0.91 to 0.95 before the last resort squeezed through some of them; the maintainer, 2026-12-09; CHANGELOG.md,
+    2026-12-13). Free cells next to walls end mapped occupied: 90 % of the uncovered cells on the virtual robot's tuning
+    rooms 10000 to 10047, and on 4 of `E-slam`'s 100 tuning layouts over 1 % of the region (84 to 181 cells, against 17
+    to 45 on the true pose), which caps it at 96 of 100 at coverage 0.99. The necks are the quantisation alone; the
+    mapped-occupied misses are the quantisation plus SLAM's pose error, which draws a wall where several scans
+    disagree. Candidates: wall positions kept below the cell (a sub-cell offset or an end-point count per cell, used
+    by the inflation and the planner), or a finer mapping grid (2.5 cm, as the scan matcher's grid already is),
+    weighed against memory and step time on one Jetson core; the grazing-ray mapping fix (the "Frontier exploration
+    follow-ups") would also sharpen walls. The reports' `seen_not_free` column measures the
+    second miss directly (CHANGELOG.md, 2026-12-25).
+  - **Acceptance criteria**: on tuning first (layouts 12000 to 12199, rooms 10000 to 10047), `seen_not_free` falls on
+    `E-slam` and on the virtual robot and more layouts reach 0.99 on `E-truepose` and `E-slam`, with no collision, lost
+    run or timeout added; then judged on seeds never read, with gates registered before the run: `FMAP-1`, `EXPL-2`'s
+    gates and `VR-6`'s, with `VR-6` rerun on the robot runtime. This item takes over `VR-6`'s coverage miss (94 of 100
+    against 95 on rooms 91000 to 91099; CHANGELOG.md, 2026-12-17), which is wall blur on the tuning rooms, not pockets;
+    the judged rooms were not diagnosed (CHANGELOG.md, 2026-12-25). Rooms 90000 to 90099 and 91000 to 91099 and
+    layouts 83000 to 83499 and 85000 to 85499 are not run again. Step time stays within today's one-core figures plus
+    a margin the maintainer sets.
+  - **Edge cases**: 2-cell walls and thin boxes, where an offset must not move a wall through its own cell; a gap
+    narrower than the robot stays closed (`E-edge`'s 0.15 m gap); the coverage region and every map figure are computed
+    at the map's resolution, so comparing resolutions needs the region on one common grid; saved maps (`SavedMap`,
+    format 1) carry the resolution; the true-pose rows show the quantisation alone, the SLAM rows add pose error on
+    top; virtual room 10008 misses on 66 cells never seen and 91 mapped occupied, and seeing all 66 still leaves
+    0.989.
+  - **Out of scope**: how coverage is measured; the frontier explorer's rules (radius-only pockets stay a known limit
+    unless the map opens their necks); reducing SLAM's pose error, though its share of the thick walls is measured
+    here (the true-pose rows against the SLAM rows); the explorer's tour time (the next item).
+
+- [ ] **The explorer's tour is about 1.5 times the true map's** (added 2026-12-25; from "The explorer leaves small
+  pockets never seen", CHANGELOG.md, 2026-12-25; proposed, not picked)
+  - **Description**: `EXPL-2`'s time-ratio gate is missed (1.4847 on layouts 83000 to 83499 and 1.4906 on 85000 to
+    85499, against 1.472; CHANGELOG.md, 2026-12-19 and 2026-12-21), and pockets do not cause it. On tuning layouts
+    12000 to 12099, steps spent on targets that opened fewer than 5 region cells are 31 % on `E-truepose` against
+    6.5 % on `E-oracle`; that is attribution by summed steps, not removable time (CHANGELOG.md, 2026-12-25). Two
+    hypotheses from the judged run of 2026-12-09: choosing on a map still being built, or `E-oracle` ordering its
+    targets with the whole arena known; `E-truepose` is over the time bound too (1.486 on layouts 81000 to 81499,
+    CHANGELOG.md, 2026-12-12). First define a pursuit (from choice to switch, arrival or blacklist) and measure what
+    ends the futile ones, then design.
+  - **Acceptance criteria**: any change to the frontier code also changes `E-oracle`, which runs the same code, so
+    `E-oracle` is rerun with each variant; judged on layouts 87000 to 87499 (reserved, never read) by paired effect
+    sizes (the median paired time ratio with an interval) and non-inferiority on coverage, not by a count of layouts.
+  - **Out of scope**: the map's wall thickness (the item above).
 
 - [ ] **Sonar SLAM: the HC-SR04 model in the filters and in SLAM** (added 2026-11-30; builds on the opt-in physical
   preset `hc_sr04_physical()`, CHANGELOG.md, 2026-12-01; not picked)
@@ -294,12 +323,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     reopened up to 50 times on SLAM. The explorer now works around it; a mapping fix (no free update where a ray only
     clips a cell, or none near another ray's end point) would also sharpen walls, but the grid is the scan matcher's
     map, so it moves every `SLAM-*`, `PLAN-*`, `FMAP-*` and `EXPL-*` number.
-  - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): on tuning layouts 12025 and 12057
-    coverage is 0.91 to 0.95 on both `E-slam` and `E-truepose`: the map draws walls about a cell thicker than the
-    arena, which closes passages 0.35 to 0.45 m wide that the coverage region counts as open. The explorer's last
-    resort now squeezes through some of them (12025 to 0.983 and 12057 to 0.998 on `E-slam`; CHANGELOG.md, 2026-12-13),
-    not all. The judged gates keep the current region; report the cells behind such passages separately, or grow the
-    region's flood by a cell.
+  - **Walls a cell thick close narrow passages** (the maintainer, 2026-12-09): moved into "The map draws walls a cell
+    too thick" (2026-12-25), with its tuning layouts 12025 and 12057; the judged gates keep the current region, and the
+    reports now give the cells behind such passages as `never_seen` (CHANGELOG.md, 2026-12-25).
   - **Rooms and doors**: a seeded rooms-and-doors layout generator, so doors and corridors are judged on fresh layouts
     rather than the hand-built `E-edge` arenas (the maintainer's decision, 2026-12-08).
   - **Ratio gates from a widely spread tuning sample** (the judged run, 2026-12-09): `E-slam`'s distance and time ratios
@@ -308,10 +334,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     `docs/benchmarks/exploration_results.md`). The tuning median's own 95 % bootstrap
     interval, 1.309 to 1.491, held the bound: `FMAP-1`'s rule resamples the tuning layouts, so it covers a judged run's
     spread around the tuning median but not that median's error. Set the next ratio gate from a two-sample bound (or
-    more tuning layouts), and find why the explorer's tour is about 1.5 times the true map's: choosing on a map still
-    being built, or `E-oracle` ordering its targets with the whole arena known. The rerun after the ghost fix
-    (2026-12-12, layouts 81000 to 81499) passed both at 1.429 and 1.471, but `E-truepose` was at 1.433 and 1.486, over
-    the time bound: the gap and the question stand.
+    more tuning layouts). The rerun after the ghost fix (2026-12-12, layouts 81000 to 81499) passed both at 1.429 and
+    1.471, but `E-truepose` was at 1.433 and 1.486, over the time bound; why the tour is about 1.5 times the true
+    map's is now its own item, "The explorer's tour is about 1.5 times the true map's".
   - **The last resort's leftovers** (CHANGELOG.md, 2026-12-13): `E-big` still stops early on layout 12158 (coverage
     0.897; the last resort runs and finds nothing to try; not investigated). The area rule counts unknown space inside
     solid obstacles, so 4 of 500 runs drive to a gap that shows nothing new, which takes `E-slam`'s time ratio on
@@ -576,7 +601,16 @@ them:
   grammar ("Voice commands", follow-ups), and encoders, a lidar driver, an e-stop and a sonar reflex ("Hardware and ROS
   2", follow-ups for a real base).
 
-- [ ] **Audio out (proposed)**
+- [~] **Audio out** (approved 2026-12-25; PR 2 of 3)
+  - **Progress**: PR 1, the core (`feature/audio-out`): the `Speaker` protocol, `Clip`, `SoundLog`, the fake, clips and
+    tones, the runner's `SoundPlayer` under `Outputs.sound`, and the bundle's `speaker`, `microphone` and `sound_log`.
+    PR 2, the echo gate (`feature/audio-echo-gate`): the voice listener posts a final transcript that is not a stop,
+    whose speech ended while the robot sounded or within the log's 500 ms tail, with no intent; a stop always counts
+    (both CHANGELOG.md, 2026-12-25). Next: PR 3, the `aplay` backend and `TESTING.md` `AUD-1`, with what `poll`
+    reports for a child not reaped after a failed stop (PR 1's review). The maintainer's decisions (2026-12-25):
+    `aplay` only, no cross-platform backend; clips resampled at load and refused at play; the virtual robot's speaker
+    a recording fake, with no flag; the gate on the time the speech ended, without echo cancellation; no beeps in this
+    item, the robot's sounds living in its repository.
   - **Description**: a `Speaker` protocol beside `audio.microphone.Microphone`, a fake that records what it plays, a
     real backend, and a clip and tone player that advances each tick like the LED patterns. On Linux an `aplay`
     backend mirrors the `arecord` microphone with no new dependency; a cross-platform sounddevice backend is a new

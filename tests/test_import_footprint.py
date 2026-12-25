@@ -223,6 +223,9 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.audio.wav",
         "rl_hardware.audio.resample",
         "rl_hardware.audio.arecord_microphone",
+        "rl_hardware.audio.speaker",
+        "rl_hardware.audio.fake_speaker",
+        "rl_hardware.audio.clips",
         "rl_hardware.voice",
         "rl_hardware.voice.speech",
         "rl_hardware.voice.fake_speech",
@@ -238,6 +241,7 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime",
         "rl_hardware.runtime.contract",
         "rl_hardware.runtime.hardware",
+        "rl_hardware.runtime.sound",
         "rl_hardware.runtime.lights",
         "rl_hardware.runtime.runner",
         "rl_hardware.runtime.arbiter",
@@ -933,10 +937,10 @@ def test_the_virtual_robot_loads_slam_and_the_planner_only_to_explore():
 
 
 def test_the_virtual_robot_loads_voice_only_for_a_voice_script():
-    """Only ``--voice`` needs voice and the microphone, so the command line imports them only then:
-    importing it and reading all its arguments loads none, up to a drive config it refuses after
-    the voice script's check (a fresh process; a run without ``--voice`` is checked in
-    tests/test_virtual_voice_cli.py)."""
+    """Only ``--voice`` needs voice and a microphone, so the command line imports them only then:
+    importing it and reading all its arguments loads of them only what the robot's fake speaker
+    needs, up to a drive config it refuses after the voice script's check (a fresh process; a run
+    without ``--voice`` is checked in tests/test_virtual_voice_cli.py)."""
     argv = "['--headless', '--seconds', '1', '--drive-config', 'no such.toml']"
     code = (
         "import contextlib, sys; from rl_hardware.virtual import cli\n"
@@ -948,7 +952,15 @@ def test_the_virtual_robot_loads_voice_only_for_a_voice_script():
         [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "[]", f"The virtual robot's CLI loaded {result.stdout.strip()}"
+    speaker_modules = [  # what the robot's fake speaker needs; no voice, no microphone backend
+        "rl_hardware.audio",
+        "rl_hardware.audio.fake_speaker",
+        "rl_hardware.audio.microphone",
+        "rl_hardware.audio.speaker",
+    ]
+    assert result.stdout.strip() == str(speaker_modules), (
+        f"The virtual robot's CLI loaded {result.stdout.strip()}"
+    )
 
 
 def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():

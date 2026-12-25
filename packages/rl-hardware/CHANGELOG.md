@@ -27,7 +27,20 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   map inset; alone it follows over a body that stands, with `--explore` after the exploration and its legs.
   `SimHardware.build(person=, person_seed=, camera=)` and `SimHardware.camera`; `VirtualRobot(person=)`;
   `build_world(person_at=)`.
-
+- Voice ignores the robot's own sounds: `VoiceListener(own_sound=bundle.sound_log.covers)` posts a final transcript
+  whose words ended while the robot was sounding, or within 500 ms after, with no intent
+  (`rl_hardware.voice.listener.OWN_SOUND`, `heard while the robot was playing a sound`). A stop word always counts.
+  Without `own_sound` nothing is gated, so a robot with a speaker passes it to its own listener.
+  `rl_hardware.virtual.voice.speaking(own_sound=)` passes it on, the virtual robot's `--voice` gives it the run's log,
+  and a scripted transcript's `speech_end_ns` is now counted from the run's start, as its `timestamp_ns` is.
+- Audio out, the core: `rl_hardware.audio.speaker` (the `Speaker` protocol, `Clip`, `SpeakerError` and `SoundLog`, the
+  record of when the robot sounded), `audio.clips` (`clip_from_samples`, `load_clip`, which resamples to the speaker's
+  rate, and `tone_clip`) and `audio.fake_speaker.FakeSpeaker`. A step plays a clip with `Outputs(sound=clip)` and cuts
+  it with `Silence()`; the runner's `rl_hardware.runtime.SoundPlayer` advances it each tick, cuts it however the run
+  ends, and logs when it sounded in `HardwareBundle.sound_log`. A speaker's failure is counted
+  (`RunReport.sound_failures`) and warned about, never ending the run. `HardwareBundle` gains `speaker`, `microphone`
+  and `sound_log`; `SimHardware.build(speaker=None)` puts a `FakeSpeaker` on the virtual robot. No real speaker backend
+  yet.
 - Tasks by voice on the virtual robot: with `--explore` or `--map` and `--voice FILE`, "robot go to <place>", "robot go
   home" (or "go to start", the start pose) and "robot explore" (or "explore again") replace the running task, the rest
   of the list following it (`rl_hardware.virtual.voice.voice_tasks`); "robot explore" while an exploration runs or

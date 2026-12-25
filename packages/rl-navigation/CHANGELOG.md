@@ -50,6 +50,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   command finds no path), else None; and `planning_map(saved, sensor)`, the map it plans on.
   `mapping.saved_map.check_place_name`, the rule for a place's name. `SlamNavigator.saved_map(places=)`.
 - `estimation.mcl.GRID_MAP_SETTINGS`, the filter on a grid map, with the values `FROZEN_MAP_SETTINGS` had.
+- `exploration_comparison.map_scores` splits what coverage misses into two shares of the region that add up to
+  `1 - coverage`: `never_seen` (cells never observed) and `seen_not_free` (observed with `l >= 0`, in practice mapped
+  occupied). `ExplorationRecord` carries both (NaN by default, so records written before load with the split
+  unknown), `RowSummary` their means (`never_seen_mean`, `seen_not_free_mean`), and `render_report`'s rows table a
+  column for them. Reported only: coverage and every gate are unchanged.
 
 ### Changed
 

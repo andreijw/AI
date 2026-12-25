@@ -53,6 +53,9 @@ class ExplorationRecord:
             the inflation band since one
             (:attr:`~rl_navigation.planning.navigator.Navigator.squeezing`).
         squeezed_clearance: ``least_clearance`` over those steps, NaN without one.
+        never_seen, seen_not_free: What coverage misses, as shares of the region: the cells
+            never observed, and those observed but not free (``metrics.map_scores``); NaN in a
+            record written before they were.
     """
 
     seed: int
@@ -77,6 +80,8 @@ class ExplorationRecord:
     lost: bool
     squeezed_steps: int = 0
     squeezed_clearance: float = math.nan
+    never_seen: float = math.nan
+    seen_not_free: float = math.nan
 
     @property
     def time(self) -> float:

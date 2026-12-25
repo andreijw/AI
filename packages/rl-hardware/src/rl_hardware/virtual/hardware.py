@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from rl_hardware.audio.fake_speaker import FakeSpeaker
+from rl_hardware.audio.speaker import Speaker
 from rl_hardware.drive import DriveParams
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.runtime.hardware import HardwareBundle
@@ -89,6 +91,7 @@ class SimHardware:
         robot_xml: str | Path | None = None,
         seed: int | np.random.SeedSequence = 0,
         clock: VirtualClock | None = None,
+        speaker: Speaker | None = None,
         person: WalkingPerson | None = None,
         person_seed: int | np.random.SeedSequence | None = None,
         camera: CameraSettings | None = None,
@@ -103,6 +106,9 @@ class SimHardware:
             seed: Seeds the robot's noise streams (:class:`~rl_hardware.virtual.robot.VirtualRobot`).
             clock: The robot's clock, at time 0; None for a new
                 :class:`~rl_hardware.fake_gpio.VirtualClock`.
+            speaker: The bundle's speaker, which stays the caller's to close; None for a
+                :class:`~rl_hardware.audio.fake_speaker.FakeSpeaker` on the robot's clock, which
+                records what it is given and is closed with the hardware.
             person: A simulated person in the room, seen by the camera; None for neither.
             person_seed: Seeds the camera's noise and dropouts; None for
                 :func:`~rl_hardware.virtual.person.person_stream` of an int ``seed`` (a
@@ -130,6 +136,8 @@ class SimHardware:
             lidar = VirtualLidar(robot)
             encoders = VirtualEncoders(robot)
             sonars, leds = stack.enter_context(robot_drivers(robot))
+            if speaker is None:
+                speaker = stack.enter_context(FakeSpeaker(robot.clock))
             sensor = None
             if person is not None:  # after every stream of the robot's: they stay as they were
                 rng = np.random.default_rng(person_seed)
@@ -140,6 +148,7 @@ class SimHardware:
                 encoders=encoders,
                 range_finders=sonars,
                 lights=leds,
+                speaker=speaker,
                 detectors={} if sensor is None else {"camera": sensor},
             )
         except BaseException:

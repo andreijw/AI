@@ -214,6 +214,10 @@ def test_a_layout_is_explored_and_scored_on_slams_map_and_pose():
     assert 0.3 < episode.distance < 2.0, f"4 s at up to 0.39 m/s: {episode.distance} m"
     assert 0.13 < episode.least_clearance < 5.0, f"clearance {episode.least_clearance}"
     assert len(episode.step_ms) == 41, "the step that ends it is timed too"
+    assert episode.never_seen + episode.seen_not_free == pytest.approx(1.0 - episode.coverage), (
+        "what SLAM's map leaves uncovered is split into cells never seen and cells seen not free"
+    )
+    assert episode.never_seen > 0.0, "4 s leaves part of the room unseen"
 
 
 @needs_mujoco
@@ -276,6 +280,7 @@ def test_it_writes_the_records_and_a_judged_report_where_told(tmp_path, monkeypa
     assert (
         "| E-virtual | 1 |" in text and "| complete | at least 97 of 100 | 0 of 1 | FAIL |" in text
     )
+    assert "| Uncovered never seen / seen not free mean |" in text, "the report shows the split"
 
 
 def _job(path, seeds, commit="abc"):

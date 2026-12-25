@@ -128,8 +128,8 @@ To optimize token usage and context window limits:
     (`gpio`, `fake_gpio`, `range_finder`, `fake_range_finder`, `pin_map`, `orin_nano_pins`, `led`, `motors`,
     `fake_motors`, `spi`, `fake_spi`, `linux_spi`, `motorplate`, `motorplate_device`, `motorplate_sim` and
     `wheel_model`, with the `audio` and `voice` subpackages but for `audio/pcm.py`,
-    `audio/virtual_microphone.py`, `audio/wav.py` and `audio/resample.py` (NumPy), `voice/cli.py` (NumPy),
-    `voice/source.py` (the runtime's contract, NumPy) and `voice/vosk_recognizer.py` (vosk, the `voice` extra,
+    `audio/virtual_microphone.py`, `audio/wav.py`, `audio/resample.py` and `audio/clips.py` (NumPy), `voice/cli.py`
+    (NumPy), `voice/source.py` (the runtime's contract, NumPy) and `voice/vosk_recognizer.py` (vosk, the `voice` extra,
     imported when a model is opened), are standard library only;
     `linux_gpio` is the libgpiod backend (`GpiodChip`; gpiod, the `gpio` extra, is imported when a chip is opened),
     `gpio_cli` a pin lister and LED blinker and `motorplate_cli` the MOTORplate's probe, stop and wheels-lifted
@@ -158,7 +158,9 @@ To optimize token usage and context window limits:
     `audio/virtual_microphone.py` (`VirtualMicrophone`: clips on a timeline plus a `NoiseSource`, read on a clock;
     `MotorNoise`, placeholder gains), `audio/arecord_microphone.py` (`ArecordMicrophone`, the real microphone:
     ALSA's `arecord` as a child process, with lost audio and capture times; `list_capture_devices`), `audio/wav.py`
-    (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `voice/` (`speech.py`,
+    (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `audio/speaker.py` (the
+    `Speaker` protocol, `Clip`, `SpeakerError`, `SoundLog`), `audio/clips.py` (`clip_from_samples`, `load_clip`,
+    `tone_clip`), `audio/fake_speaker.py` (`FakeSpeaker`, which records each clip on a clock), `voice/` (`speech.py`,
     the `SpeechRecognizer` seam and `Transcript`;
     `fake_speech.py`,
     `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`, with the task intents `GoTo` and `Explore`
@@ -189,21 +191,22 @@ To optimize token usage and context window limits:
     (`Sensors`, `Outputs`, the `RobotStep` protocol and `Inbox`, events from other threads), `hardware.py`
     (`HardwareBundle`, a robot's parts with only `drive` required, detectors by name among them; `Reader`,
     `ScanReader`, `Actuator`, `Ticked`),
-    `lights.py` (`PatternPlayer`: a light's pattern advanced each tick, without blocking) and `runner.py`
+    `lights.py` (`PatternPlayer`: a light's pattern advanced each tick, without blocking), `sound.py`
+    (`SoundPlayer`: a speaker's clips advanced each tick, when it sounded logged, its failures counted) and `runner.py`
     (`run_virtual` on a virtual world, `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit;
-    `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted and the lights
-    dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py` (`ArbiterStep`,
-    `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive, stop > reflex >
-    user > autonomy, every refusal recorded with its reason); `events.py` (`AtStart`, `ExploreAgain`: the robot back at
-    its start, explore again, standard library only); `executive.py` (`Executive`, `Task`, `TaskEnd`, `TaskResult`,
-    `TaskReport`, `EventTask`, `Append`, `Replace`, `Refused`, `Refusal`, `task_line`, `refusal_line`: a list of tasks
-    run in order over one step, each timed on running time and reported, a safe state after a failure, tasks appended
-    or the running one replaced as the run goes, by an event's order too, and refusals recorded); `explore.py`
-    (`SlamSession`, `ExploreTask`, `exploring_events`, `explore_order`, `slam_leg`, `slam_legs`, `ExploreStep`,
-    `ExploreStepParams`, `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`, `parse_leg`: one SLAM
-    for a whole run from a configured start pose and arena on its own 100 ms grid, which explores and then goes to
-    poses on its map, re-anchors at the start on a Reset, and saves its map with named places, each checked before it
-    is written), `steering.py`
+    `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted, the speaker
+    silent and the lights dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py`
+    (`ArbiterStep`, `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive,
+    stop > reflex > user > autonomy, every refusal recorded with its reason); `events.py` (`AtStart`, `ExploreAgain`:
+    the robot back at its start, explore again, standard library only); `executive.py` (`Executive`, `Task`, `TaskEnd`,
+    `TaskResult`, `TaskReport`, `EventTask`, `Append`, `Replace`, `Refused`, `Refusal`, `task_line`, `refusal_line`: a
+    list of tasks run in order over one step, each timed on running time and reported, a safe state after a failure,
+    tasks appended or the running one replaced as the run goes, by an event's order too, and refusals recorded);
+    `explore.py` (`SlamSession`, `ExploreTask`, `exploring_events`, `explore_order`, `slam_leg`, `slam_legs`,
+    `ExploreStep`, `ExploreStepParams`, `explore_steering`, `slam_map`, `save_exploration_map`, `parse_place`,
+    `parse_leg`: one SLAM for a whole run from a configured start pose and arena on its own 100 ms grid, which explores
+    and then goes to poses on its map, re-anchors at the start on a Reset, and saves its map with named places, each
+    checked before it is written), `steering.py`
     (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is halted, whose halted ticks a
     `perceive` may map), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`:
     the settings the navigation steps share), `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
