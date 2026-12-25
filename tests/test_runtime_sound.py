@@ -196,6 +196,97 @@ def test_a_hung_speaker_that_cannot_be_stopped_still_closes_the_log():
     assert not player.playing and closed_after(log, 1500 * MS)
 
 
+def test_the_log_stays_open_while_a_speaker_that_could_not_be_stopped_still_plays():
+    clock = ClockWorld().clock
+    player, speaker, log = player_on(clock)
+    player.start(clip(2.0), 0)
+    speaker.errors["stop"] = SpeakerError("stuck")
+    player.stop(0)
+    assert not player.playing
+    tick_until(player, clock, 1900 * MS)
+    assert log.covers(1900 * MS) and player.failures == 2  # the stop, and still playing 1 s on
+    tick_until(player, clock, 2 * S)  # it ends by itself
+    assert closed_after(log, 2 * S)
+
+
+def test_a_speaker_still_playing_a_second_after_a_cut_is_counted_once_each_time():
+    clock = ClockWorld().clock
+    player, speaker, log = player_on(clock)
+    speaker.hang = True
+    speaker.errors["stop"] = SpeakerError("stuck")
+    player.start(clip(2.0), 0)
+    player.stop(0)
+    assert player.failures == 1  # the stop that failed
+    tick_until(player, clock, 900 * MS)
+    assert player.failures == 1
+    tick_until(player, clock, 1 * S)
+    assert player.failures == 2 and "1 s after it was cut" in str(player.last_error)
+    player.stop(clock.now_ns())  # asking again is no new cut
+    tick_until(player, clock, 5 * S)
+    assert player.failures == 3 and log.covers(5 * S), "the stop's, and still shut"
+    speaker.hang = False
+    tick_until(player, clock, 6 * S)
+    speaker.hang = True
+    player.start(clip(2.0), 6 * S)
+    player.stop(6 * S)
+    tick_until(player, clock, 7 * S)
+    assert player.failures == 5 and "after it was cut" in str(player.last_error)
+
+
+class DeafSpeaker(FakeSpeaker):
+    """Says it plays while ``busy``, whatever it is told."""
+
+    busy = True
+
+    def poll(self):
+        return self.busy
+
+
+def deaf_player():
+    clock = ClockWorld().clock
+    speaker = DeafSpeaker(clock)
+    player, _, _ = player_on(clock, speaker)
+    return player, speaker, clock
+
+
+def test_asking_a_deaf_speaker_to_stop_again_does_not_put_off_counting_it():
+    player, _, clock = deaf_player()
+    player.start(clip(2.0), 0)
+    player.stop(0)
+    while clock.now_ns() < 2 * S:
+        tick_until(player, clock, clock.now_ns() + 500 * MS)
+        player.stop(clock.now_ns())  # Silence
+    assert player.failures == 1
+
+
+def test_a_new_clip_cut_in_its_turn_is_counted_anew():
+    player, _, clock = deaf_player()
+    player.start(clip(2.0), 0)
+    player.stop(0)
+    tick_until(player, clock, 2 * S)
+    player.start(clip(2.0), 2 * S)
+    player.stop(2 * S)
+    tick_until(player, clock, 2900 * MS)
+    assert player.failures == 1
+    tick_until(player, clock, 3 * S)
+    assert player.failures == 2
+
+
+def test_once_a_speaker_has_let_go_an_old_cut_is_forgotten():
+    player, speaker, clock = deaf_player()
+    player.start(clip(2.0), 0)
+    player.stop(0)
+    speaker.busy = False
+    tick_until(player, clock, 5 * S)
+    speaker.busy = True
+    speaker.errors["play"] = SpeakerError("refused")  # no new clip, and the speaker plays on
+    player.start(clip(2.0), 5 * S)
+    tick_until(player, clock, 5900 * MS)
+    assert player.failures == 1  # the refused clip
+    tick_until(player, clock, 6 * S)
+    assert player.failures == 2
+
+
 def test_the_speaker_is_polled_every_tick_playing_or_not():
     """A cut speaker finishes releasing its device in a later poll."""
     clock = ClockWorld().clock

@@ -1183,9 +1183,9 @@ A step plays a `Clip` with `Outputs(sound=clip)`, cuts the one playing with `Out
 `rl_hardware.runtime`) and leaves it alone with None, the default. A clip is 16-bit mono PCM at the speaker's rate:
 make it before the run, with `tone_clip` (`(Hz, seconds)` notes, 0 Hz a rest), `load_clip(path, speaker.format)`,
 which resamples a 16-bit WAV file to that rate, or `clip_from_samples` (all in `rl_hardware.audio.clips`). Playing
-never blocks a tick. The only speaker so far is `rl_hardware.audio.fake_speaker.FakeSpeaker`, which records each clip
-with its start and cut time; there is no backend for a real device yet. On the virtual robot (the `virtual` extra), a
-chime on the first tick:
+never blocks a tick. A speaker is a real one, through ALSA's `aplay` (The real speaker, below), or
+`rl_hardware.audio.fake_speaker.FakeSpeaker`, which records each clip with its start and cut time. On the virtual robot
+(the `virtual` extra), a chime on the first tick:
 
 ```python
 import numpy as np
@@ -1229,7 +1229,101 @@ with SimHardware.build(layout.arena, layout.start, DEFAULT_PARAMS, seed=1) as si
   `RunReport.sound_failures` and warned about once. One still playing 1 s past its clip's length is cut and counted so.
 - A clip in another format than the speaker's raises `ValueError`, which ends the run.
 - Under a task executive, a tick in its safe state replaces its step's outputs, so that tick's sound is not played.
+- A speaker that still says it plays after it was stopped (a process not reaped yet, or one that could not be killed)
+  keeps the log open until it says it does not; one still saying so 1 s after the cut is counted as a failure, once.
 - The runner cuts the sound when the run ends but does not close the speaker: its owner does.
+
+#### The real speaker (aplay)
+
+`rl_hardware.audio.aplay_speaker.AplaySpeaker(device)` plays each clip through ALSA's `aplay` (the `alsa-utils`
+package) as a child process fed from a pipe: Linux only, no extra and no audio library. A robot with a speaker puts it
+in its bundle (`HardwareBundle(..., speaker=speaker)`) and closes it after the run. Name a `plughw:CARD,DEV` device
+(`aplay -l` lists the cards and their devices): the plug layer converts the clip's rate to one the card plays, where a
+`hw:` device that cannot do it is refused ("rate is not accurate").
+
+```python
+import time
+
+from rl_hardware.audio.aplay_speaker import AplaySpeaker
+from rl_hardware.audio.clips import tone_clip
+
+with AplaySpeaker("plughw:1,0") as speaker:  # the card and device of aplay -l
+    for seconds in (1.0, 0.05):
+        clip = tone_clip(speaker.format, (880.0, seconds))
+        started = time.monotonic()
+        speaker.play(clip)
+        returned = time.monotonic()
+        while speaker.poll():
+            time.sleep(0.05)
+        print(
+            f"{seconds} s: play() {(returned - started) * 1000:.1f} ms, done in {time.monotonic() - started:.2f} s"
+        )
+
+    speaker.play(tone_clip(speaker.format, (440.0, 3.0)))
+    time.sleep(1.0)
+    started = time.monotonic()
+    speaker.stop()
+    print(f"cut: stop() {(time.monotonic() - started) * 1000:.1f} ms")
+```
+
+- **Opening** plays 10 ms of silence and waits for it (`timeout_ns`, 2 s), so a missing or busy device raises
+  `SpeakerError`, with aplay's message, before the robot runs.
+- **The process.** aplay is run by its absolute path from an argument list, never a shell, with the device as one
+  `--device=NAME` argument and `LC_ALL=C`; one found only through a relative PATH entry is refused.
+- **Device names.** ALSA reads a name as configuration, in which its `file` and `tee` plugins write files and run
+  commands, so only `default`, `sysdefault`, `hw`, `plughw`, `dmix`, `dsnoop` and `front` are taken, alone or with
+  plain arguments (`plughw:1,0`, `plughw:CARD=Device,DEV=0`). A name of your own from `.asoundrc` is refused.
+- **Never blocks a tick.** `play()` starts the process and writes what the pipe takes; `poll()` writes the rest and
+  says True until aplay has ended, after the card has played the clip out. A cut (`stop()`, or a new clip) kills the
+  process, which drops the audio ALSA holds, and waits 20 ms at most; a process not dead by then counts as playing
+  until a later `poll()` reaps it. `close()` terminates what is left, waits 0.5 s, kills and reaps it.
+- **Failures** (aplay ending with an error, the speaker unplugged, a broken pipe) raise `SpeakerError` with aplay's
+  last messages; under the runner they are counted and warned about, and the run goes on.
+
+A robot that also listens keeps its own sounds out (The robot's own sounds, under Voice commands). Outside the runner,
+with a USB microphone, the `voice` extra and the model (Speech recognition with Vosk): a clip that says "robot forward"
+is recorded as ignored, then a 10 s tone plays, during which a spoken "stop" halts.
+
+```python
+import os
+import time
+
+from rl_hardware.audio.aplay_speaker import AplaySpeaker
+from rl_hardware.audio.arecord_microphone import ArecordMicrophone
+from rl_hardware.audio.clips import load_clip, tone_clip
+from rl_hardware.audio.speaker import SoundLog
+from rl_hardware.linux_gpio import MonotonicClock
+from rl_hardware.runtime import SoundPlayer
+from rl_hardware.runtime.contract import Inbox
+from rl_hardware.voice.events import Heard
+from rl_hardware.voice.listener import VoiceListener, start_listening
+from rl_hardware.voice.vosk_recognizer import open_vosk
+
+
+class NoDrive:
+    def halt(self) -> None:
+        print("halt")
+
+
+clock, log, inbox = MonotonicClock(), SoundLog(), Inbox()
+recognizer = open_vosk(os.environ["RL_VOSK_MODEL"])
+with AplaySpeaker("plughw:1,0") as speaker:
+    player = SoundPlayer(speaker, log)
+    said = load_clip("robot_forward__01.wav", speaker.format)  # a recorded command
+    sounds = [(1.0, said), (6.0, tone_clip(speaker.format, (440.0, 10.0)))]
+    listener = VoiceListener(NoDrive(), clock, post=inbox.post, own_sound=log.covers)
+    listening = start_listening(ArecordMicrophone("plughw:2,0", clock=clock), recognizer, listener)
+    started = clock.now_ns()
+    while listening.alive and clock.now_ns() < started + 20_000_000_000:
+        if sounds and clock.now_ns() >= started + sounds[0][0] * 1e9:
+            player.start(sounds.pop(0)[1], clock.now_ns())
+        player.tick(clock.now_ns())
+        for event in inbox.drain():
+            if isinstance(event, Heard):
+                print(event.transcript.text, "-", event.intent, event.reason)
+        time.sleep(0.05)
+    print("listener stopped" if listening.stop() else "listener still running", listening.error)
+```
 
 #### The command arbiter: several sources, one drive
 
@@ -1991,8 +2085,10 @@ last frame ends 0.1 ms ago, peak 0, dropped 0
 ```
 
 - **The process.** arecord is run by its absolute path from an argument list, never a shell, with the device as one
-  `--device=NAME` argument (a name starting with `-` is refused), stdin closed, and `LC_ALL=C`, so its messages are in
-  its own words in any locale; an arecord found only through a relative PATH entry is refused. Closing, leaving a
+  `--device=NAME` argument, stdin closed, and `LC_ALL=C`, so its messages are in its own words in any locale; an
+  arecord found only through a relative PATH entry is refused. Only the device names of The real speaker (aplay),
+  above, are taken (`default`, `hw`, `plughw` and a few more, with plain arguments), here and in the voice tool's
+  `--device`: a name of your own from `.asoundrc` is refused. Closing, leaving a
   `with` block or dropping the microphone terminates arecord, waits 0.5 s, kills it if it is still running and reaps
   it (a process that outlives the kill by 2 s is left with a warning rather than hanging).
 - **Failures halt.** A read that gets no audio for `timeout_ns` (1 s, wall time) and arecord exiting (device busy or

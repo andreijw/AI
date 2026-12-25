@@ -234,6 +234,8 @@ PORTABLE_HARDWARE_MODULES = (
     "audio/arecord_microphone.py",
     "audio/speaker.py",
     "audio/fake_speaker.py",
+    "audio/alsa.py",
+    "audio/aplay_speaker.py",
     "runtime/sound.py",
     "voice/__init__.py",
     "voice/speech.py",
@@ -367,14 +369,17 @@ def test_the_spidev_backend_imports_only_the_standard_library_and_fcntl_only_whe
 
 
 # The modules of rl_hardware that start a process, with Linux's modules they need for it: the microphone
-# (arecord) and the motor guardian (this interpreter), each from an argument list.
+# (arecord), the speaker (aplay) and the motor guardian (this interpreter), each from an argument list,
+# and what the two ALSA tools share (audio/alsa.py), which waits for their processes.
 PROCESS_MODULES = {
+    "audio/alsa.py": set(),
+    "audio/aplay_speaker.py": set(),
     "audio/arecord_microphone.py": {"select", "fcntl", "termios"},
     "motor_guardian.py": {"select", "fcntl", "termios"},
 }
 
 
-def test_only_the_microphone_and_the_motor_guardian_run_processes_in_rl_hardware():
+def test_only_the_microphone_the_speaker_and_the_motor_guardian_run_processes_in_rl_hardware():
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
         for path in sorted(HARDWARE_SRC.rglob("*.py"))

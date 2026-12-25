@@ -160,8 +160,9 @@ To optimize token usage and context window limits:
     ALSA's `arecord` as a child process, with lost audio and capture times; `list_capture_devices`), `audio/wav.py`
     (`read_wav`, `write_wav`, `play_wav`), `audio/resample.py` (`resample`, windowed sinc), `audio/speaker.py` (the
     `Speaker` protocol, `Clip`, `SpeakerError`, `SoundLog`), `audio/clips.py` (`clip_from_samples`, `load_clip`,
-    `tone_clip`), `audio/fake_speaker.py` (`FakeSpeaker`, which records each clip on a clock), `voice/` (`speech.py`,
-    the `SpeechRecognizer` seam and `Transcript`;
+    `tone_clip`), `audio/fake_speaker.py` (`FakeSpeaker`, which records each clip on a clock), `audio/aplay_speaker.py`
+    (`AplaySpeaker`, the real speaker: ALSA's `aplay` as a child process per clip), `audio/alsa.py` (what `arecord` and
+    `aplay` share), `voice/` (`speech.py`, the `SpeechRecognizer` seam and `Transcript`;
     `fake_speech.py`,
     `ScriptedRecognizer`; `intents.py`, the grammar and `grammar_words`, with the task intents `GoTo` and `Explore`
     only when a task list's places are given; `settings.py`, `VoiceSettings` (stop words and places too, the

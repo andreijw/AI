@@ -826,20 +826,22 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      than `buffer_ns` behind loses the oldest audio. `MotorNoise` is a hum and a hiss that follow
      `VirtualRobot.wheel_rim_speeds`, with placeholder gains, on a stream from `VirtualRobot.spawn_rng` (spawned after
      the sonars', which stay as they were). `audio.arecord_microphone.ArecordMicrophone` is the real `Microphone`:
-     ALSA's `arecord` as a child process (an argument list with an absolute path, `LC_ALL=C`; only this module
-     and `motor_guardian` start a process in
-     `rl_hardware`), with arecord's overrun lines as `dropped`, and capture times from a
-     start-of-stream estimate that may rise only on a caught-up read and only at 200 ppm, so a slow reader's
-     backlog shows as lag in `listen`, for as long as it lasts, instead of being absorbed (an overrun moves the
-     timeline only after the audio already in the pipe); `clock` is required, so it stays portable
+     ALSA's `arecord` as a child process (an argument list with an absolute path, `LC_ALL=C`; only this module,
+     `audio.aplay_speaker` and `motor_guardian` start a process in `rl_hardware`), with arecord's overrun lines as
+     `dropped`, and capture times from a start-of-stream estimate that may rise only on a caught-up read and only at 200
+     ppm, so a slow reader's backlog shows as lag in `listen`, for as long as it lasts, instead of being absorbed (an
+     overrun moves the timeline only after the audio already in the pipe); `clock` is required, so it stays portable
      (`linux_gpio.MonotonicClock` on the robot).
-     `audio.wav` reads and writes 16-bit WAV clips and plays one into a `Playable` (a `VirtualMicrophone`),
-     resampled by `audio.resample` (windowed sinc, Kaiser). For audio out, `audio.speaker` has the `Speaker` protocol
-     (`play`, `poll`, `stop`, `close`, none of the first three blocking), `Clip` (PCM with its `AudioFormat`),
-     `SpeakerError` and `SoundLog` (when the robot sounded, with a 500 ms tail); `audio.clips` makes clips from
-     samples, WAV files and tones; `audio.fake_speaker.FakeSpeaker` records them on a clock. There is no real speaker
-     backend yet. Given the log (`own_sound=bundle.sound_log.covers`), the voice listener ignores all but a stop
-     while the robot sounds. `voice.speech` is the recogniser seam:
+     `audio.wav` reads and writes 16-bit WAV clips and plays one into a `Playable` (a `VirtualMicrophone`), resampled by
+     `audio.resample` (windowed sinc, Kaiser). For audio out, `audio.speaker` has the `Speaker` protocol (`play`,
+     `poll`, `stop`, `close`, none of the first three blocking), `Clip` (PCM with its `AudioFormat`), `SpeakerError` and
+     `SoundLog` (when the robot sounded, with a 500 ms tail); `audio.clips` makes clips from samples, WAV files and
+     tones; `audio.fake_speaker.FakeSpeaker` records them on a clock, and `audio.aplay_speaker.AplaySpeaker` is the real
+     one: ALSA's `aplay` as a child process per clip, fed from a non-blocking pipe by `poll`, killed for a cut, its
+     failures `SpeakerError`s; `audio.alsa` is what it shares with the microphone (the tool's lookup, `LC_ALL=C`,
+     stopping the process, and `check_device`, which takes only ALSA's own device names with plain arguments, as a name
+     is ALSA configuration). Other systems have no speaker backend. Given the log (`own_sound=bundle.sound_log.covers`),
+     the voice listener ignores all but a stop while the robot sounds. `voice.speech` is the recogniser seam:
      `SpeechRecognizer.accept(frame)`
      returns `Transcript`s, partial or final, with an optional confidence; `voice.fake_speech.ScriptedRecognizer`
      returns a script's transcripts by clock time and records the frames it got. `voice.intents` is the grammar, text

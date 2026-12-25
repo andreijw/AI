@@ -86,9 +86,9 @@ so the session that explores the virtual room runs unchanged on the robot.
 For audio out, a step returns `Outputs(sound=clip)` and the runner plays it on the bundle's `speaker`
 (`rl_hardware.audio.speaker`: the `Speaker` protocol, `Clip` and `SoundLog`, the record of when the robot sounded).
 `rl_hardware.audio.clips` makes clips from tones, samples and WAV files. A voice listener made with
-`own_sound=bundle.sound_log.covers` ignores all but a stop while the robot sounds. The only speaker so far is
-`rl_hardware.audio.fake_speaker.FakeSpeaker`, which records what it is given and which the virtual robot has; there is
-no backend for a real device yet.
+`own_sound=bundle.sound_log.covers` ignores all but a stop while the robot sounds.
+`rl_hardware.audio.aplay_speaker.AplaySpeaker` is the real speaker (Linux): ALSA's `aplay` as a child process, no audio
+library. `rl_hardware.audio.fake_speaker.FakeSpeaker`, which the virtual robot has, records what it is given.
 
 For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`: a
 closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no command),

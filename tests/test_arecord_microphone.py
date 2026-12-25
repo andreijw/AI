@@ -247,6 +247,12 @@ def test_a_device_that_could_pass_as_an_option_is_refused_before_spawning(arecor
         ArecordMicrophone(device, clock=VirtualClock(), spawn=spawn)
 
 
+@pytest.mark.parametrize("device", ["file:'|x'", "tee:default,'/tmp/x',raw", "plughw:/tmp/x"])
+def test_a_device_name_that_could_run_a_command_or_write_a_file_is_refused(arecord_path, device):
+    with pytest.raises(ValueError, match="ALSA device"):
+        ArecordMicrophone(device, clock=VirtualClock(), spawn=None)
+
+
 @pytest.mark.parametrize(
     "setting, value",
     [("buffer_ns", 0), ("buffer_ns", 39 * MS), ("buffer_ns", 0.5e9), ("timeout_ns", 0)],
@@ -313,6 +319,18 @@ def test_a_device_that_records_at_another_rate_is_refused_recommending_plughw(ar
         ArecordMicrophone("hw:1,0", clock=VirtualClock(), spawn=spawn)
     assert "rate is not accurate (requested = 7000Hz, got = 8000Hz)" in str(error.value)
     assert fake.signals == ["terminate"]
+
+
+def test_an_endless_line_on_stderr_is_not_kept_whole(make_rig):
+    rig = make_rig()
+    for _ in range(3):
+        rig.fake.say("x" * 5000)
+        rig.deliver()
+        rig.read()
+    rig.fake.exit(1)
+    with pytest.raises(MicrophoneError) as raised:
+        rig.read(2 * FRAME_SAMPLES)
+    assert str(raised.value).count("x") <= 4096 + 1  # "exit code 1" holds one
 
 
 def test_the_banner_arecord_prints_at_open_is_not_an_error(make_rig):

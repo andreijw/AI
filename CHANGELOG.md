@@ -57,6 +57,23 @@ Acrobot-v1) and
   within [0.6, 1.85] m on 100 % of 292 ticks (mean 1.01 m, closest 0.92 m); the old timing ends "no target seen" on
   that route. A person out of view when the follow starts is still never seen, since the follow does not search (the
   roadmap item, Open). `--follow` alone is unchanged. Simulation only; nothing changes on a real robot.
+- **Audio out, the real speaker; the item completes** (`feature/audio-aplay`; PR 3 of 3 of "Audio out", after the core
+  and the echo gate above). `rl_hardware.audio.aplay_speaker.AplaySpeaker` plays on Linux through `aplay`, mirroring the
+  `arecord` microphone with no new dependency (the maintainer's decision, 2026-12-25: `aplay` only): one `aplay` process
+  a clip, fed through a non-blocking pipe, so `play` and `stop` never wait on the device; opening plays 10 ms of
+  silence, so a missing or busy device fails before the run, and a device that cannot play the clip's rate and would
+  play at another ("rate is not accurate", a `hw:` device) is refused, so use `plughw:CARD,DEV`; a cut kills the process
+  and waits at most 20 ms. `poll()` reports playing while an `aplay` it cut is unreaped, one that could not be killed
+  included: the runner's `SoundPlayer` keeps the sound log open while a stopped speaker still plays, so the echo gate
+  covers it, and counts one failure if it still plays 1 s after the cut; at 4 such processes `play()` refuses rather
+  than start more. The ALSA helpers both devices share moved to `rl_hardware.audio.alsa`, and a device name must now be
+  a standard ALSA one (`default`, `sysdefault`, `hw`, `plughw`, `dmix`, `dsnoop` or `front`, with plain arguments such
+  as `plughw:CARD=Device,DEV=0`), for the microphone too: ALSA's `file` and `tee` plugins run a command or write a file
+  named in a device string, so a custom `.asoundrc` name is refused (security review, 2026-12-25). A robot passes its
+  speaker as `HardwareBundle(speaker=AplaySpeaker(...))`; nothing in the library assembles a real robot. Manual check
+  `TESTING.md` `AUD-1`, not run yet: nothing has played on a real speaker. "Audio out" leaves the roadmap; its
+  follow-ups (running `AUD-1`, `list_playback_devices()`, a cut `aplay` that never ends, custom device names) are "Audio
+  out follow-ups".
 
 ### Changed
 

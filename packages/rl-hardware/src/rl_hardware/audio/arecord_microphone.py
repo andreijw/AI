@@ -7,8 +7,8 @@ card's own rate to the one asked for, where a ``hw:`` device that cannot do it r
 rate, which the microphone refuses at open.
 
 **The process.** ``arecord`` is found on PATH and run by its absolute path from an argument list,
-never through a shell; the device is one ``--device=NAME`` argument, and a name that starts with
-``-`` is refused. It runs in the C locale (``LC_ALL=C``), so the messages parsed below are in
+never through a shell; the device is one ``--device=NAME`` argument, and only the names
+:func:`~rl_hardware.audio.alsa.check_device` takes are passed. It runs in the C locale (``LC_ALL=C``), so the messages parsed below are in
 arecord's own words whatever the user's language; its stdin is closed. The pipe is shrunk to one
 page where Linux allows it, so it cannot hide seconds of backlog: a slow reader leaves the audio in
 ALSA's ring of ``buffer_ns``, and past that the ring overruns. Closing (or a ``with`` block, or the
@@ -72,22 +72,28 @@ import contextlib
 import math
 import os
 import re
-import shutil
 import struct
 import subprocess  # nosec B404
-import warnings
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import IO, Protocol, Self
 
+from rl_hardware.audio.alsa import (
+    ALSA_PACKAGE,
+    TERMINATE_WAIT_S,
+    c_locale,
+    check_device,
+    find_tool,
+    stop_process,
+)
 from rl_hardware.audio.microphone import DEFAULT_FORMAT, AudioFormat, AudioFrame, MicrophoneError
 from rl_hardware.gpio import Clock
 from rl_hardware.values import check_positive_int
 
 #: The package that provides arecord.
-ARECORD_PACKAGE = "alsa-utils"
+ARECORD_PACKAGE = ALSA_PACKAGE
 #: How fast the start-of-stream estimate may move later: sound-card crystals are specified at tens
 #: of ppm.
 MAX_DRIFT_PPM = 200
@@ -99,13 +105,12 @@ PERIOD_US = 20_000
 PIPE_BYTES = 4096
 #: How long ``arecord -l`` may take.
 LIST_TIMEOUT_S = 10.0
-# How long close waits for arecord to end after asking, before killing it, and after killing it.
-_TERMINATE_WAIT_S = 0.5
-_KILL_WAIT_S = 2.0
 # A pipe's capacity when Linux will not say: its default.
 _DEFAULT_PIPE_BYTES = 65536
 # Messages kept for an error's text.
 _TAIL_LINES = 5
+# The most of an unfinished line kept.
+_LINE_BYTES = 4096
 _NS_PER_S = 1_000_000_000
 _OVERRUN = re.compile(r"overrun!!! \(at least ([0-9]+(?:\.[0-9]*)?) ms long\)")
 _RATE_WARNING = "rate is not accurate"
@@ -165,57 +170,9 @@ def start_process(argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Pop
     )
 
 
-def _arecord() -> str:
-    """arecord's absolute path.
-
-    Raises:
-        MicrophoneError: arecord is not on PATH, or only through a relative entry.
-    """
-    found = shutil.which("arecord")
-    if found is None:
-        raise MicrophoneError(
-            f"arecord was not found on PATH: install {ARECORD_PACKAGE} "
-            f"(sudo apt install {ARECORD_PACKAGE})."
-        )
-    if not os.path.isabs(found):
-        raise MicrophoneError(
-            f"arecord was found as {found}, through a relative PATH entry: put only absolute "
-            "directories on PATH (arecord is /usr/bin/arecord on Debian and Ubuntu)."
-        )
-    return found
-
-
-def _c_locale() -> dict[str, str]:
-    """The environment with arecord's messages in its own, untranslated words."""
-    return {**os.environ, "LC_ALL": "C"}
-
-
 def _samples_in(milliseconds: str, rate: int) -> int:
     """Whole samples in ``milliseconds`` (a decimal string) at ``rate``, rounded up, exactly."""
     return math.ceil(Fraction(milliseconds) * rate / 1000)
-
-
-def _stop(process: PopenLike) -> None:
-    """Terminate, wait, kill if still running, reap, and close the pipes. Safe to call twice."""
-    try:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(_TERMINATE_WAIT_S)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                try:
-                    process.wait(_KILL_WAIT_S)
-                except subprocess.TimeoutExpired:
-                    warnings.warn(
-                        f"arecord is still running {_KILL_WAIT_S:g} s after SIGKILL; giving up.",
-                        RuntimeWarning,
-                        stacklevel=2,
-                    )
-    finally:
-        for stream in (process.stdout, process.stderr):
-            if stream is not None:
-                stream.close()
 
 
 class ArecordMicrophone:
@@ -234,8 +191,8 @@ class ArecordMicrophone:
         spawn: Starts the process (default :func:`start_process`); tests pass a fake.
 
     Raises:
-        ValueError: ``device`` is empty, not a string or starts with ``-``, or a setting is out of
-            range.
+        ValueError: ``device`` is not a name :func:`~rl_hardware.audio.alsa.check_device` takes, or
+            a setting is out of range.
         MicrophoneError: arecord is not installed, exits before sending audio, sends none within
             ``timeout_ns``, or cannot record at the rate asked for.
     """
@@ -250,11 +207,7 @@ class ArecordMicrophone:
         timeout_ns: int = 1_000_000_000,
         spawn: Spawn | None = None,
     ) -> None:
-        if not isinstance(device, str) or not device or device.startswith("-"):
-            raise ValueError(
-                f"An ALSA device must be a name such as plughw:1,0, not starting with '-', "
-                f"got {device!r}."
-            )
+        check_device(device)
         check_positive_int("ArecordMicrophone", "buffer_ns", buffer_ns)
         check_positive_int("ArecordMicrophone", "timeout_ns", timeout_ns)
         if buffer_ns < 2 * PERIOD_US * 1000:
@@ -263,7 +216,7 @@ class ArecordMicrophone:
                 f"got {buffer_ns} ns."
             )
         argv = [
-            _arecord(),
+            find_tool("arecord", MicrophoneError),
             "-t",
             "raw",
             "-f",
@@ -292,8 +245,8 @@ class ArecordMicrophone:
         self._period_bytes = fmt.bytes_for(fmt.sample_rate * PERIOD_US // 1_000_000)
         self._anchor = 0  # the estimate of the stream's start on the clock, set at the open
         self._anchor_at = 0  # when it was last updated
-        process = (spawn or start_process)(argv, _c_locale())
-        self._finalizer = weakref.finalize(self, _stop, process)
+        process = (spawn or start_process)(argv, c_locale())
+        self._finalizer = weakref.finalize(self, stop_process, process, "arecord")
         try:
             self._process = process
             self._stdout, self._stderr = self._pipes(process)
@@ -455,7 +408,7 @@ class ArecordMicrophone:
     def _ended(self) -> MicrophoneError:
         """The error for arecord having closed its output: its exit code and last messages."""
         try:
-            code: int | None = self._process.wait(_TERMINATE_WAIT_S)
+            code: int | None = self._process.wait(TERMINATE_WAIT_S)
         except subprocess.TimeoutExpired:
             code = None
         self._new_messages(final=True)
@@ -475,6 +428,7 @@ class ArecordMicrophone:
                 break
             self._stderr_buffer += chunk
         *lines, self._stderr_buffer = self._stderr_buffer.split(b"\n")
+        self._stderr_buffer = self._stderr_buffer[-_LINE_BYTES:]  # a line that never ends
         if final and self._stderr_buffer:
             lines.append(self._stderr_buffer)
             self._stderr_buffer = b""
@@ -552,7 +506,7 @@ def list_capture_devices() -> list[CaptureDevice]:
         MicrophoneError: arecord is not installed, could not be run, did not answer within
             :data:`LIST_TIMEOUT_S`, or failed.
     """
-    arecord = _arecord()
+    arecord = find_tool("arecord", MicrophoneError)
     try:
         # An argument list with an absolute path, never a shell.
         result = subprocess.run(  # nosec B603
@@ -560,7 +514,7 @@ def list_capture_devices() -> list[CaptureDevice]:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            env=_c_locale(),
+            env=c_locale(),
             timeout=LIST_TIMEOUT_S,
             check=False,
         )
