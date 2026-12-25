@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-25
+
 ### Added
 
 - The Reacher-v5 challenge (`reacher`, package `rl_reacher`): Gymnasium's MuJoCo two-joint arm, which brings its

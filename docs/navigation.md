@@ -47,7 +47,7 @@ work):
 ```bash
 python3 -m venv --system-site-packages ~/robot-venv
 ~/robot-venv/bin/pip install \
-    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.1#subdirectory=packages/rl-navigation"
+    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.2#subdirectory=packages/rl-navigation"
 ```
 
 ROS 2 Jazzy runs Python 3.12, which the distribution requires, and its apt NumPy is 1.26, the oldest it allows:
@@ -62,7 +62,7 @@ Install both from their release tags (`@develop` for unreleased work):
 
 ```bash
 ~/robot-venv/bin/pip install \
-    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.1#subdirectory=packages/rl-navigation" \
+    "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.2#subdirectory=packages/rl-navigation" \
     "rl-ros @ git+https://github.com/andreijw/AI@rl-ros-v0.1.0#subdirectory=packages/rl-ros"
 ```
 

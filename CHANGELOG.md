@@ -96,6 +96,14 @@ Acrobot-v1) and
 
 ### Changed
 
+- **`rl-core` 0.3.2, `rl-navigation` 0.3.2, `rl-challenges` 0.3.2 and `rl-hardware` 0.3.0: versions, notes and install
+  URLs** (`chore/release-2026-12-25`; the maintainer's choice of versions and of all four). `rl-core` 0.3.2 names the
+  program a `JsonLineProcess` cannot start on Windows too; `rl-navigation` 0.3.2 adds saved maps and the localize loop
+  on them (`SavedMap`, `MapNavigator`, `GoalDrive`, `reanchor`); `rl-challenges` 0.3.2 adds Reacher-v5; `rl-hardware`
+  0.3.0 brings the command arbiter, voice through it, maps across sessions, audio out and following a simulated person.
+  `rl-hardware` now requires `rl-navigation~=0.3.2`, so `rl-navigation` is released first; `rl-ros` is not released:
+  its `~=0.3.0` admits 0.3.2. Reacher's checkpoint, `seed1-reacher-sac.pt`, goes up with `rl-challenges` 0.3.2 if it
+  is attached to the draft before it is published.
 - **The explorer's small pockets: closed with the diagnosis** (`feature/explorer-pockets`; roadmap item "The explorer
   leaves small pockets never seen", added 2026-12-17). The cause is the map's 5 cm wall quantisation, not a frontier
   threshold: a cell a ray hits is mapped wholly occupied and the planner inflates from the cell's square, so a neck
