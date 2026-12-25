@@ -6,7 +6,8 @@ voice and a task executive. Each tick every source is stepped, in the order give
 :class:`~rl_hardware.runtime.contract.Sensors`, and its :class:`~rl_hardware.runtime.contract.Outputs`
 is its request: a ``command`` asks for the drive this tick, ``halt`` is a stop and ``resume`` asks for
 a resume. The :class:`Arbiter` decides, and only its halt, resume and command reach the drive; the
-sources' lights and actuators pass through, merged (on one name, the later source wins).
+sources' lights, actuators and sounds pass through, merged (on one name, the later source wins; of
+the sounds asked in a tick, the last source's).
 
 **The rules**, each tick, in this order:
 
@@ -62,8 +63,9 @@ from dataclasses import dataclass, replace
 from enum import Enum, IntEnum
 from typing import Literal
 
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.led import Pattern
-from rl_hardware.runtime.contract import Outputs, RobotStep, Sensors
+from rl_hardware.runtime.contract import Outputs, RobotStep, Sensors, Silence
 
 #: The name a halt the arbiter did not order holds under; no source may take it.
 DRIVE = "drive"
@@ -169,7 +171,7 @@ class Arbiter:
         self, now_ns: int, requests: Sequence[tuple[str, Outputs]], drive_halted: bool
     ) -> Outputs:
         """This tick's halt, resume and command from the sources' ``requests``, ``(name, outputs)``
-        in the sources' order, and the drive's latch; lights and actuators are not looked at.
+        in the sources' order, and the drive's latch; lights, actuators and sound are not looked at.
 
         Raises:
             ValueError: A request from a name that is not a source.
@@ -360,12 +362,15 @@ class ArbiterStep:
 
     def step(self, now_ns: int, sensors: Sensors) -> Outputs:
         """Step every source, then return the arbiter's halt, resume and command with the sources'
-        lights and actuators."""
+        lights, actuators and sound."""
         requests = [(name, step.step(now_ns, sensors)) for name, step in self._steps.items()]
         lights: dict[str, Pattern | bool] = {}
         actuators: dict[str, object] = {}
+        sound: Clip | Silence | None = None
         for _, asked in requests:
             lights.update(asked.lights)
             actuators.update(asked.actuators)
+            if asked.sound is not None:
+                sound = asked.sound
         decided = self._arbiter.tick(now_ns, requests, sensors.drive_halted)
-        return replace(decided, lights=lights, actuators=actuators)
+        return replace(decided, lights=lights, actuators=actuators, sound=sound)

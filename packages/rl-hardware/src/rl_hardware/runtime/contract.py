@@ -9,7 +9,8 @@ its times, its sensors and its own past inputs alone.
   read this tick, gives None or no entry. ``drive_halted`` is the drive's halt latch, read as a
   sensor, so a step knows when its commands are ignored.
 - **Outputs are requests for this tick**, not state: a pattern named in ``lights`` starts (and
-  replaces the one playing); a light or actuator not named is left as it is. They reach the drive
+  replaces the one playing); a light or actuator not named is left as it is. A ``sound`` starts a
+  clip (cutting the one playing), :class:`Silence` cuts it and None leaves it. They reach the drive
   in the order halt, resume, command: a halt wins over a resume in the same tick, and a command
   is ignored by a halted drive.
 - **Events** (keys, voice intents, commands from another thread) reach a step through an
@@ -18,7 +19,7 @@ its times, its sensors and its own past inputs alone.
   **posts its stop first**: the runners read the latch before they drain the inbox, so a halt a step
   sees always comes with the stop that made it.
 
-Imports NumPy and :mod:`rl_hardware`'s LED and range finder interfaces.
+Imports NumPy and :mod:`rl_hardware`'s LED, range finder and speaker interfaces.
 """
 
 import threading
@@ -29,6 +30,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from rl_hardware.audio.speaker import Clip
 from rl_hardware.led import Pattern
 from rl_hardware.range_finder import Reading
 
@@ -57,6 +59,11 @@ class Sensors:
 
 
 @dataclass(frozen=True)
+class Silence:
+    """As :attr:`Outputs.sound`: cut the sound playing."""
+
+
+@dataclass(frozen=True)
 class Outputs:
     """What a step asks for this tick (see the module docstring for the order they are applied in).
 
@@ -69,6 +76,10 @@ class Outputs:
         lights: By name: a :class:`~rl_hardware.led.Pattern` to start, or True or False to set the
             light steady (ending a pattern).
         actuators: By name, the value to give an extra actuator.
+        sound: A :class:`~rl_hardware.audio.speaker.Clip` to start, cutting the one playing;
+            :class:`Silence` to cut it; None to leave it. It asks once: a clip given every tick
+            starts again every tick. An :class:`~rl_hardware.runtime.executive.Executive` in its
+            safe state replaces its step's outputs, so the sound of that tick is not played.
     """
 
     command: tuple[float, float] | None = None
@@ -76,6 +87,7 @@ class Outputs:
     resume: bool = False
     lights: Mapping[str, Pattern | bool] = field(default_factory=dict)
     actuators: Mapping[str, object] = field(default_factory=dict)
+    sound: Clip | Silence | None = None
 
 
 class RobotStep(Protocol):

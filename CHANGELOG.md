@@ -12,6 +12,22 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-25
+
+### Added
+
+- **Audio out, the core** (`feature/audio-out`; PR 1 of 3 of "Audio out"). A runtime step plays a sound with
+  `Outputs(sound=clip)` and cuts it with `Outputs(sound=Silence())`; `None` leaves the current one alone. The runner's
+  `rl_hardware.runtime.SoundPlayer` advances it each tick and cuts it however the run ends, and every way a sound ends
+  closes its window in `HardwareBundle.sound_log` (`rl_hardware.audio.speaker.SoundLog`, a 500 ms tail by default),
+  which PR 2's echo gate will read. A speaker's failure is counted in `RunReport.sound_failures` and warned about once,
+  never ending the run or halting the robot; a speaker still playing 1 s past its clip is stopped and counted. The
+  arbiter merges `sound` (the later source wins); the executive's SAFE state drops it. `rl_hardware.audio.clips` makes
+  clips from samples, from WAV files (resampled to the speaker's rate at load) and from tones; `Speaker.play` refuses
+  a clip at another rate. `HardwareBundle` gains `speaker`, `microphone` and `sound_log`, and the virtual robot's bundle
+  holds a recording `FakeSpeaker`. No new dependency; no real speaker backend and no echo gate yet (the roadmap item
+  stays open; packages/rl-hardware/CHANGELOG.md).
+
 ## 2026-12-24
 
 ### Added

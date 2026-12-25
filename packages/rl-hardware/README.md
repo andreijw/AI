@@ -69,16 +69,22 @@ rendered, so the package imports without it.
 `rl_hardware.runtime` runs a robot's loop body, its step, the same way on the virtual robot, on fakes and on the robot.
 A step (`RobotStep`) turns the tick's time and `Sensors` (a new lidar scan, the wheels' travel, a range finder's
 reading, the drive's halt latch, events posted to an `Inbox` from other threads) into `Outputs` (a command, a halt or
-resume, light patterns and actuator values by name), reading no clock and touching no hardware. A `HardwareBundle`
-holds the robot's parts, of which only the drive is required. `run_virtual` runs the step on a virtual clock, on one
-thread; `run_robot` runs it on the wall clock, where Ctrl-C, SIGTERM and Ctrl-Z (Ctrl-Break on Windows) all end the
-run. Both tick on a grid anchored at the run's start (100 ms by default), skip and report the deadlines a slow tick
-missed, advance LED patterns each tick without blocking (`PatternPlayer`), and leave the drive halted and the lights
-dark however the run ends (the repository's `docs/usage.md`). Importing it loads no SLAM, planner or virtual robot.
-`rl_hardware.runtime.explore.SlamSession` is one SLAM for a whole run from a configured start pose and room size,
-which explores a room and then goes to poses on its map, and `rl_hardware.virtual.hardware.SimHardware` builds the
-virtual robot and its bundle from the robot's own drive settings, so the session that explores the virtual room runs
-unchanged on the robot.
+resume, light patterns and actuator values by name, a sound), reading no clock and touching no hardware. A
+`HardwareBundle` holds the robot's parts, of which only the drive is required. `run_virtual` runs the step on a virtual
+clock, on one thread; `run_robot` runs it on the wall clock, where Ctrl-C, SIGTERM and Ctrl-Z (Ctrl-Break on Windows)
+all end the run. Both tick on a grid anchored at the run's start (100 ms by default), skip and report the deadlines a
+slow tick missed, advance LED patterns and sounds each tick without blocking (`PatternPlayer`, `SoundPlayer`), and leave
+the drive halted, the speaker silent and the lights dark however the run ends (the repository's `docs/usage.md`).
+Importing it loads no SLAM, planner or virtual robot. `rl_hardware.runtime.explore.SlamSession` is one SLAM for a whole
+run from a configured start pose and room size, which explores a room and then goes to poses on its map, and
+`rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own drive settings,
+so the session that explores the virtual room runs unchanged on the robot.
+
+For audio out, a step returns `Outputs(sound=clip)` and the runner plays it on the bundle's `speaker`
+(`rl_hardware.audio.speaker`: the `Speaker` protocol, `Clip` and `SoundLog`, the record of when the robot sounded).
+`rl_hardware.audio.clips` makes clips from tones, samples and WAV files. The only speaker so far is
+`rl_hardware.audio.fake_speaker.FakeSpeaker`, which records what it is given and which the virtual robot has; there is
+no backend for a real device yet.
 
 For voice commands, `rl_hardware.voice` turns a speech recogniser's transcripts into intents (`intents.parse_intent`: a
 closed grammar after a wake word, "robot forward", "robot turn left", "robot lights on"; unknown speech is no command),

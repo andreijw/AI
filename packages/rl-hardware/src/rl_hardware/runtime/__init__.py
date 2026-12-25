@@ -7,8 +7,9 @@ A runner (:mod:`~rl_hardware.runtime.runner`) reads the robot's
 :class:`~rl_hardware.runtime.hardware.HardwareBundle`, calls the step once a period and applies what
 it returns: :func:`~rl_hardware.runtime.runner.run_virtual` on a virtual clock, single-threaded, and
 :func:`~rl_hardware.runtime.runner.run_robot` on the wall clock, with the motor signals turned into an
-exit. Both leave the drive halted and the lights dark however the run ends. LED patterns advance
-each tick without blocking (:mod:`~rl_hardware.runtime.lights`), and other threads reach the loop through an
+exit. Both leave the drive halted, the speaker silent and the lights dark however the run ends. LED
+patterns and sounds advance each tick without blocking (:mod:`~rl_hardware.runtime.lights`,
+:mod:`~rl_hardware.runtime.sound`), and other threads reach the loop through an
 :class:`~rl_hardware.runtime.contract.Inbox`. Several command sources share one drive through the
 command arbiter (:mod:`~rl_hardware.runtime.arbiter`): a stop wins, then the safety reflex, the user
 and autonomy. The task executive (:mod:`~rl_hardware.runtime.executive`) runs a list of tasks over one
@@ -19,7 +20,7 @@ Importing this package loads no SLAM, no planner and no virtual robot (``tests/t
 """
 
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Decision, Outcome, Priority
-from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors
+from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors, Silence
 from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import (
     Append,
@@ -54,6 +55,7 @@ from rl_hardware.runtime.runner import (
     run_robot,
     run_virtual,
 )
+from rl_hardware.runtime.sound import SoundPlayer
 from rl_hardware.runtime.steering import SteeringStep
 
 __all__ = [
@@ -85,6 +87,8 @@ __all__ = [
     "RunReport",
     "ScanReader",
     "Sensors",
+    "Silence",
+    "SoundPlayer",
     "SteeringStep",
     "Task",
     "TaskEnd",
