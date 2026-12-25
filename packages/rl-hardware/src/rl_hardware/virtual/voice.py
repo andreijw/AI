@@ -8,7 +8,7 @@ A voice script has one phrase per line, ``<seconds> <phrase ...> [@<confidence>]
     2.5  stop @0.3 @partial     # an unsure partial stop still halts
 
 A phrase's time is when the recogniser returns it, from the run's start (a real recogniser returns a
-final 0.5 to 1 s after the speech ends), not when it was spoken. The times are in order, as a key
+final 0.7 to 1.0 s after the speech ends), not when it was spoken. The times are in order, as a key
 script's (:func:`~rl_hardware.virtual.key_script.timed_lines`); a phrase is free text, so a phrase
 that is no command is heard as one (``ignore    no command``).
 
@@ -218,6 +218,15 @@ class ClosingWorld:
             raise
 
 
+def _timed_from(start_ns: int, said: Transcript) -> Transcript:
+    """``said``, its times counted from the script's start, on the robot's clock."""
+    speech_end_ns = said.speech_end_ns
+    return said._replace(
+        timestamp_ns=start_ns + said.timestamp_ns,
+        speech_end_ns=None if speech_end_ns is None else start_ns + speech_end_ns,
+    )
+
+
 class Speaking(NamedTuple):
     """Voice on the virtual robot, from :func:`speaking`.
 
@@ -243,6 +252,7 @@ def speaking(
     settings: VoiceSettings | None = None,
     recognizer: SpeechRecognizer | None = None,
     mic: Microphone | None = None,
+    own_sound: Callable[[int], bool] | None = None,
 ) -> Speaking:
     """Voice's parts on ``robot``, built at the run's start (see the module docstring).
 
@@ -256,14 +266,18 @@ def speaking(
             keeps no frames.
         mic: The microphone, on the robot's clock from now; None for a
             :class:`VirtualMicrophone` without noise.
+        own_sound: Whether the robot was sounding at a time on its clock, so that voice ignores
+            its own sounds: the run's ``bundle.sound_log.covers``. None gates nothing.
     """
     settings = VoiceSettings() if settings is None else settings
     start_ns = robot.clock.now_ns()
     if recognizer is None:
-        timed = [said._replace(timestamp_ns=start_ns + said.timestamp_ns) for said in script]
+        timed = [_timed_from(start_ns, said) for said in script]
         recognizer = ScriptedRecognizer(timed, record_frames=False)
     mic = VirtualMicrophone(robot.clock) if mic is None else mic
-    listener = VoiceListener(robot.drive, robot.clock, settings, post=inbox.post)
+    listener = VoiceListener(
+        robot.drive, robot.clock, settings, post=inbox.post, own_sound=own_sound
+    )
     source = VoiceSource(settings, light=light)
     world = ClosingWorld(robot, listening_world(robot, mic, recognizer, listener))
     return Speaking(source, world, recognizer, inbox)

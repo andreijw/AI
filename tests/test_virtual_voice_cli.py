@@ -12,6 +12,7 @@ import pytest
 
 from rl_hardware.virtual import cli, recording
 from rl_hardware.virtual import voice as voice_module
+from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from tests.helpers import needs_mujoco, needs_video
 from tests.test_virtual_teleop import built, raise_, viewer  # noqa: F401  (fixtures)
@@ -311,3 +312,27 @@ def test_a_recording_captions_each_phrase(mujoco_gl, tmp_path, capsys, monkeypat
     shown = [(time_ns, caption) for time_ns, caption in captions if caption]
     assert shown == [(200 * MS, "off it goes"), (300 * MS, '"stop"')]
     assert '   0.30 s  halt      stop heard  ("stop" conf 0.90)' in capsys.readouterr().out
+
+
+def test_the_command_line_gives_voice_the_record_of_the_robots_own_sounds(
+    built,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+):
+    """Without it voice would act on what the robot says itself, and nothing else would tell."""
+    hardware, given = [], []
+    build, speaking = SimHardware.build, voice_module.speaking
+
+    def building(*args, **kwargs):
+        hardware.append(build(*args, **kwargs))
+        return hardware[-1]
+
+    def speaking_as_asked(*args, **kwargs):
+        given.append(kwargs.get("own_sound"))
+        return speaking(*args, **kwargs)
+
+    monkeypatch.setattr(cli.SimHardware, "build", building)
+    monkeypatch.setattr(voice_module, "speaking", speaking_as_asked)
+    silent = write(tmp_path, "silent.voice", "# nothing said\n")
+    assert cli.main(["--headless", "--seconds", "0.5", "--voice", silent]) == 0
+    assert given == [hardware[0].bundle.sound_log.covers]

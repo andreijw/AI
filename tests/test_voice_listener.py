@@ -13,6 +13,7 @@ import time
 import pytest
 
 from rl_hardware.audio.microphone import AudioFrame, MicrophoneError
+from rl_hardware.audio.speaker import SoundLog
 from rl_hardware.drive import DifferentialDrive, DriveParams
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.fake_motors import FakeMotorBoard
@@ -32,6 +33,7 @@ from rl_hardware.voice.fake_speech import ScriptedRecognizer
 from rl_hardware.voice.intents import Direction, GoTo, Lights, Move, Resume, Stop
 from rl_hardware.voice.listener import (
     LISTENER_FAILING,
+    OWN_SOUND,
     RECOVER_NS,
     THREAD_NAME,
     WATCH_THREAD_NAME,
@@ -1343,3 +1345,101 @@ def test_a_spoken_resume_move_and_stop_drive_the_wheels_through_the_arbiter_in_r
         "stopped at once by the listener's own halt"
     )
     assert [e.action.value for e in source.events] == ["halt", "resume", "move", "halt"]
+
+
+# --- The robot's own sounds are not commands ----------------------------------------------------
+
+
+def make_gated_listener(own_sound, clock=None, **settings):
+    posts = Posts()
+    drive = HaltingDrive(posts)
+    listener = VoiceListener(
+        drive,
+        VirtualClock() if clock is None else clock,
+        VoiceSettings(**settings),
+        post=posts,
+        own_sound=own_sound,
+    )
+    return listener, posts, drive
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [
+        text("robot forward"),
+        text("robot turn left"),
+        text("robot resume"),
+        text("robot lights on"),
+        text("robot go to kitchen"),
+        text("robot explore"),
+        text("hello there"),
+        text("robot forward", confidence=0.2),
+    ],
+    ids=["move", "turn", "resume", "lights", "go to", "explore", "no command", "unsure"],
+)
+def test_what_is_heard_while_the_robot_sounds_is_posted_with_no_intent(transcript):
+    listener, posts, drive = make_gated_listener(lambda time_ns: True, places=("kitchen",))
+    listener.hear(transcript)
+    assert posts.events == [Heard(0, transcript, None, OWN_SOUND)]
+    assert OWN_SOUND == "heard while the robot was playing a sound"
+    assert drive.halts == 0
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [text("stop"), text("robot halt", confidence=0.1, final=False)],
+    ids=["final", "partial and unsure"],
+)
+def test_a_stop_heard_while_the_robot_sounds_still_halts(transcript):
+    listener, posts, drive = make_gated_listener(lambda time_ns: True)
+    listener.hear(transcript)
+    assert posts.events == [VoiceHalt(0, "stop heard", transcript)] and drive.halts == 1
+
+
+def test_a_partial_transcript_heard_while_the_robot_sounds_is_dropped_as_ever():
+    listener, posts, _ = make_gated_listener(lambda time_ns: True)
+    listener.hear(text("robot forward", final=False))
+    assert posts.events == []
+
+
+SOUND_END_NS = 2000 * MS
+TAIL_NS = 500 * MS
+
+
+@pytest.mark.parametrize(
+    ("speech_end_ns", "heard_ns", "own"),
+    [
+        (999 * MS, 1900 * MS, False),  # said before the sound, returned during it
+        (1000 * MS, 1900 * MS, True),
+        (SOUND_END_NS + TAIL_NS, 3400 * MS, True),  # the tail's last instant, returned long after
+        (SOUND_END_NS + TAIL_NS + 1, 3400 * MS, False),
+        (None, 1500 * MS, True),  # a recogniser that gives no speech end: when it was returned
+        (None, 3400 * MS, False),
+        (0, 1500 * MS, False),  # a speech end of 0 is one, not a missing one
+    ],
+)
+def test_the_gate_judges_when_the_words_ended(speech_end_ns, heard_ns, own):
+    log = SoundLog(tail_ns=TAIL_NS)
+    log.started(1000 * MS)
+    log.ended(SOUND_END_NS)
+    listener, posts, _ = make_gated_listener(log.covers)
+    heard = Transcript("robot forward", 0.9, True, heard_ns, speech_end_ns)
+    listener.hear(heard)
+    expected = (None, OWN_SOUND) if own else (Move(Direction.FORWARD), "")
+    assert [(e.intent, e.reason) for e in posts.of(Heard)] == [expected]
+
+
+def test_the_robots_own_sound_is_the_reason_given_while_the_listener_is_failing_too():
+    listener, posts, _ = make_gated_listener(lambda time_ns: True)
+    listener.fail("audio lost")
+    listener.hear(text("robot forward"))
+    assert posts.of(Heard)[0].reason == OWN_SOUND
+
+
+def test_voice_records_what_it_ignored_of_its_own_sound():
+    listener, posts, _ = make_gated_listener(lambda time_ns: True)
+    listener.hear(text("robot forward"))
+    source = VoiceSource(VoiceSettings())
+    outputs = source.step(0, Sensors(events=tuple(posts.events)))
+    assert outputs == Outputs(), "nothing is asked of the arbiter"
+    assert [(e.action, e.reason) for e in source.events] == [(Action.IGNORE, OWN_SOUND)]

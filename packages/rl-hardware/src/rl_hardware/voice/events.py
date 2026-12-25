@@ -13,7 +13,7 @@ to the run's :class:`~rl_hardware.runtime.contract.Inbox`; the loop's
   whole and in time). Not a stop: no source asks for that halt, so the arbiter holds it as the
   drive's, and the keys' Home lifts it.
 - :class:`Heard`: every other final transcript, with its intent, or None and the reason; a resume or
-  a move heard while the listener is failing has none.
+  a move heard while the listener is failing has none, and nothing heard as the robot sounds does.
 - :class:`Listened`: after each frame, when it ends; the heartbeat that shows the listener keeps up.
 - :class:`ListenFailed`: the listener's error, the original exception; the thread then ends, and the
   run goes on for the other sources.
@@ -106,8 +106,9 @@ class Heard:
         time_ns: When it was heard, on the listener's clock.
         transcript: What was heard.
         intent: The command it is, or None.
-        reason: With no intent, why not: ``"not confident enough"``, ``"no command"`` or, for a
-            resume or a move, ``"heard while the listener is failing"``.
+        reason: With no intent, why not: ``"not confident enough"``, ``"no command"``, for a
+            resume or a move ``"heard while the listener is failing"``, or ``"heard while the robot
+            was playing a sound"``.
     """
 
     time_ns: int
