@@ -84,8 +84,9 @@ pins down the variant, the array shapes and the hand-derived gradients before an
 For a bug report of the form "it does not learn", "it diverges" or "it gives NaN", use the
 `training-doctor` skill first. The plan starts from its diagnosis, not from a guess.
 
-The plan covers: why, the approach, files to change, what is reused, the tests that will lock it in, and how
-it will be verified. Call out a config schema change, a checkpoint format change, and anything that touches
+The plan covers: why, the approach, files to change, what is reused, the tests that will lock it in, how
+it will be verified, and what a learner gets: the `docs/learn/` page it adds or updates and the video it makes
+(step 8), or why it needs none. Call out a config schema change, a checkpoint format change, and anything that touches
 numerical stability. Large work is split into small PRs that each leave `develop` working, as the DQN work
 was (`ReplayBuffer`, then the agent, then the config and CLI integration).
 
@@ -177,6 +178,22 @@ learner's page in the same PR (Hopper, HalfCheetah and Reacher each came with bo
   `record.py` command, and `docs/benchmarks/<challenge>_results.md`.
 - **Report.** The hand-off lists both. If the clip could not be made, it says why and gives the command for the
   maintainer.
+
+Every other new capability someone can use or watch gets the same, without being asked (the maintainer's decision,
+2026-12-25: until then the learning pages stopped at `navigation/motors.md` while seven robot features shipped):
+a new `rl_navigation` step, a new `rl_hardware` behaviour, driver, runtime piece or command-line mode, a new
+agent, or a changed one whose teaching a page states.
+
+- **Page.** Add or update the `docs/learn/` page that teaches it (`navigation/`, `robot/`, `algorithms/`; doc-sync's
+  table says which page owns what), and its glossary terms and path entry in `docs/learn/README.md`. The page
+  teaches the why, the trade-offs and the dated lessons, links `docs/usage.md` for commands and ARCHITECTURE.md for
+  exact orders, and ends with one command a learner can run as written (run it).
+- **Video.** When the feature can be watched in the virtual robot or a simulation, a GIF of it within the media
+  budget of CONTRIBUTING.md §5: for the virtual robot, a `--record` run reduced to `virtual_explore.gif`'s format
+  (427x240, 64 colours, 333 ms a frame; `virtual_arbiter.gif`'s `scripts/doc_media.json` entry gives the chain),
+  with the whole command chain in its `made_by`. Say in the hand-off when there is nothing to watch (a library function, a driver that needs the robot) or the budget cannot take it.
+- **Timing.** In the feature's own PR. When the feature spans several PRs, the page comes with the PR that makes it
+  usable, and the last PR completes it.
 
 ### 9. Hand-off, then touchpoint 3
 

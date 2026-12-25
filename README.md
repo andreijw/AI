@@ -192,7 +192,7 @@ project, such as a game, trains agents on its own environment by depending on `r
 - [docs/learn/README.md](docs/learn/README.md): **start here to learn**: the learning track, its glossary and a table of
   every challenge and the algorithms that solve it. [Foundations](docs/learn/foundations.md); a page for each
   [challenge](docs/learn/challenges/cartpole.md) and each [algorithm](docs/learn/algorithms/policy-gradient.md); the
-  [navigation track](docs/learn/navigation/sim-and-sensors.md)
+  [navigation track](docs/learn/navigation/sim-and-sensors.md); the [robot section](docs/learn/robot/virtual-robot.md)
 - [docs/usage.md](docs/usage.md): install, train, record, export, benchmark, configure, develop
 - [docs/navigation.md](docs/navigation.md): installing the navigation libraries on a robot, and the index of the
   navigation track

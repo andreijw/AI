@@ -2,7 +2,9 @@
 
 A learning track through the code, the measurements and the mistakes of this repository: from the loop between an agent
 and an environment, through sixteen challenges and the algorithms that solve them, to a robot that estimates where it
-is, maps what it sees, plans a path and runs a trained policy on a Jetson. Every page points at the code that does the
+is, maps what it sees, plans a path and runs a trained policy on a Jetson, and then to the robot's own software: a
+virtual robot that runs the real drivers, one loop that shares the drive between the keys, voice and the tasks, the
+ways it stops, and what it does on a map it made. Every page points at the code that does the
 thing it teaches, and every number on it comes from a benchmark report or a dated entry of
 [CHANGELOG.md](../../CHANGELOG.md).
 
@@ -16,7 +18,9 @@ it, with the fixes that were needed to make it work.
 **What to install.** Reading needs nothing. Running a command from a page needs the virtual environment, and the
 challenges that use Box2D, the PyTorch backend or the video extras need their extras: follow
 [usage.md, Installation](../usage.md#installation), which is the one place the install commands live. Each challenge
-page ends with one train and one record command that work as written once the environment is set up.
+page ends with one train and one record command that work as written once the environment is set up. The robot pages
+need the `rl-hardware` distribution's `virtual` extra (MuJoCo), which [usage.md, The virtual
+robot](../usage.md#the-virtual-robot) installs; they need neither a robot, a microphone nor a display.
 
 **What to read, in order.**
 
@@ -36,6 +40,9 @@ page ends with one train and one record command that work as written once the en
    [Reacher](challenges/reacher.md), an arm that reaches for a target.
 6. [Navigation](challenges/navigation.md), then the navigation track from [the simulator and its
    sensors](navigation/sim-and-sensors.md) to [export to the robot](navigation/export-to-robot.md).
+7. The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime](robot/runtime.md)
+   that shares the drive, [how it stops](robot/stopping.md), [its behaviour on a map](robot/behaviour.md) and
+   [voice](robot/voice.md).
 
 A reader short of time can take one path: foundations, CartPole with [PPO](algorithms/ppo.md), and the navigation
 challenge. When a result looks wrong, [the fixes that apply to every
@@ -57,6 +64,9 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
   [planning and control](navigation/planning.md), [exploration](navigation/exploration.md), where the robot chooses
   its own goals, [export to the robot](navigation/export-to-robot.md), where a trained policy reaches the Jetson, and
   [motors](navigation/motors.md), where a wheel speed becomes a duty and the wheels are calibrated
+- The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime and the
+  arbiter](robot/runtime.md), [stopping](robot/stopping.md), [behaviour: places, routes and tasks](robot/behaviour.md)
+  and [voice](robot/voice.md)
 
 ## Challenges and algorithms at a glance
 
@@ -180,3 +190,29 @@ distance, is worth most. [Exploration](navigation/exploration.md#what-a-frontier
 
 **Coverage.** The share of the region a robot could see, from the true arena, that its map holds as known free: how
 much of the reachable space an exploration has mapped. [Exploration](navigation/exploration.md#how-it-is-evaluated).
+
+**Tick.** One pass of the robot's loop: the runner reads the sensors, calls the robot step and applies its outputs, on
+a grid of ticks `rl_hardware.runtime.runner.RunParams.period_ns` apart from the run's start. Not an environment step.
+[The runtime](robot/runtime.md).
+
+**Robot step.** The function the loop calls once a tick (`rl_hardware.runtime.contract.RobotStep`): sensors in,
+outputs out, the same on the virtual robot and the robot. Not Gymnasium's `env.step`. [The runtime](robot/runtime.md).
+
+**Arbiter.** The part of the loop that decides which source drives (`rl_hardware.runtime.arbiter.Arbiter`): the keys
+and voice at user priority outrank the task, a stop outranks any move, and every refusal is recorded with its reason.
+[The runtime](robot/runtime.md).
+
+**Lease.** A move that ends on its own: a voice command drives for a while and then lets go, so a phrase the robot
+misheard cannot drive it forever, and a lease another source of its own rank took over does not drive again. [The
+runtime](robot/runtime.md), [Voice](robot/voice.md).
+
+**Task (the executive's).** One item of the robot's task list (`rl_hardware.runtime.executive.Task`): explore, go to a
+place, go home, follow; the executive (`rl_hardware.runtime.executive.Executive`) runs them in order, and a task given by voice
+replaces the running one. Not a challenge's task. [Behaviour](robot/behaviour.md).
+
+**Leg.** One go-to of a route: a route to a named place and back is two legs, and a leg that fails halts the drive
+rather than let the next one start from the wrong place. [Behaviour](robot/behaviour.md).
+
+**Echo gate.** The voice listener's rule that what it hears while the robot is sounding, or just after, is posted with
+no intent, so the robot does not obey its own speaker; it judges by when the words ended, and a stop always counts.
+[Voice](robot/voice.md).

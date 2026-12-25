@@ -68,6 +68,7 @@ frozen copy of a grid, the log-odds and the *observed* mask both, since a cell s
 same as one never seen. It holds no sensor, so the next session can map on with another lidar
 (`saved.grid(sensor)`). It is saved as a `.npz` file, and loading one checks it cell by cell against the format's rules,
 because a file may come from anywhere ([docs/usage.md](../../usage.md#exploring-on-the-virtual-robots-lidar),
-`--save-map`).
+`--save-map`). How a later session goes to places named in such a map is part of
+[Behaviour](../robot/behaviour.md).
 
 Continue with [SLAM](slam.md).

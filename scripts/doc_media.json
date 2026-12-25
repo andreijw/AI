@@ -1241,6 +1241,14 @@
     {
       "path": "docs/images/virtual_explore.gif",
       "made_by": "python -m rl_hardware.virtual --explore --record <scratch>/explore.mp4 --seconds 45 --seed 1 (TESTING.md VR-5; it ends at 41.4 s, as the exploration does), then every 20th frame resized to 427x240 with Pillow (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame"
+    },
+    {
+      "path": "docs/images/virtual_arbiter.gif",
+      "made_by": "with explore.voice = '2 robot turn left / 8 stop / 9 robot resume / 12 robot turn left' and explore.keys = '8.5 resume / 12.5 forward / 13 back' (one entry a line, docs/usage.md, Voice on the virtual robot's command line): python -m rl_hardware.virtual --explore --seed 1 --seconds 16 --keys <scratch>/explore.keys --voice <scratch>/explore.voice --record <scratch>/arbiter.mp4 (TESTING.md VR-12's explore run, cut at 16 s; 480 frames at 30 fps), then every 10th frame (real time) resized to 427x240 with Pillow 13.0.0 (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame (imageio 2.38.1 reading the MP4; MuJoCo 4.1.0; commit e8022b7)"
+    },
+    {
+      "path": "docs/images/virtual_route.gif",
+      "made_by": "python -m rl_hardware.virtual --explore --headless --seed 10000 --save-map <scratch>/m.npz --place dock=here (as TESTING.md VR-10's first session, in room 10000), then with home.voice = '7 robot go home': python -m rl_hardware.virtual --map <scratch>/m.npz --go-to dock --seed 10000 --seconds 14 --voice <scratch>/home.voice --record <scratch>/route.mp4 ('robot go home' as in VR-16: dock reached at 4.1 s, the start at 12.6 s, 0.06 m from it; 394 frames at 30 fps), then every 10th frame (real time) resized to 427x240 with Pillow 13.0.0 (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame (imageio 2.38.1 reading the MP4; MuJoCo 4.1.0; commit e8022b7)"
     }
   ]
 }

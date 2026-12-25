@@ -61,7 +61,8 @@ CONTRIBUTING.md, GEMINI.md and ARCHITECTURE.md.
 | `docs/learn/foundations.md` | What every agent shares, prerequisites first (the episode loop, terminated and truncated, returns and bootstrapping, solved and held), then the fixes that apply to every agent | The trainer, the solve rule, seeding, evaluation or checkpoints changed |
 | `docs/learn/challenges/<challenge>.md` (`cartpole`, `acrobot`, `mountaincar`, `pendulum`, `lunarlander`, `bipedalwalker`, `invertedpendulum`, `hopper`, `halfcheetah`, `reacher`, `taxi`, `navigation`) | One challenge for a learner: the task, its observation, action and reward, how an episode ends and the threshold, who solves it (a link to its `docs/results.md` row, not restated), what was hard, its frame and clips, one train and one record command | The environment, threshold, committed configs, results or media of that challenge changed |
 | `docs/learn/algorithms/<family>.md` (`policy-gradient`, `ppo`, `dqn`, `ddpg-td3`, `sac`) | One algorithm family for a learner: the idea, the update as implemented (each step beside its code as a dotted name), the settings that matter (linked to `configs/`, current values never copied), pitfalls, and the dated fixes this repo needed | The family's update rule or options changed, or a fix to it was made |
-| `docs/learn/navigation/<step>.md` (`sim-and-sensors`, `estimation`, `mapping`, `slam`, `planning`, `exploration`, `export-to-robot`) | The navigation track for a learner, one robotics step a page, with that step's measurements | `rl_navigation`, its numbers or the export changed |
+| `docs/learn/navigation/<step>.md` (`sim-and-sensors`, `estimation`, `mapping`, `slam`, `planning`, `exploration`, `motors`, `export-to-robot`) | The navigation track for a learner, one robotics step a page, with that step's measurements | `rl_navigation`, its numbers, the motor drivers or the export changed |
+| `docs/learn/robot/<page>.md` (`virtual-robot`, `runtime`, `stopping`, `behaviour`, `voice`, and `sound` and `following` once written) | The robot for a learner, after the navigation track: the why, the trade-offs and the dated lessons of each piece, conceptual diagrams, a link to `docs/usage.md` for commands and to ARCHITECTURE.md for exact orders, its GIF where there is one | `rl_hardware.runtime`, `voice`, `audio`, `virtual`, `perception`, `motor_guardian` or the stop paths changed, or a new robot feature shipped (`dev-loop` step 8: a new feature brings its page and video) |
 | `docs/images/` and `scripts/doc_media.json` | The frames and clips the docs show, and for each the command that made it (CONTRIBUTING.md §5) | An image was added, regenerated or dropped; one is listed for each file |
 | `docs/agents.md` | The agent classes and what they share, the replay buffer, mid-episode updates, the random baselines, the PyTorch backend and policy export; each algorithm's teaching is on its `docs/learn/algorithms/` page | An agent class was added or changed, or the backend or export did |
 | `ARCHITECTURE.md` | Package boundaries, the agent class diagram, the training sequence, the artifact tree, extension steps | A class, a base-class method in the diagram, a boundary or an output path changed |
@@ -94,6 +95,10 @@ one-function fix or a docs-only change needs none; say in the report which you a
 Write diagrams as Mermaid in the Markdown (GitHub renders it; it diffs as text and cannot go stale silently),
 next to the prose they explain, not as images: a PNG is used only for a real output, such as a frame of a
 video. Keep each to what a reader needs (about a dozen nodes), with the same names the code uses.
+
+**A new feature without a learning page** is stale documentation too: `dev-loop` step 8 says what gets a page and a
+video. If the change adds a capability no `docs/learn/` page teaches, write or extend that page in the same PR, and
+make the video where it can be watched; report either one you could not make, and why.
 
 **Work items no longer needed** go in the same PR. A roadmap entry the change answers (a parked idea now
 measured, a follow-up now done, a note that a later item supersedes) is removed or rewritten, with what
