@@ -100,7 +100,8 @@ wheel axes and gears other than 1, is the test model
   up or z forward is turned once, by an `euler` or `quat` on a body inside `base` that holds the exported parts, not
   by moving each part.
 - **Names**: rename the exported bodies, joints, geoms and actuators to the contract's names; anything else may keep
-  its CAD name, except the arena's names (`floor`, and names starting `boundary_`, `circle_`, `box_` or `wall_`).
+  its CAD name, except that no geom may take the arena's names (`floor`, and names starting `boundary_`, `circle_`,
+  `box_` or `wall_`), and no geom or body the simulated person's (`person`, and names starting `person_`).
 
 ## 4. Checking the model
 

@@ -20,11 +20,14 @@ from ``rl_hardware.virtual``. Each part is an interface the drivers already meet
 - the microphone is a :class:`~rl_hardware.audio.microphone.Microphone`, which the runner does not
   read: voice's listener does;
 - an extra actuator (a pan head, a turret) is an :class:`Actuator`, and one that is also
-  :class:`Ticked` (a turret that sweeps) is advanced each tick.
+  :class:`Ticked` (a turret that sweeps) is advanced each tick;
+- a detector (a camera's person detector) is a
+  :class:`~rl_hardware.perception.detection.DetectionReader`, read each tick, which may say there is
+  no new frame.
 
 The bundle's owner closes its parts: the runner only stops the drive, the speaker and the lights.
 
-Imports NumPy and :mod:`rl_hardware`'s interfaces.
+Imports NumPy and :mod:`rl_hardware`'s interfaces, :mod:`rl_hardware.perception`'s among them.
 """
 
 from collections.abc import Mapping
@@ -38,6 +41,7 @@ from rl_hardware.audio.microphone import Microphone
 from rl_hardware.audio.speaker import SoundLog, Speaker
 from rl_hardware.led import LightsLike
 from rl_hardware.motors import DriveLike
+from rl_hardware.perception.detection import DetectionReader
 from rl_hardware.range_finder import RangeFinder
 
 
@@ -84,6 +88,8 @@ class HardwareBundle:
             :func:`~rl_hardware.voice.listener.start_listening`, the listener owns, replaces and
             closes it, so this field may hold a closed or replaced device; nothing else reads it.
         sound_log: When the speaker sounded, for voice to ignore the robot's own sounds.
+        detectors: The detectors by name, as their detections reach a step
+            (``Sensors.detections``).
     """
 
     drive: DriveLike
@@ -95,6 +101,7 @@ class HardwareBundle:
     speaker: Speaker | None = None
     microphone: Microphone | None = None
     sound_log: SoundLog = field(default_factory=SoundLog)
+    detectors: Mapping[str, DetectionReader] = field(default_factory=dict)
 
 
 if TYPE_CHECKING:  # mypy checks that the drivers meet these interfaces; nothing runs

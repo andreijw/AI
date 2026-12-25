@@ -243,6 +243,8 @@ PORTABLE_HARDWARE_MODULES = (
     "voice/events.py",
     "voice/listener.py",
     "voice/lines.py",
+    "perception/__init__.py",
+    "perception/detection.py",
 )
 # Full module names: a subpackage's portable module does not make its siblings portable. A package's
 # __init__ is scanned but is not a name to import through.

@@ -62,6 +62,9 @@ drives to poses on the map SLAM built, headless until the exploration (or its la
 viewer's Reset re-anchors SLAM at the start pose and Insert explores again on the map so far (`reset` and `explore` in a
 key script); `--place NAME=X,Y[,THETA]` names a place for `--go-to NAME`, and with `--voice FILE` the phrases "robot go
 to NAME", "robot go home" and "robot explore" replace the running task (`rl_hardware.virtual.voice.voice_tasks`);
+`--follow --person X,Y [--person X,Y ...]` puts a simulated person walking a route in the room and follows it on a
+camera (`rl_hardware.virtual.person`, `rl_hardware.virtual.sensors.VirtualPersonSensor`; the follow is
+`rl_hardware.runtime.follow`, on the detections of `rl_hardware.perception`);
 [Driving your robot's model](https://github.com/andreijw/AI/blob/develop/docs/external-robot-model.md) walks
 through writing, exporting, checking and driving one. MuJoCo is imported only when a world is built or a frame
 rendered, so the package imports without it.

@@ -6,7 +6,7 @@ in the top-right corner. It reads only the robot (its pose, drive and LED), neve
 keys, a script or a policy can drive a recorded robot alike. The map is the room's, or the map the
 robot has built when given one (:attr:`Recorder.slam_map`, which ``--explore`` sets to SLAM's): free
 white, occupied dark, never seen grey, with the true pose and path over it, so a map that drifted
-from the room shows against them.
+from the room shows against them; a simulated person (``--follow``) is a blue dot.
 
 Offscreen rendering needs no display, but MuJoCo picks its GL backend when it is imported:
 :func:`gl_backend` says which to set in ``MUJOCO_GL`` before that. MuJoCo is imported inside the
@@ -31,6 +31,7 @@ from rl_navigation.sim.render import (
     Image,
     arena_image,
     paint_path,
+    paint_points,
     paint_pose,
 )
 
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from rl_navigation.sim.geometry import Arena
 
 PATH_COLOUR = (230, 120, 40)
+PERSON_COLOUR = (40, 90, 220)
 UNKNOWN_COLOUR = (170, 170, 170)  # a map's never seen cells
 INSET_MARGIN = 10  # pixels between the map and the frame's edges
 INSET_FRACTION = 3  # the map's longer side is the frame's shorter side over this
@@ -257,6 +259,13 @@ class Recorder:
         inset[self._trail] = PATH_COLOUR
         radius = self.robot.geometry.wheel_base / 2
         paint_pose(inset, pose, radius, ROBOT_COLOUR, HEADING_COLOUR, self._ppm)
+        person = self.robot.person
+        if person is not None:
+            from rl_hardware.virtual.person import PERSON_RADIUS
+
+            where = person.position(self.robot.clock.now_ns())
+            size = max(3, round(2 * PERSON_RADIUS * self._ppm))
+            paint_points(inset, where, PERSON_COLOUR, size, self._ppm)
         inset = np.pad(inset, ((1, 1), (1, 1), (0, 0)))
         inset[[0, -1], :] = OBSTACLE_COLOUR
         inset[:, [0, -1]] = OBSTACLE_COLOUR

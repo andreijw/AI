@@ -106,7 +106,8 @@ Where this is going, from the roadmap ([docs/roadmap.md](docs/roadmap.md)):
   ([virtual robot report](docs/benchmarks/virtual_exploration_results.md)). On the virtual robot a behaviour layer
   runs tasks under one command arbiter: it explores, then goes to poses and named places, the keys and voice sharing
   the drive with it, and a voice task ("robot go to desk", "robot go home", "robot explore") replaces the running one
-  (CHANGELOG.md, 2026-12-24). Next, proposed: camera perception.
+  (CHANGELOG.md, 2026-12-24). Camera perception in progress: following a simulated person on the virtual robot
+  (CHANGELOG.md, 2026-12-25); next, fiducial markers.
 - **The real robot: planned, nothing run yet.** Robot components first (GPIO pins and LEDs, the HC-SR04 sonar,
   motor driving, voice commands), then the lidar, ROS 2 nodes and fitting the simulated noise to real readings.
   Beyond it, proposed only: MuJoCo robots and arms, GPU-parallel simulation, Isaac Lab, multi-agent navigation.

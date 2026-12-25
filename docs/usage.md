@@ -858,6 +858,51 @@ It prints `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`,
 that last line gives the time the latest exploration ended; the run itself ends at the tick after the script's last key
 at the earliest.
 
+#### Following a person (--follow)
+
+`--follow` puts a simulated person in the room and has the robot follow it on a camera, the follow of the robot
+runtime (`rl_hardware.runtime.follow`) run as a task, as on a robot with a real camera and detector. Each `--person
+X,Y` is a waypoint, in metres in the room's frame: the person stands at the first for 2 s, then walks them in order at
+`--person-speed` (0.25 m/s unless given) and stands at the last; one `--person` is a person who stands. A route that
+comes within 0.2 m (the person's radius) of an obstacle, or leaves the room, is refused before the robot starts, naming
+the leg, with exit status 5.
+
+```bash
+.venv/bin/python -m rl_hardware.virtual --headless --follow --seed 2 --person 0.75,4.25 --person 3.2,4.3 \
+  --person 3.0,2.6 --seconds 25
+```
+
+It prints `0.00 s  follow drive accepted: took the drive`, sonar lines, `25.00 s  follow task 1 of 1 (follow)
+unfinished: the run ended` and `follow: the person was within 0.60-1.85 m on 100 % of 248 ticks after it was found (mean
+1.04 m, closest 0.78 m)`, exit status 0. The closing line is the simulator's measure, from the true poses: the share of
+ticks, from the first sighting, with the person between the nearest the robot may come (0.6 m) and the distance it
+trails a walking person at (1.25 m at 0.25 m/s) plus 0.6 m.
+
+The camera (`VirtualPersonSensor`) sees 62 degrees wide and 6 m deep from 0.1 m ahead of the base's centre, behind no
+obstacle; it takes 10 frames a second, each delivered 100 ms after it was taken and stamped with when it was taken, with
+noise on the bearing and range and one frame in ten dropped, drawn from a stream of its own (the room's fourth), so the
+robot's other streams are as without the person. The person collides with nothing, and neither the lidar nor the
+sonars see it. The follow (the maintainer's settings, 2026-12-25):
+
+- turns toward the person and closes to 1 m, slower off-axis, at most 0.3 m/s, and never reverses: a person who comes
+  closer than 1 m is not backed away from. With its proportional law it trails a person walking straight at
+  `1 + v / 1.0` metres (1.25 m at 0.25 m/s), more in turns, and loses a person faster than 0.3 m/s;
+- heads for where the person was last seen while it is unseen, and stands while the camera gives no frame (0.5 s);
+- ends after 3 s without a sighting (`target lost`), with no person found from its start (`no target seen`) or with no
+  frame from the camera (`camera stopped`): the robot stands, and the task list goes on. A follow lasts at most 600 s.
+  The exit status is 0 however it ended;
+- does no obstacle avoidance: it drives straight at the person, cutting corners.
+
+A person behind the robot at the start is never found: `--follow --seed 2 --person 2.5,2.0` prints `3.00 s  follow task
+1 of 1 (follow) failed: no target seen` and `follow: the person was never found`. The keys outrank the follow, as they
+do the explorer, and Enter halts it; the follow's clocks run on while halted, so a person may be lost in a halt.
+
+With `--explore` the follow is the last task, after the exploration and its legs, over the SLAM session, which maps on
+under it: the follow overrides SLAM's stop if SLAM loses the robot. It starts where the exploration ended, so the person
+must be in the camera's view then: with seed 2 and a person standing at `2.5,2.5` the exploration completes at 30.7 s
+and the follow ends `33.80 s  explore task 2 of 2 (follow) failed: no target seen`. `--follow` is refused with `--map`
+and `--demo`. The viewer shows the person as a blue capsule, and a recording's map inset as a blue dot.
+
 #### Recording the virtual robot
 
 `--record OUT.mp4` renders the run offscreen to an H.264 MP4 instead of opening the viewer, so it needs no display.
@@ -925,19 +970,20 @@ defaults to 0.
 
 `rl_hardware.runtime` runs a robot's loop body, its step, the same way on the virtual robot, on fakes and on the robot.
 A step is any object with `step(now_ns, sensors) -> Outputs` (`RobotStep`): it gets the tick's time and the
-`Sensors` (`scan`, `wheel_travel`, `ranges`, `drive_halted` and `events`, each holding only what is new this tick) and
-returns this tick's requests (`Outputs`: `command`, `halt`, `resume`, `lights`, `actuators` and `sound`). It reads no
-clock and touches no hardware, so its outputs follow from its inputs alone. The robot's parts are a `HardwareBundle`:
-only `drive` is required; `lidar`, `encoders`, `speaker` and `microphone`, and `range_finders`, `lights` and
-`actuators` by name are optional, and a sensor the robot lacks reads None or nothing. The runner reads no microphone:
-voice's listener does (below, Voice commands).
+`Sensors` (`scan`, `wheel_travel`, `ranges`, `drive_halted`, `events` and `detections`, each holding only what is new
+this tick) and returns this tick's requests (`Outputs`: `command`, `halt`, `resume`, `lights`, `actuators` and
+`sound`). It reads no clock and touches no hardware, so its outputs follow from its inputs alone. The robot's parts are
+a `HardwareBundle`: only `drive` is required; `lidar`, `encoders`, `speaker` and `microphone`, and `range_finders`,
+`lights`, `actuators` and `detectors` by name are optional, and a sensor the robot lacks reads None or nothing. The
+runner reads no microphone: voice's listener does (below, Voice commands).
 
 `run_virtual(step, bundle, world)` runs it on a virtual clock, single-threaded: `world` is the `VirtualRobot` (or
 anything with a `clock` and `advance`), advanced from one tick to the next. `run_robot(step, bundle)` runs it on the
 wall clock, from the main thread. Each tick, in order, the runner:
 
 1. takes the tick's time, before reading any sensor;
-2. reads the encoders, the lidar and **one** range finder in turn (sonars fired together hear each other's echoes);
+2. reads the encoders, the lidar and **one** range finder in turn (sonars fired together hear each other's echoes),
+   then each detector (a name with no new frame left out);
 3. reads the drive's halt latch, then drains the run's `Inbox` into `Sensors.events` last: a source that halts the
    drive itself posts its stop first, so a halt the step sees comes with its stop. Another thread's `post` made
    before the drain, during this tick's sensor reads included, is seen by this tick's step; one made after it, by

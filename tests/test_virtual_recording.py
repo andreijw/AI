@@ -249,6 +249,24 @@ def test_the_map_inset_shows_the_robot_and_its_path(mujoco_gl):
     assert (first == recording.PATH_COLOUR).all(axis=-1).sum() == 0, "no path before it moves"
 
 
+def test_the_map_inset_shows_the_simulated_person(mujoco_gl):
+    from rl_hardware.virtual.hardware import SimHardware
+    from rl_hardware.virtual.person import WalkingPerson
+    from rl_hardware.virtual.robot import DEFAULT_PARAMS
+
+    frames = []
+    person = WalkingPerson([(2.5, 2.5)])
+    with (
+        SimHardware.build(ROOM, np.array(START), DEFAULT_PARAMS, person=person) as sim,
+        recording.Recorder(sim.robot, ROOM, frames.append, size=(320, 240), fps=10) as recorder,
+    ):
+        recorder.start(0.5)
+        sim.robot.advance(500 * MS)
+    side = 240 // 3
+    inset = frames[-1][: side + 20, -side - 20 :]
+    assert (inset == recording.PERSON_COLOUR).all(axis=-1).sum() > 4
+
+
 def test_a_map_is_drawn_y_up_free_occupied_and_unknown_in_the_rooms_colours():
     # 1 x 1 m at 0.5 m cells, row 0 at y = 0: (row 0, col 1) occupied, (row 1, col 0) free, the
     # rest never seen; a seen cell at log-odds 0 is drawn as unknown

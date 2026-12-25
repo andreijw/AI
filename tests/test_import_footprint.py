@@ -251,6 +251,10 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
         "rl_hardware.runtime.localize",
         "rl_hardware.runtime.navigation",
         "rl_hardware.runtime.steering",
+        "rl_hardware.runtime.follow",
+        "rl_hardware.perception",
+        "rl_hardware.perception.detection",
+        "rl_hardware.virtual.person",
         "rl_navigation.video",
         "rl_navigation.stats",
         "rl_navigation.estimation",
@@ -364,6 +368,7 @@ def test_the_gpio_backend_and_its_tools_load_no_gpiod_until_a_chip_is_opened(mod
         "rl_hardware.virtual.hardware",
         "rl_hardware.virtual.drivers",
         "rl_hardware.virtual.voice",
+        "rl_hardware.virtual.person",
     ],
 )
 def test_the_virtual_robot_loads_no_mujoco_until_it_is_built(module):
@@ -965,7 +970,7 @@ def test_the_runtime_core_loads_no_slam_planner_or_virtual_robot():
         "import sys; import rl_hardware.runtime, rl_hardware.runtime.contract, "
         "rl_hardware.runtime.hardware, rl_hardware.runtime.lights, rl_hardware.runtime.runner, "
         "rl_hardware.runtime.arbiter, rl_hardware.runtime.events, rl_hardware.runtime.executive, "
-        "rl_hardware.runtime.steering; "
+        "rl_hardware.runtime.steering, rl_hardware.runtime.follow; "
         "print(sorted(m for m in sys.modules if m.startswith(('rl_navigation.autonomy', "
         "'rl_navigation.slam', 'rl_navigation.planning', 'rl_navigation.mapping', "
         "'rl_hardware.virtual', 'rl_hardware.runtime.explore', 'rl_hardware.runtime.localize')))"

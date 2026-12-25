@@ -6,7 +6,8 @@ Both share one loop. Each tick, in order:
    measure count from it; each range finder's :class:`~rl_hardware.range_finder.Reading` keeps its
    own stamp.
 2. The encoders and the lidar are read, then **one** range finder, in turn (sonars fired together
-   hear each other's echoes).
+   hear each other's echoes), then each detector (a camera's): a name whose detector has no new
+   frame is left out of ``Sensors.detections``.
 3. The drive's halt latch is read, and then the :class:`~rl_hardware.runtime.contract.Inbox` is
    drained into ``Sensors.events``, in that order: a source that halts the drive directly posts its
    stop first (the contract's rule), so a halt the step sees always comes with its stop, never as a
@@ -238,6 +239,11 @@ class _Loop:
             name, finder = self._finders[self._turn % len(self._finders)]
             self._turn += 1
             ranges[name] = finder.measure()
+        detections = {}
+        for name, detector in bundle.detectors.items():
+            frame = detector.read()
+            if frame is not None:
+                detections[name] = frame
         drive_halted = bundle.drive.halted
         # Last, after the latch: a halt seen above was made after its stop was posted (the contract's
         # rule for a direct halt), so its stop is in this drain.
@@ -248,6 +254,7 @@ class _Loop:
             ranges=ranges,
             drive_halted=drive_halted,
             events=events,
+            detections=detections,
         )
 
     def _apply(self, outputs: Outputs, now_ns: int) -> None:
