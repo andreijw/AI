@@ -8,6 +8,26 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- Following a person seen by a camera, on a simulated target first (Camera perception, PR 1). `rl_hardware.perception`:
+  `Detection` (a label, a bearing and a range about the base's origin, the range None without depth, the capture time
+  and a confidence, each checked) and `DetectionReader`, a detector read once a tick. `HardwareBundle.detectors` and
+  `Sensors.detections`: the runner reads each detector after the range finder, a name with no new frame left out.
+  `rl_hardware.runtime.follow`: `FollowParams` (follow distance 1 m, never closer than 0.6 m, never reversing, top speed
+  0.3 m/s, given up after 3 s without a sighting: the maintainer's, 2026-12-25; `check_drive`), `TargetTracker` (one
+  target in an odometry frame of its own, a late sighting placed with the pose of its capture, coasting while unseen,
+  reset by `AtStart`), `follow_command` (a proportional law that trails a walking person at `follow_distance + v /
+  k_v`), `FollowingStep` (the follow over a body that keeps running, overriding the body's own stops while following),
+  `FollowTask` (fails with "no target seen", "target lost" or "camera stopped", the list going on; at most 600 s) and
+  `IdleBody`. The virtual robot: `--follow --person X,Y [--person X,Y ...] [--person-speed M/S]`, a simulated person
+  walking a route from 2 s into the run (`rl_hardware.virtual.person`: `WalkingPerson`, `route_problem`, refusing a
+  route through the room's obstacles before the robot starts, `person_stream`, the room's fourth stream, and
+  `PersonWatch`, the closing line's measure from the simulator), seen by
+  `rl_hardware.virtual.sensors.VirtualPersonSensor` (`CameraSettings`: a 62-degree view, 6 m, 10 frames a second
+  delivered 100 ms late, noise and dropouts), standing in MuJoCo as a body nothing touches and drawn in the recording's
+  map inset; alone it follows over a body that stands, with `--explore` after the exploration and its legs.
+  `SimHardware.build(person=, person_seed=, camera=)` and `SimHardware.camera`; `VirtualRobot(person=)`;
+  `build_world(person_at=)`.
+
 - Tasks by voice on the virtual robot: with `--explore` or `--map` and `--voice FILE`, "robot go to <place>", "robot go
   home" (or "go to start", the start pose) and "robot explore" (or "explore again") replace the running task, the rest
   of the list following it (`rl_hardware.virtual.voice.voice_tasks`); "robot explore" while an exploration runs or
@@ -170,6 +190,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   before) and SIGTERM and SIGBREAK (Ctrl-Break) on Windows.
 
 ### Changed
+
+- A robot model may not name a geom or a body `person` or one starting `person_`, the simulated person's
+  (`rl_hardware.virtual.world.RESERVED_NAMES`, `RESERVED_PREFIXES`, `PERSON_NAMES`, `PERSON_PREFIXES`).
 
 - `rl_hardware.virtual.cli.run_arbitrated` refuses a caller's source named `"voice"` (ValueError), as it refuses
   `"keys"`, with or without voice, and refuses either name before it uses the hardware. The command line's modes all

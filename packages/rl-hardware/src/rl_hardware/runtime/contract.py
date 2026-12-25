@@ -5,9 +5,9 @@ clock and touches no hardware, so the same step runs on the virtual robot, on a 
 on the robot, under either runner (:mod:`rl_hardware.runtime.runner`), and its outputs follow from
 its times, its sensors and its own past inputs alone.
 
-- **Sensors** carry only what is new this tick: a lidar with no new scan, or a range finder not
-  read this tick, gives None or no entry. ``drive_halted`` is the drive's halt latch, read as a
-  sensor, so a step knows when its commands are ignored.
+- **Sensors** carry only what is new this tick: a lidar with no new scan, a range finder not
+  read this tick, or a detector with no new frame, gives None or no entry. ``drive_halted`` is the
+  drive's halt latch, read as a sensor, so a step knows when its commands are ignored.
 - **Outputs are requests for this tick**, not state: a pattern named in ``lights`` starts (and
   replaces the one playing); a light or actuator not named is left as it is. They reach the drive
   in the order halt, resume, command: a halt wins over a resume in the same tick, and a command
@@ -18,7 +18,7 @@ its times, its sensors and its own past inputs alone.
   **posts its stop first**: the runners read the latch before they drain the inbox, so a halt a step
   sees always comes with the stop that made it.
 
-Imports NumPy and :mod:`rl_hardware`'s LED and range finder interfaces.
+Imports NumPy and :mod:`rl_hardware`'s LED, range finder and detection interfaces.
 """
 
 import threading
@@ -30,6 +30,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from rl_hardware.led import Pattern
+from rl_hardware.perception.detection import Detection
 from rl_hardware.range_finder import Reading
 
 FloatArray = NDArray[np.float64]
@@ -47,6 +48,9 @@ class Sensors:
         ranges: The range finders read this tick, by name (one a tick, in turn); empty when none was.
         drive_halted: Whether the drive's halt latch is set: commands are ignored until a resume.
         events: What was posted to the run's :class:`Inbox` since the last tick, in order.
+        detections: Each detector's new frame, by name: its detections, ``()`` when it saw
+            nothing; a detector with no new frame this tick has no entry
+            (:class:`~rl_hardware.perception.detection.Detection`).
     """
 
     scan: FloatArray | None = None
@@ -54,6 +58,7 @@ class Sensors:
     ranges: Mapping[str, Reading] = field(default_factory=dict)
     drive_halted: bool = False
     events: tuple[object, ...] = ()
+    detections: Mapping[str, tuple[Detection, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

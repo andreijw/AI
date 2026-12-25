@@ -2,7 +2,9 @@
 
 The world's frame is the arena's: its origin is the arena's corner ``(0, 0)``, ``x`` along the width,
 ``y`` along the height, ``z`` up from the floor. Obstacles become geoms on the world body, named
-``circle_<i>``, ``box_<i>``, ``wall_<i>`` and ``boundary_<side>``, beside the ``floor``. MuJoCo is
+``circle_<i>``, ``box_<i>``, ``wall_<i>`` and ``boundary_<side>``, beside the ``floor``. With
+``--follow`` the simulated person is a mocap body ``person`` holding a capsule geom ``person`` that
+collides with nothing (:mod:`rl_hardware.virtual.person`). MuJoCo is
 imported inside the functions, so importing this module needs no virtual extra.
 
 **The robot model contract.** :func:`build_world` takes the packaged ``robot.xml`` or any MJCF file
@@ -41,12 +43,14 @@ Optional, any number of each:
   order. Lit, it shows the geom's rgba (its material's colour when the geom has a material and no
   rgba of its own); dark, that colour's red, green and blue times 0.2 (``LED_DIM``).
 
-No geom of the model may be named ``floor`` or start with ``boundary_``, ``circle_``, ``box_`` or
-``wall_``: those are the arena's. Anything else (more bodies, joints, actuators, cameras, lights) is
-simulated but not driven; robot code can drive another actuator through ``VirtualRobot.data.ctrl``.
-The model holds the robot only: the arena adds the floor. Mesh and texture files are found as MuJoCo
-finds them, relative to the model file (``meshdir``, ``assetdir``); a model inside a Python package is
-given as a real path (``importlib.resources.as_file``).
+No geom of the model may be named ``floor`` or ``person``, or start with ``boundary_``, ``circle_``,
+``box_``, ``wall_`` or ``person_``: those are the arena's and the simulated person's. No body may be
+named ``person`` or start with ``person_``, the simulated person's body.
+Anything else (more bodies, joints, actuators, cameras, lights) is simulated but not driven; robot
+code can drive another actuator through ``VirtualRobot.data.ctrl``. The model holds the robot only:
+the arena adds the floor. Mesh and texture files are found as MuJoCo finds them, relative to the
+model file (``meshdir``, ``assetdir``); a model inside a Python package is given as a real path
+(``importlib.resources.as_file``).
 """
 
 from __future__ import annotations
@@ -85,8 +89,11 @@ REQUIRED = {
 }
 SONAR_PREFIX = "sonar_"
 LED_PREFIX = "led_"
-RESERVED_NAMES = ("floor",)  # the arena's geoms
-RESERVED_PREFIXES = ("boundary_", "circle_", "box_", "wall_")
+RESERVED_NAMES = ("floor", "person")  # the arena's geoms and the simulated person's
+RESERVED_PREFIXES = ("boundary_", "circle_", "box_", "wall_", "person_")
+PERSON_NAMES = ("person",)  # the person's body: the only body the arena adds
+PERSON_PREFIXES = ("person_",)
+PERSON_RGBA = (0.25, 0.45, 0.85, 1.0)
 AXLE_OFFSET_TOLERANCE = 0.001  # metres between the wheels' centres along x and z
 AXLE_ANGLE_TOLERANCE = math.radians(5.0)  # between a wheel's axis and the base's y axis
 RADIUS_TOLERANCE = 0.01  # relative difference of the wheels' radii
@@ -233,17 +240,20 @@ def _model_names(model: mujoco.MjModel, kind: str) -> set[str]:
 
 
 def _spec_problems(spec: mujoco.MjSpec) -> list[str]:
-    """The required names (a missing joint fails MuJoCo's compile), then geoms named like the
-    arena's, which would clash with them when the arena is added."""
+    """The required names (a missing joint fails MuJoCo's compile), then geoms named like the arena's
+    or its person's, and bodies named like the person's (the only body the arena adds), which would
+    clash with them when those are added."""
     problems = _missing(partial(_spec_names, spec))
     reserved = ", ".join(f'"{name}"' for name in RESERVED_NAMES)
     prefixes = ", ".join(f'"{prefix}"' for prefix in RESERVED_PREFIXES)
-    for name in sorted(_spec_names(spec, "geom")):
-        if name in RESERVED_NAMES or name.startswith(RESERVED_PREFIXES):
-            problems.append(
-                f'The robot model has a geom named "{name}", an arena\'s name: rename it (the arena '
-                f"uses {reserved} and names starting {prefixes})."
-            )
+    rules = {"geom": (RESERVED_NAMES, RESERVED_PREFIXES), "body": (PERSON_NAMES, PERSON_PREFIXES)}
+    for kind, (names, starts) in rules.items():
+        for name in sorted(_spec_names(spec, kind)):
+            if name in names or name.startswith(starts):
+                problems.append(
+                    f'The robot model has a {kind} named "{name}", an arena\'s name: rename it '
+                    f"(the arena and its person use {reserved} and names starting {prefixes})."
+                )
     return problems
 
 
@@ -330,7 +340,26 @@ def _add_arena(spec: mujoco.MjSpec, arena: Arena) -> None:
         _add_box(world, f"wall_{i}", centre, half, math.atan2(delta[1], delta[0]))
 
 
-def build_world(arena: Arena, robot_xml: str | Path | None = None) -> mujoco.MjModel:
+def _add_person(spec: mujoco.MjSpec, at: ArrayLike) -> None:
+    import mujoco
+
+    from rl_hardware.virtual.person import PERSON_HEIGHT, PERSON_RADIUS
+
+    x, y = (float(value) for value in np.asarray(at, dtype=float))
+    body = spec.worldbody.add_body(name="person", mocap=True, pos=[x, y, PERSON_HEIGHT / 2])
+    body.add_geom(
+        name="person",
+        type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+        size=[PERSON_RADIUS, PERSON_HEIGHT / 2 - PERSON_RADIUS, 0.0],
+        contype=0,
+        conaffinity=0,
+        rgba=list(PERSON_RGBA),
+    )
+
+
+def build_world(
+    arena: Arena, robot_xml: str | Path | None = None, *, person_at: ArrayLike | None = None
+) -> mujoco.MjModel:
     """Compile a robot model with ``arena`` built around it.
 
     Args:
@@ -338,6 +367,9 @@ def build_world(arena: Arena, robot_xml: str | Path | None = None) -> mujoco.MjM
             this arena, not MuJoCo's geometry, so anything only in a robot model is invisible to them.
         robot_xml: An MJCF file that follows the contract (the module's docstring); None for the
             packaged two-wheeled base.
+        person_at: ``(x, y)`` where the simulated person stands, as a mocap body ``person`` with a
+            capsule geom ``person`` (``contype`` and ``conaffinity`` 0: it touches nothing, so the
+            physics are as without it); None for no person.
 
     Raises:
         RobotModelError: The file does not load or compile (naming it), or the model breaks the
@@ -357,6 +389,8 @@ def build_world(arena: Arena, robot_xml: str | Path | None = None) -> mujoco.MjM
             spec = mujoco.MjSpec.from_file(str(robot_xml))
         _raise(_spec_problems(spec))
         _add_arena(spec, arena)
+        if person_at is not None:
+            _add_person(spec, person_at)
         model = spec.compile()
     except RobotModelError:
         raise

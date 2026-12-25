@@ -16,6 +16,7 @@ from rl_hardware.fake_range_finder import FakeRangeFinder
 from rl_hardware.gpio import GpioError
 from rl_hardware.led import Pattern
 from rl_hardware.motors import MotorError
+from rl_hardware.perception import Detection
 from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import (
     HardwareBundle,
@@ -103,6 +104,30 @@ def test_both_runners_give_a_step_the_same_times_and_sensors():
             run(runner, step, bundle, world, max_ns=ticks(4))
         seen[runner] = [(now, s.wheel_travel.tolist(), s.drive_halted) for now, s in step.seen]
     assert seen["virtual"] == seen["robot"], "the step should not know which runner runs it"
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_each_detectors_new_results_reach_the_step_under_its_name(runner):
+    world = ClockWorld()
+    person = Detection("person", 0.1, 1.5, 0)
+    camera = ScriptedReader([(person,), None, ()])
+    bundle = HardwareBundle(drive=SpyDrive(), detectors={"camera": camera})
+    step = RecordingStep()
+    run(runner, step, bundle, world, max_ns=ticks(4))
+    assert [dict(sensors.detections) for _, sensors in step.seen] == [
+        {"camera": (person,)},
+        {},  # no new frame: the name is left out
+        {"camera": ()},  # a frame with nothing in it
+        {},
+    ]
+    assert camera.reads == 4, "every detector is read once a tick"
+
+
+def test_a_bundle_without_detectors_gives_none():
+    world = ClockWorld()
+    step = RecordingStep()
+    run_virtual(step, HardwareBundle(drive=SpyDrive()), world, PARAMS, max_ns=ticks(1))
+    assert step.seen[0][1].detections == {}
 
 
 # --- Time ----------------------------------------------------------------------------------------

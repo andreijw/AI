@@ -399,6 +399,19 @@ REFUSALS = {
     ),
     "a geom named floor": ([('<geom name="chassis"', '<geom name="floor"')], '"floor"'),
     "a geom named like an obstacle": ([('<geom name="caster"', '<geom name="box_7"')], '"box_7"'),
+    "a geom named person": ([('<geom name="caster"', '<geom name="person"')], '"person"'),
+    "a body named person": (
+        [('<body name="axle_mount">', '<body name="person">')],
+        'a body named "person"',
+    ),
+    "a body named like the person's": (
+        [('<body name="axle_mount">', '<body name="person_seat">')],
+        'a body named "person_seat"',
+    ),
+    "a geom named like the person's": (
+        [('<geom name="caster"', '<geom name="person_hat"')],
+        '"person_hat"',
+    ),
     "a motor of gear 0": (
         [('joint="right_wheel" gear="1"', 'joint="right_wheel" gear="0"')],
         '"right_motor" must have a non-zero gear',
@@ -432,6 +445,13 @@ def test_a_model_breaking_the_contract_is_refused_naming_the_part(tmp_path, edit
     with pytest.raises(RobotModelError) as caught:
         build_world(ROOM, path)
     assert match in str(caught.value), f"expected {match!r} in: {caught.value}"
+
+
+@needs_mujoco
+@pytest.mark.parametrize("name", ["floor", "box_7", "wall_mount"])
+def test_a_body_may_take_an_arena_geoms_name_since_the_arena_adds_no_such_body(tmp_path, name):
+    path = mutated(tmp_path, ('<body name="axle_mount">', f'<body name="{name}">'))
+    build_world(ROOM, path)  # the arena adds only the person's body, so these clash with nothing
 
 
 # --- The command line -------------------------------------------------------------------------------

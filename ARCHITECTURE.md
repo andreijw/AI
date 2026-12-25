@@ -578,7 +578,15 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      asks for resolve against those and the start pose, under `start`. A `--place` given by position is also a leg for
      `--explore --go-to NAME`. Every 100 ms tick the runner reads `sensors.VirtualEncoders` (the wheels' travel since
      the last read, from the physics' wheel angles, with `WheelOdometry.noisy`), `sensors.VirtualLidar` (a `RangeSensor`
-     read in the 2D arena from the base's true pose, as the sonars are) and one sonar in turn. `keys.KeySource`, at user
+     read in the 2D arena from the base's true pose, as the sonars are) and one sonar in turn, and with `--follow` the
+     camera, `sensors.VirtualPersonSensor`: it sees `person.WalkingPerson`, a person walking a route as a pure
+     function of the clock, from the true poses (a field of view, a range and the arena's obstacles about a mount
+     0.1 m ahead), takes a frame every 100 ms on the robot's clock and delivers each 100 ms later, stamped with its
+     capture, with noise and dropouts from `person.person_stream` (the room's fourth stream, so the robot's are as
+     without it). In MuJoCo the person is a mocap capsule that collides with nothing (`build_world(person_at=...)`,
+     moved before every physics step); `cli._follow_task` runs a `FollowTask` over `FollowingStep(IdleBody())`, and
+     with `--explore` the follow is the list's last task over the `SlamSession` (`_exploring(body=...)`);
+     `person.PersonWatch` measures the true distance for the closing line. `keys.KeySource`, at user
      priority, turns the arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a
      stop and a resume, and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot
      drives on; the executive, at autonomy priority, asks every tick for its body's command, or for its safe state's.
@@ -617,19 +625,20 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      reports the rooms with `rl_navigation.exploration_comparison`'s records, coverage and report, so `rl_hardware`
      itself imports none of that harness.
 
-     `runtime` is the robot runtime: one step function for the virtual robot, fakes and the robot, so a robot's loop
-     is written once. `contract` holds what a step sees and returns: `RobotStep.step(now_ns, sensors) -> Outputs`
-     reads no clock and touches no hardware; `Sensors` carry only what is new this tick (`scan`, `wheel_travel`,
-     `ranges`, the halt latch as `drive_halted`, and `events`); `Outputs` are this tick's requests, not state
-     (`command`, `halt`, `resume`, `lights` by name, `actuators` by name). `Inbox` is the one place another thread
-     reaches the loop: `post` and `drain` under one lock, drained once a tick into `Sensors.events` (a stop that must
-     not wait for a tick, voice's, still halts the drive directly, after posting its stop: the runner drains the inbox
-     after reading the latch, so a halt a step sees comes with its stop). `hardware` is what a robot's parts are to the
-     runner: the `HardwareBundle` dataclass, where only `drive` (a `motors.DriveLike`) is required and the rest are
-     optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a `Reader`,
-     moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`) and `actuators` (`Actuator`)
-     by name), and `Ticked`, a part that advances each tick. `lights.PatternPlayer` plays a `led.Pattern` one tick at
-     a time through `Pattern.step_at`, writing only on a change, so a pattern never blocks or needs a thread.
+     `runtime` is the robot runtime: one step function for the virtual robot, fakes and the robot, so a robot's loop is
+     written once. `contract` holds what a step sees and returns: `RobotStep.step(now_ns, sensors) -> Outputs` reads no
+     clock and touches no hardware; `Sensors` carry only what is new this tick (`scan`, `wheel_travel`, `ranges`, the
+     halt latch as `drive_halted`, `events`, and each detector's new frame in `detections`); `Outputs` are this tick's
+     requests, not state (`command`, `halt`, `resume`, `lights` by name, `actuators` by name). `Inbox` is the one place
+     another thread reaches the loop: `post` and `drain` under one lock, drained once a tick into `Sensors.events` (a
+     stop that must not wait for a tick, voice's, still halts the drive directly, after posting its stop: the runner
+     drains the inbox after reading the latch, so a halt a step sees comes with its stop). `hardware` is what a robot's
+     parts are to the runner: the `HardwareBundle` dataclass, where only `drive` (a `motors.DriveLike`) is required and
+     the rest are optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a
+     `Reader`, moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`), `actuators`
+     (`Actuator`) and `detectors` (`perception.DetectionReader`) by name), and `Ticked`, a part that advances each tick.
+     `lights.PatternPlayer` plays a `led.Pattern` one tick at a time through `Pattern.step_at`, writing only on a
+     change, so a pattern never blocks or needs a thread.
      `arbiter` puts several command sources on one drive: `ArbiterStep({name: (Priority, step)})` steps each source,
      itself a `RobotStep` whose `Outputs` are its request, and its `Arbiter` decides, with the priority stop >
      `REFLEX` > `USER` > `AUTONOMY`. A stop wins on its tick in any order and holds under its source's name until that
@@ -648,7 +657,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
 
      ```mermaid
      flowchart LR
-         Now["now_ns: the tick's start"] --> Read["encoders, lidar, one range finder in turn"]
+         Now["now_ns: the tick's start"] --> Read["encoders, lidar, one range finder in turn, detectors"]
          Read --> Latch["drive.halted"]
          Latch --> Inbox["Inbox.drain: events, last"]
          Inbox --> Step["RobotStep.step(now_ns, Sensors)"]
@@ -732,6 +741,36 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Voice -- "Explore" --> ExploreOrder["runtime.explore.explore_order"]
          GoToOrder & ExploreOrder & Events -- "Append, Replace or Refused" --> Exec
          Exec -- "TaskReport, Refusal" --> Lines["cli.ExecutiveLines: task_line, refusal_line"]
+     ```
+
+     A camera's detector is a sensor like the lidar: `rl_hardware/perception/detection.py` holds `Detection` (a
+     label, a bearing and a range about the base's origin, the range None without depth, the frame's capture time and
+     a confidence) and `DetectionReader`, which `HardwareBundle.detectors` holds by name; the runner reads each after
+     the range finder and puts a new frame's detections in `Sensors.detections` (a detector with no new frame has no
+     entry). `perception` imports the standard library only, and nothing of the runtime. `runtime/follow.py` follows
+     a person on them (NumPy and `rl_navigation.sim` only, imported only explicitly): `TargetTracker` keeps one target
+     in an odometry frame of its own, integrating the wheels' travel from where the follow began and placing each
+     sighting with the pose of its capture (a second of poses kept: the camera's latency); the target point stays put
+     while unseen (coasting). `follow_command` is a proportional law toward it that never reverses, trailing a walking
+     person at `follow_distance + v / k_v`. `FollowingStep` steps its body every tick (the `SlamSession`, the
+     `MapSession`, or `IdleBody`, which stands; a body must idle when its task is abandoned, so not an `ExploreStep`)
+     and, while following, replaces the body's command with the follow's, the body's lights, actuators and halt
+     passing through: it overrides the body's own stops (a lost SLAM's), since it runs on the camera, and stands on its
+     own when the camera gives no frame. `FollowTask` starts and stops the following; it fails when the tracker ends
+     (`no target seen`, `target lost`, `camera stopped`, each after 3 s), with `goes_on` set, so the robot stands and
+     the list goes on (the maintainer's decision, 2026-12-25):
+
+     ```mermaid
+     flowchart LR
+         Camera["DetectionReader (VirtualPersonSensor)"] -- "Sensors.detections" --> Exec["Executive"]
+         Exec -- "start: follow(), abandon: stop_following()" --> Task["FollowTask"]
+         Task -- "follow, stop_following" --> Follow["FollowingStep"]
+         Exec -- "step, every tick" --> Follow
+         Follow -- "step, every tick" --> Body["body: SlamSession, MapSession or IdleBody"]
+         Follow -- "update: travel, detections, AtStart" --> Tracker["TargetTracker"]
+         Tracker -- "pose, target, state" --> Law["follow_command"]
+         Law -- "(v, omega) in place of the body's" --> Follow
+         Task -- "poll: FollowingStep.ended" --> Exec
      ```
 
      `runtime/explore.py` and `runtime/localize.py` are imported only explicitly. `runtime/explore.py` holds

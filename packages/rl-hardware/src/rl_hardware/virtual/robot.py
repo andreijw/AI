@@ -57,6 +57,8 @@ from rl_navigation.sim.ultrasound import HC_SR04_MODEL, TransducerModel
 if TYPE_CHECKING:
     import mujoco
 
+    from rl_hardware.virtual.person import WalkingPerson
+
 LEFT_CHANNEL = 0
 RIGHT_CHANNEL = 1
 DEFAULT_PARAMS = DriveParams(
@@ -124,6 +126,9 @@ class VirtualRobot:
         clock: The clock of everything, at time 0 (a
             :class:`~rl_hardware.fake_gpio.PacedClock` keeps the world to the wall clock); None for a
             new :class:`~rl_hardware.fake_gpio.VirtualClock`.
+        person: A simulated person in the room (``--follow``), as MuJoCo's body ``person``, put
+            where the person is on the clock before every physics step (so a viewer's Reset moves
+            it back for one step at most); None for none. It touches nothing.
 
     Raises:
         RobotModelError: The robot model breaks the contract.
@@ -142,6 +147,7 @@ class VirtualRobot:
         seed: int | np.random.SeedSequence = 0,
         echo_model: TransducerModel = HC_SR04_MODEL,
         clock: VirtualClock | None = None,
+        person: WalkingPerson | None = None,
     ) -> None:
         if wheels is not None and any(wheel.breakaway_margin for wheel in wheels):
             raise ValueError("The virtual robot does not simulate a wheel's breakaway_margin.")
@@ -150,7 +156,9 @@ class VirtualRobot:
         import mujoco
 
         self.arena = arena
-        self.model: mujoco.MjModel = build_world(arena, robot_xml)
+        self.person = person
+        person_at = None if person is None else person.position(0)
+        self.model: mujoco.MjModel = build_world(arena, robot_xml, person_at=person_at)
         self.data: mujoco.MjData = mujoco.MjData(self.model)
         self.geometry: RobotGeometry = robot_geometry(self.model)
         if params is None:
@@ -168,6 +176,9 @@ class VirtualRobot:
         self._motors = [int(model.actuator(name).id) for name in MOTORS]
         self._on_robot = model.body_rootid[model.geom_bodyid] == model.body("base").id
         self._floor = int(model.geom("floor").id)
+        self._person_mocap = (
+            None if person is None else int(model.body_mocapid[model.body("person").id])
+        )
         # +1 where the joint's angle grows as the wheel rolls forward: sign(axis . y), from the scale.
         self._wheel_forward = [
             float(np.sign(scale * model.actuator_gear[motor][0]))
@@ -356,6 +367,8 @@ class VirtualRobot:
             # Without a breakaway a wheel's speed does not depend on whether it was turning
             speed, _ = wheel.speed(self.board.duty(channel), turning=False)
             self.data.ctrl[actuator] = scale * speed / radius  # RobotGeometry's rule
+        if self.person is not None:
+            self.data.mocap_pos[self._person_mocap, :2] = self.person.position(self.clock.now_ns())
         mujoco.mj_step(self.model, self.data)
         self._steps += 1
         self._wheels_stepped = self.data.qpos[self._wheel_qpos].copy()

@@ -122,6 +122,20 @@ stop (Home or voice's resume lifts it), and skips the rest; each of these, and a
 short, exits with :data:`TASK_FAILED_EXIT`, and a route whose every place was reached with 0.
 ``--headless`` and ``--record`` end once the route has ended and the wheels have stopped (or at
 ``--seconds``).
+
+``--follow --person X,Y [--person X,Y ...]`` puts a simulated person in the room, standing at the
+first waypoint for 2 s and then walking them in order at ``--person-speed`` (0.25 m/s), and has the
+robot follow it on a camera (:mod:`rl_hardware.virtual.person`;
+:class:`~rl_hardware.virtual.sensors.VirtualPersonSensor`): the executive runs a
+:class:`~rl_hardware.runtime.follow.FollowTask` over a
+:class:`~rl_hardware.runtime.follow.FollowingStep`, as autonomy after the keys
+(:func:`_follow_task`), over a body that stands, or with ``--explore`` as the list's last task over
+the SLAM session. A route the person cannot walk in the room is refused before the robot starts,
+with :data:`TASK_FAILED_EXIT`, and so is a drive too slow for the follow. The follow ends when the
+person is lost, was never seen or the camera stops, the robot standing and the list going on; the
+exit status is 0 however it ended. After the run the closing line says how far the person kept from
+the robot (:class:`~rl_hardware.virtual.person.PersonWatch`). ``--follow`` is refused with ``--map``
+and ``--demo``.
 """
 
 from __future__ import annotations
@@ -159,6 +173,7 @@ from rl_hardware.runtime import (
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
 from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import Executive, Refusal, refusal_line, task_line
+from rl_hardware.runtime.follow import FollowParams
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
@@ -184,11 +199,13 @@ if TYPE_CHECKING:
     from rl_hardware.fake_gpio import VirtualClock
     from rl_hardware.runtime.executive import EventTask, Order, Task, TaskReport
     from rl_hardware.runtime.explore import Exploration
+    from rl_hardware.runtime.follow import FollowingStep
     from rl_hardware.runtime.localize import (  # the go-to step's: mapping stays its own
         GoToTask,
         MapSession,
         SavedMap,
     )
+    from rl_hardware.virtual.person import PersonWatch
     from rl_hardware.virtual.voice import Phrase, Speaking  # loads voice: only with --voice
     from rl_hardware.voice.settings import VoiceSettings
 
@@ -488,13 +505,15 @@ def _exploring(
     out: Lines | None,
     legs: Sequence[Task] = (),
     voice: Mapping[str, ArrayLike] | None = None,
+    body: RobotStep | None = None,
 ) -> tuple[Sources, Callable[[], bool], ExecutiveLines | None]:
     """``--explore``'s sources (the executive running the exploration,
     :class:`~rl_hardware.runtime.explore.ExploreTask`, then ``legs``, as autonomy, with the
     explorations a Reset or Insert adds and, given ``voice``'s places, the tasks voice asks for:
     :func:`_voice_events`), its end (the list ended and the wheels stopped, with ``until_done``)
     and, with ``out``, the lines each task's end is written with. A failed exploration does not
-    halt: it asks for ``(0, 0)``, as an ended one does; a failed leg halts."""
+    halt: it asks for ``(0, 0)``, as an ended one does; a failed leg halts. The executive steps
+    ``body`` when given (the follow's step over the session, ``--follow``), else the session."""
     from rl_hardware.runtime.explore import (
         ExploreTask,
         SlamSession,
@@ -513,7 +532,9 @@ def _exploring(
             )
     elif voice is not None:
         raise TypeError("voice's tasks need the SLAM session")
-    executive = Executive(step, [ExploreTask(step), *legs], event_tasks=events)
+    executive = Executive(
+        step if body is None else body, [ExploreTask(step), *legs], event_tasks=events
+    )
     lines = None if out is None else ExecutiveLines(executive, "explore", out)
 
     def done() -> bool:
@@ -631,6 +652,28 @@ def _parser() -> argparse.ArgumentParser:
         metavar="DX,DY,DTHETA",
         help="with --map: tell the robot it starts this far (metres, radians) from the room's start",
     )
+    parser.add_argument(
+        "--follow",
+        action="store_true",
+        help="follow a simulated person (--person) on the robot's camera, alone or after "
+        "--explore's tasks; the run's tasks end when the person is lost",
+    )
+    parser.add_argument(
+        "--person",
+        action="append",
+        default=[],
+        type=_waypoint,
+        metavar="X,Y",
+        help="with --follow: a waypoint of the person's walk (metres); again for a route, walked "
+        "in order from 2 s into the run; one for a person who stands",
+    )
+    parser.add_argument(
+        "--person-speed",
+        type=_positive,
+        default=None,
+        metavar="M/S",
+        help="with --follow: the person's walking speed (default 0.25)",
+    )
     parser.add_argument("--fps", type=_positive, default=30.0, help="--record's frames per second")
     parser.add_argument(
         "--size", type=_size, default=(1280, 720), metavar="WxH", help="--record's frame size"
@@ -651,6 +694,20 @@ def _start_error(text: str) -> tuple[float, float, float]:
         raise argparse.ArgumentTypeError(f"DX,DY,DTHETA must be finite, got {text!r}")
     dx, dy, dtheta = numbers
     return dx, dy, dtheta
+
+
+def _waypoint(text: str) -> tuple[float, float]:
+    """``--person``: two finite numbers."""
+    try:
+        numbers = tuple(float(part) for part in text.split(","))
+    except ValueError:
+        numbers = ()
+    if len(numbers) != 2 or not all(math.isfinite(number) for number in numbers):
+        raise argparse.ArgumentTypeError(
+            f"expected X,Y in metres, two finite numbers, not {text!r}"
+        )
+    x, y = numbers
+    return x, y
 
 
 MIN_FRAME_SIDE = 64  # pixels: room for the map inset (a third of the shorter side) and its margins
@@ -933,6 +990,13 @@ class _Exploring(NamedTuple):
     seed: int = 0
     places: Mapping[str, tuple[float, float, float] | str] | None = None
     legs: Sequence[tuple[str, tuple[float, float, float]]] = ()
+    follow: bool = False  # --follow: follow the person after the rest
+
+
+class _Following(NamedTuple):
+    """``--follow`` alone: the follow's settings."""
+
+    params: FollowParams
 
 
 class CannotStartError(Exception):
@@ -954,11 +1018,18 @@ class _GoingTo(NamedTuple):
 @contextlib.contextmanager
 def _session(
     args: argparse.Namespace,
-) -> Iterator[tuple[SimHardware, _Exploring | _GoingTo | None]]:
+) -> Iterator[tuple[SimHardware, _Exploring | _GoingTo | _Following | None]]:
     """The robot's hardware the arguments ask for, in the room its seed draws, and with
     ``--explore`` its exploring parts, with ``--map`` its go-to parts (each imported only then:
-    SLAM, MCL and the planner), closed together. A session on a saved map draws the robot's noise
-    from its own stream (:func:`~rl_hardware.virtual.localize.localize_stream`)."""
+    SLAM, MCL and the planner), with ``--follow`` alone its follow's, closed together. A session on
+    a saved map draws the robot's noise from its own stream
+    (:func:`~rl_hardware.virtual.localize.localize_stream`), and a person's camera from another
+    (:func:`~rl_hardware.virtual.person.person_stream`).
+
+    Raises:
+        CannotStartError: The person's route crosses the room's obstacles, or the drive is too
+            slow for the follow; a go-to that cannot start.
+    """
     layout, robot_seed = room(args.seed, args.robot_xml)
     if args.drive_config is None:
         params = default_params(robot_geometry(build_world(CHECK_ROOM, args.robot_xml)))
@@ -968,8 +1039,33 @@ def _session(
         from rl_hardware.virtual import localize
 
         robot_seed = localize.localize_stream(args.seed)
+    person, person_seed = None, None
+    if args.follow:
+        from rl_hardware.virtual.person import (
+            DEFAULT_SPEED,
+            WalkingPerson,
+            person_stream,
+            route_problem,
+        )
+
+        speed = DEFAULT_SPEED if args.person_speed is None else args.person_speed
+        person = WalkingPerson(args.person, speed)
+        person_seed = person_stream(args.seed)  # beside the room's streams, not the robot's
+        problem = route_problem(person, layout.arena)
+        if problem is not None:
+            raise CannotStartError(f"cannot follow: {problem} in the room of seed {args.seed}")
+        try:
+            FollowParams().check_drive(params)
+        except ValueError as error:
+            raise CannotStartError(f"cannot follow on this drive: {error}") from error
     with SimHardware.build(
-        layout.arena, layout.start, params, robot_xml=args.robot_xml, seed=robot_seed
+        layout.arena,
+        layout.start,
+        params,
+        robot_xml=args.robot_xml,
+        seed=robot_seed,
+        person=person,
+        person_seed=person_seed,
     ) as hardware:
         if args.map is not None:
             places = [(name, args.saved_map.places[name]) for name in args.go_to]
@@ -989,14 +1085,17 @@ def _session(
             yield hardware, _GoingTo(session, tasks, refusal, every)
             return
         if not args.explore:
-            yield hardware, None
+            yield hardware, _Following(FollowParams()) if args.follow else None
             return
         from rl_hardware.virtual import explore as explore_module
 
         exploration = explore_module.exploring_session(hardware, layout.start, layout.arena)
         x, y, theta = (float(value) for value in layout.start)
         legs = [(name, (x, y, theta) if pose == "start" else pose) for name, pose in args.legs]
-        yield hardware, _Exploring(exploration, args.save_map, args.seed, args.place, legs)
+        yield (
+            hardware,
+            _Exploring(exploration, args.save_map, args.seed, args.place, legs, args.follow),
+        )
 
 
 class _Task(NamedTuple):
@@ -1011,7 +1110,7 @@ class _Task(NamedTuple):
 
 def _drive(
     hardware: SimHardware,
-    exploring: _Exploring | _GoingTo | None,
+    exploring: _Exploring | _GoingTo | _Following | None,
     seconds: float | None,
     inbox: Inbox,
     out: Lines,
@@ -1034,6 +1133,8 @@ def _drive(
     spoken = None if voice is None or voice_settings is None else voice_settings.places
     if isinstance(exploring, _GoingTo):
         task = _go_to_task(hardware, exploring, until_done, scripts_end_ns, spoken)
+    elif isinstance(exploring, _Following):
+        task = _follow_task(hardware, exploring.params, until_done, scripts_end_ns)
     elif exploring is None:
         task = _Task(None, None, lambda: 0)
     else:
@@ -1079,22 +1180,30 @@ def _explore_task(
     from rl_hardware.runtime.executive import TaskEnd
     from rl_hardware.runtime.explore import ExploreTask, SlamSession, slam_legs
 
-    exploration, save_map, seed, places, poses = exploring
-    legs = []
+    exploration, save_map, seed, places, poses, follows = exploring
+    legs: list[Task] = []
     if poses:
         if not isinstance(exploration, SlamSession):
             raise TypeError("--go-to after exploring needs the SLAM session's map")
-        legs = slam_legs(exploration, list(poses))
+        legs = list(slam_legs(exploration, list(poses)))
     voice_places = None
     if spoken is not None:
         from rl_hardware.voice.intents import HOME
 
         given = {name: (places or {})[name] for name in spoken}
         voice_places = {**given, HOME: exploration.params.start_pose}
+    following, watch = None, None
+    if follows:
+        from rl_hardware.runtime.follow import FollowingStep, FollowTask
+
+        following = FollowingStep(exploration, FollowParams(), hardware.robot.params.odometry)
+        legs.append(FollowTask(following))
     sources, _, lines = _exploring(
-        hardware, exploration, until_done, sys.stdout, legs, voice_places
+        hardware, exploration, until_done, sys.stdout, legs, voice_places, body=following
     )
     assert lines is not None  # written to stdout
+    if following is not None:
+        sources, watch = _watched(hardware, sources, "explore", following)
     not_before = None if scripts_end_ns is None else scripts_end_ns + RUN_PARAMS.period_ns
     route = _Route(hardware.robot, lines, until_done, not_before)
 
@@ -1116,9 +1225,61 @@ def _explore_task(
             ended = explored.ended_ns if legs or scripts_end_ns is not None else now
             print(f"exploration {exploration.status} at {ended / 1e9:.1f} s ({steps} steps)")
         status = route.closing()
+        if watch is not None and following is not None:
+            print(watch.closing(following.params, _speed(hardware)))
         if save_map is None:
             return status
         return _save_map(exploration, save_map, seed, places) or status
+
+    return _Task(sources, route.done, after)
+
+
+def _speed(hardware: SimHardware) -> float:
+    person = hardware.person
+    assert person is not None  # built with --follow
+    return person.speed
+
+
+def _watched(
+    hardware: SimHardware, sources: Sources, name: str, following: FollowingStep
+) -> tuple[Sources, PersonWatch]:
+    """``sources`` with source ``name`` watched by a
+    :class:`~rl_hardware.virtual.person.PersonWatch` of ``hardware``'s person, for the closing
+    line."""
+    from rl_hardware.virtual.person import PersonWatch
+
+    person = hardware.person
+    assert person is not None  # built with --follow
+    priority, source = sources[name]
+    watch = PersonWatch(source, hardware.robot, person, following)
+    return {**sources, name: (priority, watch)}, watch
+
+
+def _follow_task(
+    hardware: SimHardware,
+    params: FollowParams,
+    until_done: bool,
+    scripts_end_ns: int | None = None,
+) -> _Task:
+    """``--follow`` alone: the executive following the person, as autonomy, over a body that
+    stands (:class:`~rl_hardware.runtime.follow.IdleBody`), until the follow has ended and the
+    wheels have stopped (with ``until_done``), not before the tick after ``scripts_end_ns`` (when
+    given). After the run, how far the person kept from the robot (the simulator's measure,
+    :meth:`PersonWatch.closing <rl_hardware.virtual.person.PersonWatch.closing>`). The exit status
+    is 0 however the follow ended: losing the person is no failure of the run (the list goes on)."""
+    from rl_hardware.runtime.follow import FollowingStep, FollowTask, IdleBody
+
+    robot = hardware.robot
+    following = FollowingStep(IdleBody(), params, robot.params.odometry)
+    lines = ExecutiveLines(Executive(following, [FollowTask(following)]), "follow", sys.stdout)
+    sources, watch = _watched(hardware, {"follow": (Priority.AUTONOMY, lines)}, "follow", following)
+    not_before = None if scripts_end_ns is None else scripts_end_ns + RUN_PARAMS.period_ns
+    route = _Route(robot, lines, until_done, not_before)
+
+    def after() -> int:
+        lines.finish(robot.clock.now_ns())
+        print(watch.closing(params, _speed(hardware)))
+        return 0
 
     return _Task(sources, route.done, after)
 
@@ -1341,6 +1502,9 @@ def main(argv: list[str] | None = None) -> int:
                 ("--start-error", args.start_error is not None),
                 ("--seed", args.seed is not None),
                 ("--drive-config", args.drive_config is not None),
+                ("--follow", args.follow),
+                ("--person", bool(args.person)),
+                ("--person-speed", args.person_speed is not None),
             )
             if value
         ]
@@ -1354,7 +1518,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.explore and args.demo:
         parser.error("argument --demo: not allowed with argument --explore")
     _check_go_to(parser, args)
-    task = "--explore" if args.explore else "--map" if args.map is not None else None
+    _check_follow(parser, args)
+    task = (
+        "--explore"
+        if args.explore
+        else "--map"
+        if args.map is not None
+        else "--follow"
+        if args.follow
+        else None
+    )
     if args.headless and args.seconds is None and task is None:
         parser.error("--headless needs --seconds")
     if args.headless and task is not None and args.keys is not None and args.seconds is None:
@@ -1395,7 +1568,7 @@ def main(argv: list[str] | None = None) -> int:
             args.drive_config = load_drive_config(args.drive_config)
         except (ValueError, OSError) as error:
             parser.error(f"--drive-config: {error}")
-        if task is not None:
+        if task in ("--explore", "--map"):
             from rl_hardware.runtime import explore as exploring
 
             try:
@@ -1463,6 +1636,21 @@ def _check_go_to(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
                 parser.error(f"--go-to {text}: {error}")
     if args.start_error is not None and args.map is None:
         parser.error("--start-error needs --map")
+
+
+def _check_follow(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """The follow's flags' company: ``--person`` and ``--person-speed`` with ``--follow``,
+    ``--follow`` with a ``--person``, and neither ``--map`` nor ``--demo``."""
+    if not args.follow:
+        for flag, given in (("--person", args.person), ("--person-speed", args.person_speed)):
+            if given:
+                parser.error(f"{flag} needs --follow")
+        return
+    if not args.person:
+        parser.error("--follow needs --person X,Y: where the person stands, or walks from")
+    for flag, given in (("--map", args.map is not None), ("--demo", args.demo)):
+        if given:
+            parser.error(f"argument --follow: not allowed with argument {flag}")
 
 
 def _places(

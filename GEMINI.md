@@ -187,7 +187,8 @@ To optimize token usage and context window limits:
     module, imported by nothing). The `runtime/` subpackage is the robot runtime, one step function for the virtual
     robot and the robot (NumPy and `rl_hardware` only, never SLAM, a planner or `virtual/`): `contract.py`
     (`Sensors`, `Outputs`, the `RobotStep` protocol and `Inbox`, events from other threads), `hardware.py`
-    (`HardwareBundle`, a robot's parts with only `drive` required; `Reader`, `ScanReader`, `Actuator`, `Ticked`),
+    (`HardwareBundle`, a robot's parts with only `drive` required, detectors by name among them; `Reader`,
+    `ScanReader`, `Actuator`, `Ticked`),
     `lights.py` (`PatternPlayer`: a light's pattern advanced each tick, without blocking) and `runner.py`
     (`run_virtual` on a virtual world, `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit;
     `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted and the lights
@@ -205,9 +206,13 @@ To optimize token usage and context window limits:
     is written), `steering.py`
     (`SteeringStep`: a steering loop stepped on its own grid, never while the drive is halted, whose halted ticks a
     `perceive` may map), `navigation.py` (`navigation_params`, `speed_limits`, `check_watchdog`, `EXPLORE_PERIOD_NS`:
-    the settings the navigation steps share) and `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
+    the settings the navigation steps share), `localize.py` (`go_to_session`, `MapSession`, `GoToTask`,
     `go_to_order`, `LocalizeStepParams`, `load_saved_map`: a step that localizes with `MapNavigator` on a saved map,
-    and the legs of a route over it);
+    and the legs of a route over it) and `follow.py` (`FollowParams`, `TargetTracker`, `TrackState`,
+    `follow_command`, `FollowingStep`, `FollowTask`, `IdleBody`: following a person a camera sees, imported only
+    explicitly, NumPy and `rl_navigation.sim` only); the `perception/` subpackage holds `detection.py` (`Detection`,
+    `DetectionReader`: what a camera's detector reports, read by the runner into `Sensors.detections`; standard
+    library only);
     `explore.py`, `localize.py` and `navigation.py` are imported only explicitly, the navigation-task modules of
     `rl_hardware`, which may import `rl_navigation.autonomy`, `planning` and `mapping.saved_map`. The
     `virtual/` subpackage is the virtual robot (MuJoCo, the `virtual` extra, imported only inside its functions):
@@ -221,7 +226,10 @@ To optimize token usage and context window limits:
     `reset`, standard library only) with `demo.keys` (the
     `--demo` script, package data), `recording.py` (`Recorder`, `gl_backend`: offscreen frames with a caption, the
     robot's state and a map inset, for `--record`; it also uses `rl_navigation.video`), `sensors.py` (`VirtualLidar`,
-    `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot), `drivers.py` (`robot_drivers`:
+    `VirtualEncoders`: the lidar scan and the wheels' travel, read as on the robot; `VirtualPersonSensor`,
+    `CameraSettings`: a camera with a person detector, for `--follow`), `person.py` (`WalkingPerson`,
+    `route_problem`, `person_stream`, `PersonWatch`, `band`: the simulated person, its route check, its camera's noise
+    stream and the follow's measure), `drivers.py` (`robot_drivers`:
     the robot code's sonar and LED drivers on the virtual chip, by name), `hardware.py` (`SimHardware`: the virtual
     robot and its runtime `HardwareBundle`, from the robot's own `DriveParams`), `keys.py` (`KeySource`,
     `KeyTarget`: the viewer's keys as a command source for the arbiter), `explore.py` (`exploring_session`,
@@ -241,7 +249,9 @@ To optimize token usage and context window limits:
     `--save-map FILE.npz`), `--go-to X,Y[,THETA]|start|NAME` after exploring, and `--map FILE.npz
     --go-to NAME [--go-to NAME ...] [--start-error DX,DY,DTHETA]` to go to saved places in turn in a later session, and
     `--voice FILE` to speak a voice script to it in any mode, voice a user source after the keys, whose "robot go to
-    NAME", "robot go home" and "robot explore" replace the running task with `--explore` or `--map`).
+    NAME", "robot go home" and "robot explore" replace the running task with `--explore` or `--map`, and `--follow
+    --person X,Y [--person X,Y ...] [--person-speed M/S]` to follow a simulated person on a camera, alone or after
+    `--explore`'s tasks).
   * `packages/rl-ros/src/rl_ros/` (the distribution `rl-ros`, which requires `rl-navigation`): the ROS 2 nodes'
     logic in plain Python, tested without ROS: `messages.py` (float64 dataclasses shaped like the messages: `Scan`,
     `Odom`, `Goal`, `GridCells`), `convert.py` (scan to `RangeSensor` and readings, odometry to wheel travel and

@@ -16,9 +16,12 @@ from ``rl_hardware.virtual``. Each part is an interface the drivers already meet
 - the lights are :class:`~rl_hardware.led.LightsLike` (an :class:`~rl_hardware.led.Led`), whose
   patterns the runner advances each tick;
 - an extra actuator (a pan head, a turret) is an :class:`Actuator`, and one that is also
-  :class:`Ticked` (a sound player) is advanced each tick.
+  :class:`Ticked` (a sound player) is advanced each tick;
+- a detector (a camera's person detector) is a
+  :class:`~rl_hardware.perception.detection.DetectionReader`, read each tick, which may say there is
+  no new frame.
 
-Imports NumPy and :mod:`rl_hardware`'s interfaces.
+Imports NumPy and :mod:`rl_hardware`'s interfaces, :mod:`rl_hardware.perception`'s among them.
 """
 
 from collections.abc import Mapping
@@ -30,6 +33,7 @@ from numpy.typing import NDArray
 
 from rl_hardware.led import LightsLike
 from rl_hardware.motors import DriveLike
+from rl_hardware.perception.detection import DetectionReader
 from rl_hardware.range_finder import RangeFinder
 
 
@@ -71,6 +75,8 @@ class HardwareBundle:
         range_finders: The range finders by name.
         lights: The lights by name.
         actuators: Extra actuators by name.
+        detectors: The detectors by name, as their detections reach a step
+            (``Sensors.detections``).
     """
 
     drive: DriveLike
@@ -79,6 +85,7 @@ class HardwareBundle:
     range_finders: Mapping[str, RangeFinder] = field(default_factory=dict)
     lights: Mapping[str, LightsLike] = field(default_factory=dict)
     actuators: Mapping[str, Actuator] = field(default_factory=dict)
+    detectors: Mapping[str, DetectionReader] = field(default_factory=dict)
 
 
 if TYPE_CHECKING:  # mypy checks that the drivers meet these interfaces; nothing runs

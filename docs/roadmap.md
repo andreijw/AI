@@ -23,7 +23,7 @@ turned into a full item when the maintainer picks it. The ladder uses no numbers
 | Robot platform | "Robot Platform" (proposed): the runtime between the virtual robot and a real one, audio out, maps across sessions, step times on the Orin |
 | Isaac ROS on the robot | Phase 8 "Hardware and ROS 2" (Isaac ROS 4.6 supports Jetson Orin on JetPack 7.2; Isaac ROS documentation, read 2026-11-09) |
 | Autonomous navigation | Phase 8 "Navigation without ground truth" (done; CHANGELOG.md, 2026-12-03), then "Frontier exploration" (done; CHANGELOG.md, 2026-12-09) with its follow-ups, and the "Behaviour layer" (done; CHANGELOG.md, 2026-12-24); "Loop closure and SLAM follow-ups" and "Planning follow-ups" (planning and control: CHANGELOG.md, 2026-11-19) |
-| Camera perception | Phase 8 "Camera perception" (proposed): person tracking on the GPU and fiducial markers |
+| Camera perception | Phase 8 "Camera perception" (in progress): following a simulated person first (CHANGELOG.md, 2026-12-25), then fiducial markers, person tracking on the GPU and a camera on the robot |
 | Sim-to-real | "Sonar sensor library" (fitting the sensor noise model to real readings), then Phase 8 "Hardware and ROS 2" |
 | Multi-agent coordination | Phase 8 "Multi-agent navigation" (proposed): several robots in the navigation simulator, or PettingZoo (a new dependency) |
 | Learning from pixels | Phase 7 "Learning from Pixels (Tier 4)" |
@@ -319,7 +319,26 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     layouts not read yet. A judged run on fresh layouts (82000 to 82499) is the maintainer's decision.
   - **An exploration policy learned with RL**, compared against this explorer as the baseline.
 
-- [ ] **Camera perception (proposed)**
+- [~] **Camera perception** (approved 2026-12-25; PR 1 of 4)
+  - **Progress**: PR 1, following a simulated person (`feature/camera-perception`; CHANGELOG.md, 2026-12-25): the
+    `Detection` data type and `DetectionReader`, `Sensors.detections` and `HardwareBundle.detectors`, a target tracker
+    in the odometry frame with latency compensation, the follow controller, `FollowingStep` and `FollowTask`, and on
+    the virtual robot a walking person seen by a simulated camera (`--follow --person X,Y`; `TESTING.md` `VR-18`). No
+    new dependency. Next: PR 2, AprilTag markers through `opencv-python-headless` as an optional extra; PR 3, a person
+    detector (YOLOX-Tiny through onnxruntime; Ultralytics' AGPL models avoided); PR 4, a USB camera on the robot. Each
+    needs the maintainer's decisions when it starts.
+  - **PR 1, the maintainer's decisions (2026-12-25)**: a target lost, never seen, or a camera stopped stops the robot
+    and the task list goes on (`goes_on`); follow distance 1 m, never nearer than 0.6 m and never reversing, top speed
+    0.3 m/s, lost after 3 s without a sighting, one follow at most 600 s. The robot trails a person walking at
+    0.25 m/s by about 1.25 m, and loses anyone faster than 0.3 m/s.
+  - **PR 1, acceptance criteria**: on the fixed seed the robot stays within [0.6, 1.85] m of the person on at least
+    80 % of ticks after first sighting, with no contacts; the 20-seed counts are reported; the three endings ("no
+    target seen", "target lost", "camera stopped") each end the task; a follow over SLAM leaves SLAM not lost.
+  - **Open, from PR 1**: `--explore --follow` usually ends "no target seen", because the person has walked off while
+    the robot explored and the follow stands still while searching. Turning in place to search, or starting the
+    person's walk with the follow, is a scope decision for the maintainer.
+  - **Follow-ups**: velocity feed-forward if the 0.25 m lag matters on the robot; no real-robot follow before the
+    sonar proximity reflex ("Hardware and ROS 2", follow-ups).
   - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow
     (a pretrained detector on the GPU), and fiducial markers (AprilTag or ArUco) as known landmarks for docking and for
     relocalizing. The output is plain data (a bearing, a range, a pose) for the behaviour layer and the filters. A

@@ -12,6 +12,25 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-25
+
+### Added
+
+- **Following a simulated person** (`feature/camera-perception`; PR 1 of 4 of "Camera perception"). A camera's
+  sightings are plain data: `rl_hardware.perception.detection.Detection` (label, bearing, range, capture time,
+  confidence), read through a `DetectionReader` in `HardwareBundle.detectors` into `Sensors.detections`.
+  `rl_hardware.runtime.follow` tracks one target in the robot's odometry frame, placing each sighting with the pose at
+  its capture time, and follows it with a P law that never reverses: `FollowingStep` wraps a SLAM session, a map
+  session or an idle body, and `FollowTask` ends "no target seen", "target lost" (3 s unseen) or "camera stopped",
+  the robot stopped and the task list going on, or at a 600 s cap (the maintainer's decisions, 2026-12-25: follow
+  distance 1 m, never nearer than 0.6 m, top speed 0.3 m/s). On the virtual robot, `--follow --person X,Y` walks a
+  person along a route, seen by a simulated camera (62° field of view, 6 m, 10 fps, 100 ms latency, noise and
+  dropouts, walls blocking the view) on its own seeded stream; `person` and `person_` are reserved names in a robot
+  model. On the fixed seed the robot stayed within [0.6, 1.85] m on 100 % of 248 ticks (mean 1.04 m, closest
+  0.78 m); over seeds 0 to 19, alone and over SLAM, 40 of 40 runs stayed in that band on every tick, with no contact
+  and SLAM never lost (an assistant's run, not a benchmark). `--explore --follow` usually ends "no target seen" (the
+  roadmap item, Open). Manual check `TESTING.md` `VR-18`. No new dependency; no real camera yet.
+
 ## 2026-12-24
 
 ### Added
