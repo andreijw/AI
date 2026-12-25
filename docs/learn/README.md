@@ -41,8 +41,8 @@ robot](../usage.md#the-virtual-robot) installs; they need neither a robot, a mic
 6. [Navigation](challenges/navigation.md), then the navigation track from [the simulator and its
    sensors](navigation/sim-and-sensors.md) to [export to the robot](navigation/export-to-robot.md).
 7. The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime](robot/runtime.md)
-   that shares the drive, [how it stops](robot/stopping.md), [its behaviour on a map](robot/behaviour.md) and
-   [voice](robot/voice.md).
+   that shares the drive, [how it stops](robot/stopping.md), [its behaviour on a map](robot/behaviour.md),
+   [voice](robot/voice.md) and [following a person](robot/following.md).
 
 A reader short of time can take one path: foundations, CartPole with [PPO](algorithms/ppo.md), and the navigation
 challenge. When a result looks wrong, [the fixes that apply to every
@@ -65,8 +65,8 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
   its own goals, [export to the robot](navigation/export-to-robot.md), where a trained policy reaches the Jetson, and
   [motors](navigation/motors.md), where a wheel speed becomes a duty and the wheels are calibrated
 - The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime and the
-  arbiter](robot/runtime.md), [stopping](robot/stopping.md), [behaviour: places, routes and tasks](robot/behaviour.md)
-  and [voice](robot/voice.md)
+  arbiter](robot/runtime.md), [stopping](robot/stopping.md), [behaviour: places, routes and tasks](robot/behaviour.md),
+  [voice](robot/voice.md) and [following a person](robot/following.md)
 
 ## Challenges and algorithms at a glance
 

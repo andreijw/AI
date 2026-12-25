@@ -1249,6 +1249,10 @@
     {
       "path": "docs/images/virtual_route.gif",
       "made_by": "python -m rl_hardware.virtual --explore --headless --seed 10000 --save-map <scratch>/m.npz --place dock=here (as TESTING.md VR-10's first session, in room 10000), then with home.voice = '7 robot go home': python -m rl_hardware.virtual --map <scratch>/m.npz --go-to dock --seed 10000 --seconds 14 --voice <scratch>/home.voice --record <scratch>/route.mp4 ('robot go home' as in VR-16: dock reached at 4.1 s, the start at 12.6 s, 0.06 m from it; 394 frames at 30 fps), then every 10th frame (real time) resized to 427x240 with Pillow 13.0.0 (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame (imageio 2.38.1 reading the MP4; MuJoCo 4.1.0; commit e8022b7)"
+    },
+    {
+      "path": "docs/images/virtual_follow.gif",
+      "made_by": "python -m rl_hardware.virtual --follow --seed 2 --person 0.75,4.25 --person 3.2,4.3 --person 3.0,2.6 --seconds 25 --record <scratch>/follow.mp4 (TESTING.md VR-18's first command, recorded; it prints 'the person was within 0.60-1.85 m on 100 % of 248 ticks after it was found (mean 1.04 m, closest 0.78 m)'; 750 frames at 30 fps), then every 15th frame (1.5x real time) resized to 427x240 with Pillow 13.0.0 (LANCZOS), quantized to 64 colours (median cut, no dither) and saved as a looping GIF at 333 ms a frame (imageio 2.38.1 reading the MP4; MuJoCo 4.1.0; commit 2dc3b81)"
     }
   ]
 }
