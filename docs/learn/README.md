@@ -207,8 +207,8 @@ misheard cannot drive it forever, and a lease another source of its own rank too
 runtime](robot/runtime.md), [Voice](robot/voice.md).
 
 **Task (the executive's).** One item of the robot's task list (`rl_hardware.runtime.executive.Task`): explore, go to a
-place, go home, follow; the executive (`rl_hardware.runtime.executive.Executive`) runs them in order, and a task given by voice
-replaces the running one. Not a challenge's task. [Behaviour](robot/behaviour.md).
+place, go home, follow; the executive (`rl_hardware.runtime.executive.Executive`) runs them in order, and a task
+given by voice replaces the running one. Not a challenge's task. [Behaviour](robot/behaviour.md).
 
 **Leg.** One go-to of a route: a route to a named place and back is two legs, and a leg that fails halts the drive
 rather than let the next one start from the wrong place. [Behaviour](robot/behaviour.md).
