@@ -94,7 +94,8 @@ what was asked for on every tick: a `rl_hardware.led.Pattern` is played by a
 `rl_hardware.runtime.lights.PatternPlayer`, and a sound by a `rl_hardware.runtime.sound.SoundPlayer`. Neither needs a
 thread, which the single-threaded virtual robot could not give them. The price is resolution: a pattern step shorter
 than the tick is seen only if a tick falls in it, and the runner warns about such a pattern. A speaker that fails is
-counted and never stops the run, since a lost beep must not stop a robot.
+counted and never stops the run, since a lost beep must not stop a robot
+([Sound](sound.md)).
 
 ## How this relates to the ROS 2 nodes
 

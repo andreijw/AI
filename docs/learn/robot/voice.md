@@ -86,9 +86,8 @@ carry the design:
 - **A stop always counts.** Ignoring a real stop is worse than halting on the robot's own, so the robot's sounds should
   hold no stop word.
 
-The cost is that a command spoken over the robot's sound must be said again. The virtual robot records its sounds in
-this way, but there is no real speaker backend yet, so the gate has not been tried with a real speaker and microphone
-(TESTING.md `VR-17`).
+The cost is that a command spoken over the robot's sound must be said again. The gate has not been tried with a real
+speaker and microphone (TESTING.md `AUD-1`). How the log is written is on the [Sound](sound.md) page.
 
 ![Explorer, keys, a spoken stop and resume sharing the drive](../../images/virtual_arbiter.gif)
 
@@ -114,5 +113,4 @@ The robot drives, halts on "stop", accepts "robot resume" and turns. More script
 sharing the robot, are in
 [usage.md, `--voice`](../../usage.md#voice-on-the-virtual-robots-command-line---voice).
 
-Continue with [Following](following.md): how a camera's sightings of a person become wheel speeds, and how a follow
-ends. A page on the sounds the robot makes is still to come.
+Continue with [Sound](sound.md): how the robot plays a clip without holding up its loop, and records when it sounded.

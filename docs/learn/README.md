@@ -42,7 +42,7 @@ robot](../usage.md#the-virtual-robot) installs; they need neither a robot, a mic
    sensors](navigation/sim-and-sensors.md) to [export to the robot](navigation/export-to-robot.md).
 7. The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime](robot/runtime.md)
    that shares the drive, [how it stops](robot/stopping.md), [its behaviour on a map](robot/behaviour.md),
-   [voice](robot/voice.md) and [following a person](robot/following.md).
+   [voice](robot/voice.md), [sound](robot/sound.md) and [following a person](robot/following.md).
 
 A reader short of time can take one path: foundations, CartPole with [PPO](algorithms/ppo.md), and the navigation
 challenge. When a result looks wrong, [the fixes that apply to every
@@ -66,7 +66,7 @@ agent](foundations.md#fixes-that-apply-to-every-agent) are the first things to c
   [motors](navigation/motors.md), where a wheel speed becomes a duty and the wheels are calibrated
 - The robot, after the navigation track: [the virtual robot](robot/virtual-robot.md), [the runtime and the
   arbiter](robot/runtime.md), [stopping](robot/stopping.md), [behaviour: places, routes and tasks](robot/behaviour.md),
-  [voice](robot/voice.md) and [following a person](robot/following.md)
+  [voice](robot/voice.md), [sound](robot/sound.md) and [following a person](robot/following.md)
 
 ## Challenges and algorithms at a glance
 
@@ -215,4 +215,4 @@ rather than let the next one start from the wrong place. [Behaviour](robot/behav
 
 **Echo gate.** The voice listener's rule that what it hears while the robot is sounding, or just after, is posted with
 no intent, so the robot does not obey its own speaker; it judges by when the words ended, and a stop always counts.
-[Voice](robot/voice.md).
+[Voice](robot/voice.md), [Sound](robot/sound.md).
