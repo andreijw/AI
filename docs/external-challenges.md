@@ -342,7 +342,7 @@ cd my-game
 python3.12 -m venv .venv
 .venv/bin/pip install -e "/path/to/AI/packages/rl-core[plot]" -e .
 # or, from the 0.3.0 release: .venv/bin/pip install -e . \
-#   "rl-core[plot] @ https://github.com/andreijw/AI/releases/download/rl-core-v0.3.1/rl_core-0.3.1-py3-none-any.whl"
+#   "rl-core[plot] @ https://github.com/andreijw/AI/releases/download/rl-core-v0.3.2/rl_core-0.3.2-py3-none-any.whl"
 
 .venv/bin/python /path/to/AI/train.py --config configs/corridor_ppo.yaml --num-episodes 20
 .venv/bin/python /path/to/AI/benchmark.py --challenge corridor --agents ppo --episodes 50 --seeds 1 \

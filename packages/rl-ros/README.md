@@ -14,7 +14,7 @@ it on an index (the repository's `docs/releasing.md`).
 
 ```bash
 R=https://github.com/andreijw/AI/releases/download
-pip install $R/rl-navigation-v0.3.1/rl_navigation-0.3.1-py3-none-any.whl \
+pip install $R/rl-navigation-v0.3.2/rl_navigation-0.3.2-py3-none-any.whl \
             $R/rl-ros-v0.1.0/rl_ros-0.1.0-py3-none-any.whl
 ```
 

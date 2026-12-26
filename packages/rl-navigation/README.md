@@ -8,7 +8,7 @@ localize with MCL on a saved map (`rl_navigation.autonomy`). These need NumPy on
 [andreijw/AI](https://github.com/andreijw/AI).
 
 ```bash
-pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.1#subdirectory=packages/rl-navigation"
+pip install "rl-navigation @ git+https://github.com/andreijw/AI@rl-navigation-v0.3.2#subdirectory=packages/rl-navigation"
 ```
 
 (The newest release's tag; `@develop` for unreleased work.) The `challenge` extra requires

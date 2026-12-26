@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-25
+
 ### Fixed
 
 - `JsonLineProcess.start()` names the program in the `FileNotFoundError` (or other `OSError`) of one that cannot be

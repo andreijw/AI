@@ -13,12 +13,12 @@ release wheels in one command, so pip never looks for it on an index (the reposi
 
 ```bash
 R=https://github.com/andreijw/AI/releases/download
-pip install $R/rl-navigation-v0.3.1/rl_navigation-0.3.1-py3-none-any.whl \
-            $R/rl-hardware-v0.2.0/rl_hardware-0.2.0-py3-none-any.whl
+pip install $R/rl-navigation-v0.3.2/rl_navigation-0.3.2-py3-none-any.whl \
+            $R/rl-hardware-v0.3.0/rl_hardware-0.3.0-py3-none-any.whl
 ```
 
 On a Jetson (or any Linux board with a GPIO character device) add the extra, in the same command and by the wheel's URL:
-`"rl-hardware[gpio] @ $R/rl-hardware-v0.2.0/rl_hardware-0.2.0-py3-none-any.whl"`. It installs `gpiod` 2.x, and join the
+`"rl-hardware[gpio] @ $R/rl-hardware-v0.3.0/rl_hardware-0.3.0-py3-none-any.whl"`. It installs `gpiod` 2.x, and join the
 `gpio` group to open the chip; `python -m rl_hardware.gpio_cli list` prints the header's pins and what holds them
 without requesting any, and `python -m rl_hardware.gpio_cli blink --pin N --hz H` blinks an LED wired to one (the
 repository's `docs/usage.md`). In code, `rl_hardware.led.Led` drives a line as an LED (`on`, `off`, `toggle`,

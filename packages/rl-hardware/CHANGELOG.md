@@ -6,6 +6,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 
 - Following a person seen by a camera, on a simulated target first (Camera perception, PR 1). `rl_hardware.perception`:
@@ -211,6 +213,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- Requires `rl-navigation~=0.3.2` (was `~=0.3.1`): the go-to step and the saved maps use `MapNavigator`,
+  `place_refusal` and `SavedMap`, new in `rl-navigation` 0.3.2.
 - A robot model may not name a geom or a body `person` or one starting `person_`, the simulated person's
   (`rl_hardware.virtual.world.RESERVED_NAMES`, `RESERVED_PREFIXES`, `PERSON_NAMES`, `PERSON_PREFIXES`).
 - `ArecordMicrophone` (and `python -m rl_hardware.voice listen --device`) takes only the ALSA devices `default`,
