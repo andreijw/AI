@@ -50,6 +50,33 @@ def slam_grid_at(monkeypatch, resolution: float, match_subdivision: int) -> None
     monkeypatch.setattr(ScanMatchSettings, "__init__", finer)
 
 
+def spy_grid_reads(monkeypatch) -> list[float]:
+    """Record the grid resolution of every direct ``OccupancyMap.grid_window_state()`` read (a
+    scorer's or a display's), leaving out those the planner's ``window_state`` makes, for one
+    test; returns the list it appends to."""
+    from rl_navigation.planning import OccupancyMap
+
+    reads: list[float] = []
+    planner: list[bool] = []
+    window_state, grid_window_state = OccupancyMap.window_state, OccupancyMap.grid_window_state
+
+    def planners_read(self):
+        planner.append(True)
+        try:
+            return window_state(self)
+        finally:
+            planner.pop()
+
+    def direct_read(self):
+        if not planner:
+            reads.append(self.occupancy.resolution)
+        return grid_window_state(self)
+
+    monkeypatch.setattr(OccupancyMap, "window_state", planners_read)
+    monkeypatch.setattr(OccupancyMap, "grid_window_state", direct_read)
+    return reads
+
+
 def run_main(args, monkeypatch, module="train"):
     """Import a script module fresh and run its main() with the given sys.argv."""
     monkeypatch.setattr(sys, "argv", [f"{module}.py"] + args)

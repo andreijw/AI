@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 from rl_navigation.autonomy import SlamNavigator
+from rl_navigation.autonomy.map_navigator import planning_map
 from rl_navigation.mapping import saved_map as saved_map_module
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.mapping.likelihood_field import FrozenGridMap
@@ -37,7 +38,7 @@ from rl_navigation.mapping.saved_map import (
     MapFileError,
     SavedMap,
 )
-from rl_navigation.planning import FollowerParams, NavigatorParams
+from rl_navigation.planning import FollowerParams, NavigatorParams, OccupancyMap
 from rl_navigation.sim import Arena, WheelOdometry, World, lidar
 from tests.helpers import needs_symlinks
 
@@ -247,6 +248,36 @@ def test_a_map_without_places_or_meta_round_trips(grid, tmp_path):
     loaded = SavedMap.load(tmp_path / "bare.npz")
     assert dict(loaded.places) == {} and dict(loaded.meta) == {}
     assert_same_map(loaded, saved)
+
+
+def test_a_2_5cm_map_round_trips_and_its_planner_plans_on_5cm_cells(tmp_path):
+    """Test 12: format 1 carries the resolution, so a 2.5 cm map needs no new format; the frozen
+    map's planner plans on its 5 cm view, the arena's 3 x 2 m in 60 x 40 cells."""
+    fine = OccupancyGrid(SENSOR, (160, 200), RES / 2, LIDAR_LOG_ODDS, ORIGIN)
+    rng = np.random.default_rng(5)
+    for pose in ([0.5, 0.5, 0.0], [2.5, 1.5, 3.0]):
+        world = World(ARENA, SENSOR, pose, [1.0, 1.0])
+        fine.update(pose, world.read_sensors(rng)[0])
+    saved = SavedMap.from_grid(fine, BOX)
+    saved.save(tmp_path / "fine.npz")
+    loaded = SavedMap.load(tmp_path / "fine.npz")
+    assert_same_map(loaded, saved)
+    assert loaded.resolution == 0.025
+    world_map = planning_map(loaded, SENSOR)
+    assert world_map.resolution == 0.05
+    assert world_map.grid(0.125).shape == (40, 60)
+
+
+def test_a_5cm_maps_planner_is_the_one_it_always_was(grid):
+    """Test 12: a saved 5 cm map is planned on its own cells, as before the 5 cm view."""
+    saved = SavedMap.from_grid(grid, BOX)
+    made = planning_map(saved, SENSOR)
+    before = OccupancyMap(saved.grid(SENSOR), box=BOX, unknown_blocked=True)
+    for inflation in (*NavigatorParams().inflations(RES), 0.1):
+        np.testing.assert_array_equal(made.grid(inflation).blocked, before.grid(inflation).blocked)
+        np.testing.assert_array_equal(
+            made.grid(inflation).occupied, before.grid(inflation).occupied
+        )
 
 
 def test_a_saved_map_is_a_read_only_copy_of_its_grid():

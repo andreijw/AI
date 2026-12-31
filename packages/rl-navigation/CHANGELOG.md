@@ -11,6 +11,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 - `mapping.evaluation`: `SCORE_RESOLUTION` (0.05 m), `subdivision` and `refine`; `score_cells` scores a map a whole
   number of times finer than the true map by area, and `dilate` takes `cells`. `planning`: `PLANNING_RESOLUTION` and
   `OccupancyMap.grid_window_state`, the SLAM grid's own window.
+- `planning`: `OccupancyMap(planning_resolution=)` plans on a coarser view of a finer grid (`block_view`), inflated
+  from the fine cells (`from_subcells`; the helpers `block_any`, `subcell_gaps` and `subcell_reach` are in
+  `planning.grid`); `planning_resolution_for`. `SlamNavigator` and `MapNavigator` plan at 5 cm on any grid that
+  nests in it, and `SlamNavigator.build` refuses an arena that is not whole planning cells.
 
 ### Changed
 

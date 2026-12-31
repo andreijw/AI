@@ -1,6 +1,7 @@
 """rl_navigation.autonomy: the robot-side loop that plans and drives on the SLAM front end's own
 pose and map, its lost detector, its not-ready rule and its replanning after a pose jump."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -466,6 +467,38 @@ def test_a_lidar_that_reads_no_echo_halts_the_real_loop_without_moving():
     assert commands == [STOP] * 5
     assert loop.halted and loop.navigator.plans == 0
     assert not loop.slam.grid.observed.any(), "no scan was mapped"
+
+
+FINE = dataclasses.replace(ScanMatchSettings(), resolution=0.025, match_subdivision=1)
+
+
+def test_a_finer_slam_grid_is_planned_on_5cm_cells():
+    """Test 16: the SLAM grid at 2.5 cm, the planner on its 5 cm view, in the arena's box."""
+    loop = SlamNavigator.build(
+        lidar(36), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0), settings=FINE
+    )
+    assert loop.slam.grid.resolution == 0.025
+    assert loop.world_map.resolution == 0.05
+    assert loop.world_map.grid(0.125).shape == (100, 100)
+    assert loop.world_map.grid_window_state()[0].shape == (200, 200)
+
+
+def test_the_default_slam_grid_is_planned_on_its_own_cells():
+    loop = SlamNavigator.build(
+        lidar(36), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0)
+    )
+    assert loop.slam.grid.resolution == loop.world_map.resolution == 0.05
+    log_odds, _ = loop.world_map.window_state()
+    assert np.shares_memory(log_odds, loop.slam.grid.log_odds), "the grid's live cells (k = 1)"
+
+
+def test_build_refuses_an_arena_of_whole_grid_cells_that_is_not_whole_planning_cells():
+    """5.025 m is 201 cells of 2.5 cm but 100.5 of the planner's 5 cm: refused before SLAM is
+    built, saying which."""
+    with pytest.raises(ValueError, match="arena"):
+        SlamNavigator.build(
+            lidar(36), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.025, 5.0), settings=FINE
+        )
 
 
 def test_the_builder_crops_the_planner_to_a_given_box_of_whole_cells():

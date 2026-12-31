@@ -3,14 +3,18 @@
 A cell is *blocked* when the robot's centre there would come within the inflation ``I`` of an
 obstacle; the planner uses ``I = robot_radius + resolution / 2 + margin``, where the half cell is
 :func:`~rl_navigation.sim.layouts.path_exists`'s conservative allowance and the margin is the safety
-the follower needs. Two sources give the same type:
+the follower needs. Three sources give the same type:
 
 - the true map, :func:`from_arena`: :func:`~rl_navigation.sim.geometry.occupancy_grid` inflated by
   ``I``, exact for the arena's circles, boxes and walls;
 - a built map, :func:`from_occupied`: a boolean grid of occupied cells (an
   :class:`~rl_navigation.mapping.OccupancyGrid`'s ``occupied()``), dilated so that a cell is blocked
   when its centre lies within ``I`` of some occupied cell's *square* (not its centre, which would
-  under-inflate along diagonals), and within ``I`` of the grid's edge (the walls).
+  under-inflate along diagonals), and within ``I`` of the grid's edge (the walls);
+- a built map finer than the planner's cells, :func:`from_subcells`: the same rule on cells of
+  ``k x k`` of its cells, measured to its own cells' squares (:func:`subcell_gaps`), so a wall's
+  face is placed to the finer cell; :func:`block_view` gives its log-odds and observed cells on
+  the planner's cells.
 
 The frame is ``occupancy_grid``'s: cell ``[i, j]`` spans ``x0 + [j, j + 1) resolution`` and
 ``y0 + [i, i + 1) resolution``, rows along y. Imports NumPy and ``rl_navigation.sim`` only.
@@ -225,11 +229,165 @@ def from_occupied(
     blocked = np.zeros_like(mask)
     for di, dj in offsets:  # cell (i, j) is blocked by an occupied cell at (i + di, j + dj)
         blocked |= padded[reach + di : reach + di + rows, reach + dj : reach + dj + cols]
+    walls = _walls(mask.shape, resolution, inflation)
+    return PlanningGrid(blocked | walls, resolution, origin, occupied=mask)
+
+
+def _walls(shape: tuple[int, ...], resolution: float, inflation: float) -> NDArray[np.bool_]:
+    """The cells whose centre lies within ``inflation`` of the grid's edge (the arena's walls)."""
+    rows, cols = shape
     i, j = np.arange(rows), np.arange(cols)
     to_edge_y = resolution * np.minimum(i + 0.5, rows - i - 0.5)
     to_edge_x = resolution * np.minimum(j + 0.5, cols - j - 0.5)
-    walls = np.minimum.outer(to_edge_y, to_edge_x) <= inflation + GRID_TOLERANCE
-    return PlanningGrid(blocked | walls, resolution, origin, occupied=mask)
+    walls: NDArray[np.bool_] = np.minimum.outer(to_edge_y, to_edge_x) <= inflation + GRID_TOLERANCE
+    return walls
+
+
+def _blocks(shape: tuple[int, ...], k: int, owner: str) -> tuple[int, int]:
+    """``(rows, cols)`` of the ``k x k`` blocks a grid of ``shape`` splits into.
+
+    Raises:
+        ValueError: A ``k`` below 1, or a grid that is not whole blocks, named as ``owner``.
+    """
+    if isinstance(k, bool) or not isinstance(k, int | np.integer) or k < 1:
+        raise ValueError(f"{owner} needs a whole number of cells per block, at least 1; got {k!r}.")
+    if len(shape) != 2 or shape[0] % k or shape[1] % k or 0 in shape:
+        raise ValueError(
+            f"{owner} needs a non-empty grid of whole {k} x {k} blocks, got shape {tuple(shape)}."
+        )
+    return shape[0] // k, shape[1] // k
+
+
+def block_any(mask: ArrayLike, k: int) -> NDArray[np.bool_]:
+    """``(rows / k, cols / k)``: whether any cell of each ``k x k`` block of ``mask`` is set.
+
+    Raises:
+        ValueError: A ``mask`` that is not whole blocks, or a ``k`` below 1.
+    """
+    cells = np.asarray(mask, dtype=bool)
+    rows, cols = _blocks(cells.shape, k, "block_any")
+    blocks: NDArray[np.bool_] = cells.reshape(rows, k, cols, k).any(axis=(1, 3))
+    return blocks
+
+
+def block_view(
+    log_odds: ArrayLike, observed: ArrayLike, k: int
+) -> tuple[FloatArray, NDArray[np.bool_]]:
+    """``(log_odds, observed)`` of a grid ``k`` times finer, as the planner's cells see it: a
+    ``k x k`` block is observed when any of its cells is, and its log-odds are the largest of its
+    observed cells' (occupied when any observed cell is, free only when every observed one is),
+    0 where none is observed. Both are new read-only arrays.
+
+    Raises:
+        ValueError: A grid that is not whole blocks, or a ``k`` below 1.
+    """
+    logs = np.asarray(log_odds, dtype=np.float64)
+    seen = np.asarray(observed, dtype=bool)
+    rows, cols = _blocks(logs.shape, k, "block_view")
+    any_seen = seen.reshape(rows, k, cols, k).any(axis=(1, 3))
+    largest = np.where(seen, logs, -np.inf).reshape(rows, k, cols, k).max(axis=(1, 3))
+    view = np.where(any_seen, largest, 0.0)
+    view.setflags(write=False)
+    any_seen.setflags(write=False)
+    return view, any_seen
+
+
+def subcell_reach(child: float, inflation: float) -> int:
+    """How many cells of side ``child`` :func:`subcell_gaps` must search on each side for
+    :func:`from_subcells` at ``inflation``."""
+    return int(math.ceil((_check_inflation(inflation) + GRID_TOLERANCE) / child)) + 1
+
+
+def subcell_gaps(obstacles: ArrayLike, k: int, reach: int) -> FloatArray:
+    """``(rows / k, cols / k)``: the squared gap, in cells of ``obstacles``, from the centre of
+    each ``k x k`` block to the nearest set cell's square at most ``reach`` cells away along each
+    axis (``inf`` where there is none).
+
+    The squared gap to a square is the sum of the two axes' squared gaps, so the minimum is
+    taken along the rows, then along the columns: ``2 (2 reach + 1)`` vectorised passes, as
+    :func:`~rl_navigation.mapping.fields.distance_field` does.
+
+    Raises:
+        ValueError: A grid that is not whole blocks, a ``k`` below 1 or a negative ``reach``.
+    """
+    cells = np.asarray(obstacles, dtype=bool)
+    rows, cols = _blocks(cells.shape, k, "subcell_gaps")
+    if reach < 0:
+        raise ValueError(f"subcell_gaps needs a reach of at least 0, got {reach}.")
+    # A block's centre is ``k / 2`` cells from its first: the cell ``half`` on (its corner when
+    # k is even, its middle when odd), so a cell ``d`` from that one is ``max(d - u, u - d - 1,
+    # 0)`` cells from the centre along that axis.
+    half, u = k // 2, (k % 2) / 2.0
+    offsets = np.arange(-reach, reach + 1)
+    squared = np.maximum(np.maximum(offsets - u, u - offsets - 1.0), 0.0) ** 2
+    padded = np.pad(cells, ((0, 0), (reach, reach)))
+    across = np.full((rows * k, cols), np.inf)
+    for d, gap2 in zip(offsets, squared, strict=True):
+        first = reach + half + int(d)
+        hit = padded[:, first : first + k * cols : k]
+        np.minimum(across, np.where(hit, gap2, np.inf), out=across)
+    padded_across = np.pad(across, ((reach, reach), (0, 0)), constant_values=np.inf)
+    gaps = np.full((rows, cols), np.inf)
+    for d, gap2 in zip(offsets, squared, strict=True):
+        first = reach + half + int(d)
+        np.minimum(gaps, padded_across[first : first + k * rows : k] + gap2, out=gaps)
+    return gaps
+
+
+def from_subcells(
+    obstacles: ArrayLike,
+    k: int,
+    resolution: float,
+    inflation: float,
+    origin: tuple[float, float] = (0.0, 0.0),
+    *,
+    gaps: tuple[int, FloatArray] | None = None,
+) -> PlanningGrid:
+    """A built map's configuration space on cells ``k`` times its own: ``obstacles``, a grid of
+    cells of side ``resolution / k``, planned on in cells of side ``resolution``.
+
+    A planning cell is blocked when its centre lies within ``inflation`` of an obstacle cell's
+    square, of the grid's edge (the arena's walls, as in :func:`from_occupied`), or when it holds
+    an obstacle cell; the result's ``occupied`` is the cells that hold one (:func:`block_any`).
+    The squares are the finer cells', so a wall's face is placed to ``resolution / k``, not to
+    ``resolution``. ``k = 1`` blocks what :func:`from_occupied` blocks.
+
+    Args:
+        obstacles: ``(rows k, cols k)`` booleans, True for an obstacle cell.
+        k: The finer cells per planning cell along each axis (>= 1).
+        resolution: The planning cell's side in metres.
+        inflation: The inflation ``I`` in metres.
+        origin: ``(x0, y0)``, the grid's lower-left corner.
+        gaps: ``(reach, subcell_gaps(obstacles, k, reach))``, to share one transform between
+            inflations; its reach must be at least :func:`subcell_reach` for ``inflation`` (a
+            shorter one would miss obstacles and under-inflate). None computes it.
+
+    Raises:
+        ValueError: A negative or non-finite inflation, a grid that is not whole blocks, ``gaps``
+            of another shape or of too short a reach, or a bad grid (see :class:`PlanningGrid`).
+    """
+    cells = np.asarray(obstacles, dtype=bool)
+    inflate = _check_inflation(inflation)
+    rows, cols = _blocks(cells.shape, k, "from_subcells")
+    child = resolution / k
+    needed = subcell_reach(child, inflate)
+    if gaps is None:
+        squared = subcell_gaps(cells, k, needed)
+    else:
+        reach, squared = gaps
+        if reach < needed:
+            raise ValueError(
+                f"from_subcells gaps at reach {reach} cannot inflate by {inflate} m: it needs a "
+                f"reach of at least {needed}."
+            )
+        if squared.shape != (rows, cols):
+            raise ValueError(
+                f"from_subcells gaps must be of shape {(rows, cols)}, got {squared.shape}."
+            )
+    occupied = block_any(cells, k)
+    near = child * np.sqrt(squared) <= inflate + GRID_TOLERANCE
+    blocked = near | occupied | _walls((rows, cols), resolution, inflate)
+    return PlanningGrid(blocked, resolution, origin, occupied=occupied)
 
 
 def reachable(grid: PlanningGrid, start: Cell, goal: Cell) -> bool:

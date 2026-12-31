@@ -87,6 +87,7 @@ class Snapshot(NamedTuple):
     the frontier search made of it."""
 
     step: int
+    resolution: float  # the planner's cell, which the view and the frontier cells are in
     log_odds: FloatGrid
     observed: BoolGrid
     frontiers: list[Frontier]  # reachable clusters, best score first
@@ -194,7 +195,17 @@ def _snapshot(slam: SlamExplorer, path: FloatGrid, step: int) -> Snapshot:
     cells = frontier_mask(known_free, unknown & ~pockets)
     for frontier in found:
         cells[frontier.cells[:, 0], frontier.cells[:, 1]] = False
-    return Snapshot(step, log_odds, observed, found, cells, pose.copy(), explorer.target, path)
+    return Snapshot(
+        step,
+        world_map.resolution,
+        log_odds,
+        observed,
+        found,
+        cells,
+        pose.copy(),
+        explorer.target,
+        path,
+    )
 
 
 def frontiers_data(seed: int) -> Exploration:
@@ -261,7 +272,7 @@ def _draw_frontiers(fig: Figure, run: Exploration) -> None:
     ax = fig.subplots(1, 1)
     _draw_map(ax, snap.log_odds, snap.observed, run)
     if snap.dropped.any():
-        dropped = _centres(np.argwhere(snap.dropped), run.resolution)
+        dropped = _centres(np.argwhere(snap.dropped), snap.resolution)
         ax.scatter(
             *dropped.T,
             marker="s",
@@ -273,7 +284,7 @@ def _draw_frontiers(fig: Figure, run: Exploration) -> None:
     ax.plot(*snap.path.T, color=STYLE.MUTED, linewidth=1.2, label="path so far")
     for k, frontier in enumerate(snap.frontiers):
         colour = CLUSTER_COLOURS[k % len(CLUSTER_COLOURS)]
-        points = _centres(frontier.cells, run.resolution)
+        points = _centres(frontier.cells, snap.resolution)
         label = (
             f"cluster {k + 1}: gain {frontier.gain:.2f} m², "
             f"{frontier.distance:.1f} m away, score {frontier.score:.2f}"

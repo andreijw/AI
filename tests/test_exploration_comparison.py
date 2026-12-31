@@ -38,7 +38,7 @@ from rl_navigation.planning import PLANNING_RESOLUTION, NavigatorParams, TrueMap
 from rl_navigation.planning.explorer import ExplorerParams
 from rl_navigation.sim import Arena, WheelOdometry, World, lidar
 from rl_navigation.slam import ScanMatchSettings
-from tests.helpers import slam_grid_at
+from tests.helpers import slam_grid_at, spy_grid_reads
 
 RES = 0.05
 
@@ -382,25 +382,16 @@ def test_an_episode_on_a_finer_slam_grid_scores_the_grid_on_the_5cm_region(monke
     """With SLAM's grid at 2.5 cm, the region stays at the scoring resolution and the episode
     scores the grid's own cells (``grid_window_state``), not what the planner reads."""
     from rl_navigation.exploration_comparison import episodes
-    from rl_navigation.planning import OccupancyMap
 
     slam_grid_at(monkeypatch, 0.025, 1)
-    regions, reads = [], []
+    regions, reads = [], spy_grid_reads(monkeypatch)
     region_of = episodes.coverage_region
-    grid_window_state = OccupancyMap.grid_window_state
 
     def spied_region(arena, resolution, robot_radius, start):
         regions.append(resolution)
         return region_of(arena, resolution, robot_radius, start)
 
-    def spied_window(self):
-        reads.append(self.occupancy.resolution)
-        return grid_window_state(self)
-
     monkeypatch.setattr(episodes, "coverage_region", spied_region)
-    monkeypatch.setattr(OccupancyMap, "grid_window_state", spied_window)
-    # the planner's reads do not pass the spy: only a direct read of the grid counts
-    monkeypatch.setattr(OccupancyMap, "window_state", grid_window_state)
     record = run_episode(ROWS["E-slam"], NARROW, seed=0, max_steps=3)
     assert regions == [SCORE_RESOLUTION]
     assert reads == [0.025] * 4, "the coverage after each of the 3 steps and the final scores"
