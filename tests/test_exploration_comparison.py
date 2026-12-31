@@ -18,6 +18,7 @@ from rl_navigation.exploration_comparison import (
     OracleMap,
     Row,
     TruePoseSlam,
+    coverage,
     coverage_region,
     layout_case,
     load_records,
@@ -32,11 +33,12 @@ from rl_navigation.exploration_comparison import (
 from rl_navigation.exploration_comparison import records as records_module
 from rl_navigation.exploration_comparison import rows as rows_module
 from rl_navigation.gym_env import NavigationGymEnv
-from rl_navigation.mapping.evaluation import true_maps
-from rl_navigation.planning import NavigatorParams, TrueMap
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION, dilate, score_cells, true_maps
+from rl_navigation.planning import PLANNING_RESOLUTION, NavigatorParams, TrueMap
 from rl_navigation.planning.explorer import ExplorerParams
 from rl_navigation.sim import Arena, WheelOdometry, World, lidar
 from rl_navigation.slam import ScanMatchSettings
+from tests.helpers import slam_grid_at
 
 RES = 0.05
 
@@ -152,6 +154,119 @@ def test_surface_recall_counts_only_the_surfaces_next_to_the_region():
     assert map_scores(own_side, seen, arena, region)["surface_recall"] == 1.0
 
 
+GAPPED = Arena(3.0, 2.0, boxes=[[1.0, 0.6, 1.6, 1.2], [2.2, 0.0, 2.3, 1.4]])
+
+
+def noisy_map():
+    """``GAPPED``'s true map with 60 % of its 5 cm cells redrawn at random and 10 % unseen, and
+    the region from ``(0.5, 0.5)``."""
+    rng = np.random.default_rng(7)
+    logs = np.where(true_maps(GAPPED, RES).touching, 1.0, -1.0)
+    redrawn = rng.random(logs.shape) < 0.6
+    logs[redrawn] = rng.choice([-1.0, 0.0, 1.0], size=int(redrawn.sum()))
+    return logs, rng.random(logs.shape) < 0.9, coverage_region(GAPPED, RES, 0.1, [0.5, 0.5])
+
+
+def test_a_5cm_maps_figures_are_what_they_were_before_finer_maps_were_scored():
+    """Golden figures, computed on develop before a map finer than the region could be scored."""
+    logs, seen, region = noisy_map()
+    assert map_scores(logs, seen, GAPPED, region) == {
+        "coverage": 0.5478443743427971,
+        "occupied_precision": 0.5362962962962963,
+        "free_precision": 0.9698314108251996,
+        "surface_recall": 0.9802631578947368,
+        "cell_accuracy": 0.7813664596273292,
+        "never_seen": 0.09831756046267087,
+        "seen_not_free": 0.3538380651945321,
+    }
+    assert score_cells(logs, seen, true_maps(GAPPED, RES)) == {
+        "observed_free_share": 0.9016824395373291,
+        "cell_accuracy": 0.7813664596273292,
+        "occupied_precision": 0.5362962962962963,
+        "surface_recall": 0.9802631578947368,
+        "false_free_cells": 21.0,
+    }
+
+
+def split(grid, k):
+    """Each cell of ``grid`` as the ``k x k`` cells of a map ``k`` times finer."""
+    return np.asarray(grid).repeat(k, axis=0).repeat(k, axis=1)
+
+
+@pytest.mark.parametrize("k", [2, 3])
+def test_a_map_split_k_by_k_scores_on_the_5cm_region_as_the_map_it_was_split_from(k):
+    logs, seen, region = noisy_map()
+    fine_logs, fine_seen = split(logs, k), split(seen, k)
+    assert map_scores(fine_logs, fine_seen, GAPPED, region) == map_scores(
+        logs, seen, GAPPED, region
+    )
+    assert coverage(fine_logs, fine_seen, region) == coverage(logs, seen, region)
+
+
+def test_a_finer_map_covers_a_region_cell_by_area():
+    """Two of a region cell's four 2.5 cm cells unseen and two of another's mapped occupied: half
+    a cell never seen, half a cell seen not free, one cell short of full coverage."""
+    arena = Arena(3.0, 3.0, boxes=[[1.0, 1.0, 1.6, 1.6]])
+    region = coverage_region(arena, RES, 0.1, [0.5, 0.5])
+    assert region[10, 10] and region[40, 40]
+    logs = split(np.where(true_maps(arena, RES).touching, 1.0, -1.0), 2)
+    seen = np.ones(logs.shape, dtype=bool)
+    seen[20:22, 20] = False  # the left half of region cell (10, 10)
+    logs[80, 80:82] = 1.0  # the lower half of region cell (40, 40)
+    scores = map_scores(logs, seen, arena, region)
+    n = region.sum()
+    assert scores["coverage"] == pytest.approx(1.0 - 1.0 / n)
+    assert scores["never_seen"] == pytest.approx(0.5 / n)
+    assert scores["seen_not_free"] == pytest.approx(0.5 / n)
+    assert scores["never_seen"] + scores["seen_not_free"] == pytest.approx(1.0 - scores["coverage"])
+    assert coverage(logs, seen, region) == scores["coverage"]
+
+
+@pytest.mark.parametrize(
+    ("arena", "region_of"),
+    [(Arena(3.02, 3.0), Arena(3.02, 3.0)), (Arena(3.0, 2.0), Arena(3.0, 3.0))],
+    ids=["an arena off the 5 cm lines", "another arena's region"],
+)
+def test_a_region_that_is_not_the_arenas_own_is_refused(arena, region_of):
+    """The true maps are drawn at the region's resolution, the arena's width over its columns:
+    a 3.02 m arena's region (60 x 61 cells of 5 cm) gives a 61 x 61 true map at 4.95 cm, and a
+    3 x 3 m arena's region is not a 3 x 2 m arena's frame."""
+    region = coverage_region(region_of, RES, 0.1, [0.5, 0.5])
+    logs, seen = np.zeros(region.shape), np.ones(region.shape, dtype=bool)
+    with pytest.raises(ValueError, match="region on the arena's frame"):
+        map_scores(logs, seen, arena, region)
+
+
+def test_a_finer_map_recalls_each_surface_cell_next_to_the_region_by_area():
+    """The box's left face is the 5 cm column 19 (the region ends at column 18). On a 2.5 cm map
+    whose face is drawn one 5 cm cell too deep (2.5 cm columns 38 to 40 free, 41 occupied, over
+    5 cm rows 21 to 30), the face cell's far half (column 39) has an occupied cell within one 5 cm
+    cell and its near half (column 38) has none, but at the face's two ends, where the corners'
+    occupied cells reach it: 8 rows of 2 near cells, 16 of the surface's 2.5 cm cells."""
+    arena = Arena(3.0, 3.0, boxes=[[1.0, 1.0, 1.6, 1.6]])
+    region = coverage_region(arena, RES, 0.1, [0.5, 0.5])
+    truth = true_maps(arena, RES)
+    assert truth.surface[21:31, 19].all() and region[21:31, 18].all()
+    assert not truth.surface[21:31, 20].any(), "the face is one 5 cm cell deep"
+    logs = split(np.where(truth.touching, 1.0, -1.0), 2)
+    logs[42:62, 38:41] = -1.0
+    scores = map_scores(logs, np.ones(logs.shape, dtype=bool), arena, region)
+    near_region = 4 * int((truth.surface & dilate(region)).sum())  # every child of every cell
+    assert scores["surface_recall"] == pytest.approx(1.0 - 16 / near_region)
+
+
+def test_a_map_whose_cells_do_not_nest_in_the_regions_is_refused():
+    """A 4 cm map (75 x 75 cells on a 60 x 60 region of 5 cm) has no whole number of cells per
+    region cell."""
+    arena = Arena(3.0, 3.0)
+    region = coverage_region(arena, RES, 0.1, [0.5, 0.5])
+    logs, seen = np.zeros((75, 75)), np.ones((75, 75), dtype=bool)
+    with pytest.raises(ValueError, match="nest"):
+        map_scores(logs, seen, arena, region)
+    with pytest.raises(ValueError, match="nest"):
+        coverage(logs, seen, region)
+
+
 # ---------------------------------------------------------------------------
 # The rows' doubles
 # ---------------------------------------------------------------------------
@@ -261,6 +376,48 @@ def test_the_oracle_never_squeezes():
             ROWS[name], world, sensor, WheelOdometry(), ExplorerParams()
         )
         assert runner.explorer.params.last_resort_area == area, name
+
+
+def test_an_episode_on_a_finer_slam_grid_scores_the_grid_on_the_5cm_region(monkeypatch):
+    """With SLAM's grid at 2.5 cm, the region stays at the scoring resolution and the episode
+    scores the grid's own cells (``grid_window_state``), not what the planner reads."""
+    from rl_navigation.exploration_comparison import episodes
+    from rl_navigation.planning import OccupancyMap
+
+    slam_grid_at(monkeypatch, 0.025, 1)
+    regions, reads = [], []
+    region_of = episodes.coverage_region
+    grid_window_state = OccupancyMap.grid_window_state
+
+    def spied_region(arena, resolution, robot_radius, start):
+        regions.append(resolution)
+        return region_of(arena, resolution, robot_radius, start)
+
+    def spied_window(self):
+        reads.append(self.occupancy.resolution)
+        return grid_window_state(self)
+
+    monkeypatch.setattr(episodes, "coverage_region", spied_region)
+    monkeypatch.setattr(OccupancyMap, "grid_window_state", spied_window)
+    # the planner's reads do not pass the spy: only a direct read of the grid counts
+    monkeypatch.setattr(OccupancyMap, "window_state", grid_window_state)
+    record = run_episode(ROWS["E-slam"], NARROW, seed=0, max_steps=3)
+    assert regions == [SCORE_RESOLUTION]
+    assert reads == [0.025] * 4, "the coverage after each of the 3 steps and the final scores"
+    assert 0.0 < record.coverage < 1.0
+    assert record.never_seen + record.seen_not_free == pytest.approx(1.0 - record.coverage)
+
+
+def test_the_oracle_maps_at_the_planners_5cm_whatever_slams_grid_is(monkeypatch):
+    """``E-oracle`` reads no SLAM: a change of SLAM's grid leaves it as it is."""
+    slam_grid_at(monkeypatch, 0.025, 1)
+    case, sensor = NARROW, lidar(num_beams=36)
+    world = World(case.arena, sensor, case.start, case.start[:2])
+    runner = rows_module.make_runner(
+        ROWS["E-oracle"], world, sensor, WheelOdometry(), ExplorerParams()
+    )
+    log_odds, _ = runner.window()
+    assert log_odds.shape == true_maps(case.arena, PLANNING_RESOLUTION).touching.shape == (60, 100)
 
 
 def test_the_same_seed_plays_the_same_episode():

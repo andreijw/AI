@@ -27,6 +27,10 @@ from rl_navigation.sim.sensors import RangeSensor
 
 PoseSource = Literal["true", "dead_reckoning"]
 BoolGrid = NDArray[np.bool_]
+#: The cell side, in metres, of the true maps and regions the explorer's maps are scored on, and of
+#: ``SLAM-4``'s rebuilt map: the resolution their gates were registered at. A finer map is scored
+#: by area on these cells (:func:`score_cells`).
+SCORE_RESOLUTION = 0.05
 
 
 def map_from_poses(
@@ -96,16 +100,43 @@ def build_map(
     )
 
 
-def dilate(mask: BoolGrid, outside: bool = False) -> BoolGrid:
-    """``mask`` grown by one cell in all 8 directions; cells beyond the edge count as
-    ``outside``."""
-    padded = np.pad(mask, 1, constant_values=outside)
+def dilate(mask: BoolGrid, outside: bool = False, *, cells: int = 1) -> BoolGrid:
+    """``mask`` grown by ``cells`` cells in all 8 directions (to the square of side
+    ``2 cells + 1`` around each cell); cells beyond the edge count as ``outside``."""
+    padded = np.pad(mask, cells, constant_values=outside)
     rows, cols = mask.shape
+    width = 2 * cells + 1
+    across = np.zeros((rows + 2 * cells, cols), dtype=bool)
+    for dj in range(width):
+        across |= padded[:, dj : dj + cols]
     grown = np.zeros_like(mask)
-    for di in range(3):
-        for dj in range(3):
-            grown |= padded[di : di + rows, dj : dj + cols]
+    for di in range(width):
+        grown |= across[di : di + rows]
     return grown
+
+
+def subdivision(map_shape: tuple[int, ...], frame_shape: tuple[int, ...]) -> int:
+    """``k``, when a map of ``map_shape`` cells splits each of a frame's ``frame_shape`` cells
+    (a true map's or a region's) into ``k x k``: 1 for a map on the frame's own cells.
+
+    Raises:
+        ValueError: Shapes that do not nest: no whole ``k`` of at least 1, the same on both axes.
+    """
+    rows, cols = frame_shape
+    k = map_shape[0] // rows if rows else 0
+    if k < 1 or tuple(map_shape) != (k * rows, k * cols):
+        raise ValueError(
+            f"a map of {tuple(map_shape)} cells does not nest in a frame of "
+            f"{tuple(frame_shape)} cells: it needs the same whole number of cells, at least 1, "
+            "across each frame cell on both axes."
+        )
+    return k
+
+
+def refine(mask: BoolGrid, k: int) -> BoolGrid:
+    """Each cell of ``mask`` given to the ``k x k`` cells that split it."""
+    refined: BoolGrid = mask.repeat(k, axis=0).repeat(k, axis=1)
+    return refined
 
 
 class TrueMaps(NamedTuple):
@@ -209,17 +240,30 @@ def score_cells(log_odds: ArrayLike, observed: ArrayLike, truth: TrueMaps) -> di
     """:func:`score_map`'s figures that need no poses, from a map's log-odds and observed cells
     on the frame of ``truth`` (occupied where ``l > 0``, free where ``l < 0``):
     ``observed_free_share``, ``cell_accuracy``, ``occupied_precision``, ``surface_recall`` and
-    ``false_free_cells``."""
+    ``false_free_cells``.
+
+    **A finer map**, whose cells split each of ``truth``'s into ``k x k`` (:func:`subdivision`),
+    is scored by area on ``truth``'s cells: each true label, its one-cell dilations included, is
+    given to the ``k x k`` map cells of its cell (:func:`refine`), every share is taken over the
+    map's cells, the map's own "within one cell" reaches ``k`` of its cells, and
+    ``false_free_cells`` counts ``truth``'s cells (``k^2`` map cells each). A map split ``k x k``
+    from one on ``truth``'s cells scores exactly as that map does.
+
+    Raises:
+        ValueError: A map whose cells do not nest in ``truth``'s.
+    """
     logs = np.asarray(log_odds, dtype=np.float64)
     seen = np.asarray(observed, dtype=bool)
+    k = subdivision(logs.shape, truth.touching.shape)
     occupied = logs > 0.0
-    judged = seen & ~truth.band
+    touching = refine(truth.touching, k)
+    judged = seen & ~refine(truth.band, k)
     return {
-        "observed_free_share": mean_or_nan(seen[~truth.touching]),
-        "cell_accuracy": mean_or_nan((occupied == truth.touching)[judged]),
-        "occupied_precision": mean_or_nan(dilate(truth.touching)[occupied]),
-        "surface_recall": mean_or_nan(dilate(occupied)[truth.surface]),
-        "false_free_cells": float(((logs < 0.0) & truth.deep).sum()),
+        "observed_free_share": mean_or_nan(seen[~touching]),
+        "cell_accuracy": mean_or_nan((occupied == touching)[judged]),
+        "occupied_precision": mean_or_nan(refine(dilate(truth.touching), k)[occupied]),
+        "surface_recall": mean_or_nan(dilate(occupied, cells=k)[refine(truth.surface, k)]),
+        "false_free_cells": float(((logs < 0.0) & refine(truth.deep, k)).sum()) / k**2,
     }
 
 

@@ -210,8 +210,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     NEES ratio (1.86, then 2.22) sits at its 2.0 gate. A better 64-beam map, or a measurement model that inflates its
     noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
-- [ ] **The map draws walls a cell too thick** (added 2026-12-25; from "The explorer leaves small pockets never seen",
-  CHANGELOG.md, 2026-12-25; not picked)
+- [~] **The map draws walls a cell too thick** (added 2026-12-25; from "The explorer leaves small pockets never seen",
+  CHANGELOG.md, 2026-12-25; picked 2026-12-31; in progress: PR 1 of 3, scoring on the 5 cm grid, CHANGELOG.md,
+  2026-12-31; PR 2 the planner's 5 cm view of a finer grid; PR 3 SLAM's map at 2.5 cm)
   - **Description**: the occupancy grid marks every cell a lidar return falls in as wholly occupied, and the planner
     inflates from the cell's square, so on the 5 cm grid a wall reads up to a cell thicker on each side than it is. Two
     misses come from it. Necks with 0.126 to 0.175 m of true clearance at their centre close in the map's configuration

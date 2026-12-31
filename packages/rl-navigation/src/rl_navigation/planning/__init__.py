@@ -7,7 +7,8 @@ margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distance
 ``segments_free``, ``polyline_free``, ``polyline_length``), ``follower`` (``PurePursuit``,
 ``FollowerParams``, ``Command``, and the navigation environment's action mappings
 ``continuous_action`` and ``safe_discrete_action``), ``navigator`` (``Navigator``,
-``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``, and
+``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``,
+``PLANNING_RESOLUTION``, the planner's cell, and
 ``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind, and ``tuned_params``,
 the settings they give a robot) and ``frontiers``
 (``find_frontiers``, ``Frontier`` and ``FrontierParams``: where seen free space meets the
@@ -44,6 +45,7 @@ from rl_navigation.planning.grid import (
 from rl_navigation.planning.navigator import (
     DEFAULT_MAP_RANGE,
     NO_PATH,
+    PLANNING_RESOLUTION,
     TUNED_SETTINGS,
     Navigator,
     NavigatorParams,
@@ -65,6 +67,7 @@ from rl_navigation.planning.smoothing import (
 __all__ = [
     "DEFAULT_MAP_RANGE",
     "NO_PATH",
+    "PLANNING_RESOLUTION",
     "TUNED_SETTINGS",
     "tuned_params",
     "PlannerSettings",

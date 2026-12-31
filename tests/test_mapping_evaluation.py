@@ -228,3 +228,71 @@ def test_dilate_grows_a_mask_by_one_cell_in_all_eight_directions():
     np.testing.assert_array_equal(dilate(mask), expected)
     edge = np.zeros((3, 3), dtype=bool)
     assert not dilate(edge).any() and dilate(edge, outside=True)[[0, 0, 2], [0, 2, 1]].all()
+
+
+def test_dilate_grows_a_mask_by_as_many_cells_as_asked():
+    from rl_navigation.mapping.evaluation import dilate
+
+    mask = np.zeros((9, 9), dtype=bool)
+    mask[4, 4] = True
+    expected = np.zeros((9, 9), dtype=bool)
+    expected[2:7, 2:7] = True
+    np.testing.assert_array_equal(dilate(mask, cells=2), expected)
+    border = dilate(np.zeros((7, 7), dtype=bool), outside=True, cells=2)
+    inner = np.zeros((7, 7), dtype=bool)
+    inner[2:5, 2:5] = True
+    np.testing.assert_array_equal(border, ~inner)  # two cells in from every edge
+
+
+# ---------------------------------------------------------------------------
+# A map finer than the truth: scored by area on the truth's cells
+# ---------------------------------------------------------------------------
+
+
+def split(grid, k):
+    """Each cell of ``grid`` as the ``k x k`` cells of a map ``k`` times finer."""
+    return np.asarray(grid).repeat(k, axis=0).repeat(k, axis=1)
+
+
+def noisy_map(truth, seed=7):
+    """The true map with 60 % of its cells redrawn at random and 10 % unseen."""
+    rng = np.random.default_rng(seed)
+    logs = np.where(truth.touching, 1.0, -1.0)
+    redrawn = rng.random(logs.shape) < 0.6
+    logs[redrawn] = rng.choice([-1.0, 0.0, 1.0], size=int(redrawn.sum()))
+    return logs, rng.random(logs.shape) < 0.9
+
+
+@pytest.mark.parametrize("k", [2, 3])
+def test_a_map_split_k_by_k_scores_as_the_map_it_was_split_from(k):
+    """Every figure is a share of area or a count of the truth's cells, and every "within one
+    cell" is one truth cell: a map that only draws its cells smaller says nothing new."""
+    from rl_navigation.mapping.evaluation import score_cells
+
+    truth = true_maps(BOX_ROOM, RESOLUTION)
+    logs, seen = noisy_map(truth)
+    coarse = score_cells(logs, seen, truth)
+    assert 0.0 < coarse["surface_recall"] < 1.0 and coarse["false_free_cells"] > 0, (
+        "a map that tests the one-cell reach and the count"
+    )
+    assert score_cells(split(logs, k), split(seen, k), truth) == coarse
+
+
+@pytest.mark.parametrize(("shape", "k"), [((40, 60), 1), ((80, 120), 2), ((120, 180), 3)])
+def test_subdivision_is_how_many_map_cells_split_a_frame_cell_on_each_side(shape, k):
+    from rl_navigation.mapping.evaluation import subdivision
+
+    assert subdivision(shape, (40, 60)) == k
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [(50, 50), (80, 40), (20, 20), (39, 40)],
+    ids=["4 cm", "finer across than along", "coarser", "a row short"],
+)
+def test_a_map_whose_cells_do_not_nest_in_the_truths_is_refused(shape):
+    from rl_navigation.mapping.evaluation import score_cells
+
+    truth = true_maps(BOX_ROOM, RESOLUTION)  # 40 x 40 cells of 5 cm
+    with pytest.raises(ValueError, match="nest"):
+        score_cells(np.zeros(shape), np.zeros(shape, dtype=bool), truth)

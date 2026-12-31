@@ -6,6 +6,19 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `mapping.evaluation`: `SCORE_RESOLUTION` (0.05 m), `subdivision` and `refine`; `score_cells` scores a map a whole
+  number of times finer than the true map by area, and `dilate` takes `cells`. `planning`: `PLANNING_RESOLUTION` and
+  `OccupancyMap.grid_window_state`, the SLAM grid's own window.
+
+### Changed
+
+- The exploration comparison, `score_scan_slam` and the coverage region score maps on the 5 cm grid
+  (`SCORE_RESOLUTION`) whatever the map's resolution; no figure changes for a 5 cm map.
+- `exploration_comparison.map_scores` refuses a region that is not on the arena's own frame, naming both shapes,
+  where it failed with a broadcast error.
+
 ## [0.3.2] - 2026-12-25
 
 ### Added

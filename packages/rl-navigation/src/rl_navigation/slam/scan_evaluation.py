@@ -15,8 +15,9 @@ before any gate is registered; a change after registration is the maintainer's d
   :class:`~rl_navigation.slam.scan_matching.ScanMatchingSlam` as its filter, its grid on the
   arena grown by :data:`~rl_navigation.slam.frames.BOUNDS_MARGIN`. The trajectory is aligned
   to the truth (Umeyama without scale, as ``SLAM-1``), and the map is scored by rebuilding it
-  from the aligned estimates (:func:`~rl_navigation.mapping.evaluation.map_from_poses`) and
-  scoring it as ``MAP-1`` does. The pose NEES is reported, aligned and not; it is not a gate:
+  from the aligned estimates (:func:`~rl_navigation.mapping.evaluation.map_from_poses`) at
+  :data:`~rl_navigation.mapping.evaluation.SCORE_RESOLUTION`, whatever the front end's grid,
+  and scoring it as ``MAP-1`` does. The pose NEES is reported, aligned and not; it is not a gate:
   the covariance is the pose's relative to the map, whose drift is not in the state. Rows run on
   the 5 m rooms for :data:`RUN_STEPS` steps, or on :data:`BIG_ARENA` for :data:`BIG_STEPS`.
   :func:`paired_failures` pairs two filters' failures by seed for a sign test.
@@ -52,7 +53,7 @@ from rl_navigation.estimation.evaluation import (
 )
 from rl_navigation.estimation.poses import pose_difference
 from rl_navigation.estimation.runs import record_run
-from rl_navigation.mapping.evaluation import map_from_poses, score_map
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION, map_from_poses, score_map
 from rl_navigation.mapping.fields import DistanceField
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.sim.geometry import Arena, FloatArray
@@ -441,9 +442,11 @@ def score_scan_slam(
     Returns:
         ``ate`` and ``dead_reckoning_ate`` (aligned, m); ``map_<figure>`` for each of
         :func:`~rl_navigation.mapping.evaluation.score_map`'s figures, the map rebuilt from the
-        aligned estimates; over the matches, ``accepted_share``, ``capped_share``,
-        ``stalled_share``, ``inlier_share_median`` and ``residual_rms_median`` (over the matches
-        that have one: a match without inliers has no RMS); over the steps,
+        aligned estimates at :data:`~rl_navigation.mapping.evaluation.SCORE_RESOLUTION` (what
+        ``SLAM-4``'s gates were registered at, whatever the front end's grid); over the
+        matches, ``accepted_share``, ``capped_share``, ``stalled_share``,
+        ``inlier_share_median`` and ``residual_rms_median`` (over the matches that have one: a
+        match without inliers has no RMS); over the steps,
         ``mapped_share``; ``nees_mean`` (absolute), ``aligned_nees_mean`` and
         ``aligned_nees_below_upper_95``; ``matches``, and for each reason of
         :data:`~rl_navigation.slam.scan_matching.REJECTION_REASONS`,
@@ -457,7 +460,7 @@ def score_scan_slam(
     true = trial.true_poses
     aligned, covariances = _aligned(trial)
     grid = map_from_poses(
-        run.arena, run.sensor, aligned, run.readings, settings.model, resolution=settings.resolution
+        run.arena, run.sensor, aligned, run.readings, settings.model, resolution=SCORE_RESOLUTION
     )
     aligned_nees = pose_nees(replace(trial, estimates=aligned, covariances=covariances))
     matches = [update.match for update in run.updates if update.match is not None]

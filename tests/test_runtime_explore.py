@@ -213,9 +213,9 @@ def test_the_speed_limits_follow_the_drives_settings(overrides, expected):
 
 def test_slam_map_is_the_map_slam_has_built_and_none_for_another_steering():
     session = SlamSession.build(SENSOR, ODOMETRY, step_params())
-    assert slam_map(session) == session.loop.world_map.window_state, "read when called"
+    assert slam_map(session) == session.loop.world_map.grid_window_state, "read when called"
     step = ExploreStep.build(SENSOR, ODOMETRY, step_params())
-    assert slam_map(step) == step.steering.loop.world_map.window_state
+    assert slam_map(step) == step.steering.loop.world_map.grid_window_state
     assert slam_map(ExploreStep(SpySteering(), step_params())) is None
 
 

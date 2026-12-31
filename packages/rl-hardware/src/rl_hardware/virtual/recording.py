@@ -77,7 +77,7 @@ class LastLine:
 
 
 #: A map, as SLAM keeps it: ``(log_odds, observed)``, each ``(rows, cols)`` over the room, row 0 at
-#: y = 0 (``OccupancyMap.window_state``).
+#: y = 0, in its own cells (``OccupancyMap.grid_window_state``).
 MapState = tuple[ArrayLike, ArrayLike]
 
 

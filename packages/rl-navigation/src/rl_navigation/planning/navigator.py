@@ -75,6 +75,10 @@ FOLLOWING, NO_PATH = "following", "no_path"
 #: The online map's farthest reading that marks a hit, in metres (:class:`OnlineMap`).
 DEFAULT_MAP_RANGE = 1.0
 
+#: The cell side, in metres, that the planner's margins and the explorer's frontier sizes were
+#: tuned on: ``E-oracle``'s map is drawn at it, whatever SLAM's grid is.
+PLANNING_RESOLUTION = 0.05
+
 
 class PlanningMap(Protocol):
     """What the navigator plans on: a grid at any inflation, and a version that changes whenever
@@ -187,6 +191,7 @@ class OccupancyMap:
 
     @property
     def resolution(self) -> float:
+        """The planner's cell side in metres: here the grid's."""
         return self._occupancy.resolution
 
     @property
@@ -201,10 +206,17 @@ class OccupancyMap:
         return occupied
 
     def window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
-        """``(log_odds, observed)``: the grid's log-odds and its observed cells in the window, each
-        ``(rows, cols)``. They are live read-only views of the grid: they change on its next
-        update, so copy them to keep a snapshot. Read them after :meth:`refresh`, so that they
-        agree with the grids of this version."""
+        """``(log_odds, observed)`` as the planner and the frontiers read them: each
+        ``(rows, cols)`` of the planner's cells (:attr:`resolution`) in the window, here the
+        grid's own (:meth:`grid_window_state`, live read-only views). Read them after
+        :meth:`refresh`, so that they agree with the grids of this version."""
+        return self.grid_window_state()
+
+    def grid_window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
+        """``(log_odds, observed)``: the grid's own log-odds and observed cells in the window,
+        each ``(rows, cols)`` of the grid's cells: the map itself, as a scorer or a display reads
+        it. They are live read-only views of the grid: they change on its next update, so copy
+        them to keep a snapshot."""
         rows, cols = self._slices()
         return self._occupancy.log_odds[rows, cols], self._occupancy.observed[rows, cols]
 

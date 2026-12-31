@@ -20,6 +20,14 @@ the region with an occupied cell within one cell (the surfaces the robot could h
 ``seen_not_free``, the cells observed but not free (``l >= 0``: in practice mapped occupied, a
 wall drawn thicker than it is). Reported only: no gate reads them.
 
+**A finer map.** The region and the true maps are built at
+:data:`~rl_navigation.mapping.evaluation.SCORE_RESOLUTION` by every caller. A map whose cells
+split each region cell into ``k x k`` (the SLAM grid at ``SCORE_RESOLUTION / k``) is scored by
+area, as :func:`~rl_navigation.mapping.evaluation.score_cells` scores it: each label of a region
+cell goes to its ``k x k`` map cells, a region cell half mapped free counts half, and the map's
+own "within one cell" reaches ``k`` of its cells. A map split ``k x k`` from a map on the region's
+cells scores exactly as that map does.
+
 **A row** (:func:`summarize`): completions with their Wilson interval, collisions, the least
 clearance outside and inside a squeeze and the episodes that squeezed, coverage's median, 5th
 percentile and minimum, the map figures' means and minima, the means of the two uncovered
@@ -49,7 +57,13 @@ from rl_navigation.estimation.averages import (
     sliding_means,
 )
 from rl_navigation.exploration_comparison.records import ExplorationRecord
-from rl_navigation.mapping.evaluation import dilate, score_cells, true_maps
+from rl_navigation.mapping.evaluation import (
+    dilate,
+    refine,
+    score_cells,
+    subdivision,
+    true_maps,
+)
 from rl_navigation.planning import NavigatorParams, base_inflation, inflation_offsets
 from rl_navigation.sim.geometry import Arena, occupancy_grid
 from rl_navigation.sim.layouts import flood_distances
@@ -85,30 +99,51 @@ def coverage_region(
 
 
 def coverage(log_odds: ArrayLike, observed: ArrayLike, region: BoolGrid) -> float:
-    """The share of ``region`` known free (observed, ``l < 0``); NaN for an empty region."""
+    """The share of ``region`` known free (observed, ``l < 0``), by area for a finer map (see
+    the module docstring); NaN for an empty region.
+
+    Raises:
+        ValueError: A map whose cells do not nest in the region's.
+    """
     free = np.asarray(observed, dtype=bool) & (np.asarray(log_odds) < 0.0)
-    return float(free[region].mean()) if region.any() else math.nan
+    k = subdivision(free.shape, region.shape)
+    return float(free[refine(region, k)].mean()) if region.any() else math.nan
 
 
 def map_scores(
     log_odds: ArrayLike, observed: ArrayLike, arena: Arena, region: BoolGrid
 ) -> dict[str, float]:
-    """A map's figures on the arena's frame (see the module docstring)."""
+    """A map's figures on the arena's frame, the true maps at the region's resolution (see the
+    module docstring).
+
+    Raises:
+        ValueError: A region not on the arena's frame (an arena whose sides are not whole cells
+            of the region, or another arena's region), or a map whose cells do not nest in the
+            region's.
+    """
     logs = np.asarray(log_odds, dtype=np.float64)
     seen = np.asarray(observed, dtype=bool)
-    resolution = arena.width / logs.shape[1]
+    resolution = arena.width / region.shape[1]
     truth = true_maps(arena, resolution)
+    if truth.inside.shape != region.shape:
+        raise ValueError(
+            f"map_scores needs a region on the arena's frame: the {arena.width} x "
+            f"{arena.height} m arena at the region's {resolution:.4g} m cells is "
+            f"{truth.inside.shape} cells, the region {region.shape}."
+        )
+    k = subdivision(logs.shape, region.shape)
     cells = score_cells(logs, seen, truth)
     free = seen & (logs < 0.0)
-    near_region = truth.surface & dilate(region)
+    area = refine(region, k)
+    near_region = refine(truth.surface & dilate(region), k)
     return {
         "coverage": coverage(logs, seen, region),
         "occupied_precision": cells["occupied_precision"],
-        "free_precision": mean_or_nan(~truth.inside[free]),
-        "surface_recall": mean_or_nan(dilate(logs > 0.0)[near_region]),
+        "free_precision": mean_or_nan(~refine(truth.inside, k)[free]),
+        "surface_recall": mean_or_nan(dilate(logs > 0.0, cells=k)[near_region]),
         "cell_accuracy": cells["cell_accuracy"],
-        "never_seen": mean_or_nan(~seen[region]),
-        "seen_not_free": mean_or_nan((seen & ~free)[region]),
+        "never_seen": mean_or_nan(~seen[area]),
+        "seen_not_free": mean_or_nan((seen & ~free)[area]),
     }
 
 

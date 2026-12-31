@@ -294,7 +294,8 @@ To optimize token usage and context window limits:
     to `.npz` for a later session, and `place_problem`, why a robot cannot be sent to a place on it);
     `evaluation.py` (`build_map`, `map_from_poses`, `score_map`, `score_cells`, `dilate`, `map_trial`,
     `summarize_maps`, and a re-export of `record_run`: seeded runs on `run_trial`'s trajectory scored against the
-    true map) is a desk tool, the one module that imports `estimation`, and the package does not import it.
+    true map; `SCORE_RESOLUTION`, `subdivision` and `refine` score a finer map by area on the 5 cm grid) is a desk
+    tool, the one module that imports `estimation`, and the package does not import it.
   * `rl_navigation/slam/`: simultaneous localization and mapping, a layer above `estimation`: `features.py`
     (`FeatureSettings`, `CircleFeature`, `scan_points`, `segment_scan`, `fit_circle`, `extract_circles`: circles fitted
     to the segments of a lidar scan, the landmarks) and `ekf_slam.py` (`SlamSettings`, `SlamUpdate`, `EkfSlam`, and the
@@ -314,8 +315,8 @@ To optimize token usage and context window limits:
     `reachable`, `base_inflation`, and the escape helpers `cell_distances` and `escape_bubble`), `astar.py` (`astar`,
     `GridPath`, `octile_distance`), `smoothing.py` (`shortcut` and the segment checks), `follower.py` (`PurePursuit`,
     `FollowerParams`, `Command`, `continuous_action`, `safe_discrete_action`), `navigator.py` (`Navigator`,
-    `NavigatorParams`, `PlannerSettings`, `tuned_params`, and the maps it plans on: `TrueMap`, `OccupancyMap`,
-    `OnlineMap`) and
+    `NavigatorParams`, `PlannerSettings`, `tuned_params`, `PLANNING_RESOLUTION`, and the maps it plans on: `TrueMap`,
+    `OccupancyMap` (`grid_window_state` reads the SLAM grid itself), `OnlineMap`) and
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
     grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a
     navigator drives to, the blacklist, the last resort and the stop rule).

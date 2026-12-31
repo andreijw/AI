@@ -12,6 +12,22 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2026-12-31
+
+### Changed
+
+- **Maps scored on the 5 cm grid by area** (`feature/map-wall-thickness`; PR 1 of 3 of "The map draws walls a cell
+  too thick"). Every desk scorer now scores a map against the true map on one 5 cm grid,
+  `rl_navigation.mapping.evaluation.SCORE_RESOLUTION`, whatever the map's own resolution: a map k times finer is
+  scored by area (`subdivision` gives k and refuses a grid that does not nest in the 5 cm one, `refine` splits a mask
+  k by k), so the coverage region and every map figure stay comparable when PR 3 moves SLAM's map to 2.5 cm.
+  `OccupancyMap.grid_window_state` reads the SLAM grid itself, beside `window_state` for the planner (the same cells
+  until PR 2), and the scorers, `scripts/exploration_figures.py` and the recording inset read it.
+  `score_scan_slam` rebuilds its map at `SCORE_RESOLUTION`, so `SLAM-4`'s registered map gates keep measuring a 5 cm
+  map. `map_scores` refuses a region that is not on the arena's frame. No figure changes on `develop`, where every
+  map is 5 cm; tests 10227 passed, 332 skipped, and 21 of 22 mutations killed (the survivor checks the frame on rows
+  only, which the region's construction makes near-equivalent).
+
 ## 2026-12-25
 
 ### Added
