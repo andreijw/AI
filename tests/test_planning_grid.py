@@ -6,12 +6,17 @@ import pytest
 from rl_navigation.planning.grid import (
     PlanningGrid,
     base_inflation,
+    block_any,
+    block_view,
     cell_distances,
     escape_bubble,
     from_arena,
     from_occupied,
+    from_subcells,
     inflation_offsets,
     reachable,
+    subcell_gaps,
+    subcell_reach,
 )
 from rl_navigation.planning.navigator import NavigatorParams
 from rl_navigation.sim import Arena, LayoutParams, generate_layout, occupancy_grid, path_exists
@@ -265,3 +270,211 @@ def test_the_escape_bubble_frees_inflation_cells_near_the_robot_and_never_an_obs
 def test_the_base_inflation_is_the_ladders_smallest():
     params = NavigatorParams(robot_radius=0.1, margin=0.05)
     assert base_inflation(0.1, 0.05) == params.inflations(0.05)[-1] == pytest.approx(0.125)
+
+
+# ---------------------------------------------------------------------------
+# A grid k times finer than the planner's cell: the block view and the sub-cell inflation
+# ---------------------------------------------------------------------------
+
+#: The margin ladder's inflations at 5 cm, and the radius alone (the last resort).
+LADDER = (0.175, 0.15, 0.125, 0.1)
+
+
+def brute_force_subcell_blocked(obstacles, k, resolution, inflation, origin):
+    """Per planning cell: its centre within ``inflation`` of an obstacle child's square or of
+    the grid's edge, or an obstacle child in it."""
+    child = resolution / k
+    rows, cols = obstacles.shape[0] // k, obstacles.shape[1] // k
+    squares = [
+        (origin[0] + m * child, origin[1] + n * child)
+        for n, m in zip(*np.nonzero(obstacles), strict=True)
+    ]
+    blocked = np.zeros((rows, cols), dtype=bool)
+    for i in range(rows):
+        for j in range(cols):
+            centre = np.array(
+                [origin[0] + (j + 0.5) * resolution, origin[1] + (i + 0.5) * resolution]
+            )
+            near = any(distance_to_square(centre, lo, child) <= inflation + 1e-9 for lo in squares)
+            edge = min(
+                centre[0] - origin[0],
+                origin[0] + cols * resolution - centre[0],
+                centre[1] - origin[1],
+                origin[1] + rows * resolution - centre[1],
+            )
+            inside = obstacles[i * k : (i + 1) * k, j * k : (j + 1) * k].any()
+            blocked[i, j] = near or edge <= inflation + 1e-9 or inside
+    return blocked
+
+
+@pytest.mark.parametrize("k", [2, 3, 4])
+@pytest.mark.parametrize("seed", range(4))
+def test_the_subcell_inflation_blocks_the_centres_within_reach_of_an_obstacle_childs_square(
+    k, seed
+):
+    """Test 7: against the distance from each planning cell's centre to every obstacle child's
+    square, the edges and the children inside the cell."""
+    rng = np.random.default_rng(seed)
+    obstacles = rng.random((8 * k, 10 * k)) < 0.03
+    inflation = float(rng.uniform(0.0, 0.2))
+    grid = from_subcells(obstacles, k, 0.05, inflation, origin=(1.0, -2.0))
+    expected = brute_force_subcell_blocked(obstacles, k, 0.05, inflation, (1.0, -2.0))
+    np.testing.assert_array_equal(grid.blocked, expected)
+    np.testing.assert_array_equal(grid.occupied, block_any(obstacles, k))
+    assert grid.resolution == 0.05 and grid.origin == (1.0, -2.0)
+
+
+@pytest.mark.parametrize("inflation", (*LADDER, 0.0))
+@pytest.mark.parametrize("seed", range(4))
+def test_one_child_per_cell_is_todays_inflation(seed, inflation):
+    """Test 6: with ``k = 1`` the sub-cell inflation is ``from_occupied``'s, cell for cell."""
+    rng = np.random.default_rng(seed)
+    occupied = rng.random((40, 50)) < [0.01, 0.05, 0.15, 0.3][seed]
+    subcells = from_subcells(occupied, 1, 0.05, inflation, origin=(-1.0, -1.0))
+    today = from_occupied(occupied, 0.05, inflation, origin=(-1.0, -1.0))
+    np.testing.assert_array_equal(subcells.blocked, today.blocked)
+    np.testing.assert_array_equal(subcells.occupied, today.occupied)
+
+
+@pytest.mark.parametrize("inflation", LADDER)
+@pytest.mark.parametrize("phase", [0, 1])
+def test_a_wall_is_inflated_from_its_face_at_either_phase_of_the_children(phase, inflation):
+    """Test 8: a wall filling the 2.5 cm columns from ``20 + phase`` on. A planning cell is blocked
+    exactly when its centre is within ``inflation`` of the face, never where 5 cm squares would
+    not block it."""
+    obstacles = np.zeros((40, 40), dtype=bool)
+    obstacles[:, 20 + phase :] = True
+    grid = from_subcells(obstacles, 2, 0.05, inflation)
+    face = (20 + phase) * 0.025
+    centres = (np.arange(20) + 0.5) * 0.05
+    row = grid.blocked[10]  # away from the top and bottom edges' band
+    edge = centres <= inflation + 1e-9  # the left edge
+    np.testing.assert_array_equal(row, (face - centres <= inflation + 1e-9) | edge)
+    coarse = from_occupied(block_any(obstacles, 2), 0.05, inflation).blocked[10]
+    assert not (row & ~coarse).any(), "never more than 5 cm squares block"
+
+
+@pytest.mark.parametrize("inflation", [0.175, 0.125])
+def test_a_face_in_a_cells_far_child_frees_a_cell_5cm_squares_block(inflation):
+    """Test 8: the wall from 2.5 cm column 21, its face 0.525 m in, 5 cm squares put at 0.5 m.
+    The centre ``inflation`` from 0.5 m is ``inflation + 0.025`` m from the true face: free."""
+    obstacles = np.zeros((40, 40), dtype=bool)
+    obstacles[:, 21:] = True
+    row = from_subcells(obstacles, 2, 0.05, inflation).blocked[10]
+    coarse = from_occupied(block_any(obstacles, 2), 0.05, inflation).blocked[10]
+    centre = round((0.5 - inflation) / 0.05 - 0.5)  # the cell whose centre is I from 0.5 m
+    assert coarse[centre] and not row[centre]
+    np.testing.assert_array_equal(coarse & ~row, np.arange(20) == centre)
+
+
+def test_gaps_too_short_for_the_inflation_are_refused():
+    """Gaps searched 3 children out cannot place an obstacle 0.175 m away: refused, not an
+    under-inflated grid; at their own reach they give the grid computed from scratch."""
+    obstacles = np.zeros((40, 40), dtype=bool)
+    obstacles[20, 20] = True
+    short = (3, subcell_gaps(obstacles, 2, 3))
+    with pytest.raises(ValueError, match="reach"):
+        from_subcells(obstacles, 2, 0.05, 0.175, gaps=short)
+    reach = subcell_reach(0.025, 0.175)
+    shared = from_subcells(obstacles, 2, 0.05, 0.1, gaps=(reach, subcell_gaps(obstacles, 2, reach)))
+    np.testing.assert_array_equal(shared.blocked, from_subcells(obstacles, 2, 0.05, 0.1).blocked)
+    with pytest.raises(ValueError, match="shape"):
+        from_subcells(obstacles, 2, 0.05, 0.1, gaps=(reach, np.zeros((3, 3))))
+
+
+@pytest.mark.parametrize("phase", [0, 1])
+@pytest.mark.parametrize("inflation", LADDER)
+def test_a_gap_narrower_than_the_robot_stays_closed_at_every_phase(phase, inflation):
+    """Test 9: ``E-edge``'s 0.15 m gap. Every centre in it is within 0.075 + 0.025 m of a face,
+    within even the radius alone."""
+    obstacles = np.ones((40, 40), dtype=bool)
+    left = 14 + phase
+    obstacles[:, left : left + 6] = False  # 6 children: 0.15 m
+    grid = from_subcells(obstacles, 2, 0.05, inflation)
+    assert grid.blocked[10].all()
+
+
+def test_a_neck_the_5cm_squares_close_is_open_at_the_phase_where_its_faces_are_near_children():
+    """Test 9: walls whose faces are 0.3 m apart, at 0.025 m and 0.325 m: the 5 cm centres at
+    0.175 m are 0.15 m from both faces, beyond the base inflation 0.125 m, but 5 cm squares put
+    the faces at 0.05 m and 0.3 m, closing the neck."""
+    obstacles = np.zeros((40, 20), dtype=bool)
+    obstacles[:, :1] = True  # the left wall's face at 0.025 m
+    obstacles[:, 13:] = True  # the right wall's face at 0.325 m
+    sub = from_subcells(obstacles, 2, 0.05, 0.125).blocked[10]
+    coarse = from_occupied(block_any(obstacles, 2), 0.05, 0.125).blocked[10]
+    assert not sub[3], "the centre at 0.175 m is free"
+    assert coarse.all(), "5 cm squares close it"
+
+
+@pytest.mark.parametrize("phase", [0, 1, 2, 3])
+@pytest.mark.parametrize("thickness", [2, 4])
+@pytest.mark.parametrize("inflation", (*LADDER, 0.0))
+def test_a_thin_wall_stays_blocked_through_its_thickness_at_every_phase(
+    phase, thickness, inflation
+):
+    """Test 10: a 5 cm and a 10 cm wall (2 and 4 children) at every 2.5 cm phase: every planning
+    cell whose centre lies in the wall, and every cell holding a child of it, is blocked."""
+    obstacles = np.zeros((40, 24), dtype=bool)
+    start = 10 + phase
+    obstacles[:, start : start + thickness] = True
+    grid = from_subcells(obstacles, 2, 0.05, inflation)
+    centres = (np.arange(12) + 0.5) * 0.05
+    inside = (centres >= start * 0.025) & (centres <= (start + thickness) * 0.025)
+    assert grid.blocked[10][inside].all()
+    assert grid.blocked[10][block_any(obstacles, 2)[10]].all()
+
+
+def test_a_cell_holding_an_obstacle_child_is_blocked_whatever_the_inflation():
+    """With ``k = 3`` a cell's centre is in its middle child, 0.707 children from a corner
+    child's square: at no inflation the corner child alone still blocks its cell (every
+    ``occupied`` cell of a ``PlanningGrid`` is blocked)."""
+    obstacles = np.zeros((30, 30), dtype=bool)
+    obstacles[15, 15] = True  # the lower-left child of planning cell (5, 5)
+    grid = from_subcells(obstacles, 3, 0.05, 0.0)
+    assert grid.blocked[5, 5] and grid.occupied[5, 5]
+    assert grid.blocked.sum() == 1, "nothing else: every centre is half a cell from the edges"
+
+
+def test_the_block_view_follows_its_rules():
+    """Test 11: observed if any child is; the largest log-odds of the observed children (occupied
+    if any observed child is, free only if every observed one is); 0 where none is observed."""
+    log_odds = np.array(
+        [
+            [-1.0, -2.0, 3.0, 9.0],
+            [-1.0, -1.0, -2.0, 0.0],
+            [5.0, -1.0, 0.0, 0.0],
+            [-1.0, -1.0, 0.0, 7.0],
+        ]
+    )
+    observed = np.array(
+        [
+            [True, True, True, False],
+            [True, True, True, True],
+            [False, True, False, False],
+            [False, True, False, False],
+        ]
+    )
+    view_log_odds, view_observed = block_view(log_odds, observed, 2)
+    np.testing.assert_array_equal(view_observed, [[True, True], [True, False]])
+    np.testing.assert_array_equal(view_log_odds, [[-1.0, 3.0], [-1.0, 0.0]])
+    assert not view_log_odds.flags.writeable and not view_observed.flags.writeable
+    one_logs, one_seen = block_view(log_odds, observed, 1)
+    np.testing.assert_array_equal(one_logs, np.where(observed, log_odds, 0.0))
+    np.testing.assert_array_equal(one_seen, observed)  # k = 1: each cell its own block
+
+
+def test_block_any_marks_a_block_with_any_child_set():
+    mask = np.zeros((4, 6), dtype=bool)
+    mask[1, 1] = mask[2, 5] = True
+    np.testing.assert_array_equal(block_any(mask, 2), [[True, False, False], [False, False, True]])
+
+
+@pytest.mark.parametrize("shape", [(5, 4), (4, 5)])
+def test_a_grid_that_is_not_whole_blocks_is_refused(shape):
+    with pytest.raises(ValueError, match="whole"):
+        block_any(np.zeros(shape, dtype=bool), 2)
+    with pytest.raises(ValueError, match="whole"):
+        block_view(np.zeros(shape), np.zeros(shape, dtype=bool), 2)
+    with pytest.raises(ValueError, match="whole"):
+        from_subcells(np.zeros(shape, dtype=bool), 2, 0.05, 0.1)

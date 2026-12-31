@@ -311,11 +311,13 @@ To optimize token usage and context window limits:
     `scan_slam_trial`, `summarize_scan1`, `summarize_scan_slam`, the frozen `SCAN1_ROWS` and `SLAM4_ROWS`:
     `TESTING.md` `SCAN-1`, `SLAM-4` and `SLAM-5`) are desk tools the package does not import.
   * `rl_navigation/planning/`: planning and control on an occupancy grid, NumPy, `rl_navigation.sim` and
-    `rl_navigation.mapping` only: `grid.py` (`PlanningGrid`, `from_arena`, `from_occupied`, `inflation_offsets`,
-    `reachable`, `base_inflation`, and the escape helpers `cell_distances` and `escape_bubble`), `astar.py` (`astar`,
+    `rl_navigation.mapping` only: `grid.py` (`PlanningGrid`, `from_arena`, `from_occupied`, `from_subcells`,
+    `inflation_offsets`, `reachable`, `base_inflation`, the escape helpers `cell_distances` and `escape_bubble`, and
+    the coarse view of a finer grid: `block_any`, `block_view`, `subcell_reach`, `subcell_gaps`), `astar.py` (`astar`,
     `GridPath`, `octile_distance`), `smoothing.py` (`shortcut` and the segment checks), `follower.py` (`PurePursuit`,
     `FollowerParams`, `Command`, `continuous_action`, `safe_discrete_action`), `navigator.py` (`Navigator`,
-    `NavigatorParams`, `PlannerSettings`, `tuned_params`, `PLANNING_RESOLUTION`, and the maps it plans on: `TrueMap`,
+    `NavigatorParams`, `PlannerSettings`, `tuned_params`, `PLANNING_RESOLUTION`, `planning_resolution_for`, and the maps
+    it plans on: `TrueMap`,
     `OccupancyMap` (`grid_window_state` reads the SLAM grid itself), `OnlineMap`) and
     `frontiers.py` (`find_frontiers`, `FrontierParams`, `Frontier`: the frontiers the robot can reach on the SLAM
     grid's window, for exploration) and `explorer.py` (`FrontierExplorer`, `ExplorerParams`: which frontier a

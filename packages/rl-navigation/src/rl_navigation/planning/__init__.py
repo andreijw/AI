@@ -2,13 +2,15 @@
 follower, a replanning navigator, the reachable frontiers, and an explorer that drives to them.
 
 ``grid`` (``PlanningGrid`` from the true map or a built one, inflated by the robot's radius and a
-margin; ``reachable``; ``base_inflation``; ``escape_bubble`` and ``cell_distances``), ``astar``
+margin; ``from_subcells`` and ``block_view``, a finer grid on the planner's cells; ``reachable``;
+``base_inflation``; ``escape_bubble`` and ``cell_distances``), ``astar``
 (``astar``, ``GridPath``, ``octile_distance``), ``smoothing`` (``shortcut``, ``segment_free``,
 ``segments_free``, ``polyline_free``, ``polyline_length``), ``follower`` (``PurePursuit``,
 ``FollowerParams``, ``Command``, and the navigation environment's action mappings
 ``continuous_action`` and ``safe_discrete_action``), ``navigator`` (``Navigator``,
 ``NavigatorParams``, the maps ``TrueMap``, ``OnlineMap`` and ``OccupancyMap``,
-``PLANNING_RESOLUTION``, the planner's cell, and
+``PLANNING_RESOLUTION``, the planner's cell, and ``planning_resolution_for``, the cell a grid is
+planned on, and
 ``TUNED_SETTINGS``, the margin and turn-in-place tuned per action kind, and ``tuned_params``,
 the settings they give a robot) and ``frontiers``
 (``find_frontiers``, ``Frontier`` and ``FrontierParams``: where seen free space meets the
@@ -35,10 +37,12 @@ from rl_navigation.planning.grid import (
     Cell,
     PlanningGrid,
     base_inflation,
+    block_view,
     cell_distances,
     escape_bubble,
     from_arena,
     from_occupied,
+    from_subcells,
     inflation_offsets,
     reachable,
 )
@@ -54,6 +58,7 @@ from rl_navigation.planning.navigator import (
     PlannerSettings,
     PlanningMap,
     TrueMap,
+    planning_resolution_for,
     tuned_params,
 )
 from rl_navigation.planning.smoothing import (
@@ -70,6 +75,7 @@ __all__ = [
     "PLANNING_RESOLUTION",
     "TUNED_SETTINGS",
     "tuned_params",
+    "planning_resolution_for",
     "PlannerSettings",
     "Cell",
     "Command",
@@ -91,11 +97,13 @@ __all__ = [
     "PlanningGrid",
     "astar",
     "base_inflation",
+    "block_view",
     "cell_distances",
     "escape_bubble",
     "find_frontiers",
     "from_arena",
     "from_occupied",
+    "from_subcells",
     "inflation_offsets",
     "octile_distance",
     "polyline_free",

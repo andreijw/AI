@@ -80,7 +80,12 @@ from rl_navigation.estimation.mcl import GRID_MAP_SETTINGS, MclLocalizer, MclSet
 from rl_navigation.mapping.likelihood_field import FrozenGridMap, field_reach
 from rl_navigation.mapping.saved_map import PlaceProblem, SavedMap
 from rl_navigation.planning.follower import Command, FollowerParams
-from rl_navigation.planning.navigator import Navigator, NavigatorParams, OccupancyMap
+from rl_navigation.planning.navigator import (
+    Navigator,
+    NavigatorParams,
+    OccupancyMap,
+    planning_resolution_for,
+)
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
@@ -395,8 +400,14 @@ class MapNavigator:
 
 def planning_map(saved: SavedMap, sensor: RangeSensor) -> OccupancyMap:
     """What :meth:`MapNavigator.build`'s planner plans on: ``saved``'s grid for ``sensor`` in its
-    planning box, with ``unknown_blocked``."""
-    return OccupancyMap(saved.grid(sensor), box=saved.planning_box, unknown_blocked=True)
+    planning box, with ``unknown_blocked``, on the planner's cells
+    (:func:`~rl_navigation.planning.navigator.planning_resolution_for`)."""
+    return OccupancyMap(
+        saved.grid(sensor),
+        box=saved.planning_box,
+        unknown_blocked=True,
+        planning_resolution=planning_resolution_for(saved.resolution),
+    )
 
 
 def place_refusal(

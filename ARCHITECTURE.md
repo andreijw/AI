@@ -236,7 +236,9 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
    - `rl_navigation.planning` plans and follows on a map: `grid` (the configuration space), `astar`, `smoothing`,
      `follower` (`PurePursuit` and the environment's action mappings), `navigator` (`Navigator`, which replans on a
      margin ladder, and its maps: `TrueMap`, the arena as an oracle; `OccupancyMap`, a view of a log-odds grid another
-     object writes, optionally cropped to the arena's box, whose edges are then the walls, and with
+     object writes, optionally cropped to the arena's box, whose edges are then the walls, planned on coarser cells
+     than the grid's when given a `planning_resolution` (a 5 cm view of a 2.5 cm grid, inflated from the fine cells),
+     and with
      `unknown_blocked` blocking the cells no scan reached, for a frozen map that will not grow; and `OnlineMap`, an
      `OccupancyMap` that its own `update` writes from the robot's scans) and `frontiers`. `Navigator.invalidate` makes
      the next command plan again. `frontiers.find_frontiers`, for exploration, finds where the seen free space of an

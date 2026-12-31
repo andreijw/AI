@@ -63,8 +63,13 @@ from rl_navigation.autonomy.lost import LOST_AFTER, LostDetector, check_count
 from rl_navigation.mapping.grid import OccupancyGrid
 from rl_navigation.mapping.saved_map import PlaceProblem, SavedMap
 from rl_navigation.planning.follower import Command, FollowerParams
-from rl_navigation.planning.navigator import Navigator, NavigatorParams, OccupancyMap
-from rl_navigation.sim.geometry import Arena, FloatArray
+from rl_navigation.planning.navigator import (
+    Navigator,
+    NavigatorParams,
+    OccupancyMap,
+    planning_resolution_for,
+)
+from rl_navigation.sim.geometry import GRID_TOLERANCE, Arena, FloatArray
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import RangeSensor
 from rl_navigation.slam.frames import arena_bounds, arena_frame
@@ -149,7 +154,11 @@ class SlamNavigator:
     ) -> None:
         self.params = SlamNavigatorParams() if params is None else params
         self._slam = slam
-        self._map = OccupancyMap(slam.grid, box=planning_box)
+        self._map = OccupancyMap(
+            slam.grid,
+            box=planning_box,
+            planning_resolution=planning_resolution_for(slam.grid.resolution),
+        )
         self._drive = GoalDrive(
             goal, navigator_params, follower, slam.pose, goal_radius=self.params.goal_radius
         )
@@ -182,11 +191,18 @@ class SlamNavigator:
 
         Raises:
             ValueError: A bad start, covariance, sensor or arena (see :class:`ScanMatchingSlam`),
-                or an arena whose sides are not whole cells of ``settings.resolution`` (the
-                planner's walls are the edges of its cells).
+                or an arena whose sides are not whole cells of ``settings.resolution`` or of
+                the planner's (:func:`~rl_navigation.planning.navigator.planning_resolution_for`;
+                the planner's walls are the edges of its cells).
         """
         settings = ScanMatchSettings() if settings is None else settings
         width, height = arena_size
+        planning = planning_resolution_for(settings.resolution)
+        if planning != settings.resolution and not all(_whole(s, planning) for s in arena_size):
+            raise ValueError(
+                f"SlamNavigator.build needs an arena of whole planning cells of {planning:g} m "
+                f"(the planner's walls are their edges), got {width} x {height} m."
+            )
         arena = Arena(width, height)
         shape, origin = arena_frame(arena, settings.resolution)
         slam = ScanMatchingSlam(
@@ -354,3 +370,8 @@ class SlamNavigator:
             ValueError: A bad encoder reading or scan (see :class:`ScanMatchingSlam`).
         """
         return self.command() if self.perceive(wheel_travel, readings) else STOP
+
+
+def _whole(length: float, cell: float) -> bool:
+    """Whether ``length`` is a whole number of cells of side ``cell``."""
+    return abs(length / cell - round(length / cell)) * cell <= GRID_TOLERANCE

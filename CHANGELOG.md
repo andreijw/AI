@@ -16,6 +16,16 @@ Acrobot-v1) and
 
 ### Changed
 
+- **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
+  cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
+  of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest
+  log-odds), and `rl_navigation.planning.from_subcells` blocks a planning cell whose centre comes within the
+  inflation of an obstacle cell's own fine square, so the configuration space follows the finer walls.
+  `SlamNavigator` and `MapNavigator` plan at `PLANNING_RESOLUTION` (5 cm) on any grid that nests in it
+  (`planning_resolution_for`), and `SlamNavigator.build` refuses an arena that is not whole planning cells. On a
+  5 cm grid today's stencil still runs (k = 1; `from_subcells` matches it bit for bit at k = 1 over the inflations
+  tested), so nothing changes on `develop` until PR 3 moves SLAM's map to 2.5 cm. Tests 10345 passed, 332 skipped,
+  and 1 run-queue cancel test failed under the suite's load and passes alone; 21 of 21 mutations killed.
 - **Maps scored on the 5 cm grid by area** (`feature/map-wall-thickness`; PR 1 of 3 of "The map draws walls a cell
   too thick"). Every desk scorer now scores a map against the true map on one 5 cm grid,
   `rl_navigation.mapping.evaluation.SCORE_RESOLUTION`, whatever the map's own resolution: a map k times finer is

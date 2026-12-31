@@ -32,10 +32,13 @@ A disc robot of radius `r` collides with an obstacle when its centre comes withi
 robot to a point and grows every obstacle by `r`: a cell is *blocked* when the robot's centre there would come within
 the inflation `I` of an obstacle, and the planner uses `I = robot_radius + resolution / 2 + margin`. The half cell is
 the conservative allowance of `rl_navigation.sim.layouts.path_exists`, and the margin is the safety the follower needs
-(`rl_navigation.planning.PlanningGrid`). Two sources give the same type: the true map,
-`rl_navigation.planning.from_arena` (exact for the arena's circles, boxes and walls), and a built map,
+(`rl_navigation.planning.PlanningGrid`). Three sources give the same type: the true map,
+`rl_navigation.planning.from_arena` (exact for the arena's circles, boxes and walls); a built map,
 `rl_navigation.planning.from_occupied`, which takes the boolean grid of an `rl_navigation.mapping.OccupancyGrid` and
-inflates by the true distance to each occupied cell's square (CHANGELOG.md, 2026-11-13).
+inflates by the true distance to each occupied cell's square (CHANGELOG.md, 2026-11-13); and a built map on cells
+finer than the planner's, `rl_navigation.planning.from_subcells`, which plans on blocks of k by k fine cells and
+inflates from the fine squares, so a wall drawn on the finer grid sits closer to where it is (CHANGELOG.md,
+2026-12-31).
 
 ## A*
 

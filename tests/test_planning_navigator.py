@@ -10,15 +10,24 @@ from rl_navigation.exploration_comparison import rows as exploration_rows
 from rl_navigation.exploration_comparison.records import DT as ROWS_DT
 from rl_navigation.mapping.grid import HC_SR04_LOG_ODDS, LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning.follower import Command, FollowerParams
-from rl_navigation.planning.grid import PlanningGrid, from_occupied, reachable
+from rl_navigation.planning.grid import (
+    PlanningGrid,
+    block_any,
+    block_view,
+    from_occupied,
+    from_subcells,
+    reachable,
+)
 from rl_navigation.planning.navigator import (
     NO_PATH,
+    PLANNING_RESOLUTION,
     TUNED_SETTINGS,
     Navigator,
     NavigatorParams,
     OccupancyMap,
     OnlineMap,
     TrueMap,
+    planning_resolution_for,
     tuned_params,
 )
 from rl_navigation.sim import Arena, World, hc_sr04, lidar
@@ -585,6 +594,152 @@ def test_the_grid_window_state_is_the_grids_own_cells_in_the_window():
     assert not log_odds.flags.writeable and not observed.flags.writeable, "a read-only view"
     for grid_state, state in zip(view.grid_window_state(), view.window_state(), strict=True):
         np.testing.assert_array_equal(grid_state, state)
+
+
+# ---------------------------------------------------------------------------
+# The planner's 5 cm view of a finer grid
+# ---------------------------------------------------------------------------
+
+
+def _fine_grid(log_odds=None, observed=None):
+    """``_slam_like_grid`` at 2.5 cm: 280 x 280 cells from (-1, -1)."""
+    return OccupancyGrid(
+        lidar(num_beams=4),
+        (280, 280),
+        0.025,
+        LIDAR_LOG_ODDS,
+        origin=(-1.0, -1.0),
+        log_odds=log_odds,
+        observed=observed,
+    )
+
+
+def _scanned(occupancy):
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))
+    occupancy.update([1.0, 1.0, 1.2], _forward_scan(0.6))
+    return occupancy
+
+
+@pytest.mark.parametrize("unknown_blocked", [False, True])
+def test_a_map_planning_at_its_grids_own_cells_is_todays(unknown_blocked):
+    """Test 6: ``planning_resolution`` equal to the grid's (``k = 1``) changes nothing: the same
+    grids at every ladder level, the same live window."""
+    occupancy = _scanned(_slam_like_grid())
+    box = (0.0, 0.0, 5.0, 5.0)
+    today = OccupancyMap(occupancy, box, unknown_blocked=unknown_blocked)
+    same = OccupancyMap(occupancy, box, unknown_blocked=unknown_blocked, planning_resolution=RES)
+    assert same.resolution == today.resolution == RES
+    for inflation in (*NavigatorParams().inflations(RES), 0.1):
+        np.testing.assert_array_equal(same.grid(inflation).blocked, today.grid(inflation).blocked)
+        np.testing.assert_array_equal(same.grid(inflation).occupied, today.grid(inflation).occupied)
+    log_odds, observed = same.window_state()
+    assert np.shares_memory(log_odds, occupancy.log_odds), "the grid's live cells, as today"
+    np.testing.assert_array_equal(observed, today.window_state()[1])
+
+
+@pytest.mark.parametrize("unknown_blocked", [False, True])
+def test_a_finer_grid_is_planned_on_5cm_cells_inflated_from_its_own_squares(unknown_blocked):
+    """Tests 11 and 12: the planner's cells are 5 cm, its view is the block view of the grid's
+    window, and its grids are the sub-cell inflation of the window's obstacle children
+    (``occupied | ~observed`` with ``unknown_blocked``), each 5 cm cell with one of them
+    occupied."""
+    occupancy = _scanned(_fine_grid())
+    view = OccupancyMap(
+        occupancy, (0.0, 0.0, 5.0, 5.0), unknown_blocked=unknown_blocked, planning_resolution=0.05
+    )
+    assert view.resolution == 0.05 and view.origin == (0.0, 0.0)
+    fine_logs, fine_seen = view.grid_window_state()
+    assert fine_logs.shape == (200, 200), "the map itself, at 2.5 cm"
+    obstacles = (fine_logs > 0.0) | (~fine_seen if unknown_blocked else False)
+    for inflation in (*NavigatorParams().inflations(0.05), 0.1):
+        grid = view.grid(inflation)
+        expected = from_subcells(obstacles, 2, 0.05, inflation, (0.0, 0.0))
+        assert grid.shape == (100, 100) and grid.resolution == 0.05
+        np.testing.assert_array_equal(grid.blocked, expected.blocked)
+        np.testing.assert_array_equal(grid.occupied, block_any(obstacles, 2))
+    log_odds, observed = view.window_state()
+    expected_logs, expected_seen = block_view(fine_logs, fine_seen, 2)
+    np.testing.assert_array_equal(log_odds, expected_logs)
+    np.testing.assert_array_equal(observed, expected_seen)
+    assert not log_odds.flags.writeable and not observed.flags.writeable
+
+
+def test_a_finer_grids_inflations_do_not_depend_on_the_order_they_are_asked_in():
+    """The sub-cell gaps are kept per version for every inflation up to the largest asked: a
+    small inflation asked first must not leave a larger one short of reach."""
+    occupancy = _scanned(_fine_grid())
+    ladder = (*NavigatorParams().inflations(0.05), 0.1)
+    largest_first = OccupancyMap(occupancy, planning_resolution=0.05)
+    smallest_first = OccupancyMap(occupancy, planning_resolution=0.05)
+    expected = [largest_first.grid(inflation).blocked for inflation in ladder]
+    for inflation, blocked in reversed(list(zip(ladder, expected, strict=True))):
+        np.testing.assert_array_equal(smallest_first.grid(inflation).blocked, blocked)
+
+
+def test_the_5cm_view_follows_the_grid_on_refresh_and_a_childs_change_moves_the_version():
+    """Test 13: a new occupied 2.5 cm cell in a 5 cm cell that already held one leaves the 5 cm
+    occupied cells as they were, but not the inflation: the version moves. New free cells alone
+    keep the version, but the view is read again."""
+    occupancy = _fine_grid()
+    view = OccupancyMap(occupancy, planning_resolution=0.05)
+    occupancy.update([2.0, 2.5125, 0.0], _forward_scan(0.5125))  # a hit in child (140, 140)
+    assert view.refresh() and view.version == 1
+    before = view.grid(0.125)
+    assert before.occupied[70, 70] and before.occupied.sum() == 1
+    occupancy.update([2.0, 2.5375, 0.0], _forward_scan(0.5375))  # and in child (141, 141)
+    assert occupancy.occupied()[140:142, 140:142].sum() == 2
+    assert view.version == 1 and view.grid(0.125) is before, "nothing before refresh()"
+    assert view.refresh() and view.version == 2, "a child's change moves the version"
+    np.testing.assert_array_equal(view.grid(0.125).occupied, before.occupied)
+    assert (view.grid(0.125).blocked & ~before.blocked).any(), "the inflation grew"
+    seen = int(view.window_state()[1].sum())
+    occupancy.update([4.0, 4.0, 0.5], np.full(4, 0.4), hit_range=0.1)  # free cells only
+    assert not view.refresh() and view.version == 2, "no obstacle changed"
+    assert view.window_state()[1].sum() > seen, "the view is read again on refresh"
+    np.testing.assert_array_equal(
+        view.window_state()[1], block_view(*view.grid_window_state(), 2)[1]
+    )
+
+
+@pytest.mark.parametrize(
+    ("planning_resolution", "box", "match"),
+    [
+        (0.06, None, "whole"),  # not a whole number of 2.5 cm cells
+        (0.0125, None, "whole"),  # finer than the grid
+        (0.05, (0.0, 0.0, 5.025, 5.0), "planning cells"),  # 201 children: not whole 5 cm cells
+    ],
+)
+def test_a_planning_resolution_or_box_off_the_planning_cells_is_refused(
+    planning_resolution, box, match
+):
+    """Test 13: the planner's cells are whole blocks of the grid's, and its window whole
+    planning cells."""
+    with pytest.raises(ValueError, match=match):
+        OccupancyMap(_fine_grid(), box, planning_resolution=planning_resolution)
+
+
+def test_the_planning_cells_start_at_the_windows_corner_not_the_grids():
+    """A window of 200 children that starts on an odd child is 100 whole planning cells."""
+    view = OccupancyMap(_fine_grid(), (0.025, 0.0, 5.025, 5.0), planning_resolution=0.05)
+    assert view.origin == pytest.approx((0.025, 0.0))
+    assert view.grid(0.125).shape == (100, 100)
+
+
+def test_an_online_map_plans_on_its_own_grids_cells():
+    """An online map writes the grid it plans on: no block view."""
+    online = OnlineMap(OccupancyGrid(hc_sr04(), (100, 100), 0.025, HC_SR04_LOG_ODDS))
+    assert online.resolution == 0.025
+
+
+@pytest.mark.parametrize(
+    ("grid_resolution", "expected"),
+    [(0.05, 0.05), (0.025, 0.05), (0.01, 0.05), (0.04, 0.04), (0.1, 0.1)],
+)
+def test_the_planner_plans_at_5cm_on_a_grid_that_divides_it_and_on_the_grids_own_otherwise(
+    grid_resolution, expected
+):
+    assert planning_resolution_for(grid_resolution) == expected
+    assert PLANNING_RESOLUTION == 0.05
 
 
 # ---------------------------------------------------------------------------

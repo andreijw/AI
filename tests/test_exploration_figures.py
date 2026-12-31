@@ -15,7 +15,7 @@ import pytest
 from rl_navigation.exploration_comparison import ROWS, layout_case, run_episode
 from rl_navigation.planning.explorer import ExplorerParams
 from rl_navigation.planning.frontiers import FrontierParams
-from tests.helpers import load_script, needs_matplotlib, slam_grid_at
+from tests.helpers import load_script, needs_matplotlib, slam_grid_at, spy_grid_reads
 
 exploration_figures = load_script("exploration_figures")
 
@@ -123,26 +123,32 @@ def test_a_finer_slam_grid_is_drawn_and_scored_on_the_5cm_region(monkeypatch):
     from functools import partial
 
     from rl_navigation.mapping.evaluation import SCORE_RESOLUTION
-    from rl_navigation.planning import OccupancyMap
 
     slam_grid_at(monkeypatch, 0.025, 1)
     monkeypatch.setattr(exploration_figures, "ExplorerParams", partial(ExplorerParams, max_steps=3))
-    reads = []
-    grid_window_state = OccupancyMap.grid_window_state
-
-    def spied_window(self):
-        reads.append(self.occupancy.resolution)
-        return grid_window_state(self)
-
-    monkeypatch.setattr(OccupancyMap, "grid_window_state", spied_window)
-    # the planner's reads do not pass the spy: only a direct read of the grid counts
-    monkeypatch.setattr(OccupancyMap, "window_state", grid_window_state)
+    reads = spy_grid_reads(monkeypatch)
     run = exploration_figures.map_data(SEED)
     assert reads == [0.025] * (run.steps + 1), "each step's coverage and the map kept"
     assert run.resolution == SCORE_RESOLUTION
     assert run.region.shape == run.arena_map.shape
     assert run.log_odds.shape == tuple(2 * n for n in run.region.shape)
     assert 0.0 < run.scores["coverage"] < 1.0
+
+
+def test_the_frontier_snapshot_keeps_the_planners_cell_it_is_drawn_at(monkeypatch):
+    """With SLAM's grid at 2.5 cm the snapshot is the planner's 5 cm view, drawn at its own
+    cell (``world_map.resolution``), not the map's."""
+    from functools import partial
+
+    slam_grid_at(monkeypatch, 0.025, 1)
+    steps = exploration_figures.SNAPSHOT_STEP + 5
+    monkeypatch.setattr(
+        exploration_figures, "ExplorerParams", partial(ExplorerParams, max_steps=steps)
+    )
+    run = exploration_figures.frontiers_data(SEED)
+    assert run.snapshot is not None and run.snapshot.resolution == 0.05
+    assert run.snapshot.log_odds.shape == run.region.shape
+    assert run.log_odds.shape == tuple(2 * n for n in run.region.shape)
 
 
 @needs_matplotlib

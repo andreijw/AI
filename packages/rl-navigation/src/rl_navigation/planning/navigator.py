@@ -60,14 +60,18 @@ from rl_navigation.planning.grid import (
     Cell,
     PlanningGrid,
     base_inflation,
+    block_view,
     cell_distances,
     escape_bubble,
     from_arena,
     from_occupied,
+    from_subcells,
     reachable,
+    subcell_gaps,
+    subcell_reach,
 )
 from rl_navigation.planning.smoothing import polyline_free, shortcut
-from rl_navigation.sim.geometry import Arena, FloatArray
+from rl_navigation.sim.geometry import GRID_TOLERANCE, Arena, FloatArray
 from rl_navigation.sim.kinematics import wrap_angle
 
 FOLLOWING, NO_PATH = "following", "no_path"
@@ -76,8 +80,23 @@ FOLLOWING, NO_PATH = "following", "no_path"
 DEFAULT_MAP_RANGE = 1.0
 
 #: The cell side, in metres, that the planner's margins and the explorer's frontier sizes were
-#: tuned on: ``E-oracle``'s map is drawn at it, whatever SLAM's grid is.
+#: tuned on: ``E-oracle``'s map is drawn at it, whatever SLAM's grid is, and a built map whose
+#: cells divide it is planned on it (:func:`planning_resolution_for`).
 PLANNING_RESOLUTION = 0.05
+
+
+def planning_resolution_for(resolution: float) -> float:
+    """The planner's cell side for a grid of ``resolution``: :data:`PLANNING_RESOLUTION` when it
+    is a whole number of the grid's cells (within
+    :data:`~rl_navigation.sim.geometry.GRID_TOLERANCE`), the grid's own otherwise.
+
+    The fallback is silent on purpose: the margins and frontier sizes are tuned at 5 cm only, so
+    a grid whose cells do not nest in 5 cm (4 cm, or 10 cm) is planned on its own cells, as
+    every grid was before the planner had cells of its own."""
+    k = round(PLANNING_RESOLUTION / resolution)
+    if k >= 1 and abs(k * resolution - PLANNING_RESOLUTION) <= GRID_TOLERANCE:
+        return PLANNING_RESOLUTION
+    return float(resolution)
 
 
 class PlanningMap(Protocol):
@@ -139,14 +158,31 @@ class OccupancyMap:
     ``unknown_blocked`` the blocked cells are ``occupied | ~observed``: a frozen map's planner
     must not drive where no scan has been (a localize loop's, whose map will not grow).
 
+    **Planning cells coarser than the grid's.** With ``planning_resolution`` ``k`` times the
+    grid's (``k > 1``), the planner works on cells of ``k x k`` grid cells, the sizes its margins
+    and frontier rules were tuned at, while the walls keep the grid's finer faces:
+    :attr:`resolution` is the planning cell's; :meth:`window_state` is the
+    :func:`~rl_navigation.planning.grid.block_view` of the window, read again at each
+    :meth:`refresh`; :meth:`grid` is
+    :func:`~rl_navigation.planning.grid.from_subcells` of the window's obstacle cells (the
+    grid's, ``occupied | ~observed`` with ``unknown_blocked``), so a planning cell is blocked from
+    the grid cells' squares, and its ``occupied`` cells are those holding an obstacle cell. The
+    version moves when any grid cell's obstacle changes. With ``k = 1`` (None, or the grid's own
+    resolution) everything is as described above, the grids by ``from_occupied``.
+
     Args:
         occupancy: The log-odds grid; this view never writes it.
         box: ``(x_min, y_min, x_max, y_max)`` in metres, whole cells of the grid and inside it, or
-            None for the whole grid.
+            None for the whole grid; whole planning cells too.
         unknown_blocked: Whether the cells no scan updated are obstacles too.
+        planning_resolution: The planning cell's side in metres, a whole number ``k >= 1`` of
+            the grid's cells (within :data:`~rl_navigation.sim.geometry.GRID_TOLERANCE`), or
+            None for the grid's own.
 
     Raises:
-        ValueError: A box that is empty, outside the grid or not on its cell lines.
+        ValueError: A box that is empty, outside the grid or not on its cell lines, a planning
+            resolution that is not a whole number of the grid's cells, or a window that is not
+            whole planning cells.
     """
 
     def __init__(
@@ -155,6 +191,7 @@ class OccupancyMap:
         box: tuple[float, float, float, float] | None = None,
         *,
         unknown_blocked: bool = False,
+        planning_resolution: float | None = None,
     ) -> None:
         self._occupancy = occupancy
         self._unknown_blocked = unknown_blocked
@@ -162,6 +199,13 @@ class OccupancyMap:
             occupancy.shape, occupancy.origin, occupancy.resolution, box, owner="OccupancyMap box"
         )
         row0, col0, rows, cols = self._window
+        self._k, self._resolution = _planning_cells(occupancy.resolution, planning_resolution)
+        if rows % self._k or cols % self._k:
+            raise ValueError(
+                f"OccupancyMap box {box} must be whole planning cells of "
+                f"{self._resolution:g} m: its {rows} x {cols} grid cells are not whole "
+                f"{self._k} x {self._k} blocks."
+            )
         x0, y0 = occupancy.origin
         res = occupancy.resolution
         self._origin = (x0 + col0 * res, y0 + row0 * res)
@@ -172,6 +216,8 @@ class OccupancyMap:
         self._occupied = self._cropped()
         self._version = 0
         self._grids: dict[float, PlanningGrid] = {}
+        self._view: tuple[FloatArray, NDArray[np.bool_]] | None = None
+        self._gaps: tuple[int, FloatArray] | None = None  # (reach, subcell_gaps) of this version
 
     @property
     def occupancy(self) -> OccupancyGrid:
@@ -191,8 +237,8 @@ class OccupancyMap:
 
     @property
     def resolution(self) -> float:
-        """The planner's cell side in metres: here the grid's."""
-        return self._occupancy.resolution
+        """The planner's cell side in metres: the grid's, or ``planning_resolution``."""
+        return self._resolution
 
     @property
     def version(self) -> int:
@@ -207,10 +253,16 @@ class OccupancyMap:
 
     def window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
         """``(log_odds, observed)`` as the planner and the frontiers read them: each
-        ``(rows, cols)`` of the planner's cells (:attr:`resolution`) in the window, here the
-        grid's own (:meth:`grid_window_state`, live read-only views). Read them after
-        :meth:`refresh`, so that they agree with the grids of this version."""
-        return self.grid_window_state()
+        ``(rows, cols)`` of the planner's cells (:attr:`resolution`) in the window. With the
+        grid's own cells, :meth:`grid_window_state` (live read-only views); with coarser ones,
+        their :func:`~rl_navigation.planning.grid.block_view`, read-only and read again at each
+        :meth:`refresh`. Read them after :meth:`refresh`, so that they agree with the grids of
+        this version."""
+        if self._k == 1:
+            return self.grid_window_state()
+        if self._view is None:
+            self._view = block_view(*self.grid_window_state(), self._k)
+        return self._view
 
     def grid_window_state(self) -> tuple[FloatArray, NDArray[np.bool_]]:
         """``(log_odds, observed)``: the grid's own log-odds and observed cells in the window,
@@ -227,20 +279,58 @@ class OccupancyMap:
     def refresh(self) -> bool:
         """Read the grid again; whether the occupied cells in the window changed (and so the
         version)."""
+        self._view = None
         occupied = self._cropped()
         if np.array_equal(occupied, self._occupied):
             return False
         self._occupied = occupied
         self._version += 1
         self._grids = {}
+        self._gaps = None
         return True
 
     def grid(self, inflation: float) -> PlanningGrid:
         if inflation not in self._grids:
-            self._grids[inflation] = from_occupied(
-                self._occupied, self.resolution, inflation, self._origin
-            )
+            if self._k == 1:
+                self._grids[inflation] = from_occupied(
+                    self._occupied, self.resolution, inflation, self._origin
+                )
+            else:
+                self._grids[inflation] = from_subcells(
+                    self._occupied,
+                    self._k,
+                    self.resolution,
+                    inflation,
+                    self._origin,
+                    gaps=self._subcell_gaps(inflation),
+                )
         return self._grids[inflation]
+
+    def _subcell_gaps(self, inflation: float) -> tuple[int, FloatArray]:
+        """This version's ``(reach, subcell_gaps)``, computed once for every inflation up to the
+        largest asked (the ladder asks for its largest first)."""
+        reach = subcell_reach(self.resolution / self._k, inflation)
+        if self._gaps is None or self._gaps[0] < reach:
+            self._gaps = (reach, subcell_gaps(self._occupied, self._k, reach))
+        return self._gaps
+
+
+def _planning_cells(grid_resolution: float, planning_resolution: float | None) -> tuple[int, float]:
+    """``(k, resolution)``: the grid cells per planning cell along each axis, and the planning
+    cell's side (the grid's own for None).
+
+    Raises:
+        ValueError: A planning resolution that is not a whole number ``k >= 1`` of grid cells.
+    """
+    if planning_resolution is None:
+        return 1, grid_resolution
+    k = round(planning_resolution / grid_resolution) if math.isfinite(planning_resolution) else 0
+    if k < 1 or abs(k * grid_resolution - planning_resolution) > GRID_TOLERANCE:
+        raise ValueError(
+            f"OccupancyMap planning_resolution {planning_resolution} must be a whole number, at "
+            f"least 1, of the grid's {grid_resolution:g} m cells."
+        )
+    return k, float(planning_resolution)
 
 
 class OnlineMap(OccupancyMap):
@@ -255,7 +345,8 @@ class OnlineMap(OccupancyMap):
     false wall at the map's edge cannot stall the robot (:meth:`OccupancyGrid.update
     <rl_navigation.mapping.OccupancyGrid.update>`). The 1.0 m default against 1.5 m with the
     clearing, and what the clearing changed, are in CHANGELOG.md (2026-11-22). The version goes up
-    when the set of occupied cells changes.
+    when the set of occupied cells changes. It plans on its grid's own cells: it takes no
+    ``planning_resolution``.
 
     Args:
         occupancy: The log-odds grid to build; this map updates it.
