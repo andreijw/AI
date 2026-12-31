@@ -576,10 +576,10 @@ def slam_map(
     over the room (the virtual robot's recording shows it); None for an exploring step whose
     steering is not a :class:`~rl_navigation.autonomy.SlamExplorer`."""
     if isinstance(exploration, SlamSession):
-        return exploration.loop.world_map.window_state
+        return exploration.loop.world_map.grid_window_state
     steering = exploration.steering if isinstance(exploration, ExploreStep) else None
     if isinstance(steering, SlamExplorer):
-        return steering.loop.world_map.window_state
+        return steering.loop.world_map.grid_window_state
     return None
 
 

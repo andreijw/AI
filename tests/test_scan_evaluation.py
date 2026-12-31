@@ -10,7 +10,7 @@ import pytest
 from rl_navigation.estimation.evaluation import Trial
 from rl_navigation.estimation.runs import record_run
 from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid
-from rl_navigation.mapping.evaluation import build_map, score_map
+from rl_navigation.mapping.evaluation import build_map, map_from_poses, score_map
 from rl_navigation.sim import Arena, LayoutParams, lidar
 from rl_navigation.slam import scan_evaluation
 from rl_navigation.slam.scan_evaluation import (
@@ -259,6 +259,18 @@ def test_the_map_is_scored_from_the_aligned_estimates():
     assert score["ate"] == pytest.approx(0.0, abs=1e-9)
     for key in ("occupied_precision", "cell_accuracy", "visible_surface_recall"):
         assert score[f"map_{key}"] == pytest.approx(expected[key], abs=1e-12)
+
+
+def test_the_map_is_rebuilt_at_the_scoring_resolution_whatever_slams_grid_is(short_run):
+    """``SLAM-4``'s map figures are registered at 5 cm: a front end on a 2.5 cm grid is scored
+    on the same rebuilt map as one on a 5 cm grid."""
+    fine = dataclasses.replace(ScanMatchSettings(), resolution=0.025, match_subdivision=1)
+    default, finer = score_scan_slam(short_run), score_scan_slam(short_run, fine)
+    true = short_run.trial.true_poses
+    grid = map_from_poses(short_run.arena, SENSOR, true, short_run.readings, LIDAR_LOG_ODDS)
+    maps = [f"map_{key}" for key in score_map(grid, short_run.arena, true)]
+    assert set(maps) <= set(default), "every figure of score_map"
+    assert {key: finer[key] for key in maps} == {key: default[key] for key in maps}
 
 
 def test_summarize_scan_slam_reports_the_gated_figures(short_run):

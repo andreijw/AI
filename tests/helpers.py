@@ -32,6 +32,24 @@ SCAN_MATCH_3A = {
 }
 
 
+def slam_grid_at(monkeypatch, resolution: float, match_subdivision: int) -> None:
+    """Make ``ScanMatchSettings()`` default to a SLAM grid of ``resolution`` matched at
+    ``match_subdivision``, for every caller, for one test: what a change of the defaults would do
+    to the code that reads them. Values passed explicitly by keyword (``dataclasses.replace``
+    passes every field so) still win; a caller passing ``resolution`` or ``match_subdivision``
+    positionally would get a duplicate-argument TypeError."""
+    from rl_navigation.slam.scan_matching import ScanMatchSettings
+
+    init = ScanMatchSettings.__init__
+
+    def finer(self, *args, **kwargs):
+        kwargs.setdefault("resolution", resolution)
+        kwargs.setdefault("match_subdivision", match_subdivision)
+        init(self, *args, **kwargs)
+
+    monkeypatch.setattr(ScanMatchSettings, "__init__", finer)
+
+
 def run_main(args, monkeypatch, module="train"):
     """Import a script module fresh and run its main() with the given sys.argv."""
     monkeypatch.setattr(sys, "argv", [f"{module}.py"] + args)

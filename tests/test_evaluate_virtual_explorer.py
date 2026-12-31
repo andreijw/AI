@@ -16,7 +16,7 @@ from rl_hardware.virtual import VirtualRobot
 from rl_navigation.exploration_comparison import ExplorationRecord, Row, load_records, save_records
 from rl_navigation.planning import Command
 from rl_navigation.sim.geometry import Arena
-from tests.helpers import files_under, needs_mujoco, run_main
+from tests.helpers import files_under, needs_mujoco, run_main, slam_grid_at
 
 TUNING = 10007  # the tuning layout tests/test_virtual_explore.py explores to the end
 QUICK = ["--first-seed", str(TUNING), "--episodes", "1", "--max-steps", "5"]
@@ -139,7 +139,7 @@ class FakeSlam:
         self.loop = SimpleNamespace(
             pose=None,
             navigator=SimpleNamespace(squeezing=False),
-            world_map=SimpleNamespace(window_state=self.window),
+            world_map=SimpleNamespace(grid_window_state=self.window),  # the map, not the view
         )
 
     def window(self):  # every free cell of the region seen from step 2 on
@@ -218,6 +218,35 @@ def test_a_layout_is_explored_and_scored_on_slams_map_and_pose():
         "what SLAM's map leaves uncovered is split into cells never seen and cells seen not free"
     )
     assert episode.never_seen > 0.0, "4 s leaves part of the room unseen"
+
+
+@needs_mujoco
+def test_a_layout_on_a_finer_slam_grid_is_scored_on_the_5cm_region(monkeypatch):
+    from rl_navigation.mapping.evaluation import SCORE_RESOLUTION
+    from rl_navigation.planning import OccupancyMap
+
+    slam_grid_at(monkeypatch, 0.025, 1)
+    module, regions, reads = evaluate(), [], []
+    region_of = module.coverage_region
+    grid_window_state = OccupancyMap.grid_window_state
+
+    def spied(arena, resolution, robot_radius, start):
+        regions.append(resolution)
+        return region_of(arena, resolution, robot_radius, start)
+
+    def spied_window(self):
+        reads.append(self.occupancy.resolution)
+        return grid_window_state(self)
+
+    monkeypatch.setattr(module, "coverage_region", spied)
+    monkeypatch.setattr(OccupancyMap, "grid_window_state", spied_window)
+    # the planner's reads do not pass the spy: only a direct read of the grid counts
+    monkeypatch.setattr(OccupancyMap, "window_state", grid_window_state)
+    episode = module.run_layout(TUNING, max_steps=3)
+    assert regions == [SCORE_RESOLUTION]
+    assert reads == [0.025] * (episode.steps + 1), "each driven step's coverage and the scores"
+    assert 0.0 < episode.coverage < 1.0
+    assert episode.never_seen + episode.seen_not_free == pytest.approx(1.0 - episode.coverage)
 
 
 @needs_mujoco

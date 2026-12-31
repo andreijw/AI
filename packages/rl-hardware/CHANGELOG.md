@@ -6,6 +6,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Changed
+
+- The exploration recording's map inset reads the SLAM grid itself (`OccupancyMap.grid_window_state`), not the
+  planner's view of it; the same cells while the grid is 5 cm.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

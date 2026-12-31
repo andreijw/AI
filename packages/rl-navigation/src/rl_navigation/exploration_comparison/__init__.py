@@ -37,6 +37,7 @@ from rl_navigation.exploration_comparison.rows import (
     OracleMap,
     TruePoseSlam,
 )
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION
 from rl_navigation.sim.streams import ENCODER_STREAM, LAYOUT_STREAM, WORLD_STREAM
 
 __all__ = [
@@ -44,6 +45,7 @@ __all__ = [
     "ENCODER_STREAM",
     "LAYOUT_STREAM",
     "ROWS",
+    "SCORE_RESOLUTION",
     "WORLD_STREAM",
     "Case",
     "ExplorationRecord",

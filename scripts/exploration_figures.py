@@ -39,7 +39,7 @@ from rl_navigation.exploration_comparison import (
 )
 from rl_navigation.exploration_comparison.records import DT
 from rl_navigation.exploration_comparison.rows import FOLLOWER, NAVIGATOR, make_runner
-from rl_navigation.mapping.evaluation import true_maps
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION, true_maps
 from rl_navigation.planning.explorer import EXPLORING, STARTING, ExplorerParams
 from rl_navigation.planning.frontiers import (
     Frontier,
@@ -53,7 +53,6 @@ from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
 from rl_navigation.sim.streams import episode_rngs
 from rl_navigation.sim.world import World
-from rl_navigation.slam.scan_matching import ScanMatchSettings
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -84,7 +83,8 @@ CLUSTER_COLOURS = (STYLE.BLUE, STYLE.ORANGE, STYLE.AQUA, "#8e5ac8", "#d4a017", "
 
 
 class Snapshot(NamedTuple):
-    """The SLAM explorer's map at one step, and what the frontier search made of it."""
+    """The SLAM explorer's map at one step as the planner reads it (``window_state``), and what
+    the frontier search made of it."""
 
     step: int
     log_odds: FloatGrid
@@ -101,7 +101,7 @@ class Exploration(NamedTuple):
 
     row: str
     seed: int
-    resolution: float
+    resolution: float  # the cell side of the true map and the region (SCORE_RESOLUTION)
     arena_map: BoolGrid  # (rows, cols) true obstacle cells
     region: BoolGrid  # the cells the explorer should see
     start: tuple[float, float, float]
@@ -109,7 +109,7 @@ class Exploration(NamedTuple):
     steps: int
     path: FloatGrid  # (steps + 1, 2) the true path, start first
     coverage: FloatGrid  # (steps,) the region known free after each step
-    log_odds: FloatGrid
+    log_odds: FloatGrid  # the map built, in its own cells (``grid_window_state``)
     observed: BoolGrid
     scores: dict[str, float]
     snapshot: Snapshot | None
@@ -125,7 +125,7 @@ def _play(row_name: str, seed: int, snapshot_step: int | None) -> Exploration:
     world = World(case.arena, sensor, case.start, case.start[:2], dt=DT)
     odometry = WheelOdometry()
     params = ExplorerParams()
-    resolution = ScanMatchSettings().resolution
+    resolution = SCORE_RESOLUTION
     slam = None
     if row.source == "slam":
         size = (case.arena.width, case.arena.height)
@@ -146,7 +146,7 @@ def _play(row_name: str, seed: int, snapshot_step: int | None) -> Exploration:
         if slam is not None:
             command = slam.step(travel, readings)
             status = slam.status
-            window = slam.loop.world_map.window_state
+            window = slam.loop.world_map.grid_window_state
         else:
             assert runner is not None
             command = runner.step(travel, readings, ranges)
@@ -216,8 +216,10 @@ def coverage_data(seed: int) -> tuple[Exploration, Exploration]:
 # --- drawing -------------------------------------------------------------------------------------
 
 
-def _extent(run: Exploration, shape: tuple[int, int]) -> tuple[float, float, float, float]:
-    return (0.0, shape[1] * run.resolution, 0.0, shape[0] * run.resolution)
+def _extent(run: Exploration) -> tuple[float, float, float, float]:
+    """The arena's box: where a map of any cell size on its frame is drawn."""
+    height, width = run.arena_map.shape
+    return (0.0, width * run.resolution, 0.0, height * run.resolution)
 
 
 def _centres(cells: NDArray[np.intp], resolution: float) -> FloatGrid:
@@ -245,7 +247,7 @@ def _draw_map(ax: Axes, log_odds: FloatGrid, observed: BoolGrid, run: Exploratio
     ax.imshow(
         state,
         origin="lower",
-        extent=_extent(run, state.shape),
+        extent=_extent(run),
         cmap=ListedColormap([STYLE.GRID, "#ffffff", STYLE.INK]),
         vmin=0.0,
         vmax=2.0,
@@ -308,7 +310,7 @@ def _draw_final(fig: Figure, run: Exploration) -> None:
     ax.imshow(
         run.arena_map,
         origin="lower",
-        extent=(0.0, width * run.resolution, 0.0, height * run.resolution),
+        extent=_extent(run),
         cmap="Greys",
         vmin=0.0,
         vmax=1.6,

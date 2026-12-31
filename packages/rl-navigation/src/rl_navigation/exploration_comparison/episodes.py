@@ -9,7 +9,8 @@ encoders' from ``SeedSequence([seed, ENCODER_STREAM])``. The episode ends when t
 (``"complete"``, ``"timeout"`` after ``max_steps``, ``"lost"``) or a move collides. The desk
 tracks the true path's length, the least clearance (in a squeeze and outside one), the estimate's
 position error and the coverage at every step (for the times to 90, 95 and 99 %), and scores the
-final map (:mod:`.metrics`).
+final map (:mod:`.metrics`): the robot's own map, in its own cells, on the region at
+:data:`~rl_navigation.mapping.evaluation.SCORE_RESOLUTION`.
 """
 
 import math
@@ -21,13 +22,13 @@ from rl_navigation.exploration_comparison.arenas import Case
 from rl_navigation.exploration_comparison.metrics import coverage, coverage_region, map_scores
 from rl_navigation.exploration_comparison.records import DT, ExplorationRecord
 from rl_navigation.exploration_comparison.rows import ExplorerRow, make_runner
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION
 from rl_navigation.planning.explorer import EXPLORING, STARTING, ExplorerParams
 from rl_navigation.sim.geometry import clearance
 from rl_navigation.sim.odometry import WheelOdometry
 from rl_navigation.sim.sensors import ROBOT_LIDAR_BEAMS, lidar
 from rl_navigation.sim.streams import episode_rngs
 from rl_navigation.sim.world import World
-from rl_navigation.slam.scan_matching import ScanMatchSettings
 
 #: Coverage levels whose first times an episode records.
 COVERAGE_LEVELS = (0.90, 0.95, 0.99)
@@ -47,8 +48,7 @@ def run_episode(
     world = World(case.arena, sensor, case.start, case.start[:2], dt=DT)
     odometry = WheelOdometry()
     runner = make_runner(row, world, sensor, odometry, ExplorerParams(max_steps=max_steps))
-    resolution = ScanMatchSettings().resolution
-    region = coverage_region(case.arena, resolution, row.robot_radius, case.start)
+    region = coverage_region(case.arena, SCORE_RESOLUTION, row.robot_radius, case.start)
     times = [math.nan] * len(COVERAGE_LEVELS)
     step_ms: list[float] = []
     evaluation_ms: list[float] = []

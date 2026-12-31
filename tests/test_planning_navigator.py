@@ -573,6 +573,20 @@ def test_the_window_state_is_the_grids_log_odds_and_observed_cells_in_the_window
     assert not log_odds.flags.writeable and not observed.flags.writeable, "a read-only view"
 
 
+def test_the_grid_window_state_is_the_grids_own_cells_in_the_window():
+    """What a scorer reads: the map itself, whatever the planner's cells are. While the planner's
+    cell is the grid's, it is the window state."""
+    occupancy = _slam_like_grid()
+    view = OccupancyMap(occupancy, box=(0.0, 0.0, 5.0, 5.0))
+    occupancy.update([2.5, 2.5, 0.0], _forward_scan(1.0))
+    log_odds, observed = view.grid_window_state()
+    np.testing.assert_array_equal(log_odds, occupancy.log_odds[20:120, 20:120])
+    np.testing.assert_array_equal(observed, occupancy.observed[20:120, 20:120])
+    assert not log_odds.flags.writeable and not observed.flags.writeable, "a read-only view"
+    for grid_state, state in zip(view.grid_window_state(), view.window_state(), strict=True):
+        np.testing.assert_array_equal(grid_state, state)
+
+
 # ---------------------------------------------------------------------------
 # Navigator.retarget and a navigator without a goal
 # ---------------------------------------------------------------------------

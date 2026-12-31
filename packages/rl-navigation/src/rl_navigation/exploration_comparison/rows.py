@@ -30,6 +30,7 @@ from rl_navigation.mapping.beams import scan_endpoints
 from rl_navigation.mapping.evaluation import true_maps
 from rl_navigation.mapping.grid import LIDAR_LOG_ODDS, OccupancyGrid
 from rl_navigation.planning import (
+    PLANNING_RESOLUTION,
     Command,
     Navigator,
     PlanningGrid,
@@ -184,7 +185,10 @@ class Runner(Protocol):
     @property
     def squeezing(self) -> bool: ...
 
-    def window(self) -> tuple[FloatArray, NDArray[np.bool_]]: ...
+    def window(self) -> tuple[FloatArray, NDArray[np.bool_]]:
+        """``(log_odds, observed)``: the map the episode scores, on the arena's frame, in its own
+        cells (the SLAM grid's, not the planner's view of it)."""
+        ...
 
     def step(
         self, wheel_travel: ArrayLike, readings: ArrayLike, true_ranges: ArrayLike
@@ -216,7 +220,7 @@ class _SlamRunner:
         return self._explorer.loop.navigator.squeezing
 
     def window(self) -> tuple[FloatArray, NDArray[np.bool_]]:
-        return self._explorer.loop.world_map.window_state()
+        return self._explorer.loop.world_map.grid_window_state()
 
     def step(self, wheel_travel: ArrayLike, readings: ArrayLike, true_ranges: ArrayLike) -> Command:
         del true_ranges
@@ -226,7 +230,7 @@ class _SlamRunner:
 class _OracleRunner:
     def __init__(self, world: World, sensor: RangeSensor, params: ExplorerParams) -> None:
         self._world = world
-        self._map = OracleMap(world.arena, sensor, ScanMatchSettings().resolution)
+        self._map = OracleMap(world.arena, sensor, PLANNING_RESOLUTION)
         self._navigator = Navigator(None, NAVIGATOR, FOLLOWER)
         self._navigator.prepare(self._map.true_map)
         self._explorer = FrontierExplorer(replace(params, last_resort_area=None), FOLLOWER)

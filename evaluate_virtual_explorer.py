@@ -39,6 +39,7 @@ from rl_hardware.virtual.explore import exploring_params, finished
 from rl_hardware.virtual.hardware import SimHardware
 from rl_navigation.autonomy import SlamExplorer
 from rl_navigation.exploration_comparison import (
+    SCORE_RESOLUTION,
     ExplorationRecord,
     Row,
     coverage,
@@ -54,7 +55,6 @@ from rl_navigation.exploration_comparison.records import DT
 from rl_navigation.planning import Command, ExplorerParams
 from rl_navigation.planning.explorer import EXPLORING, STARTING
 from rl_navigation.sim.geometry import clearance
-from rl_navigation.slam.scan_matching import ScanMatchSettings
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ROW = "E-virtual"
@@ -142,7 +142,7 @@ class ScoredSteering:
         self._squeezing = self.slam.loop.navigator.squeezing
         self.squeezed_steps += self._squeezing
         self.driven += 1
-        covered = coverage(*self.slam.loop.world_map.window_state(), self._region)
+        covered = coverage(*self.slam.loop.world_map.grid_window_state(), self._region)
         for k, level in enumerate(COVERAGE_LEVELS):
             if math.isnan(self.times[k]) and covered >= level:
                 self.times[k] = self.driven * DT
@@ -155,7 +155,7 @@ def run_layout(seed: int, *, max_steps: int = ExplorerParams.max_steps) -> Explo
     with SimHardware.build(case.arena, np.array(case.start), DEFAULT_PARAMS, seed=seed) as sim:
         robot = sim.robot
         region = coverage_region(
-            case.arena, ScanMatchSettings().resolution, robot.geometry.footprint_radius, case.start
+            case.arena, SCORE_RESOLUTION, robot.geometry.footprint_radius, case.start
         )
         params = exploring_params(sim, case.start, case.arena)
         params = dataclasses.replace(params, max_steps=max_steps)
@@ -177,7 +177,7 @@ def run_layout(seed: int, *, max_steps: int = ExplorerParams.max_steps) -> Explo
             until=lambda: bool(touches) or finished(step, robot.drive),
         )
     slam = scored.slam
-    scores = map_scores(*slam.loop.world_map.window_state(), case.arena, region)
+    scores = map_scores(*slam.loop.world_map.grid_window_state(), case.arena, region)
     errors = scored.errors
     return ExplorationRecord(
         seed=seed,

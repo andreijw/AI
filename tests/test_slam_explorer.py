@@ -5,23 +5,21 @@ import numpy as np
 import pytest
 
 from rl_navigation.autonomy import SlamExplorer, SlamNavigator, SlamNavigatorParams
-from rl_navigation.mapping.evaluation import dilate
+from rl_navigation.exploration_comparison import coverage_region, map_scores
+from rl_navigation.mapping.evaluation import SCORE_RESOLUTION
 from rl_navigation.planning import Command, FollowerParams, Navigator, NavigatorParams
 from rl_navigation.planning.explorer import COMPLETE, EXPLORING, LOST, STARTING, ExplorerParams
 from rl_navigation.planning.frontiers import FrontierParams
-from rl_navigation.planning.grid import base_inflation
 from rl_navigation.sim import (
     LayoutParams,
     WheelOdometry,
     World,
-    flood_distances,
     generate_layout,
     lidar,
-    occupancy_grid,
 )
 from rl_navigation.sim.streams import episode_rngs
 
-V_MAX, OMEGA_MAX, DT, RES = 0.5, 2.0, 0.1, 0.05
+V_MAX, OMEGA_MAX, DT = 0.5, 2.0, 0.1
 FOLLOWER = FollowerParams(v_max=V_MAX, omega_max=OMEGA_MAX, dt=DT)
 PARAMS = NavigatorParams()
 STOP = Command(0.0, 0.0)
@@ -107,7 +105,8 @@ CAP = PROBED + MARGIN
 def test_it_explores_a_small_arena_to_completion_on_its_own_estimate():
     """Test 17: a seeded 3 x 3 m layout with three obstacles, sensor, motion and encoder noise.
     The explorer completes by the stop rule without a collision or losing the robot, having seen
-    almost all the free space it can drive to and mapped few false obstacles."""
+    almost all the free space it should see (the exploration comparison's region and scores, on
+    SLAM's own map) and mapped few false obstacles."""
     world_rng, encoder_rng = _streams(SEED)
     layout = generate_layout(np.random.default_rng(SEED), SMALL)
     sensor = lidar(num_beams=360)
@@ -127,12 +126,8 @@ def test_it_explores_a_small_arena_to_completion_on_its_own_estimate():
     last = explorer.loop.last_update
     assert explorer.step(travel, readings) == STOP, "complete for good"
     assert explorer.loop.last_update is last, "and SLAM is run no more"
-    log_odds, observed = explorer.loop.world_map.window_state()
-    blocked = occupancy_grid(layout.arena, RES, inflate=base_inflation(0.1, RES))
-    start = (int(layout.start[1] // RES), int(layout.start[0] // RES))
-    drivable = flood_distances(~blocked, start) >= 0
-    coverage = float(np.mean((observed & (log_odds < 0.0))[drivable]))
-    touching = occupancy_grid(layout.arena, RES, inflate=RES / 2.0)
-    precision = float(np.mean(dilate(touching)[log_odds > 0.0]))
-    assert coverage >= 0.95, f"saw {coverage:.3f} of the drivable free space"
+    region = coverage_region(layout.arena, SCORE_RESOLUTION, 0.1, layout.start)
+    scores = map_scores(*explorer.loop.world_map.grid_window_state(), layout.arena, region)
+    coverage, precision = scores["coverage"], scores["occupied_precision"]
+    assert coverage >= 0.95, f"saw {coverage:.3f} of the free space it should see"
     assert precision >= 0.95, f"{precision:.3f} of the occupied cells lie on an obstacle"
