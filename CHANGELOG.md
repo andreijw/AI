@@ -40,7 +40,10 @@ Acrobot-v1) and
   conftest's order (native-thread tests, then ONNX, last) holds within each worker, which runs its share in collection
   order, but execnet's receiver thread runs in every worker, so a fork there (the async vector environment of
   `test_frame_stack`, `test_line_process`) is a fork of a threaded process: 20 runs of those tests under `-n 4` on Linux
-  are left for the Jetson, and CI's five-run median against the 260 s target is pending.
+  are left for the Jetson. On CI (4 workers) the Unit Tests job took 211, 225, 254, 283 and 295 s in five runs one after
+  another on the branch (median 254 s, against the 260 s target and a median of 482 s before), and 288 s in a sixth run
+  dispatched before them (median of all six 268.5 s); the test step took 184 to 257 s (median 235.5 s), against 445 s
+  before.
 
 ### Fixed
 

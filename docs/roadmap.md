@@ -52,9 +52,10 @@ proposed, and its items wait for the maintainer to order and pick them.
     260 s with `pytest-xdist`; the local suite 7 %, 15 % and 45 % below a quiet develop run; `SLAM-5` median at most 23
     ms on the Jetson once both SLAM changes are in, p99 not above 32.9 ms. Done: the run queue's cancel flake, the
     faster test fixtures (5.8 % off the local suite) and `pytest-xdist` with `--durations=25` in CI (CHANGELOG.md,
-    2027-01-01; its CI median and a Linux fork check are pending). Left, one PR each: bucketed ray traversal in SLAM's
-    mapping; an incremental distance field for scan matching; optionally one world pass shared by the frozen-map
-    filters; then the Jetson's `SLAM-5`, `FMAP-2` and one-core `EXPL-2` step-time runs, which close the item.
+    2027-01-01: CI's Unit Tests job at a median of 254 s over five runs; a Linux fork check is pending). Left, one PR
+    each: bucketed ray traversal in SLAM's mapping; an incremental distance field for scan matching; optionally one
+    world pass shared by the frozen-map filters; then the Jetson's `SLAM-5`, `FMAP-2` and one-core `EXPL-2` step-time
+    runs, which close the item.
   - **Description**: nothing has been profiled. The test suite takes 8 to 10 minutes on the Windows PC (10227 passed
     in 524 s on 2026-12-31; 616 s for develop `c1f9c45` with three tuning runs beside
     it), and CI's Unit Tests job takes 6.5 to 9.7 minutes, the long pole of the four jobs (Checks 1.1 to 1.8, Packages
