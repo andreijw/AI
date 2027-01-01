@@ -136,8 +136,9 @@ So the third empty search in a row now starts a *last resort*, once, which lasts
   less than that and is never seen. Lowering the area gained one layout in 100 on SLAM at a cost in time, or more
   layouts with a collision, so the fix belongs to the map (CHANGELOG.md, 2026-12-25). SLAM's map now has 2.5 cm
   cells, planned on in 5 cm blocks: on the tuning layouts `E-slam` reached coverage 0.99 on 191 of 200 against 176,
-  and the cells seen but not free fell by about half; its least clearance fell from 0.164 to 0.123 m. Those are
-  tuning numbers; the judged run waits for new gates (CHANGELOG.md, 2026-12-31).
+  and the cells seen but not free fell by about half; its least clearance fell from 0.164 to 0.123 m. The judged run
+  on fresh layouts bore it out: 486 of 500 at 0.99 against develop's 454 ([What the judged runs
+  showed](#what-the-judged-runs-showed); CHANGELOG.md, 2026-12-31).
 - The navigator may follow it there: `Navigator.retarget(goal, squeeze=True)` adds one last rung to the
   [margin ladder](planning.md#the-navigator), and the wider rungs are still tried first. Once it plans on that rung, a
   wider one counts again only when the robot's own cell is free on it. Otherwise the navigator's way out of an inflated
@@ -223,8 +224,8 @@ Open problems are on the roadmap: lidar rays grazing a surface clear its cells (
 kept reopening, which the explorer now blacklists), and the last resort sometimes drives to a gap that hides nothing
 but the inside of an obstacle (the "Frontier exploration follow-ups" item of [docs/roadmap.md](../../roadmap.md)). Map
 walls drawn a cell thicker than the arena's close narrow passages the region counts as open, of which the last resort
-opens only some; SLAM's 2.5 cm map opens more of them on the tuning layouts, and its judged run is still to come ("The
-map draws walls a cell too thick" in the roadmap) (CHANGELOG.md, 2026-12-31).
+opens only some; SLAM's 2.5 cm map opens more of them, at the cost of a slightly longer tour ("The map draws walls a
+cell too thick" in the roadmap) (CHANGELOG.md, 2026-12-31).
 
 ## What the judged runs showed
 
@@ -267,5 +268,14 @@ verdict is the same, nine of ten: every layout explored with no collision and no
 0.9953, a distance 1.440 times `E-oracle`'s, and the time ratio over its bound at 1.4906, with the explorer on the true
 pose at 1.5121. On the ten-metre arenas, reported only, every one of the 500 was explored and none lost, where three
 were lost on layouts 83000 to 83499 (CHANGELOG.md, 2026-12-21).
+
+The fifth judged SLAM's map itself at 2.5 cm, planned on in 5 cm blocks, on fresh layouts 86000 to 86499, with
+develop's explorer played on the same layouts beside it. The map gained what it was meant to: 486 layouts reached
+coverage 0.99 against develop's 454, and the cells seen but not free fell from 0.0049 to 0.0023 of the region on
+average, with no collision and a least clearance of 0.131 m. Ten of twelve gates pass. The time ratio fails at 1.5643,
+as was written down before the run, and so does the distance ratio, at 1.5025 against 1.461, which was not expected:
+develop's explorer on the same layouts is at 1.4214. Layout by layout, the tour on the finer map is a little longer
+(a median of 1.012 times develop's, longer on 279 of 500), as much where coverage rose as where it did not, so it is
+not the price of the extra coverage; why it is longer is not tested (CHANGELOG.md, 2026-12-31).
 
 Continue with [Export to the robot](export-to-robot.md), the last step of the track.

@@ -48,9 +48,17 @@ Acrobot-v1) and
   (pooled 10-step p99 31.3 against 23.1 ms, worst step 361 against 156 ms), the paired 10-step p99 ratio 1.067;
   `E-truepose` 7.32 against 4.12 ms and `E-big` 31.7 against 26.9 ms. The planner's view (`subcell_gaps` and
   `block_view`) adds about 0.86 ms a step and mapping one grid instead of two saves about 1.0 ms, yet the step is
-  about 1.1 ms slower in all. Seed 1's virtual exploration (`VR-5`) ends at 54.6 s against 41.4 s. The maintainer
-  registered the judged runs' gates on 2027-01-01 (TESTING.md `EXPL-2`, `VR-6`, `FMAP-1`); the Jetson timings are
-  not run. Tests 10352 passed, 332 skipped.
+  about 1.1 ms slower in all. Seed 1's virtual exploration (`VR-5`) ends at 54.6 s against 41.4 s. **Judged runs**
+  (2027-01-01, frozen clone of 017be6a, with the gates the maintainer registered that day; TESTING.md `EXPL-2`,
+  `VR-6`, `FMAP-1`): `EXPL-2` on layouts 86000 to 86499 passes 10 of 12 gates: 500 of 500 complete, no collision,
+  least clearance 0.131 m (bound 0.11), 486 layouts at coverage 0.99 (bound 467; develop 454), `seen_not_free` mean
+  0.0023 against develop's 0.0049; the time ratio to `E-oracle` fails at 1.5643, as written down, and the distance
+  ratio fails at 1.5025 against 1.461, which was not expected (develop's `E-slam` on the same layouts 1.4214; the
+  branch's tour longer on 279 of 500, median ratio 1.012). `VR-6` on rooms 92000 to 92099 passes 4 of 4 (coverage
+  0.99 in 95 of 100, at the bound; pose RMSE p95 38.3 mm). `FMAP-1` on seeds 451 to 500 passes every gate of `360`,
+  `64`, `drop30` and `big360`; `big64` fails its NEES ratio (6.71 against 3.68), as written down, and passes its
+  excess (+10.4 mm against +11.4). `docs/benchmarks/exploration_results.md` and `virtual_exploration_results.md` are
+  the judged runs' reports. The Jetson timings are not run. Tests 10352 passed, 332 skipped.
 - **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
   cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
   of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest

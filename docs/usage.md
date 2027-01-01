@@ -691,14 +691,15 @@ a partial that cannot be removed or a folder that cannot be synced is a warning,
 
 Each room is `exploration_comparison.layout_case(seed)` with the packaged robot, the drive's default settings and the
 robot's noise seeded by the room's seed. A run ends when the exploration does, or at the first touch of the room
-(`VirtualRobot.room_contacts()`, checked every 10 ms) as `collision`, and is scored as `compare_explorer.py` scores
-its rows: coverage of SLAM's map and the position RMSE of SLAM's estimate against the true pose. The report adds the
-gates registered for the judged runs (TESTING.md `VR-6`): no contact, at least 97 of 100 complete, coverage of at least
-0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. The run on rooms 90000 to 90099 passed all but
-coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on rooms 91000 to 91099, with SLAM's
-2.5 cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). With
-SLAM's map itself at 2.5 cm (2026-12-31), the tuning rooms reached 0.99 in 47 of 48 (44 on the 5 cm map); no judged
-rooms have been run on it yet. Rooms 10000 to 10047 are the tuning rooms; never play the judged ones again.
+(`VirtualRobot.room_contacts()`, checked every 10 ms) as `collision`, and is scored as `compare_explorer.py` scores its
+rows: coverage of SLAM's map and the position RMSE of SLAM's estimate against the true pose. The report adds the gates
+registered for the judged runs (TESTING.md `VR-6`): no contact, at least 97 of 100 complete, coverage of at least 0.99
+in at least 95, and a 95th percentile pose RMSE of at most 60 mm. The run on rooms 90000 to 90099 passed all but
+coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on rooms 91000 to 91099, with SLAM's 2.5
+cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). With SLAM's
+map itself at 2.5 cm (2026-12-31), the tuning rooms reached 0.99 in 47 of 48 (44 on the 5 cm map), and the judged rooms
+92000 to 92099 passed all four gates, coverage in 95 of 100. Rooms 10000 to 10047 are the tuning rooms; never play the
+judged ones again.
 
 #### Saving a map and going to a named place
 

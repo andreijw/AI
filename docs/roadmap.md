@@ -276,10 +276,13 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     registered bounds (+11.4 mm and 3.68). The least clearance on `E-slam` falls from 0.164 to 0.123 m and `E-edge`
     drops cases 6 and 7 below 0.99. The step is slower on a contended Windows machine: mean 9.79 to 10.89 ms on
     `E-slam` (pooled 10-step p99 23.1 to 31.3 ms, worst step 156 to 361 ms), 4.12 to 7.32 ms on `E-truepose` and
-    26.9 to 31.7 ms on `E-big`, since the planner's 5 cm view costs more than mapping one grid saves. Left:
-    - the judged runs on seeds never read, with the gates the maintainer registered on 2027-01-01 (TESTING.md
-      `EXPL-2`, `VR-6`, `FMAP-1`), and the reports in `docs/benchmarks/`, which still show the 5 cm map, rerun with
-      them;
+    26.9 to 31.7 ms on `E-big`, since the planner's 5 cm view costs more than mapping one grid saves. The judged runs
+    of 2027-01-01, with the gates the maintainer registered that day (TESTING.md `EXPL-2`, `VR-6`, `FMAP-1`;
+    `docs/benchmarks/exploration_results.md` and `virtual_exploration_results.md`): `EXPL-2` passes 10 of 12 on
+    layouts 86000 to 86499 (486 layouts at coverage 0.99 against develop's 454, `seen_not_free` 0.0023 against
+    0.0049), failing the time ratio as written down and the distance ratio, 1.5025 against 1.461, which was not
+    expected (develop 1.4214 on the same layouts); `VR-6` passes 4 of 4 (coverage in 95 of 100, at the bound);
+    `FMAP-1` passes every row but `big64`'s ratio gate, as written down. Left:
     - on the Jetson: the paired step-time gate under `taskset` on one core (registered 2027-01-01: p99 at most 1.05
       times develop's, worst step at most develop's plus 10 ms), `FMAP-2`, `SLAM-5`, `PLAN-1b`, and for ROS
       the published map's size (four times the cells) and its republish rate (`map_version`);
@@ -308,9 +311,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     run or timeout added; then judged on seeds never read, with gates registered before the run: `FMAP-1`, `EXPL-2`'s
     gates and `VR-6`'s, with `VR-6` rerun on the robot runtime. This item takes over `VR-6`'s coverage miss (94 of 100
     against 95 on rooms 91000 to 91099; CHANGELOG.md, 2026-12-17), which is wall blur on the tuning rooms, not pockets;
-    the judged rooms were not diagnosed (CHANGELOG.md, 2026-12-25). Rooms 90000 to 90099 and 91000 to 91099 and
-    layouts 83000 to 83499 and 85000 to 85499 are not run again. Step time stays within today's one-core figures plus
-    a margin the maintainer sets.
+    the judged rooms were not diagnosed (CHANGELOG.md, 2026-12-25). Rooms 90000 to 90099, 91000 to 91099 and 92000 to
+    92099 and layouts 83000 to 83499, 85000 to 85499 and 86000 to 86499 are not run again. Step time stays within
+    today's one-core figures plus a margin the maintainer sets.
   - **Edge cases**: a gap narrower than the robot stays closed (`E-edge`'s 0.15 m gap); the true-pose rows show the
     quantisation alone, the SLAM rows add pose error on top; virtual room 10008 misses on 66 cells never seen and 91
     mapped occupied, and seeing all 66 still leaves 0.989 (on the 5 cm map; it is the one tuning room still below 0.99
@@ -329,7 +332,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     hypotheses from the judged run of 2026-12-09: choosing on a map still being built, or `E-oracle` ordering its
     targets with the whole arena known; `E-truepose` is over the time bound too (1.486 on layouts 81000 to 81499,
     CHANGELOG.md, 2026-12-12). First define a pursuit (from choice to switch, arrival or blacklist) and measure what
-    ends the futile ones, then design.
+    ends the futile ones, then design. SLAM's 2.5 cm map lengthens the tour a little more: on layouts 86000 to 86499
+    `E-slam`'s median distance ratio to `E-oracle` went from develop's 1.4214 to 1.5025, past the 1.461 bound, with
+    its per-layout distance ratio to develop's at a median of 1.012 (longer on 279 of 500), as much on the layouts
+    whose coverage rose as on the others (TESTING.md `EXPL-2`).
   - **Acceptance criteria**: any change to the frontier code also changes `E-oracle`, which runs the same code, so
     `E-oracle` is rerun with each variant; judged on layouts 87000 to 87499 (reserved, never read) by paired effect
     sizes (the median paired time ratio with an interval) and non-inferiority on coverage, not by a count of layouts.

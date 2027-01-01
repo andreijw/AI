@@ -80,14 +80,14 @@ finished every room, and the error of SLAM's pose stayed inside its bound, but c
 fewer than required, so three of the four gates pass
 ([report](../../benchmarks/virtual_exploration_results.md)).
 
-The maintainer then closed the work on SLAM's accuracy with two gates missed, without moving either bound: this
-coverage gate, and a time gate of the exploration comparison on the flat simulator (CHANGELOG.md, 2026-12-19). A missed
-gate that is written down is more use than a gate moved to fit the result. What is left is in the
-[roadmap](../../roadmap.md). On the tuning rooms most of the coverage missed was free floor beside walls that the 5 cm
-map drew too thick (the judged rooms were not diagnosed). SLAM's map is now 2.5 cm, and on the tuning rooms coverage
-met its target in 47 of 48 against 44, with no contact; the judged rerun waits for new gates (CHANGELOG.md,
-2026-12-25 and 2026-12-31). None of it says how a real robot would do: the sensors' noise and the
-motors are assumed, not measured.
+The maintainer then closed the work on SLAM's accuracy with two gates missed, without moving either bound: this coverage
+gate, and a time gate of the exploration comparison on the flat simulator (CHANGELOG.md, 2026-12-19). A missed gate that
+is written down is more use than a gate moved to fit the result. What is left is in the [roadmap](../../roadmap.md). On
+the tuning rooms most of the coverage missed was free floor beside walls that the 5 cm map drew too thick (the judged
+rooms were not diagnosed). SLAM's map is now 2.5 cm, and on the tuning rooms coverage met its target in 47 of 48 against
+44, with no contact; on 100 fresh rooms it met it in 95, the number required, and all four gates pass (CHANGELOG.md,
+2026-12-25 and 2026-12-31). None of it says how a real robot would do: the sensors' noise and the motors are assumed,
+not measured.
 
 ![The virtual robot exploring a room](../../images/virtual_explore.gif)
 
