@@ -1547,7 +1547,7 @@ def test_cancel_waits_for_the_wrapper_after_its_job_object_reads_empty(
         assert _wait_until(lambda: _jobs(rq)[0]["state"] == "running", 10)
         job = _jobs(rq)[0]
         assert _alive(job["pid"]), "the wrapper should be running before the cancel"
-        monkeypatch.setattr(rq, "_active_processes", lambda job: 0)
+        monkeypatch.setattr(rq, "active_processes", lambda job: 0)
         assert rq.main(["cancel", job["id"]]) == 0
         assert not _alive(job["pid"]), (
             "cancel reported the job gone while its wrapper was still alive"
@@ -1569,7 +1569,7 @@ def test_an_empty_group_counts_its_wrapper_only_by_pid_and_start_time(
 ) -> None:
     """With the Job Object empty, the wrapper holds the group only while it is the job's own
     process: a record with no start time cannot tell it from a reused pid, so it does not."""
-    monkeypatch.setattr(rq, "_active_processes", lambda job: 0)
+    monkeypatch.setattr(rq, "active_processes", lambda job: 0)
     pid = os.getpid()
     assert rq.group_alive({"id": "j", "pid": pid, "pid_start": rq.proc_start(pid)})
     assert not rq.group_alive({"id": "j", "pid": pid, "pid_start": None})
