@@ -86,12 +86,11 @@ CartPole agent improves, so expect the full run to cost more than the linear est
 
 ## Running through the queue
 
-The machine has 6 cores shared by every agent, and the rule is at most 3 training or evaluation processes
-at once across all of them, each with `OPENBLAS_NUM_THREADS=1`. The queue enforces it; do not poll `ps` or
-ask the coordinator for a go. It is `scripts/run_queue.py` in this skill's folder (standard library only;
-Linux, macOS and Windows; state in `~/rl-experiments/.queue/`, override with `RL_QUEUE_DIR`; cap 3,
-override with `RL_QUEUE_SLOTS`; workers and `wait` look at the queue every second, `RL_QUEUE_POLL` changes
-that):
+The Jetson has 6 cores and the Windows PC 16, shared by every agent, and on either the rule is at most 3 training or
+evaluation processes at once across all of them, each with `OPENBLAS_NUM_THREADS=1`. The queue enforces it; do not poll
+`ps` or ask the coordinator for a go. It is `scripts/run_queue.py` in this skill's folder (standard library only; Linux,
+macOS and Windows; state in `~/rl-experiments/.queue/`, override with `RL_QUEUE_DIR`; cap 3, override with
+`RL_QUEUE_SLOTS`; workers and `wait` look at the queue every second, `RL_QUEUE_POLL` changes that):
 
 ```bash
 Q=.claude/skills/experiment-runner/scripts/run_queue.py

@@ -43,6 +43,10 @@ Every command below is written `python -m …`. `python` means the virtual envir
 `.venv/Scripts/python` on Windows, `.venv/bin/python` on Linux and macOS. Never the bare command, and never
 `pip install` outside `.venv`. If `.venv` is missing, ask the maintainer to run `.\setup.ps1`.
 
+After a pull that changed `requirements-lock.txt` or a package's version, `.venv` is stale until the maintainer reruns
+`.\setup.ps1 -Update` (`./setup.sh` on Linux). Ask for it, and run a failing test on `develop` before blaming the
+change: on 2027-01-01 four `tests/test_packages.py` failures came from a stale `.venv`, not from the branch.
+
 ## The loop
 
 ### 1. Propose (skip if they already named the work)
@@ -77,6 +81,15 @@ per gradient step. Whether any of them is right is a judgement; not knowing whic
 the logged `epsilon` settles it. Do the same for learning rate against the number of updates, target-sync period against
 episode length, buffer warm-up against batch size, and a Polyak rate against how many updates the target lags by (ln 2 /
 τ).
+
+For a speed change, **measure the share before building.** Profile the real workload and name the fraction of its time
+the target takes: on 2027-01-01 a shared world pass for the frozen-map trials was built and dropped, because that pass
+took 0.13 s of a 17 to 30 s trial (`~/rl-experiments/frozen-shared/`). A speedup that must not change results is tested
+against an oracle, a test-local copy of the old algorithm compared bit for bit on generated inputs, with a generator
+that reaches the new fast path most of the time (the bucketed mapping's review asked for it: 159 of its 240 generated
+scans take the bucketed path). Time it against `develop` on the same machine, alternating the trees (A, B, A, B) so
+drift shows, and quote the median and the p99. For paired runs, say whether a figure is the median of paired ratios or
+the ratio of medians: they differ (0.78 against 0.88 for the distance-field patch, #415).
 
 For a new algorithm, network piece or update rule, use the `algorithm-crafter` skill for this step: it
 pins down the variant, the array shapes and the hand-derived gradients before any code exists.
@@ -230,6 +243,13 @@ maintainer's decision, 2026-12-16; #346 and #347 were the first). The stack then
 stack rebase` keep it current. A stacked PR gets no unit tests: CI runs on pull requests into `develop` only. Before the
 maintainer merges a stacked PR, run CI on its branch (`gh workflow run CI --ref <branch>`) and wait for it; on
 2026-11-10 #205 merged untested and its x86 golden failure surfaced only in #206.
+Dispatch a branch's runs one after another and wait for each: CI's concurrency group is the workflow and the ref, so one
+run per branch runs, one waits, and a newer dispatch cancels the one waiting (2027-01-01: three of five dispatches on
+#417's branch were cancelled this way). Two open PRs where the second would conflict with the first once it merges, even
+only in `CHANGELOG.md` and the roadmap, can be made a stack to spare the maintainer the conflict (they asked for it on
+2027-01-01, for #416 and #415): point the second at the first (`gh pr edit <n> --base <first branch>`), rebase it, `gh
+stack link` them, and dispatch its CI, since it no longer gets the automatic run. Unstacked PRs are kept current as the
+paragraphs below say.
 
 Once a branch is committed, keeping it current is yours (the maintainer's decision, 2026-11-29). When
 a PR below it merges, or `develop` moves under it, run `git rebase` (or `gh stack rebase` for a linked stack). Then
@@ -246,13 +266,14 @@ check that each CHANGELOG entry and roadmap edit of both is still there before t
 2026-11-04 a resolution kept one side: #172's CHANGELOG entry was lost and its finished item stayed in the
 roadmap until a follow-up PR restored them.
 
-Then clean up what the work left behind (the maintainer's decision, 2026-11-04): the git worktrees made for
-it (`git worktree remove <path>` once their branch is committed or abandoned; save an abandoned diff as a
-patch first), local branches that were abandoned or have merged (`git branch -d`), and scratch or
-`~/rl-experiments/<item>/` folders that nothing in `CHANGELOG.md` or the roadmap cites. Keep an experiment
-folder a document points to. Never touch `checkpoints/`, `logs/`, `videos/` or `plots/` in the maintainer's
-checkout, or anything this work did not create. What you cannot remove (a denied deletion), list in the
-hand-off with the command for the maintainer to run.
+Then clean up what the work left behind (the maintainer's decision, 2026-11-04): the git worktrees made for it (`git
+worktree remove <path>` once their branch is committed or abandoned; save an abandoned diff as a patch first), local
+branches that were abandoned or have merged (`git branch -d`), and scratch or `~/rl-experiments/<item>/` folders that
+nothing in `CHANGELOG.md` or the roadmap cites. Keep an experiment folder a document points to. Never touch
+`checkpoints/`, `logs/`, `videos/` or `plots/` in the maintainer's checkout, or anything this work did not create. What
+you cannot remove (a denied deletion), list in the hand-off with the command for the maintainer to run. Once a PR has
+merged and its branch is gone from GitHub, delete the stale remote-tracking ref with `git branch -r -d origin/<branch>`
+(it does not ask the remote): `git remote prune origin` asks it over SSH, which the Windows PC refuses.
 
 ## Working in parallel
 
@@ -295,9 +316,9 @@ as a peer, since it sees only your prompt:
   so parallel branches do not conflict), the maintainer's `checkpoints/`, `logs/`, `videos/` and `plots/`, and
   `git commit`;
 - no training run longer than a few minutes unless you scheduled it. Submit long runs to the run queue
-  (`.claude/skills/experiment-runner/scripts/run_queue.py submit ...`, see `experiment-runner`) instead of
-  asking for a go: the machine has 6 cores, and the queue enforces at most 3 runs at once across all agents,
-  each with `OPENBLAS_NUM_THREADS=1`. Never stop a run with `pkill -f`; use `run_queue.py cancel`.
+  (`.claude/skills/experiment-runner/scripts/run_queue.py submit ...`, see `experiment-runner`) instead of asking for a
+  go: the Jetson has 6 cores (the Windows PC 16), and on either the queue enforces at most 3 runs at once across all
+  agents, each with `OPENBLAS_NUM_THREADS=1`. Never stop a run with `pkill -f`; use `run_queue.py cancel`.
 
 **The PR stage splits the same way.** Once the code passes the tests, run in parallel:
 

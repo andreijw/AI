@@ -161,6 +161,13 @@ an aliased target only shows on the update after a sync.
 - **No training to convergence in pytest.** The suite must stay fast. A test may run a handful of updates
   on a fixed batch; whether CartPole is solved belongs to a learning run.
 - **Close what you open.** `env.close()` in a `finally` or a fixture, including when the assertion fails.
+- **The suite runs in parallel** (pytest-xdist: `pytest -n 4` locally, `-n auto` in CI's Unit Tests job; the Virtual
+  Robot job runs serially). A session-scoped fixture is built once per worker, so keep it cheap and make what it shares
+  read-only. The order `tests/conftest.py` sets (the native-thread tests last) holds within each worker only. A fork
+  inside a worker forks a threaded process (execnet's receiver thread), so a test that forks uses a `forkserver` context
+  or a kill guard, as `test_line_process` does. A source scan parses with `parse_source` or `source_nodes` from
+  `tests/helpers.py`, which cache the tree per text, not with its own `ast.parse`; the cached trees are shared, so never
+  change one.
 - **Parametrize rather than copy.** Two tests that differ only in inputs become one
   `@pytest.mark.parametrize`.
 - **Patch at the seam, not the internals.** The script tests monkeypatch `sys.argv` and optional imports;

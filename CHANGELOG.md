@@ -16,6 +16,12 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Lessons in the skills** (`feature/skill-lessons`). `dev-loop`: measure a speed target's share of the workload before
+  building it, test a result-preserving speedup against an oracle, and quote paired timings with both statistics; a
+  stale `.venv` after a requirements change; dispatch a branch's CI runs one at a time (one runs, one waits, and a newer
+  dispatch cancels the waiting one); stacking two open PRs that would conflict; deleting stale remote-tracking refs
+  without SSH. `test-crafter`: what pytest-xdist changes for fixtures, ordering and forks, and the cached source
+  parsers. `dev-loop` and `experiment-runner` name both machines' cores.
 - **Faster test fixtures** (`feature/faster-test-fixtures`; the second PR of "Profile and speed up the code, the tests
   and CI"). The source scans parse and walk each file once per text (`parse_source` and `source_nodes` in
   `tests/helpers.py`, cached on the source text, emptied after each test module); `test_virtual_places`' room 10008 map
