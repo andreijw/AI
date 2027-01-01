@@ -162,10 +162,12 @@ jobs:
           pip install -r requirements-dev.txt -c requirements-lock.txt
 
       # The --cov sources (each package's src/ and benchmark) and --cov-report come from addopts in pyproject.toml.
+      # -n auto runs the tests on every core of the runner (pytest-xdist; pytest-cov combines the workers' coverage
+      # before --cov-fail-under applies), and --durations=25 keeps the slowest tests in every run's log.
       - name: Run tests with coverage
         id: pytest
         if: ${{ steps.docs.outputs.docs_only != 'true' }}
-        run: pytest --cov-report=xml --cov-branch --cov-fail-under=90
+        run: pytest -n auto --durations=25 --cov-report=xml --cov-branch --cov-fail-under=90
 
       # Pull requests only: called and scheduled runs receive no secrets. Fork and Dependabot PRs get no
       # token either, which fail_ci_if_error: false tolerates.

@@ -478,6 +478,9 @@ pytest
 
 # Run tests quietly with short tracebacks
 pytest -q
+
+# Run them on four cores (pytest-xdist)
+pytest -q -n 4
 ```
 
 ### Security & Duplication Audits

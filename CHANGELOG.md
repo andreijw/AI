@@ -29,6 +29,17 @@ Acrobot-v1) and
   `--durations`). The 7 % local target is for the fixture and SLAM PRs together; CI's figure is judged once
   `--durations=25` is in CI's log.
 
+- **The test suite runs on several cores** (`feature/pytest-xdist`; the last CI PR of "Profile and speed up the code,
+  the tests and CI"). `pytest-xdist` 3.9.0 (with `execnet` 2.1.2) is a new dev dependency, pinned in
+  `requirements-lock.txt` (the maintainer's decision, 2027-01-01); CI's Unit Tests run `pytest -n auto --durations=25`,
+  so every run's log keeps its 25 slowest tests, and `pytest -q -n 4` is the local command (docs/usage.md,
+  CONTRIBUTING.md, GEMINI.md, the dev loop's test gate). pytest-cov combines the workers' coverage before
+  `--cov-fail-under` applies: 95 % branch coverage, as serial. On the Windows PC, `-n 4` ran the suite in 236.6 s (10357
+  passed, 332 skipped) with three other agents' work beside it, against about 415 s serial. No test changed: none writes
+  outside its temporary directory or opens a fixed port, the run queue's tests use their own queue directory, and
+  conftest's order (native-thread tests, then ONNX, last) holds within each worker, which runs its share in collection
+  order.
+
 ### Fixed
 
 - **The run queue's cancel on Windows waits for the job's wrapper** (`fix/run-queue-cancel-wait`; the first PR of

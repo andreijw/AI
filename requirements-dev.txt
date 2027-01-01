@@ -13,6 +13,8 @@
 -e ./packages/rl-ros
 pytest
 pytest-cov
+# Runs the suite on several cores: `pytest -n 4` locally, `-n auto` in CI's Unit Tests.
+pytest-xdist
 mypy
 types-PyYAML
 ruff
