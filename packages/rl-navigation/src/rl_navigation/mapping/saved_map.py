@@ -68,7 +68,7 @@ from rl_navigation.sim.sensors import RangeSensor
 MAP_FORMAT = "rl_navigation.saved_map"
 #: The format version this release writes and the only one it reads.
 MAP_FORMAT_VERSION = 1
-#: The most cells a saved map holds: 2048 x 2048, 102 m square at 0.05 m.
+#: The most cells a saved map holds: 2048 x 2048, a 51 m square at SLAM's 2.5 cm (102 m at 5 cm).
 MAX_CELLS = 2048 * 2048
 #: The most named places a saved map holds.
 MAX_PLACES = 1000

@@ -10,6 +10,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 - The exploration recording's map inset reads the SLAM grid itself (`OccupancyMap.grid_window_state`), not the
   planner's view of it; the same cells while the grid is 5 cm.
+- With `rl-navigation`'s SLAM map now 2.5 cm by default, the virtual robot's `--save-map` writes maps of 280 x 280
+  cells at 0.025 m for its 5 m room (140 x 140 at 0.05 m before; the format is unchanged), and the inset shows the
+  2.5 cm cells. Seed 1's exploration ends at 54.6 s (41.4 s before).
 
 ## [0.3.0] - 2026-12-25
 

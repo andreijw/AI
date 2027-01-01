@@ -27,6 +27,30 @@ Acrobot-v1) and
   time), `VR-12`, `VR-13` and `VR-15`, each as expected; the maintainer ran `VR-7`'s and `VR-18`'s. Two new roadmap
   items: "Profile and speed up the code, the tests and CI", which holds the first timings, and "A live microphone
   for the virtual robot, on Windows too".
+- **SLAM's map is the 2.5 cm grid** (`feature/map-wall-fine-slam`; PR 3 of 3 of "The map draws walls a cell too
+  thick"). `ScanMatchSettings` defaults to `resolution=0.025` and `match_subdivision=1`, where they were 0.05 and 2: the
+  grid the front end has matched on since 2026-12-17 is now the map itself, so every pose is as before and the update
+  maps one grid instead of two. The planner still plans on its 5 cm view of it (PR 2, `planning_resolution_for`;
+  `SlamController` builds its box on that resolution) and maps are still scored on the 5 cm grid by area (PR 1). A saved
+  map from the virtual robot is 280 by 280 cells at 0.025 m (format 1 unchanged; `MAX_CELLS`, 2048 squared, is 51 m
+  at 2.5 cm); `scripts/exploration_figures.py` stops the frontiers figure at step 41, and the three exploration
+  figures were remade. **Tuning results** (Windows; a frozen copy of `develop` at a0ed204 against this branch):
+  `E-slam` reached coverage 0.99 on 191 of the 200 tuning layouts 12000 to 12199 against 176 (15 gained, none
+  dropped), with `seen_not_free` averaging 0.00224 against 0.00500, no collision and no lost run, but its least
+  clearance fell from 0.164 to 0.123 m; `E-truepose` 194 against 188; `E-oracle` identical on 200 of 200; `E-big` 179
+  against 147 (37 gained, 5 dropped); `E-edge` 10 of 12 against 12 (cases 6 and 7 fall below 0.99). The virtual robot's
+  tuning rooms 10000 to 10047 reached 0.99 in 47 of 48 against 44, `seen_not_free` 0.00249 against 0.00468, with no
+  contact. `FMAP-1` on tuning seeds 1 to 50: RMSE 16.2 mm against 17.7 (360 beams), 12.9 against 14.6 (64 beams) and
+  14.1 against 15.5 (30 % dropout), none lost; on the 10 m rows the excess over the true pose rose, +2.5 to +2.8 mm
+  (360 beams) and +3.7 to +6.2 mm with a NEES ratio of 2.08 to 2.57 (64 beams, lost 10 to 8), inside the registered
+  bounds (+11.4 mm and 3.68). `E-slam`'s tour is longer: median 11.35 to 11.98 m, its time ratio to `E-oracle` 1.423
+  to 1.456 (the gate is 1.472). Step time on a contended Windows machine: `E-slam`'s mean 10.89 ms against 9.79
+  (pooled 10-step p99 31.3 against 23.1 ms, worst step 361 against 156 ms), the paired 10-step p99 ratio 1.067;
+  `E-truepose` 7.32 against 4.12 ms and `E-big` 31.7 against 26.9 ms. The planner's view (`subcell_gaps` and
+  `block_view`) adds about 0.86 ms a step and mapping one grid instead of two saves about 1.0 ms, yet the step is
+  about 1.1 ms slower in all. Seed 1's virtual exploration (`VR-5`) ends at 54.6 s against 41.4 s. The judged runs
+  (`EXPL-2`, `VR-6`, `FMAP-1`) wait for the maintainer to register the new gates, and the Jetson timings are not run.
+  Tests 10352 passed, 332 skipped.
 - **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
   cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
   of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest

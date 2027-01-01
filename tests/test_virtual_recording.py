@@ -478,7 +478,7 @@ def test_exploring_records_slams_map_in_the_inset(mujoco_gl, capsys, tmp_path, m
     assert cli.main([*argv, "--explore", "--seed", "2"]) == 0
     assert len(maps) == 1 and maps[0] is not None, "--explore should hand SLAM's map to the inset"
     log_odds, observed = maps[0]()
-    assert log_odds.shape == observed.shape == (100, 100), "the 5 x 5 m room at 0.05 m"
+    assert log_odds.shape == observed.shape == (200, 200), "the 5 x 5 m room at 0.025 m"
     assert observed.any(), "SLAM has seen part of the room after its first scans"
 
 

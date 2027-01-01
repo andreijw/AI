@@ -32,7 +32,8 @@ dropouts and NaN change nothing, because they say nothing about where a surface 
 The sensor sets the model. The lidar preset gives a hit probability `p_hit` of 0.7 and a miss probability `p_miss` of
 0.45, which makes a cell occupied after one hit and frees it again after 18 misses; the HC-SR04 preset uses 0.6 and 0.45
 and traces each of its five cone rays with the mount's single reading. The grid has 5 cm cells by default (CHANGELOG.md,
-2026-11-09).
+2026-11-09); [SLAM](slam.md)'s map has 2.5 cm cells, so that it draws a wall at most half as thick (CHANGELOG.md,
+2026-12-31).
 
 ![Occupancy grids from true poses (left) and dead reckoning (right)](../../images/mapping_true_vs_dead_reckoning.png)
 

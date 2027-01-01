@@ -273,6 +273,20 @@ def test_the_map_is_rebuilt_at_the_scoring_resolution_whatever_slams_grid_is(sho
     assert {key: finer[key] for key in maps} == {key: default[key] for key in maps}
 
 
+def test_a_2_5cm_map_tracks_a_wandering_run_exactly_as_the_5cm_map_matched_at_2_5cm():
+    """Test 15 on a seeded 200-step run: every estimate and covariance of SLAM on one 2.5 cm grid
+    is that of SLAM on a 5 cm map matched on its 2.5 cm grid, so no pose figure moves when the
+    finer grid becomes the map."""
+    settings = ScanMatchSettings()
+    coarse = dataclasses.replace(settings, resolution=0.05, match_subdivision=2)
+    fine = dataclasses.replace(settings, resolution=0.025, match_subdivision=1)
+    a, b = (scan_slam_trial(3, SENSOR, settings=s, steps=200) for s in (coarse, fine))
+    np.testing.assert_array_equal(b.trial.estimates, a.trial.estimates)
+    np.testing.assert_array_equal(b.trial.covariances, a.trial.covariances)
+    assert a.grid is not None and b.grid is not None
+    assert (a.grid.shape, b.grid.shape) == ((140, 140), (280, 280))
+
+
 def test_summarize_scan_slam_reports_the_gated_figures(short_run):
     summary = summarize_scan_slam([short_run])
     for key in (

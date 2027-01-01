@@ -132,9 +132,12 @@ So the third empty search in a row now starts a *last resort*, once, which lasts
   pass. A gap found that way is tried only when at least 1.5 m² of unknown space lies behind it, `last_resort_area`
   (CHANGELOG.md, 2026-12-13), so that the robot does not squeeze through gaps to look at a corner
   (`rl_navigation.planning.frontiers.opens_onto`). That leaves a known limit: a narrow dead-end strip beside an
-  obstacle, open in truth but closed on the map because the 5 cm grid draws its walls up to a cell thick, opens onto
+  obstacle, open in truth but closed on the map because the 5 cm grid drew its walls up to a cell thick, opens onto
   less than that and is never seen. Lowering the area gained one layout in 100 on SLAM at a cost in time, or more
-  layouts with a collision, so the fix belongs to the map (CHANGELOG.md, 2026-12-25).
+  layouts with a collision, so the fix belongs to the map (CHANGELOG.md, 2026-12-25). SLAM's map now has 2.5 cm
+  cells, planned on in 5 cm blocks: on the tuning layouts `E-slam` reached coverage 0.99 on 191 of 200 against 176,
+  and the cells seen but not free fell by about half; its least clearance fell from 0.164 to 0.123 m. Those are
+  tuning numbers; the judged run waits for new gates (CHANGELOG.md, 2026-12-31).
 - The navigator may follow it there: `Navigator.retarget(goal, squeeze=True)` adds one last rung to the
   [margin ladder](planning.md#the-navigator), and the wider rungs are still tried first. Once it plans on that rung, a
   wider one counts again only when the robot's own cell is free on it. Otherwise the navigator's way out of an inflated
@@ -217,10 +220,11 @@ on.
   coverage median of 0.992 (TESTING.md `EXPL-1`).
 
 Open problems are on the roadmap: lidar rays grazing a surface clear its cells (the root cause of the frontiers that
-kept reopening, which the explorer now blacklists), map walls a cell thicker than the arena's close narrow passages
-the region counts as open, of which the last resort opens only some, and the last resort sometimes drives to a gap that
-hides nothing but the inside of an obstacle (the "Frontier exploration follow-ups" item of
-[docs/roadmap.md](../../roadmap.md)).
+kept reopening, which the explorer now blacklists), and the last resort sometimes drives to a gap that hides nothing
+but the inside of an obstacle (the "Frontier exploration follow-ups" item of [docs/roadmap.md](../../roadmap.md)). Map
+walls drawn a cell thicker than the arena's close narrow passages the region counts as open, of which the last resort
+opens only some; SLAM's 2.5 cm map opens more of them on the tuning layouts, and its judged run is still to come ("The
+map draws walls a cell too thick" in the roadmap) (CHANGELOG.md, 2026-12-31).
 
 ## What the judged runs showed
 

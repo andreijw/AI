@@ -287,7 +287,7 @@ def test_the_keys_lift_a_slow_recognisers_halt_and_drive_while_voice_still_lags(
 
 
 def test_keys_voice_and_the_explorer_share_the_robot_and_the_exploration_completes():
-    # seed 1's room (VR-5 explores it alone in 41.4 s). Voice turns at 2 s, stops at 8 s, the keys'
+    # seed 1's room (VR-5 explores it alone in 54.6 s). Voice turns at 2 s, stops at 8 s, the keys'
     # Home is refused at 8.5 s, voice resumes at 9 s, turns again at 12 s, and the keys take that
     # lease over at 12.5 s (Up) and let go at 13 s (Down).
     from rl_hardware.led import Pattern

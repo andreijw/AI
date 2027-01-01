@@ -7,6 +7,9 @@ against arrays recorded on develop ``8522726``, before ``GoalDrive`` existed: ``
 three of the navigation simulator's tuning layouts (``layout_case``'s seeds 10003 to 10005, each
 explored to ``complete``), and ``SlamNavigator`` driven to the goal of two (seeds 10000 and 10002,
 with a 0.2 m arrival radius and three steps past arrival, so the latch's stops are pinned too).
+The loops run on the front end of that recording, a 5 cm map matched on 2.5 cm cells
+(:data:`RECORDED_FRONT_END`): the map is 2.5 cm by default since 2026-12-31, which changes the
+explorer's path by design, and this file pins the loops' own code, not the map's cell.
 Each case pins every step's command (``v``, ``omega``) and estimate, the step count and the final
 status; the world's and the encoders' noise come from ``episode_rngs(seed)``.
 
@@ -32,6 +35,7 @@ from rl_navigation.planning.explorer import EXPLORING, STARTING
 from rl_navigation.sim import WheelOdometry, World, lidar
 from rl_navigation.sim.layouts import LayoutParams, generate_layout
 from rl_navigation.sim.streams import LAYOUT_STREAM, episode_rngs
+from rl_navigation.slam import ScanMatchSettings
 
 GOLDEN = Path(__file__).parent / "data" / "slam_navigation_characterisation.npz"
 RECORD = os.environ.get("RECORD_SLAM_LOOP_GOLDEN") == "1"
@@ -43,6 +47,8 @@ RTOL, ATOL = 1e-12, 1e-11
 DT = 0.1
 NAVIGATOR, FOLLOWER = tuned_params(0.5, 2.0, DT)
 MAX_STEPS = 400
+# The front end the arrays were recorded with: ScanMatchSettings' defaults before 2026-12-31.
+RECORDED_FRONT_END = ScanMatchSettings(resolution=0.05, match_subdivision=2)
 PAST_ARRIVAL = 3
 
 # name: (layout seed, explore). The seeds are the exploration comparison's tuning layouts.
@@ -78,12 +84,22 @@ def _run(seed, explore):
     odometry = WheelOdometry()
     size = (layout.arena.width, layout.arena.height)
     if explore:
-        explorer = SlamExplorer.build(sensor, odometry, world.pose, NAVIGATOR, FOLLOWER, size)
+        explorer = SlamExplorer.build(
+            sensor, odometry, world.pose, NAVIGATOR, FOLLOWER, size, settings=RECORDED_FRONT_END
+        )
         loop, step = explorer.loop, explorer.step
     else:
         params = SlamNavigatorParams(goal_radius=0.2)
         loop = SlamNavigator.build(
-            sensor, odometry, world.pose, layout.goal, NAVIGATOR, FOLLOWER, size, params=params
+            sensor,
+            odometry,
+            world.pose,
+            layout.goal,
+            NAVIGATOR,
+            FOLLOWER,
+            size,
+            settings=RECORDED_FRONT_END,
+            params=params,
         )
         explorer, step = None, loop.step
     commands, estimates = [], []

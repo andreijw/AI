@@ -76,7 +76,8 @@ class ScanMatchSettings:
     """The matcher's and the front end's settings.
 
     Args:
-        resolution: Grid cell side in metres.
+        resolution: The map's cell side in metres: the grid the front end maps, the planner's
+            view is drawn from and a saved map holds.
         max_distance: ``d_max``, the inlier truncation in metres.
         point_std: ``sigma_p``, one end point's distance noise in metres: the range noise, the
             matching cell's quantisation and the correlated half-cell bias of the matching grid
@@ -103,24 +104,30 @@ class ScanMatchSettings:
             judged in 2026-11 before the switch existed.
         match_subdivision: ``k``, an integer of at least 1: the front end matches against a grid
             of cells ``resolution / k`` (:attr:`matching_resolution`), mapped from the same scans
-            at the same poses as the map, whose cells nest ``k x k`` in the map's. A 5 cm map's
-            occupied cell centres lie up to half a cell from the surface; the finer grid's lie
-            closer. 1 matches against the map itself.
+            at the same poses as the map, whose cells nest ``k x k`` in the map's. A map's
+            occupied cell centres lie up to half a cell from the surface; a finer grid's lie
+            closer. 1, the default, matches against the map itself.
 
     Raises:
         ValueError: A setting out of range.
     """
 
-    resolution: float = 0.05
+    # 2.5 cm, the grid the front end matched on at k = 2 since 2026-12-17, made the map: every pose
+    # is the same (the same cells, origin, scans and poses), the update maps one grid instead of
+    # two, and a 2.5 cm grid maps about half the area beside a wall occupied that a 5 cm one does
+    # (0.045 against 0.102 m2 of E-slam's coverage region on tuning layouts 12000 to 12099,
+    # 2026-12-31). A 5 cm map matched at k = 2 is the front end before then.
+    resolution: float = 0.025
     # Kept at 0.15 with the finer matching grid: 0.10 lowered the explorer's pose-RMSE p95 on its
     # tuning layouts (36.0 to 30.2 mm at k = 2), but on SLAM-4's 64-beam 10 m arena (tuning seeds
     # 1 to 50) it raised the failures from 2 to 4 and lowered the occupied precision from 0.977
     # to 0.967 (CHANGELOG.md, 2026-12-17).
     max_distance: float = 0.15
-    # SCAN-1's mean NEES on tuning seeds 1 to 50 at k = 2 and d_max 0.15: 3.04 at 2.1 cm and 3.35
-    # at 2 cm; 3.3 cm, which suited the 5 cm matching grid (3.03 there), gives about 1.2 (1.18
-    # measured at d_max 0.10; it scales as sigma^-2 under the wide prior). The registered band
-    # is 2.5 to 3.5.
+    # Tuned on the 2.5 cm matching grid, the map since 2026-12-31 (one grid at k = 1 is the same
+    # matcher). SCAN-1's mean NEES on tuning seeds 1 to 50 at k = 2 and d_max 0.15: 3.04 at
+    # 2.1 cm and 3.35 at 2 cm; 3.3 cm, which suited the 5 cm matching grid (3.03 there), gives
+    # about 1.2 (1.18 measured at d_max 0.10; it scales as sigma^-2 under the wide prior). The
+    # registered band is 2.5 to 3.5.
     point_std: float = 0.021
     max_iterations: int = 10
     step_tolerance: float = 1e-4
@@ -145,10 +152,11 @@ class ScanMatchSettings:
     pose_noise_floor: tuple[float, float, float] = (0.0, 0.0, 0.0)
     model: LogOddsModel = field(default=LIDAR_LOG_ODDS)
     map_rejected: bool = True
-    # 2.5 cm matching cells: on the tuning layouts the layouts reaching coverage 0.99 went from 77
-    # to 85 of 100 (k = 3: 80 to 83, at twice the step time); SLAM-5's update median from about
-    # 10 to 27 ms (CHANGELOG.md, 2026-12-17).
-    match_subdivision: int = 2
+    # 1: the map is the 2.5 cm matching grid (resolution above). History: on the 5 cm map, 2.5 cm
+    # matching cells (k = 2) took the tuning layouts reaching coverage 0.99 from 77 to 85 of 100
+    # (k = 3: 80 to 83, at twice the step time), and SLAM-5's update median from about 10 to 27 ms
+    # (CHANGELOG.md, 2026-12-17).
+    match_subdivision: int = 1
 
     def __post_init__(self) -> None:
         subdivision = self.match_subdivision

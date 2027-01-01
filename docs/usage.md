@@ -628,8 +628,8 @@ Each tick also reads one sonar, in turn, and a sonar line is printed once every 
 with the packaged robot's three). `--headless` and `--record` end once the exploration has ended and the wheels have
 stopped (with `--go-to`, once the last leg has ended; below), or at `--seconds`. The exploration runs as the task
 executive's first task, its one without `--go-to` (`rl_hardware.runtime.executive`),
-whose end is printed as it comes (seed 1: `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`),
-then how it ended (`exploration complete at 41.4 s (412 steps)`). An exploration that times out on its budget or is
+whose end is printed as it comes (seed 1: `54.30 s  explore task 1 of 1 (room) succeeded: complete (544 steps)`),
+then how it ended (`exploration complete at 54.6 s (544 steps)`). An exploration that times out on its budget or is
 lost asks for `(0, 0)` from then on, as one that completes does: it does not halt the drive. The viewer stays open
 on the stopped robot. A Reset in the viewer puts SLAM's estimate back at the start pose too, and Insert explores
 again (below, Reset and exploring again). `--keys FILE` presses its keys into the same loop; with `--headless` it
@@ -651,15 +651,15 @@ drive. A recording's map inset shows SLAM's map as it is built, under the robot'
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --save-map room1.npz
 ```
 
-It prints `map saved to room1.npz (140 x 140 cells at 0.05 m)`: the whole SLAM grid, the 5 m room grown by 1 m on
-every side, with the room's box, which the planner crops it to. The file is a saved map of format version 1
-(`rl_navigation.mapping.saved_map`): the log-odds, the observed cells, the grid's resolution, origin and log-odds
-model, the box, named places (`--place`, below) and a `meta` record of the command, seed, the explorer's status and
-steps. `--save-map` needs `--explore` and a name ending in `.npz`, and before the robot starts it refuses a file that
-already exists, a folder that does not, and a `FILE.npz.partial` left by a save that did not finish. When SLAM lost the
-robot it saves nothing, even if a Reset found the robot again later, since the map may hold scans at wrong poses: it
-prints `map not saved to <path>: SLAM lost the robot; ...` and exits with 4, as it does when the save itself fails.
-Interrupted with Ctrl-C, it saves nothing. In code:
+It prints `map saved to room1.npz (280 x 280 cells at 0.025 m)`: the whole SLAM grid, at SLAM's 2.5 cm cells, the 5 m
+room grown by 1 m on every side, with the room's box, which the planner crops it to and plans on in 5 cm cells. The file
+is a saved map of format version 1 (`rl_navigation.mapping.saved_map`): the log-odds, the observed cells, the grid's
+resolution, origin and log-odds model, the box, named places (`--place`, below) and a `meta` record of the command,
+seed, the explorer's status and steps. `--save-map` needs `--explore` and a name ending in `.npz`, and before the robot
+starts it refuses a file that already exists, a folder that does not, and a `FILE.npz.partial` left by a save that did
+not finish. When SLAM lost the robot it saves nothing, even if a Reset found the robot again later, since the map may
+hold scans at wrong poses: it prints `map not saved to <path>: SLAM lost the robot; ...` and exits with 4, as it does
+when the save itself fails. Interrupted with Ctrl-C, it saves nothing. In code:
 
 ```python
 from rl_navigation.mapping import SavedMap
@@ -696,8 +696,9 @@ its rows: coverage of SLAM's map and the position RMSE of SLAM's estimate agains
 gates registered for the judged runs (TESTING.md `VR-6`): no contact, at least 97 of 100 complete, coverage of at least
 0.99 in at least 95, and a 95th percentile pose RMSE of at most 60 mm. The run on rooms 90000 to 90099 passed all but
 coverage, 89 of 100, as SLAM's drift drew walls about a cell thicker; the run on rooms 91000 to 91099, with SLAM's
-2.5 cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). Rooms
-10000 to 10047 are the tuning rooms; never play the judged ones again.
+2.5 cm matching grid, also passed all but coverage, 94 of 100 (docs/benchmarks/virtual_exploration_results.md). With
+SLAM's map itself at 2.5 cm (2026-12-31), the tuning rooms reached 0.99 in 47 of 48 (44 on the 5 cm map); no judged
+rooms have been run on it yet. Rooms 10000 to 10047 are the tuning rooms; never play the judged ones again.
 
 #### Saving a map and going to a named place
 
@@ -714,12 +715,12 @@ poses, and Tasks by voice, below); `NAME=here` needs `--save-map`, since it is k
 .venv/bin/python -m rl_hardware.virtual --map dock.npz --go-to dock --headless --seed 10008   # or in the viewer
 ```
 
-The first prints `exploration complete at 51.9 s (518 steps)`, `map saved to dock.npz (140 x 140 cells at 0.05 m)`
-and `place dock at (1.07, 3.81) m, heading -3.11 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
-its sonar lines, `5.20 s  go_to task 1 of 1 (dock) succeeded: reached (53 steps)` and `went to dock: reached at 5.2 s
-(53 steps); 0.07 m from the place (true pose)`, exit status 0. The distance is the simulator's, from where the wheels
+The first prints `exploration complete at 47.5 s (472 steps)`, `map saved to dock.npz (280 x 280 cells at 0.025 m)`
+and `place dock at (1.16, 3.83) m, heading -3.14 rad`; the second `0.00 s  go_to drive accepted: took the drive`,
+its sonar lines, `4.80 s  go_to task 1 of 1 (dock) succeeded: reached (49 steps)` and `went to dock: reached at 4.8 s
+(49 steps); 0.08 m from the place (true pose)`, exit status 0. The distance is the simulator's, from where the wheels
 stopped; the robot's own estimate never sees the truth. A route of two legs on the same map, `--go-to dock --go-to
-dock`, prints `5.20 s  go_to task 1 of 2 (dock) succeeded: reached (53 steps)` and `5.30 s  go_to task 2 of 2 (dock)
+dock`, prints `4.80 s  go_to task 1 of 2 (dock) succeeded: reached (49 steps)` and `4.90 s  go_to task 2 of 2 (dock)
 succeeded: reached (1 steps)`, the second leg starting where the first left the robot, exit status 0. The same route
 with `--seed 10009` (another room) prints `4.90 s  go_to task 1 of 2 (dock) failed: localization lost`, `4.90 s  go_to
 task 2 of 2 (dock) skipped: an earlier task failed` and `4.90 s  go_to stop accepted: halted`, exit status 5.
@@ -763,13 +764,14 @@ it for a flag. The maintainer's rule for a 1 m start error is that the go-to eit
 of the true pose before any motion over 5 cm (CHANGELOG.md, 2026-12-23). On rooms
 10000 to 10009 (2026-12-23), each saving `dock=here` and going back to it in a second session, every go-to reached its
 place, 0.04 to 0.14 m from it, without touching anything; every wrong room (the next seed) and every 1 m start error
-(nine rooms) ended lost before the robot moved.
+(nine rooms) ended lost before the robot moved. On SLAM's 2.5 cm map (2026-12-31) the same ten rooms reached their
+place 0.04 to 0.11 m from it, and every wrong room and every 1 m start error (ten rooms) ended lost.
 
 The save checks each place a later session would go to, from the room's start with the go-to's own settings, and
 saves nothing when one fails: it prints `map not saved to <path>: place 'dock' at (4.21, 1.72) is where no path
-reaches from the start` (seed 10020 on Windows; where a long exploration ends differs between machines, and on
-Linux that room's ends where the start reaches it), or `... is closer to a wall than the robot's footprint`, and
-exits with 4, as it does for a place outside the box, in a cell no scan reached or in an occupied one.
+reaches from the start` (seed 10020 on Windows on the 5 cm map SLAM drew before 2026-12-31; on its 2.5 cm map that
+room's exploration ends where the start reaches it, as it did on Linux), or `... is closer to a wall than the robot's
+footprint`, and exits with 4, as it does for a place outside the box, in a cell no scan reached or in an occupied one.
 
 SLAM runs for the whole run (the maintainer's decision, 2026-12-24): after the exploration has ended it keeps mapping
 and tracking the robot, through the drive's stop, any driving by the keys and halted ticks alike. So `here` is SLAM's
@@ -796,16 +798,16 @@ with a go-to on a saved map:
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 10008 --go-to 2.75,2.75 --go-to start
 ```
 
-It prints `51.70 s  explore task 1 of 3 (room) succeeded: complete (518 steps)`, `60.40 s  explore task 2 of 3
-(2.75,2.75) succeeded: reached (87 steps)` and `66.10 s  explore task 3 of 3 (start) succeeded: reached (57 steps)`,
-then `exploration complete at 51.7 s (518 steps)` and `went to start: reached at 66.1 s (57 steps); 0.06 m from the
+It prints `47.10 s  explore task 1 of 3 (room) succeeded: complete (472 steps)`, `56.70 s  explore task 2 of 3
+(2.75,2.75) succeeded: reached (96 steps)` and `62.20 s  explore task 3 of 3 (start) succeeded: reached (55 steps)`,
+then `exploration complete at 47.1 s (472 steps)` and `went to start: reached at 62.2 s (55 steps); 0.06 m from the
 place (true pose)`, exit status 0. A leg's pose is checked against SLAM's map as it is when the leg starts; the plan
 follows the map as it grows, and the leg arrives once SLAM's estimate is within 0.2 m of the pose, as a go-to on a saved
 map does. With legs, the exploration's line gives the time the exploration ended, and the last line says how the last
 leg that started ended, as with `--map`. `--headless` and `--record` end once the last leg has ended and the wheels have
-stopped (66.5 s in the run above), or at `--seconds`. On rooms 10000 to 10009, each explored and then sent to a free
-place near its middle and back to the start, every one of the 20 legs reached its pose, and every run ended 0.04 to 0.06
-m from the start by the simulator's pose (CHANGELOG.md, 2026-12-24).
+stopped (after the sonar line at 62.60 s in the run above), or at `--seconds`. On rooms 10000 to 10009, each explored
+and then sent to a free place near its middle and back to the start, every one of the 20 legs reached its pose, and
+every run ended 0.04 to 0.06 m from the start by the simulator's pose (CHANGELOG.md, 2026-12-24, on the 5 cm map).
 
 How the legs go when something fails (the maintainer's decisions, 2026-12-24):
 
@@ -813,7 +815,7 @@ How the legs go when something fails (the maintainer's decisions, 2026-12-24):
   still runs the legs: its map is still of use. One that SLAM lost (`failed: SLAM lost the robot`) skips them, asks for
   `(0, 0)` without halting the drive, and exits with 5.
 - A leg whose pose the map refuses when the leg starts (off the map, unseen, in or too close to a wall) fails at once:
-  with `--go-to 9,9`, `51.80 s  explore task 2 of 3 (9,9) failed: the map refuses the place (off_map)`, then `cannot go
+  with `--go-to 9,9`, `47.20 s  explore task 2 of 3 (9,9) failed: the map refuses the place (off_map)`, then `cannot go
   to 9,9: the map refuses the place (off_map)`. A pose is checked when its leg starts, not before the robot moves,
   since the map is built on the way.
 - A leg fails when the planner finds no path for longer than one rescan turn, a full turn at the top turn rate (32
@@ -830,11 +832,11 @@ is found again (`SlamNavigator.reanchor`). Insert asks for an exploration withou
 depends on what the run is doing (the maintainer's decisions, 2026-12-24):
 
 - **Exploring**: the same exploration carries on, from the start pose. With seed 1 and a Reset at 20 s it prints
-  `44.40 s  explore task 1 of 1 (room) succeeded: complete (445 steps)` (412 steps without the Reset).
-- **Going to a pose** (`--go-to`): the leg carries on, from the start pose. On room 10008 with a Reset at 56 s, during
-  the first leg, the robot reaches the centre at 61.10 s and the start at 66.90 s, 0.04 m from it.
+  `55.40 s  explore task 1 of 1 (room) succeeded: complete (555 steps)` (544 steps without the Reset).
+- **Going to a pose** (`--go-to`): the leg carries on, from the start pose. On room 10008 with a Reset at 52 s, during
+  the first leg, the robot reaches the centre at 57.20 s and the start at 62.40 s, 0.04 m from it.
 - **Ended** (the exploration complete, timed out or lost, or the last leg ended): the Reset adds a new exploration to
-  the executive's list, which starts at once on the map so far. With seed 1 and a Reset at 45 s it prints `45.20 s
+  the executive's list, which starts at once on the map so far. With seed 1 and a Reset at 60 s it prints `60.20 s
   explore task 2 of 2 (room) succeeded: complete (3 steps)`: the room was already mapped.
 - **Insert** adds an exploration after whatever is still to run; on an ended list it starts at once, from where the
   robot is. While an exploration is running or waiting it is refused, and the refusal printed: `10.00 s  explore
@@ -847,14 +849,14 @@ A task line printed after an exploration was added counts the longer list (`task
 also explores again, but in place of the running task, not after the rest (Tasks by voice, below).
 
 In a key script `reset` does what the viewer's Reset does and `explore` presses Insert (below, Key scripts), so this
-runs headless. With a key script `explore.keys` holding the line `45 reset`:
+runs headless. With a key script `explore.keys` holding the line `60 reset`:
 
 ```bash
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --keys explore.keys --seconds 120
 ```
 
-It prints `41.10 s  explore task 1 of 1 (room) succeeded: complete (412 steps)`, then `45.20 s  explore task 2 of 2
-(room) succeeded: complete (3 steps)` and `exploration complete at 45.2 s (3 steps)`, exit status 0. With a key script
+It prints `54.30 s  explore task 1 of 1 (room) succeeded: complete (544 steps)`, then `60.20 s  explore task 2 of 2
+(room) succeeded: complete (3 steps)` and `exploration complete at 60.2 s (3 steps)`, exit status 0. With a key script
 that last line gives the time the latest exploration ended; the run itself ends at the tick after the script's last key
 at the earliest.
 
@@ -905,16 +907,18 @@ person waits at the first waypoint until 2 s after it starts, so the first waypo
 there:
 
 ```bash
-.venv/bin/python -m rl_hardware.virtual --headless --explore --follow --seed 2 --person 2.6,0.8 --person 2.4,2.6 \
+.venv/bin/python -m rl_hardware.virtual --headless --explore --follow --seed 6 --person 1.9,4.55 --person 0.9,2.9 \
   --seconds 60
 ```
 
-prints `30.70 s  explore task 1 of 2 (room) succeeded: complete (308 steps)`, `60.00 s  explore task 2 of 2 (follow)
-unfinished: the run ended` and `follow: the person was within 0.60-1.85 m on 100 % of 292 ticks after it was found (mean
-1.01 m, closest 0.92 m)`, exit status 0: the person, 0.9 m ahead when the exploration completes, is found at once and
-trailed to the second waypoint. A person out of view there is never found: with `--person 2.5,2.5` the follow ends
-`33.80 s  explore task 2 of 2 (follow) failed: no target seen`. `--follow` is refused with `--map` and `--demo`. The
-viewer shows the person as a blue capsule, and a recording's map inset as a blue dot.
+prints `28.20 s  explore task 1 of 2 (room) succeeded: complete (283 steps)`, `60.00 s  explore task 2 of 2 (follow)
+unfinished: the run ended` and `follow: the person was within 0.60-1.85 m on 100 % of 317 ticks after it was found (mean
+1.01 m, closest 0.87 m)`, exit status 0: the person, 0.9 m ahead when the exploration completes, is found at once and
+trailed to the second waypoint. A person out of view there is never found: with `--person 3.0,3.0` the follow ends
+`31.30 s  explore task 2 of 2 (follow) failed: no target seen`. Where an exploration ends depends on SLAM's map: seed
+2's, the example here until SLAM's map became 2.5 cm (2026-12-31), now ends where its first waypoint is out of view.
+`--follow` is refused with `--map` and `--demo`. The viewer shows the person as a blue capsule, and a recording's map
+inset as a blue dot.
 
 #### Recording the virtual robot
 
@@ -1916,7 +1920,7 @@ the explorer at 2.00 s and hands it back at 4.00 s; `8.00 s  voice stop accepted
 drive ended: stopped by voice`, the keys' Home is refused at 8.50 s, and after `9.00 s  voice resume accepted: resumed`
 the explorer takes the drive again at 9.10 s. The keys take voice's second turn over at 12.50 s and hand the drive back
 to the explorer at 13.00 s, voice's forfeited lease ends at `14.00 s  lease_end lease over`, and the run ends
-`41.10 s  explore task 1 of 1 (room) succeeded: complete (401 steps)` and `exploration complete at 41.1 s (401
+`48.90 s  explore task 1 of 1 (room) succeeded: complete (479 steps)` and `exploration complete at 48.9 s (479
 steps)` (with a key script the closing line gives the exploration's own end, not the run's). SLAM maps the scans of
 the halted second too (the explorer waits), so the run differs from one without the stop.
 
@@ -1980,7 +1984,7 @@ replaced exploration closes `exploration replaced at 12.0 s (120 steps)`. With `
 .venv/bin/python -m rl_hardware.virtual --explore --headless --seed 1 --seconds 120 --place desk=4.3,3.95 --go-to desk --voice a.voice
 ```
 
-it prints, besides the sonar lines, and exits with 0 (Windows, 2026-12-24):
+it prints, besides the sonar lines, and exits with 0 (Windows, 2026-12-31, on SLAM's 2.5 cm map):
 
 ```text
    0.00 s  explore drive accepted: took the drive
@@ -1989,23 +1993,23 @@ it prints, besides the sonar lines, and exits with 0 (Windows, 2026-12-24):
   11.00 s  ignore    no command  ("robot go to garage" conf 0.90)
   12.00 s  explore task 1 of 2 (room) replaced: replaced by start
   12.00 s  task      handed to the task list  ("robot go home" conf 0.90)
-  18.20 s  explore task 2 of 3 (start) succeeded: reached (63 steps)
-  22.10 s  explore task 3 of 3 (desk) succeeded: reached (39 steps)
+  16.80 s  explore task 2 of 3 (start) succeeded: reached (49 steps)
+  20.20 s  explore task 3 of 3 (desk) succeeded: reached (34 steps)
 exploration replaced at 12.0 s (120 steps)
-went to desk: reached at 22.1 s (39 steps); 0.19 m from the place (true pose)
+went to desk: reached at 20.2 s (34 steps); 0.18 m from the place (true pose)
 ```
 
 The exploration was still running at 10 s, so "robot explore" is refused; `garage` is no place; at 12 s "robot go
 home" replaces the exploration, unfinished, with a leg to the start, and the leg to `desk` follows it on the map so far.
 A report counts the list as it was when made, so the replaced exploration is `1 of 2` and the legs `of 3`. With the
-same `--place` and no `--go-to`, a script holding `45 robot go to desk` lets the exploration complete (`41.10 s  explore
-task 1 of 1 (room) succeeded: complete (412 steps)`), holds the run open to the phrase, and ends `51.00 s  explore task
-2 of 2 (desk) succeeded: reached (61 steps)` and `went to desk: reached at 51.0 s (61 steps); 0.07 m from the place
+same `--place` and no `--go-to`, a script holding `60 robot go to desk` lets the exploration complete (`54.30 s  explore
+task 1 of 1 (room) succeeded: complete (544 steps)`), holds the run open to the phrase, and ends `69.50 s  explore task
+2 of 2 (desk) succeeded: reached (96 steps)` and `went to desk: reached at 69.5 s (96 steps); 0.04 m from the place
 (true pose)`. On a saved map (`dock.npz` from Saving a map and going to a named place, above), `--map dock.npz --go-to
-dock --headless --seed 10008 --seconds 120 --voice c.voice` with `5 robot go home` and `6 robot explore` prints `5.00 s
-go_to task 1 of 1 (dock) replaced: replaced by start`, `6.00 s  go_to refused exploring again: no SLAM session:
-explore needs --explore`, `10.70 s  go_to task 2 of 2 (start) succeeded: reached (58 steps)` and `went to start:
-reached at 10.7 s (58 steps); 0.04 m from the place (true pose)`, exit status 0. `TESTING.md` `VR-16` runs the three.
+dock --headless --seed 10008 --seconds 120 --voice c.voice` with `3 robot go home` and `4 robot explore` prints `3.00 s
+go_to task 1 of 1 (dock) replaced: replaced by start`, `4.00 s  go_to refused exploring again: no SLAM session:
+explore needs --explore`, `6.80 s  go_to task 2 of 2 (start) succeeded: reached (39 steps)` and `went to start:
+reached at 6.8 s (39 steps); 0.07 m from the place (true pose)`, exit status 0. `TESTING.md` `VR-16` runs the three.
 
 #### WAV clips
 

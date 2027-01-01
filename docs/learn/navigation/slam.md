@@ -153,7 +153,8 @@ from rl_navigation.sim import WheelOdometry, lidar
 from rl_navigation.slam import ScanMatchingSlam
 
 sensor = lidar(num_beams=360)
-slam = ScanMatchingSlam(sensor, WheelOdometry(), start, covariance, (140, 140), (-1.0, -1.0))
+# (rows, cols) of 2.5 cm cells and the lower-left corner: a 5 m arena grown by 1 m on every side
+slam = ScanMatchingSlam(sensor, WheelOdometry(), start, covariance, (280, 280), (-1.0, -1.0))
 slam.predict(wheel_travel)  # the encoders' (left, right) travel, metres
 result = slam.update(readings)  # match the scan, then map it if the match was accepted
 slam.pose, slam.covariance, slam.grid  # the grid is a mapping.OccupancyGrid
@@ -174,9 +175,13 @@ run on a 10 m layout refused a right match in about one run in six, and 12 of 50
 the 0.999999 point, which lost none (CHANGELOG.md, 2026-12-20).
 
 A 5 cm map holds each wall at the centre of its cell, up to 2.5 cm from where the wall is, and the match follows the
-map. `ScanMatchSettings.match_subdivision` (k, default 2) has the front end keep a second, finer grid for matching only,
-of cells `resolution / k` nested in the map's and mapped from the same scans at the same poses (`matching_grid`); the
-map the planner and the explorer read stays at `resolution` (CHANGELOG.md, 2026-12-16 and 2026-12-17).
+map. So the front end first kept a second, finer grid for matching only: `ScanMatchSettings.match_subdivision` (k)
+gives it cells `resolution / k`, nested in the map's and mapped from the same scans at the same poses
+(`matching_grid`), and k = 2 matched on 2.5 cm cells beside a 5 cm map (CHANGELOG.md, 2026-12-16 and 2026-12-17).
+That finer grid is now the map itself: `ScanMatchSettings.resolution` is 2.5 cm and k is 1, so every pose is the same
+as before, one grid is mapped instead of two, and a wall is drawn at most a 2.5 cm cell thick. The planner still plans
+on a 5 cm view of it ([planning](planning.md)), and the desk tools score it on the 5 cm grid by area
+(CHANGELOG.md, 2026-12-31).
 
 **How well does it work?** On a map built from the true poses, the matcher alone lands within 8.4 mm of the true pose
 in the median, 1.7 cm at the 95th percentile, from priors 3 cm and 0.03 rad off, and its covariance is consistent (mean
@@ -187,13 +192,16 @@ encoders, with no run above 10 cm, maps whose occupied cells are 99.97 % right, 
 (TESTING.md `SLAM-5`) (CHANGELOG.md, 2026-11-22). Those figures are for the 5 cm matching grid. With the 2.5 cm grid,
 the default since 2026-12-17, the same seeds give 3.7 mm in the median and 7.8 mm at the 95th percentile for the
 matcher alone (NEES 2.96), and 8.6 mm mean for the front end (0.8 cm at 30 % dropout), at 27 ms an update
-(CHANGELOG.md, 2026-12-17).
+(CHANGELOG.md, 2026-12-17). With that grid as the map, matching is unchanged and one grid is mapped instead of two,
+which saves about 1 ms a step on a Windows desktop; but the planner's 5 cm view of the finer map costs more than
+that, so the whole explorer step is about 1.1 ms slower there, and the Jetson has not timed it yet
+(CHANGELOG.md, 2026-12-31).
 
 **Known limits.** The front end has no loop closure and no map uncertainty: its covariance is the pose's relative to a
 map that drifts unseen, so it is overconfident against the truth (aligned NEES 168 where 3 is consistent). A surface on
-a cell border is mapped half a matching cell (1.25 cm at k = 2) behind itself, the same way along the whole surface,
-which is why each end point's noise is set to 2.1 cm against the lidar's 1 cm, and was 3.3 cm on the 5 cm grid
-(CHANGELOG.md, 2026-11-22 and 2026-12-17).
+a cell border is mapped half a matching cell (1.25 cm on 2.5 cm cells) behind itself, the same way along the whole
+surface, which is why each end point's noise is set to 2.1 cm against the lidar's 1 cm, and was 3.3 cm when the front
+end matched on 5 cm cells (CHANGELOG.md, 2026-11-22 and 2026-12-17).
 
 **Mapping rejected scans.** With the 64-beam lidar, the first map is one sparse scan. In some runs it could not explain
 the next scans: every later match was rejected and the map never grew (a lockout; 4 of the 50 judged runs failed,

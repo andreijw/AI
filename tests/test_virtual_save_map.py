@@ -97,7 +97,7 @@ def test_a_headless_exploration_saves_the_map_slam_built(tmp_path, capsys):
     assert cli.main(["--headless", "--explore", "--seed", "1", "--save-map", str(path)]) == 0
     out = capsys.readouterr().out
     assert "exploration complete" in out
-    assert f"map saved to {path} (140 x 140 cells at 0.05 m)" in out
+    assert f"map saved to {path} (280 x 280 cells at 0.025 m)" in out
     saved = SavedMap.load(path)
     assert saved.planning_box == (0.0, 0.0, 5.0, 5.0), "the 5 x 5 m room the robot was told"
     assert saved.observed.mean() > 0.4, "SLAM mapped the room"

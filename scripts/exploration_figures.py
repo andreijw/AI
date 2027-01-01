@@ -59,7 +59,10 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 FIGURES = ("frontiers", "map", "coverage")
-SNAPSHOT_STEP = 40  # the control step the ``frontiers`` figure stops at: 4 s in
+# The control step the ``frontiers`` figure stops at, 4.1 s in: on layout 12000 with the 2.5 cm map,
+# a search where the star stays on cluster 2, which cluster 1 outscores by less than the
+# hysteresis (the page's picture; step 40 showed it on the 5 cm map).
+SNAPSHOT_STEP = 41
 COVERAGE_LEVELS = (0.90, 0.95, 0.99)
 BoolGrid = NDArray[np.bool_]
 FloatGrid = NDArray[np.float64]

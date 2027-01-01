@@ -411,6 +411,18 @@ def test_the_oracle_maps_at_the_planners_5cm_whatever_slams_grid_is(monkeypatch)
     assert log_odds.shape == true_maps(case.arena, PLANNING_RESOLUTION).touching.shape == (60, 100)
 
 
+@pytest.mark.parametrize("seed", [12000, 12001])
+def test_the_oracles_episode_is_the_same_whatever_slams_grid_is(monkeypatch, seed):
+    """Test 16: ``E-oracle`` on two tuning layouts plays the same episode with SLAM's 2.5 cm map
+    (the default) as with the 5 cm map before it, every figure but the step times."""
+    case = layout_case(seed)
+    fine = run_episode(ROWS["E-oracle"], case, seed=seed, max_steps=150)
+    slam_grid_at(monkeypatch, 0.05, 2)
+    coarse = run_episode(ROWS["E-oracle"], case, seed=seed, max_steps=150)
+    untimed = {"step_ms": (), "evaluation_step_ms": ()}
+    assert dataclasses.replace(fine, **untimed) == dataclasses.replace(coarse, **untimed)
+
+
 def test_the_same_seed_plays_the_same_episode():
     case = Case("open", Arena(2.0, 2.0), (0.5, 0.5, 0.0))
     first, second = (run_episode(ROWS["E-slam"], case, seed=3) for _ in range(2))
@@ -435,15 +447,29 @@ EDGE_CAPS = {"door": 72, "corridor": 92, "gap": 10, "dropout": 72}
 
 
 @pytest.mark.parametrize("name", list(EDGE_CAPS))
-def test_the_explorer_on_the_true_pose_explores_the_hand_built_arenas(name):
+def test_the_explorer_on_the_true_pose_explores_the_hand_built_arenas(monkeypatch, name):
     """Test 18: the first start of each hand-built arena, on the true pose: through the 0.6 m door
     and the 0.5 m corridor, and never into the room behind the 0.15 m gap, which is complete by the
     stop rule; at 30 % lidar dropout it completes too. The room behind the gap is outside the
-    coverage region, so a complete run covers the region without entering it."""
+    coverage region, so a complete run covers the region without entering it. At the gap the
+    robot stops at once, and from one place 1-degree beams leave 2.5 cm cells unseen beyond
+    1.43 m: those are all it misses (0.941 covered, 0.059 never seen), none mapped wrong. The
+    same run on the 5 cm map covers at least 0.95, so the shortfall is the finer cells', not a
+    pocket the explorer left."""
     case = next(c for c in EDGE_CASES if c.name.startswith(name))
     record = run_episode(ROWS["E-truepose"], case, seed=0, max_steps=EDGE_CAPS[name])
     assert record.status == "complete", f"{record.status} after {record.steps} steps"
-    assert not record.collided and record.coverage >= 0.95
+    assert not record.collided
+    if name != "gap":
+        assert record.coverage >= 0.95
+        return
+    assert record.steps <= 5, f"the robot drove {record.steps} steps at the gap"
+    assert record.seen_not_free == 0.0
+    assert record.coverage >= 0.9
+    slam_grid_at(monkeypatch, 0.05, 2)
+    coarse = run_episode(ROWS["E-truepose"], case, seed=0, max_steps=EDGE_CAPS[name])
+    assert coarse.status == "complete" and coarse.steps <= 5
+    assert coarse.coverage >= 0.95
 
 
 # ---------------------------------------------------------------------------

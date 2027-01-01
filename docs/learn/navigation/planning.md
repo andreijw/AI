@@ -37,8 +37,8 @@ the conservative allowance of `rl_navigation.sim.layouts.path_exists`, and the m
 `rl_navigation.planning.from_occupied`, which takes the boolean grid of an `rl_navigation.mapping.OccupancyGrid` and
 inflates by the true distance to each occupied cell's square (CHANGELOG.md, 2026-11-13); and a built map on cells
 finer than the planner's, `rl_navigation.planning.from_subcells`, which plans on blocks of k by k fine cells and
-inflates from the fine squares, so a wall drawn on the finer grid sits closer to where it is (CHANGELOG.md,
-2026-12-31).
+inflates from the fine squares, so a wall drawn on the finer grid sits closer to where it is. SLAM's 2.5 cm map is
+planned on that way, in 5 cm blocks (CHANGELOG.md, 2026-12-31).
 
 ## A*
 

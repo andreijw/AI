@@ -25,7 +25,7 @@ from rl_hardware.voice.speech import Transcript
 from tests.helpers import needs_mujoco
 from tests.virtual_helpers import nothing_may_run
 
-SEED = 1  # VR-5's room: exploring completes in 412 steps, its task ending at 41.1 s
+SEED = 1  # VR-5's room: exploring completes in 544 steps, its task ending at 54.3 s
 MAP_SEED = 10008  # tests/test_virtual_places.py's two-session room
 DESK = "4.3,3.95"  # beside seed 1's start (3.81, 3.95), mapped within the first seconds
 REACHED = re.compile(
@@ -183,17 +183,17 @@ def test_go_home_while_exploring_replaces_the_exploration_and_the_route_follows(
 
 @needs_mujoco
 def test_a_go_to_heard_after_exploring_goes_there_and_holds_the_run_open_for_it(tmp_path, capsys):
-    """Exploring ends at 41.1 s; the run waits for the phrase at 45 s, then for its leg."""
-    script = "45 robot go to desk\n"
+    """Exploring ends at 54.3 s; the run waits for the phrase at 60 s, then for its leg."""
+    script = "60 robot go to desk\n"
     argv = ["--explore", "--seed", str(SEED), "--place", f"desk={DESK}"]
     status, out = voiced(tmp_path, capsys, script, *argv)
     assert status == 0, out
-    task_end(out, 1, 1, "room", r"succeeded: complete \(412 steps\)")
+    task_end(out, 1, 1, "room", r"succeeded: complete \(544 steps\)")
     started = task_end(out, 2, 2, "desk", "succeeded")
-    assert started > 45.0, out
+    assert started > 60.0, out
     distance = re.search(REACHED.pattern.format(name="desk"), out)
     assert distance and float(distance.group(1)) < 0.3, out
-    assert "exploration complete at 41.1 s" in out, "the exploration's own end"
+    assert "exploration complete at 54.3 s" in out, "the exploration's own end"
 
 
 @needs_mujoco
@@ -229,7 +229,8 @@ def test_on_a_saved_map_go_home_replaces_the_leg_and_explore_is_refused(
     "robot go to desk two" is no command; the run waits for the key script's last key at 30 s."""
     keys = tmp_path / "late.keys"
     keys.write_text("30 blink\n", encoding="utf-8")
-    script = "4 robot go to desk two\n5 robot go home\n6 robot explore\n"
+    # The leg to the dock takes 4.8 s (49 steps) on room 10008's map: home is asked for before.
+    script = "2 robot go to desk two\n3 robot go home\n4 robot explore\n"
     argv = [
         "--map",
         str(saved_map),
