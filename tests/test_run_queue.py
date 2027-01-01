@@ -1531,6 +1531,52 @@ def test_cancel_right_after_the_job_starts_stops_it(rq: ModuleType, tmp_path: Pa
 
 
 @windows_only
+def test_cancel_waits_for_the_wrapper_after_its_job_object_reads_empty(
+    rq: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process leaves its Job Object's active count as it starts to exit, before its handle
+    is signalled, so a group that reads empty can still hold a live wrapper. Here the count
+    always reads 0 (the worst case of that gap): cancel must still stop the wrapper and wait
+    for it before it marks the job cancelled. The job can only end by being killed."""
+    go = tmp_path / "never"
+    _submit(rq, "held", f"import os, time\nwhile not os.path.exists({str(go)!r}): time.sleep(0.05)")
+    worker = _start_worker(rq)
+    job = None
+    stopped = False
+    try:
+        assert _wait_until(lambda: _jobs(rq)[0]["state"] == "running", 10)
+        job = _jobs(rq)[0]
+        assert _alive(job["pid"]), "the wrapper should be running before the cancel"
+        monkeypatch.setattr(rq, "active_processes", lambda job: 0)
+        assert rq.main(["cancel", job["id"]]) == 0
+        assert not _alive(job["pid"]), (
+            "cancel reported the job gone while its wrapper was still alive"
+        )
+        stopped = True
+        assert _jobs(rq)[0]["state"] == "cancelled"
+        assert worker.wait(timeout=15) == 0
+    finally:
+        worker.kill()
+        if job is not None and not stopped:  # cancel missed it: the wrapper first, then its group
+            _kill(job["pid"])
+            with contextlib.suppress(OSError, AssertionError):
+                _kill_group(job)
+
+
+@windows_only
+def test_an_empty_group_counts_its_wrapper_only_by_pid_and_start_time(
+    rq: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the Job Object empty, the wrapper holds the group only while it is the job's own
+    process: a record with no start time cannot tell it from a reused pid, so it does not."""
+    monkeypatch.setattr(rq, "active_processes", lambda job: 0)
+    pid = os.getpid()
+    assert rq.group_alive({"id": "j", "pid": pid, "pid_start": rq.proc_start(pid)})
+    assert not rq.group_alive({"id": "j", "pid": pid, "pid_start": None})
+    assert not rq.group_alive({"id": "j", "pid": pid, "pid_start": "not its start"})
+
+
+@windows_only
 @pytest.mark.parametrize("interpreter", ["base", "venv launcher"])
 def test_a_child_that_asks_to_break_away_stays_in_the_group(
     rq: ModuleType, tmp_path: Path, interpreter: str

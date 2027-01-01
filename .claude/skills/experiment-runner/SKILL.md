@@ -132,9 +132,10 @@ python $Q prune [--older-than 7]            # move finished records older than 7
 - **`cancel`** marks a queued job cancelled at once. For a running job it signals the job's stored process
   group (SIGTERM, then SIGKILL after 3 seconds; on Windows it terminates the Job Object at once, with no
   grace period for the run to save) and marks it cancelled only once every process in the
-  group is gone; until then it keeps its slot, shown as `running*` in `status`. It leaves finished jobs
-  alone, and exits 1 if nothing matches, a group would not die or the job belongs to another Windows logon
-  session. On Linux and macOS a child that calls `setsid` leaves the group and escapes both `cancel` and
+  group (and, on Windows, the wrapper) is gone; until then it keeps its slot, shown as `running*` in
+  `status`. It leaves finished jobs alone, and exits 1 if nothing matches, a group would not die or the job
+  belongs to another Windows logon session. On Linux and macOS a child that calls `setsid` leaves the group
+  and escapes both `cancel` and
   the slot count; on Windows, grandchildren still running once the worker, the wrapper and the job's own
   process are all gone are not seen. `status` shows `running(orphan)` when the wrapper pid
   is dead but the job's group lives; `cancel` kills the group and so frees an orphan's slot. A wrapper
