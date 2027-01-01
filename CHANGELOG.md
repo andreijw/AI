@@ -12,6 +12,20 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2027-01-01
+
+### Fixed
+
+- **The run queue's cancel on Windows waits for the job's wrapper** (`fix/run-queue-cancel-wait`; the first PR of
+  "Profile and speed up the code, the tests and CI"). A process leaves its Job Object's active count as it starts
+  to exit, before its handle is signalled, so `cancel` could read the group empty, mark the job cancelled and free
+  its slot while the wrapper still ran; under load `test_cancel_right_after_the_job_starts_stops_it` failed once
+  (2026-12-31). The Windows `group_alive` now also counts the wrapper while it is still the job's (its pid and
+  recorded start time) and alive, so `cancel` kills the wrapper and waits for it. POSIX is unchanged: there the
+  wrapper leads the job's process group, which was already counted. A new Windows test makes the Job Object
+  always read empty and checks that `cancel` still leaves the wrapper dead; the flaky test and the new one
+  passed 35 runs each under load.
+
 ## 2026-12-31
 
 ### Changed

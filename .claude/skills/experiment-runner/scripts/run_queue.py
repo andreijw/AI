@@ -370,18 +370,31 @@ if sys.platform == "win32":
         """The job's Job Object if its name still exists in this logon session, else None."""
         return _closing(_KERNEL32.OpenJobObjectW(access, False, _group_name(job["id"])))
 
-    def group_alive(job: Job) -> bool:
-        """Whether a live process is left in the job's Job Object (named after the job id, so
-        a reused pid cannot be mistaken for it)."""
+    def _active_processes(job: Job) -> int | None:
+        """How many processes are active in the job's Job Object (named after the job id, so a
+        reused pid cannot be mistaken for it): 0 once its name is gone, None if unreadable."""
         with _named_group(job, _JOB_OBJECT_QUERY) as handle:
             if handle is None:
-                return False
+                return 0
             info = _BasicAccounting()
             size = ctypes.sizeof(info)
             ok = _KERNEL32.QueryInformationJobObject(
                 handle, _JOB_OBJECT_BASIC_ACCOUNTING, ctypes.byref(info), size, None
             )
-            return not ok or info.ActiveProcesses > 0  # unreadable: assume it holds the slot
+            return int(info.ActiveProcesses) if ok else None
+
+    def group_alive(job: Job) -> bool:
+        """Whether a live process is left in the job's Job Object, or its wrapper is still the
+        job's and alive: a process leaves the active count as it starts to exit, before its
+        handle is signalled (termination is asynchronous), so a group can read empty while the
+        wrapper lives. The wrapper counts only with its start time recorded, so a reused pid is
+        never taken for it (and killed). POSIX needs none of this: the wrapper leads the job's
+        process group, which the group check already counts."""
+        active = _active_processes(job)
+        if active is None or active > 0:  # unreadable: assume it holds the slot
+            return True
+        start = job.get("pid_start")
+        return start is not None and pid_matches(job.get("pid"), start)
 
     def kill_group(job: Job) -> None:
         """Terminate every process in the job's Job Object, and its wrapper if it is still the
