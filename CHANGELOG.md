@@ -36,9 +36,11 @@ Acrobot-v1) and
   CONTRIBUTING.md, GEMINI.md, the dev loop's test gate). pytest-cov combines the workers' coverage before
   `--cov-fail-under` applies: 95 % branch coverage, as serial. On the Windows PC, `-n 4` ran the suite in 236.6 s (10357
   passed, 332 skipped) with three other agents' work beside it, against about 415 s serial. No test changed: none writes
-  outside its temporary directory or opens a fixed port, the run queue's tests use their own queue directory, and
+  outside its temporary directory or opens a fixed port, and the run queue's tests use their own queue directory.
   conftest's order (native-thread tests, then ONNX, last) holds within each worker, which runs its share in collection
-  order.
+  order, but execnet's receiver thread runs in every worker, so a fork there (the async vector environment of
+  `test_frame_stack`, `test_line_process`) is a fork of a threaded process: 20 runs of those tests under `-n 4` on Linux
+  are left for the Jetson, and CI's five-run median against the 260 s target is pending.
 
 ### Fixed
 
