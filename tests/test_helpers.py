@@ -1,9 +1,12 @@
-"""Tests for the shared numerical helpers in tests/helpers.py."""
+"""Tests for the shared helpers in tests/helpers.py: the numerical gradient checks and the
+source parse cache."""
+
+import ast
 
 import numpy as np
 import pytest
 
-from tests.helpers import assert_gradients_match, numerical_grad
+from tests.helpers import assert_gradients_match, numerical_grad, parse_source, source_nodes
 
 
 def test_numerical_grad_matches_known_derivative():
@@ -57,3 +60,16 @@ def test_assert_gradients_match_reports_a_parameter_without_a_gradient():
 
     with pytest.raises(AssertionError, match="no analytic gradient"):
         assert_gradients_match(lambda: float(w[0] ** 2), {"w": w}, {})
+
+
+def test_the_scans_parse_each_text_once_and_each_text_gets_its_own_tree():
+    one, other = "import numpy\n", "import numpy as np\n"
+
+    assert parse_source(one) is parse_source(one), "a text should be parsed once"
+    assert parse_source(one) is not parse_source(other), "each text should be its own cache key"
+    assert ast.dump(parse_source(other)) == ast.dump(ast.parse(other)), "the tree ast.parse gives"
+    assert source_nodes(one) is source_nodes(one), "a text's tree should be walked once"
+    assert source_nodes(other)[0] is parse_source(other), "the nodes of the cached tree"
+    assert [ast.dump(node) for node in source_nodes(other)] == [
+        ast.dump(node) for node in ast.walk(ast.parse(other))
+    ], "the nodes ast.walk gives, in its order"

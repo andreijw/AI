@@ -732,12 +732,34 @@ def package_of(path: Path) -> list[str]:
     return list(path.relative_to(src).parent.parts) if src else []
 
 
+@functools.cache
+def parse_source(source: str) -> ast.Module:
+    """``ast.parse(source)``, once per text: the source scans read the same files test after test.
+    Keyed on the text, not the path, so a file that changes, or a text a test crafts, gets its own
+    tree. The tree is shared with every later caller of the same text, so read it and never change
+    it. conftest empties the cache after each test module."""
+    return ast.parse(source)
+
+
+@functools.cache
+def source_nodes(source: str) -> tuple[ast.AST, ...]:
+    """Every node of ``parse_source(source)``, in ``ast.walk``'s order, once per text: walking the
+    tree again in every scan costs more than parsing it. The same rules as ``parse_source``."""
+    return tuple(ast.walk(parse_source(source)))
+
+
+def clear_source_caches() -> None:
+    """Empty ``parse_source``'s and ``source_nodes``' caches."""
+    source_nodes.cache_clear()
+    parse_source.cache_clear()
+
+
 def resolved_imports(source: str, package: list[str]) -> list[tuple[int, str]]:
     """(line, module) for every static import in ``source``, a module of ``package`` (its dotted
     parts). Relative imports are resolved, and ``from x import y`` gives ``x.y`` as well as ``x``, so
     ``from rl_core import agents`` is seen as importing ``rl_core.agents``."""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if isinstance(node, ast.Import):
             found.extend((node.lineno, alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):

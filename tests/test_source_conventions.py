@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers import FIRST_PARTY_DISCOVERY, package_of, resolved_imports
+from tests.helpers import (
+    FIRST_PARTY_DISCOVERY,
+    package_of,
+    parse_source,
+    resolved_imports,
+    source_nodes,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Each distribution's import packages live in packages/<dist>/src/; rl_core's in CORE_SRC.
@@ -53,7 +59,7 @@ def global_numpy_random_uses(source: str) -> list[tuple[int, str]]:
     runtime (``r = np.random``) or NumPy imported under a name other than ``np``.
     """
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if isinstance(node, ast.Attribute):
             name = _dotted_name(node)
             module, _, member = name.rpartition(".")
@@ -146,7 +152,7 @@ def test_scan_allows_owned_generators():
 def _imported_modules(source: str) -> list[tuple[int, str]]:
     """(line, module) for every static import statement in source."""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if isinstance(node, ast.Import):
             found.extend((node.lineno, alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
@@ -290,7 +296,7 @@ def test_the_hardware_interfaces_and_their_fakes_import_only_the_standard_librar
 def _module_level_imports(path):
     """(line, module) of the imports that run when a file is imported: not those inside a function."""
     found = []
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+    for node in parse_source(path.read_text(encoding="utf-8")).body:
         for inner in ast.walk(node) if isinstance(node, ast.If | ast.Try) else [node]:
             if isinstance(inner, ast.Import):
                 found.extend((inner.lineno, alias.name) for alias in inner.names)
@@ -416,7 +422,7 @@ def drive_receivers(source: str) -> list[tuple[int, str]]:
     """``(line, method)`` of each ``command``, ``halt`` or ``resume`` read off a name ``drive``
     (or ``_drive``) in ``source``."""
     found = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if not isinstance(node, ast.Attribute) or node.attr not in DRIVE_METHODS:
             continue
         receiver = node.value
@@ -641,7 +647,7 @@ def test_resolved_imports_see_every_way_of_naming_the_agents_package():
 def test_no_source_file_registers_modules_under_another_name():
     offenders = []
     for path in SOURCE_FILES:
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for node in source_nodes(path.read_text(encoding="utf-8")):
             if isinstance(node, ast.Attribute) and _dotted_name(node) == "sys.modules":
                 offenders.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
     assert offenders == [], f"sys.modules aliasing hides import cycles: {offenders}"
@@ -659,7 +665,7 @@ SEEDED_GENERATOR_CONSTRUCTORS = ("default_rng", "Generator", "PCG64", "SeedSeque
 def seeded_default_rng_calls(source: str) -> list[int]:
     """Lines that build a generator from an argument (a seed) directly, instead of with ``derive_rng``."""
     lines = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         is_call = isinstance(node, ast.Call) and _dotted_name(node.func).endswith(
             SEEDED_GENERATOR_CONSTRUCTORS
         )
@@ -746,7 +752,7 @@ def private_accesses(source: str) -> list[tuple[int, str]]:
     wholesale; and importing a private name. Other dunder names are allowed.
     """
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if isinstance(node, ast.Attribute):
             owner = node.value.id if isinstance(node.value, ast.Name) else ""
             if _is_bare_super(node.value):
@@ -866,7 +872,7 @@ TORCH_MODULE_GLOB = "rl_core/agents/torch_*.py"
 def torch_imports(source: str) -> list[tuple[int, str]]:
     """(line, what) for every import of torch or of a torch_* module, relative imports included."""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -927,10 +933,12 @@ def onnx_imports(source: str) -> list[tuple[int, str, bool]]:
 
 def imports_of(source: str, roots: tuple[str, ...]) -> list[tuple[int, str, bool]]:
     """(line, what, at module level) for every import of a package in ``roots``."""
-    tree = ast.parse(source)
+    nodes = source_nodes(source)
+    tree = nodes[0]  # the Module node, from the same cache entry as the nodes: the ids match
+    assert isinstance(tree, ast.Module)
     top_level = {id(node) for node in tree.body}
     found: list[tuple[int, str, bool]] = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
@@ -1064,7 +1072,7 @@ def unguarded_calls(source: str) -> list[int]:
     """Lines of the calls a module makes at import, outside the ``__main__`` guard's body."""
     return sorted(
         node.lineno
-        for statement in ast.parse(source).body
+        for statement in parse_source(source).body
         for part in _run_at_import(statement)
         for node in ast.walk(part)
         if isinstance(node, ast.Call)
@@ -1127,7 +1135,7 @@ def model_calls_without_a_lone_path(source: str) -> tuple[int, list[int]]:
     """How many ``vosk.Model(...)`` calls ``source`` makes, and the lines of those that pass anything
     but one positional argument (a path): ``model_name`` and ``lang`` download a model."""
     calls, offenders = 0, []
-    for node in ast.walk(ast.parse(source)):
+    for node in source_nodes(source):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)

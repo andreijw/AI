@@ -46,16 +46,14 @@ proposed, and its items wait for the maintainer to order and pick them.
   approved 2027-01-01)
   - **Progress**: the profile report and the plan are done and approved (2027-01-01). The maintainer's decisions:
     `pytest-xdist` yes (a new dev dependency, last, after an audit of the forking and wall-clock tests);
-    `test_import_footprint` in one subprocess, yes; `--durations=25` in CI's Unit Tests, yes; the checkpoint
-    generators' target and the voice-task map stay as they are (both would change what a test checks). Targets:
-    CI's Unit Tests job at least 20 s faster from the fixture work, at least 40 s with the import-footprint change,
-    and a median of at most 260 s with `pytest-xdist`; the local suite 7 %, 15 % and 45 % below a quiet develop
-    run; `SLAM-5` median at most 23 ms on the Jetson once both SLAM changes are in, p99 not above 32.9 ms. Done: the
-    run queue's cancel flake (CHANGELOG.md, 2027-01-01). Left, one PR each: faster test fixtures (a parse cache
-    for the source conventions, one session-scoped virtual-places map, `test_import_footprint` in one subprocess);
-    bucketed ray traversal in SLAM's mapping; an incremental distance field for scan matching; optionally one world
-    pass shared by the frozen-map filters; `pytest-xdist` with `--durations=25` in CI. The SLAM changes wait for
-    the walls item's PR 3, which changes the same mapping code and its goldens.
+    `test_import_footprint` in one subprocess, yes; `--durations=25` in CI's Unit Tests, yes; the checkpoint generators'
+    target and the voice-task map stay as they are (both would change what a test checks). Targets: CI's Unit Tests job
+    at least 20 s faster from the fixture work, at least 40 s with the import-footprint change, and a median of at most
+    260 s with `pytest-xdist`; the local suite 7 %, 15 % and 45 % below a quiet develop run; `SLAM-5` median at most 23
+    ms on the Jetson once both SLAM changes are in, p99 not above 32.9 ms. Done: the run queue's cancel flake and the
+    faster test fixtures, 5.8 % off the local suite (CHANGELOG.md, 2027-01-01). Left, one PR each: bucketed ray
+    traversal in SLAM's mapping; an incremental distance field for scan matching; optionally one world pass shared by
+    the frozen-map filters; `pytest-xdist` with `--durations=25` in CI.
   - **Description**: nothing has been profiled. The test suite takes 8 to 10 minutes on the Windows PC (10227 passed
     in 524 s on 2026-12-31; 616 s for develop `c1f9c45` with three tuning runs beside
     it), and CI's Unit Tests job takes 6.5 to 9.7 minutes, the long pole of the four jobs (Checks 1.1 to 1.8, Packages
@@ -452,10 +450,11 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **PR 1, acceptance criteria**: on the fixed seed the robot stays within [0.6, 1.85] m of the person on at least
     80 % of ticks after first sighting, with no contacts; the 20-seed counts are reported; the three endings ("no
     target seen", "target lost", "camera stopped") each end the task; a follow over SLAM leaves SLAM not lost.
-  - **Open, from PR 1**: the simulated person now starts walking with the follow (`feature/follow-walk-start`;
+  - **Next, from PR 1**: the simulated person now starts walking with the follow (`feature/follow-walk-start`;
     CHANGELOG.md, 2026-12-25), so `--explore --follow` finds a person whose route starts in view when the exploration
-    ends. A person out of view when the follow starts is still never seen: the follow stands still while searching.
-    Turning in place to search changes the robot's behaviour on a real robot too, and is the maintainer's decision.
+    ends. A person out of view when the follow starts is still never seen: the follow stands still while searching. The
+    follow is to turn in place to search (the maintainer's decision, 2027-01-01), on the virtual robot first; its turn
+    rate, how long it searches and what ends the search are proposed in that PR's plan.
   - **Follow-ups**: velocity feed-forward if the 0.25 m lag matters on the robot; no real-robot follow before the
     sonar proximity reflex ("Hardware and ROS 2", follow-ups).
   - **Description**: perception beyond range sensors with a camera on the robot: detect and track a person to follow

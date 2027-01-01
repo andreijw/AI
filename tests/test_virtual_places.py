@@ -11,7 +11,9 @@ the save's refusal of a place with no path."""
 
 import dataclasses
 import math
+import os
 import re
+import stat
 from types import SimpleNamespace
 
 import numpy as np
@@ -292,14 +294,19 @@ def watching(monkeypatch):
     return watch
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def first_session(tmp_path_factory):
-    """Room 10008 explored, its map saved with ``dock`` where the exploration ended."""
+    """Room 10008 explored, its map saved with ``dock`` where the exploration ended. Once per
+    session: conftest runs ``test_a_go_to_can_be_recorded`` (``mujoco_gl``) after every other
+    module, where a module-scoped map would be explored again. Read-only, so no test changes what
+    the others read; writable again at the end, so the temporary directory can be removed."""
     path = tmp_path_factory.mktemp("places") / "m.npz"
     argv = ["--explore", "--headless", "--seed", str(SEED), "--save-map", str(path)]
     status = cli.main([*argv, "--place", "dock=here"])
     assert status == 0
-    return path
+    os.chmod(path, stat.S_IREAD)
+    yield path
+    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
 
 
 @needs_mujoco

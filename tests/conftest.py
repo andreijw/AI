@@ -18,6 +18,7 @@ import rl_core
 from rl_core.challenges import CHALLENGES, registry
 from tests.helpers import (
     FAKE_PACKAGE_PREFIX,
+    clear_source_caches,
     first_party_entry_points,
     foreign_checkout_message,
     uses_onnx,
@@ -57,6 +58,15 @@ def onnxruntime_only_in_onnx_tests(request):
             "onnxruntime is imported, but this test is not marked needs_onnx (tests/helpers.py), so it "
             "runs before tests that fork: mark it, or hide onnxruntime as well as onnx"
         )
+
+
+@pytest.fixture(autouse=True, scope="module")
+def parsed_sources_per_module():
+    """Drop the source trees a test module parsed (``parse_source``, ``source_nodes``) when it ends:
+    the trees of the source and test files take about 250 MB, and the next module needs none of
+    them."""
+    yield
+    clear_source_caches()
 
 
 @pytest.fixture(autouse=True, scope="session")

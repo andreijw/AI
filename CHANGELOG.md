@@ -14,6 +14,21 @@ Acrobot-v1) and
 
 ## 2027-01-01
 
+### Changed
+
+- **Faster test fixtures** (`feature/faster-test-fixtures`; the second PR of "Profile and speed up the code, the tests
+  and CI"). The source scans parse and walk each file once per text (`parse_source` and `source_nodes` in
+  `tests/helpers.py`, cached on the source text, emptied after each test module); `test_virtual_places`' room 10008 map
+  is explored once per session instead of twice (conftest moves one of its tests to the end), and is read-only to the
+  tests; `test_import_footprint` imports the robot-side modules one after another in one fresh interpreter instead of
+  one each, purging `rl_navigation`, `rl_hardware`, `rl_core` and Gymnasium between modules, so a second offender behind
+  a first is still caught (the maintainer's decision, 2027-01-01). Nothing a test checks changed; three self-tests were
+  added (10349 passed and 332 skipped, against 10346 and 332). Full suite on the Windows PC, two runs each one after
+  another through the run queue: develop 447.7 s and 437.4 s, the branch 418.6 s and 414.7 s, 26 s or 5.8 % faster;
+  `test_import_footprint` 32.9 to 17.8 s and `test_source_conventions` 11.3 to 4.8 s (means of the two runs'
+  `--durations`). The 7 % local target is for the fixture and SLAM PRs together; CI's figure is judged once
+  `--durations=25` is in CI's log.
+
 ### Fixed
 
 - **The run queue's cancel on Windows waits for the job's wrapper** (`fix/run-queue-cancel-wait`; the first PR of
