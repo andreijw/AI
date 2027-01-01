@@ -11,7 +11,7 @@ import pytest
 from rl_navigation.estimation import predict_pose
 from rl_navigation.estimation.kalman import symmetrized
 from rl_navigation.estimation.poses import pose_difference
-from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid
+from rl_navigation.mapping import LIDAR_LOG_ODDS, OccupancyGrid, fields
 from rl_navigation.mapping.fields import DistanceField, distance_field
 from rl_navigation.sim import Arena, WheelOdometry, hc_sr04, lidar, rotation
 from rl_navigation.slam.scan_matching import (
@@ -604,6 +604,44 @@ def test_each_match_reads_the_field_of_the_matching_grid_as_it_stands(subdivisio
             slam.field.values, expected, err_msg="the match should read the matching grid's field"
         )
         assert slam.field.resolution == pytest.approx(settings.matching_resolution)
+
+
+@pytest.mark.parametrize("subdivision", [1, 2])
+def test_the_field_is_patched_to_the_matching_grid_and_never_changes_one_read_before(
+    subdivision, monkeypatch
+):
+    """Along a drive, the field each match reads is the whole field of the matching grid as it
+    stood, bit for bit, though after the first it is patched rather than rebuilt; a field taken
+    at an earlier update keeps its values."""
+    settings = _subdivided(subdivision)
+    slam = _slam(settings)
+    rebuilt = []
+    whole = fields.distance_field
+    monkeypatch.setattr(fields, "distance_field", lambda *args: rebuilt.append(1) or whole(*args))
+    truth = TRUE_POSE.copy()
+    slam.update(_scan(truth))
+    taken = []
+    for step in range(12):
+        travel = ODOMETRY.wheel_travel(0.25, 0.6 if step < 6 else -0.4, 0.1)
+        truth = predict_pose(truth, travel, ODOMETRY).pose
+        slam.predict(travel)
+        before = slam.matching_grid.occupied().copy()
+        result = slam.update(_scan(truth))
+        assert result.mapped and slam.field is not None
+        expected = distance_field(before, settings.matching_resolution, settings.field_reach)
+        assert slam.field.values.tobytes() == expected.tobytes(), (
+            f"update {step}: the match should read the matching grid's whole field, bit for bit"
+        )
+        assert not slam.field.values.flags.writeable
+        for number, (field, values) in enumerate(taken):
+            assert field.values.tobytes() == values, (
+                f"update {step}: the field read at update {number} should keep its values"
+            )
+        taken.append((slam.field, slam.field.values.tobytes()))
+    assert len({id(field) for field, _ in taken}) > 1, "the matching grid should have changed"
+    assert len(rebuilt) < len({id(field) for field, _ in taken}), (
+        "after the first field, a small change should patch it, not rebuild it whole"
+    )
 
 
 @pytest.mark.parametrize("subdivision", [2, 3])

@@ -289,7 +289,8 @@ To optimize token usage and context window limits:
     (`traverse_cells`, the exact vectorised cell traversal, `endpoint_visits`, the inverse sensor model's free and
     occupied cells, and `sensor_rays`), `grid.py` (`OccupancyGrid`, the log-odds grid, and `LogOddsModel` with the
     `LIDAR_LOG_ODDS` and `HC_SR04_LOG_ODDS` presets) and `fields.py` (`distance_field`, `DistanceField`: the distance
-    to the nearest occupied cell, sampled bilinearly with its gradient) import NumPy and `rl_navigation.sim` only, as
+    to the nearest occupied cell, sampled bilinearly with its gradient, and `DistanceField.updated`, which patches it
+    around changed cells) import NumPy and `rl_navigation.sim` only, as
     do `likelihood_field.py` (`FrozenGridMap`, a grid MCL localizes on) and `saved_map.py` (`SavedMap`, a map saved
     to `.npz` for a later session, and `place_problem`, why a robot cannot be sent to a place on it);
     `evaluation.py` (`build_map`, `map_from_poses`, `score_map`, `score_cells`, `dilate`, `map_trial`,

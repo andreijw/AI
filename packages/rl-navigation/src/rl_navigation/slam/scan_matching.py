@@ -559,14 +559,18 @@ class ScanMatchingSlam:
 
     def _current_field(self) -> DistanceField:
         occupied = self._matching_grid.occupied()
-        if self._field is None or not np.array_equal(occupied, self._field_of):
+        if self._field is None:
             self._field = DistanceField.from_occupied(
                 occupied,
                 self.settings.matching_resolution,
                 self.settings.field_reach,
                 self._matching_grid.origin,
             )
-            self._field_of = occupied
+        else:
+            # Patched around the cells changed since the mask it was made from (_field_of), not
+            # since the last scan; a new field, as the last one is public.
+            self._field = self._field.updated(self._field_of, occupied)
+        self._field_of = occupied
         return self._field
 
     def _map_scan(self, pose: FloatArray, readings: ArrayLike) -> None:
