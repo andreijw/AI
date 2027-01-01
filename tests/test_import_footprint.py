@@ -1,5 +1,6 @@
 """Importing the trainer and the challenges must not load the plotting stack."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -160,170 +161,273 @@ def test_a_c_export_does_not_import_onnx(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "rl_navigation",
-        "rl_navigation.sim",
-        "rl_navigation.sim.geometry",
-        "rl_navigation.sim.kinematics",
-        "rl_navigation.sim.sensors",
-        "rl_navigation.sim.layouts",
-        "rl_navigation.sim.world",
-        "rl_navigation.sim.render",
-        "rl_navigation.sim.odometry",
-        "rl_navigation.sim.ultrasound",
-        "rl_navigation.sim.echoes",
-        "rl_hardware",
-        "rl_hardware.gpio",
-        "rl_hardware.fake_gpio",
-        "rl_hardware.hcsr04_device",
-        "rl_hardware.hcsr04",
-        "rl_hardware.range_finder",
-        "rl_hardware.fake_range_finder",
-        "rl_hardware.calibration",
-        "rl_hardware.pin_map",
-        "rl_hardware.orin_nano_pins",
-        "rl_hardware.led",
-        "rl_hardware.motors",
-        "rl_hardware.fake_motors",
-        "rl_hardware.drive",
-        "rl_hardware.motor_guardian",
-        "rl_hardware.linux_gpio",
-        "rl_hardware.gpio_cli",
-        "rl_hardware.spi",
-        "rl_hardware.fake_spi",
-        "rl_hardware.linux_spi",
-        "rl_hardware.motorplate",
-        "rl_hardware.motorplate_device",
-        "rl_hardware.motorplate_cli",
-        "rl_hardware.orin_nano_motorplate",
-        "rl_hardware.cli_args",
-        "rl_hardware.line_fit",
-        "rl_hardware.drive_config",
-        "rl_hardware.drive_calibration",
-        "rl_hardware.wheel_model",
-        "rl_hardware.motorplate_sim",
-        "rl_hardware.virtual",
-        "rl_hardware.virtual.world",
-        "rl_hardware.virtual.robot",
-        "rl_hardware.virtual.cli",
-        "rl_hardware.virtual.key_script",
-        "rl_hardware.virtual.keys",
-        "rl_hardware.virtual.recording",
-        "rl_hardware.virtual.sensors",
-        "rl_hardware.virtual.explore",
-        "rl_hardware.virtual.hardware",
-        "rl_hardware.virtual.drivers",
-        "rl_hardware.values",
-        "rl_hardware.audio",
-        "rl_hardware.audio.microphone",
-        "rl_hardware.audio.pcm",
-        "rl_hardware.audio.virtual_microphone",
-        "rl_hardware.audio.wav",
-        "rl_hardware.audio.resample",
-        "rl_hardware.audio.arecord_microphone",
-        "rl_hardware.audio.speaker",
-        "rl_hardware.audio.fake_speaker",
-        "rl_hardware.audio.alsa",
-        "rl_hardware.audio.aplay_speaker",
-        "rl_hardware.audio.clips",
-        "rl_hardware.voice",
-        "rl_hardware.voice.speech",
-        "rl_hardware.voice.fake_speech",
-        "rl_hardware.voice.intents",
-        "rl_hardware.voice.settings",
-        "rl_hardware.voice.events",
-        "rl_hardware.voice.listener",
-        "rl_hardware.voice.source",
-        "rl_hardware.voice.vosk_recognizer",
-        "rl_hardware.voice.lines",
-        "rl_hardware.voice.cli",
-        "rl_hardware.virtual.voice",
-        "rl_hardware.runtime",
-        "rl_hardware.runtime.contract",
-        "rl_hardware.runtime.hardware",
-        "rl_hardware.runtime.sound",
-        "rl_hardware.runtime.lights",
-        "rl_hardware.runtime.runner",
-        "rl_hardware.runtime.arbiter",
-        "rl_hardware.runtime.events",
-        "rl_hardware.runtime.executive",
-        "rl_hardware.runtime.explore",
-        "rl_hardware.runtime.localize",
-        "rl_hardware.runtime.navigation",
-        "rl_hardware.runtime.steering",
-        "rl_hardware.runtime.follow",
-        "rl_hardware.perception",
-        "rl_hardware.perception.detection",
-        "rl_hardware.virtual.person",
-        "rl_navigation.video",
-        "rl_navigation.stats",
-        "rl_navigation.estimation",
-        "rl_navigation.estimation.maps",
-        "rl_navigation.estimation.kalman",
-        "rl_navigation.estimation.ekf",
-        "rl_navigation.estimation.evaluation",
-        "rl_navigation.estimation.mcl",
-        "rl_navigation.estimation.comparison",
-        "rl_navigation.estimation.comparison.instrumentation",
-        "rl_navigation.estimation.comparison.records",
-        "rl_navigation.estimation.comparison.metrics",
-        "rl_navigation.estimation.comparison.runner",
-        "rl_navigation.estimation.comparison.report",
-        "rl_navigation.estimation.comparison.cli",
-        "rl_navigation.estimation.averages",
-        "rl_navigation.estimation.recording",
-        "rl_navigation.estimation.runs",
-        "rl_navigation.localization_video",
-        "rl_navigation.mapping",
-        "rl_navigation.mapping.beams",
-        "rl_navigation.mapping.grid",
-        "rl_navigation.mapping.evaluation",
-        "rl_navigation.slam",
-        "rl_navigation.slam.features",
-        "rl_navigation.slam.feature_evaluation",
-        "rl_navigation.slam.ekf_slam",
-        "rl_navigation.slam.evaluation",
-        "rl_navigation.slam.scan_matching",
-        "rl_navigation.slam.scan_evaluation",
-        "rl_navigation.slam.frozen_map_evaluation",
-        "rl_navigation.slam.frames",
-        "rl_navigation.mapping.fields",
-        "rl_navigation.mapping.likelihood_field",
-        "rl_navigation.mapping.saved_map",
-        "rl_navigation.planning",
-        "rl_navigation.planning.grid",
-        "rl_navigation.planning.astar",
-        "rl_navigation.planning.smoothing",
-        "rl_navigation.planning.follower",
-        "rl_navigation.planning.navigator",
-        "rl_navigation.planning.frontiers",
-        "rl_navigation.planning.explorer",
-        "rl_navigation.autonomy",
-        "rl_navigation.autonomy.driving",
-        "rl_navigation.autonomy.lost",
-        "rl_navigation.autonomy.map_navigator",
-        "rl_navigation.autonomy.slam_navigator",
-        "rl_navigation.autonomy.slam_explorer",
-    ],
+# The robot side: rl_navigation and rl_hardware, with no Gymnasium and no training framework.
+ROBOT_SIDE_MODULES = (
+    "rl_navigation",
+    "rl_navigation.sim",
+    "rl_navigation.sim.geometry",
+    "rl_navigation.sim.kinematics",
+    "rl_navigation.sim.sensors",
+    "rl_navigation.sim.layouts",
+    "rl_navigation.sim.world",
+    "rl_navigation.sim.render",
+    "rl_navigation.sim.odometry",
+    "rl_navigation.sim.ultrasound",
+    "rl_navigation.sim.echoes",
+    "rl_hardware",
+    "rl_hardware.gpio",
+    "rl_hardware.fake_gpio",
+    "rl_hardware.hcsr04_device",
+    "rl_hardware.hcsr04",
+    "rl_hardware.range_finder",
+    "rl_hardware.fake_range_finder",
+    "rl_hardware.calibration",
+    "rl_hardware.pin_map",
+    "rl_hardware.orin_nano_pins",
+    "rl_hardware.led",
+    "rl_hardware.motors",
+    "rl_hardware.fake_motors",
+    "rl_hardware.drive",
+    "rl_hardware.motor_guardian",
+    "rl_hardware.linux_gpio",
+    "rl_hardware.gpio_cli",
+    "rl_hardware.spi",
+    "rl_hardware.fake_spi",
+    "rl_hardware.linux_spi",
+    "rl_hardware.motorplate",
+    "rl_hardware.motorplate_device",
+    "rl_hardware.motorplate_cli",
+    "rl_hardware.orin_nano_motorplate",
+    "rl_hardware.cli_args",
+    "rl_hardware.line_fit",
+    "rl_hardware.drive_config",
+    "rl_hardware.drive_calibration",
+    "rl_hardware.wheel_model",
+    "rl_hardware.motorplate_sim",
+    "rl_hardware.virtual",
+    "rl_hardware.virtual.world",
+    "rl_hardware.virtual.robot",
+    "rl_hardware.virtual.cli",
+    "rl_hardware.virtual.key_script",
+    "rl_hardware.virtual.keys",
+    "rl_hardware.virtual.recording",
+    "rl_hardware.virtual.sensors",
+    "rl_hardware.virtual.explore",
+    "rl_hardware.virtual.hardware",
+    "rl_hardware.virtual.drivers",
+    "rl_hardware.values",
+    "rl_hardware.audio",
+    "rl_hardware.audio.microphone",
+    "rl_hardware.audio.pcm",
+    "rl_hardware.audio.virtual_microphone",
+    "rl_hardware.audio.wav",
+    "rl_hardware.audio.resample",
+    "rl_hardware.audio.arecord_microphone",
+    "rl_hardware.audio.speaker",
+    "rl_hardware.audio.fake_speaker",
+    "rl_hardware.audio.alsa",
+    "rl_hardware.audio.aplay_speaker",
+    "rl_hardware.audio.clips",
+    "rl_hardware.voice",
+    "rl_hardware.voice.speech",
+    "rl_hardware.voice.fake_speech",
+    "rl_hardware.voice.intents",
+    "rl_hardware.voice.settings",
+    "rl_hardware.voice.events",
+    "rl_hardware.voice.listener",
+    "rl_hardware.voice.source",
+    "rl_hardware.voice.vosk_recognizer",
+    "rl_hardware.voice.lines",
+    "rl_hardware.voice.cli",
+    "rl_hardware.virtual.voice",
+    "rl_hardware.runtime",
+    "rl_hardware.runtime.contract",
+    "rl_hardware.runtime.hardware",
+    "rl_hardware.runtime.sound",
+    "rl_hardware.runtime.lights",
+    "rl_hardware.runtime.runner",
+    "rl_hardware.runtime.arbiter",
+    "rl_hardware.runtime.events",
+    "rl_hardware.runtime.executive",
+    "rl_hardware.runtime.explore",
+    "rl_hardware.runtime.localize",
+    "rl_hardware.runtime.navigation",
+    "rl_hardware.runtime.steering",
+    "rl_hardware.runtime.follow",
+    "rl_hardware.perception",
+    "rl_hardware.perception.detection",
+    "rl_hardware.virtual.person",
+    "rl_navigation.video",
+    "rl_navigation.stats",
+    "rl_navigation.estimation",
+    "rl_navigation.estimation.maps",
+    "rl_navigation.estimation.kalman",
+    "rl_navigation.estimation.ekf",
+    "rl_navigation.estimation.evaluation",
+    "rl_navigation.estimation.mcl",
+    "rl_navigation.estimation.comparison",
+    "rl_navigation.estimation.comparison.instrumentation",
+    "rl_navigation.estimation.comparison.records",
+    "rl_navigation.estimation.comparison.metrics",
+    "rl_navigation.estimation.comparison.runner",
+    "rl_navigation.estimation.comparison.report",
+    "rl_navigation.estimation.comparison.cli",
+    "rl_navigation.estimation.averages",
+    "rl_navigation.estimation.recording",
+    "rl_navigation.estimation.runs",
+    "rl_navigation.localization_video",
+    "rl_navigation.mapping",
+    "rl_navigation.mapping.beams",
+    "rl_navigation.mapping.grid",
+    "rl_navigation.mapping.evaluation",
+    "rl_navigation.slam",
+    "rl_navigation.slam.features",
+    "rl_navigation.slam.feature_evaluation",
+    "rl_navigation.slam.ekf_slam",
+    "rl_navigation.slam.evaluation",
+    "rl_navigation.slam.scan_matching",
+    "rl_navigation.slam.scan_evaluation",
+    "rl_navigation.slam.frozen_map_evaluation",
+    "rl_navigation.slam.frames",
+    "rl_navigation.mapping.fields",
+    "rl_navigation.mapping.likelihood_field",
+    "rl_navigation.mapping.saved_map",
+    "rl_navigation.planning",
+    "rl_navigation.planning.grid",
+    "rl_navigation.planning.astar",
+    "rl_navigation.planning.smoothing",
+    "rl_navigation.planning.follower",
+    "rl_navigation.planning.navigator",
+    "rl_navigation.planning.frontiers",
+    "rl_navigation.planning.explorer",
+    "rl_navigation.autonomy",
+    "rl_navigation.autonomy.driving",
+    "rl_navigation.autonomy.lost",
+    "rl_navigation.autonomy.map_navigator",
+    "rl_navigation.autonomy.slam_navigator",
+    "rl_navigation.autonomy.slam_explorer",
 )
-def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module):
-    """The simulator is a plain NumPy library that a robot imports: Gymnasium and the training
-    framework stay out of it. A fresh process, because this session has imported both."""
-    code = (
-        "import sys; "
-        f"import {module}; "
-        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('gymnasium', 'rl_core'))[:5])"
-    )
+TRAINING_SIDE = ("gymnasium", "rl_core")
+# Dropped from sys.modules after each import, so the next module's import starts without them, as in
+# a fresh interpreter. Third-party extensions (NumPy, MuJoCo) stay loaded: they cannot be reloaded.
+FRESH_EACH_TIME = ("rl_navigation", "rl_hardware", "rl_core", "gymnasium")
+
+# Run by a fresh interpreter: imports the modules of the request (stdin) one after another, after
+# putting its paths first on sys.path, dropping its fresh packages after each, and writes, for each,
+# what the import newly loaded and the traceback if it failed to the file named by its argument.
+IMPORT_RECORDER = """
+import importlib, json, sys, traceback
+request = json.load(sys.stdin)
+sys.path[:0] = request['path']
+fresh = set(request['fresh'])
+records = {}
+for module in request['modules']:
+    before = set(sys.modules)
+    try:
+        importlib.import_module(module)
+        error = None
+    except BaseException:
+        error = traceback.format_exc()
+    records[module] = {'loaded': sorted(set(sys.modules) - before), 'error': error}
+    for name in [name for name in sys.modules if name.split('.')[0] in fresh]:
+        del sys.modules[name]
+with open(sys.argv[1], 'w', encoding='utf-8') as out:
+    json.dump(records, out)
+"""
+
+
+def import_records(modules, out_dir, path=(), fresh=FRESH_EACH_TIME):
+    """Import ``modules`` in turn in one fresh interpreter, with ``path`` first on its sys.path and
+    the packages named in ``fresh`` dropped from sys.modules after each import; for each module,
+    the modules its import newly loaded (``loaded``) and its traceback if it failed, including by
+    exiting (``error``, else None)."""
+    out = out_dir / "records.json"
+    request = {"modules": list(modules), "path": [str(entry) for entry in path], "fresh": fresh}
     result = subprocess.run(
-        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", IMPORT_RECORDER, str(out)],
+        cwd=REPO_ROOT,
+        input=json.dumps(request),
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "[]", (
-        f"Importing {module} loaded {result.stdout.strip()}: rl_navigation.sim may import only "
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def training_side_loads(record):
+    """The Gymnasium and rl_core modules in a record's ``loaded``."""
+    return [name for name in record["loaded"] if name.split(".")[0] in TRAINING_SIDE]
+
+
+@pytest.fixture(scope="module")
+def robot_side_imports(tmp_path_factory):
+    """``import_records`` of ROBOT_SIDE_MODULES: one interpreter for all of them, not one each."""
+    return import_records(ROBOT_SIDE_MODULES, tmp_path_factory.mktemp("imports"))
+
+
+@pytest.mark.parametrize("module", ROBOT_SIDE_MODULES)
+def test_navigation_sim_imports_neither_gymnasium_nor_rl_core(module, robot_side_imports):
+    """The simulator is a plain NumPy library that a robot imports: Gymnasium and the training
+    framework stay out of it. One interpreter, not this session (it has imported both), imports the
+    modules in turn, each with none of this repository's packages or Gymnasium loaded before it,
+    as a fresh process would."""
+    record = robot_side_imports[module]
+    assert record["error"] is None, f"Importing {module} failed:\n{record['error']}"
+    loaded = training_side_loads(record)
+    assert loaded == [], (
+        f"Importing {module} loaded {loaded[:5]}: rl_navigation.sim may import only "
         "NumPy and the standard library, and rl_navigation/__init__.py nothing."
     )
+
+
+def test_the_shared_import_run_reports_each_module_that_loads_the_training_side(tmp_path):
+    """Each offender is caught in the shared run, a second behind a first included: the module that
+    loads Gymnasium or rl_core has them in its own record, the modules around it do not, and a
+    module that fails to import, or exits, is reported without stopping the run."""
+    for name, source in {
+        "loads_gymnasium": "import gymnasium\n",
+        "also_loads_gymnasium": "import gymnasium\n",
+        "fails_to_import": "raise ImportError('on purpose')\n",
+        "exits": "raise SystemExit(3)\n",
+        "loads_rl_core": "import rl_core\n",
+    }.items():
+        (tmp_path / f"{name}.py").write_text(source, encoding="utf-8")
+    order = ["rl_navigation.sim", "fails_to_import", "exits", "loads_gymnasium"]
+    order += ["also_loads_gymnasium", "rl_navigation.planning", "loads_rl_core"]
+    records = import_records(order, tmp_path, path=[tmp_path])
+    planning = records["rl_navigation.planning"]
+
+    assert training_side_loads(records["rl_navigation.sim"]) == [], "the simulator loads neither"
+    assert "on purpose" in records["fails_to_import"]["error"], "a failed import is reported"
+    assert "SystemExit" in records["exits"]["error"], "an import that exits is reported"
+    assert records["loads_gymnasium"]["error"] is None, "the run goes on after a failed import"
+    assert "gymnasium" in training_side_loads(records["loads_gymnasium"]), "Gymnasium is caught"
+    assert "gymnasium" in training_side_loads(records["also_loads_gymnasium"]), (
+        "a second module that loads Gymnasium should be caught too, not hidden behind the first"
+    )
+    assert "rl_navigation.planning" in planning["loaded"], "a later module's own loads are seen"
+    assert training_side_loads(planning) == [], "a later module is held to what it loaded itself"
+    assert "rl_core" in training_side_loads(records["loads_rl_core"]), "rl_core is caught"
+
+
+def test_the_shared_import_run_reports_a_cycle_that_fails_only_when_imported_first(tmp_path):
+    """``pkg.b`` imports fine, and loads ``pkg.a`` along the way; ``pkg.a`` imported first fails
+    on the cycle. Each import starts without the fresh packages, so the later import of ``pkg.a``
+    fails as it would in a process of its own."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "a.py").write_text("from pkg.b import B\nA = 1\n", encoding="utf-8")
+    (package / "b.py").write_text("B = 1\nfrom pkg.a import A\n", encoding="utf-8")
+    records = import_records(
+        ["pkg.b", "pkg.a"], tmp_path, path=[tmp_path], fresh=(*FRESH_EACH_TIME, "pkg")
+    )
+
+    assert records["pkg.b"]["error"] is None, "pkg.b imported first completes the cycle"
+    assert "pkg.a" in records["pkg.b"]["loaded"], "and loads pkg.a along the way"
+    assert records["pkg.a"]["error"] is not None, "pkg.a imported first should fail on the cycle"
+    assert "circular import" in records["pkg.a"]["error"], records["pkg.a"]["error"]
 
 
 @pytest.mark.parametrize(
