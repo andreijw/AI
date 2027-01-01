@@ -1183,8 +1183,8 @@
       "made_with": {
         "matplotlib": "3.11.2",
         "figures_sha256": "af3a763c99f67924616b990579b1d1ee4957e5ec6f27a8985f82a973965c3525",
-        "commit": "7c9efdb14b965d541e37f59e8c3c4a48541c0d6d",
-        "tree": "modified",
+        "commit": "189e4efa309ed2fdfc974144648180207af2a84a",
+        "tree": "clean",
         "script_sha256": "b8f3189f6e3e5dd0ee2180df25c7d8e71756e22c3c06388deef3fb7fac4548eb",
         "platform": "Windows AMD64",
         "python": "3.12.10",
@@ -1205,8 +1205,8 @@
       "made_with": {
         "matplotlib": "3.11.2",
         "figures_sha256": "af3a763c99f67924616b990579b1d1ee4957e5ec6f27a8985f82a973965c3525",
-        "commit": "7c9efdb14b965d541e37f59e8c3c4a48541c0d6d",
-        "tree": "modified",
+        "commit": "189e4efa309ed2fdfc974144648180207af2a84a",
+        "tree": "clean",
         "script_sha256": "b8f3189f6e3e5dd0ee2180df25c7d8e71756e22c3c06388deef3fb7fac4548eb",
         "platform": "Windows AMD64",
         "python": "3.12.10",
@@ -1227,8 +1227,8 @@
       "made_with": {
         "matplotlib": "3.11.2",
         "figures_sha256": "af3a763c99f67924616b990579b1d1ee4957e5ec6f27a8985f82a973965c3525",
-        "commit": "7c9efdb14b965d541e37f59e8c3c4a48541c0d6d",
-        "tree": "modified",
+        "commit": "189e4efa309ed2fdfc974144648180207af2a84a",
+        "tree": "clean",
         "script_sha256": "b8f3189f6e3e5dd0ee2180df25c7d8e71756e22c3c06388deef3fb7fac4548eb",
         "platform": "Windows AMD64",
         "python": "3.12.10",
