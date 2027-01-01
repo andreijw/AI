@@ -107,10 +107,14 @@ pytest
 
 # Run tests quietly
 pytest -q
+
+# Run them on four cores (pytest-xdist)
+pytest -q -n 4
 ```
 
 - **Coverage Floor**: CI fails below 90% branch coverage of the packages and `benchmark.py`
-  (`pytest --cov-report=xml --cov-branch --cov-fail-under=90`); new code comes with the tests that cover it.
+  (`pytest -n auto --durations=25 --cov-report=xml --cov-branch --cov-fail-under=90`); new code comes with the tests
+  that cover it.
 - All tests must pass cleanly (`0 failed`) before submitting a pull request.
 - An exception raised in a `__del__` during the tests fails the test that triggered it: `pyproject.toml` turns
   pytest's `PytestUnraisableExceptionWarning` into an error, so such a failure means an object is torn down

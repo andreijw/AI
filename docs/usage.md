@@ -2994,10 +2994,17 @@ Run the test suite:
 pytest -q
 ```
 
-Run tests with coverage (CI-aligned):
+Run it on four workers (pytest-xdist; 236.6 s against about 415 s serial on the Windows PC, 2027-01-01):
 
 ```bash
-pytest --cov-report=xml --cov-branch --cov-fail-under=90
+pytest -q -n 4
+```
+
+Run tests with coverage as CI does (`-n auto` starts one worker per CPU the machine reports: 4 on CI's runner, 32 on
+the Windows PC, so locally use `-n 4`; `--durations=25` lists the slowest tests):
+
+```bash
+pytest -n auto --durations=25 --cov-report=xml --cov-branch --cov-fail-under=90
 ```
 
 ### Code Formatting

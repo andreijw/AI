@@ -118,7 +118,7 @@ Run them in this order, fix what they find, and rerun whatever a fix could have 
 | Lint | `python -m ruff check .` | no findings |
 | Format | `python -m ruff format --check .` | exit code 0 |
 | Types | `python -m mypy` | "Success: no issues found" |
-| Tests | `python -m pytest` | 0 failed, and coverage of the files you touched did not fall |
+| Tests | `python -m pytest -n 4` (pytest-xdist; serial `python -m pytest` when a test needs the whole machine) | 0 failed, and coverage of the files you touched did not fall |
 | Smoke run | each entry point the change can reach, for a few episodes, writing to a scratch directory | exit code 0 and every logged metric is finite |
 | Security | `python -m bandit -r packages/ benchmark.py -ll` | no medium or high findings |
 | Duplication | `python -m pylint packages/*/src benchmark.py --disable=all --enable=duplicate-code --min-similarity-lines=20 --ignore-imports=yes --ignore-signatures=yes` | nothing new |

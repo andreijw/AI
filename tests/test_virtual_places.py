@@ -297,7 +297,7 @@ def watching(monkeypatch):
 @pytest.fixture(scope="session")
 def first_session(tmp_path_factory):
     """Room 10008 explored, its map saved with ``dock`` where the exploration ended. Once per
-    session: conftest runs ``test_a_go_to_can_be_recorded`` (``mujoco_gl``) after every other
+    session (once per pytest-xdist worker that runs one of its tests): conftest runs ``test_a_go_to_can_be_recorded`` (``mujoco_gl``) after every other
     module, where a module-scoped map would be explored again. Read-only, so no test changes what
     the others read; writable again at the end, so the temporary directory can be removed."""
     path = tmp_path_factory.mktemp("places") / "m.npz"

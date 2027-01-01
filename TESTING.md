@@ -218,7 +218,7 @@ This document outlines manual verification and testing procedures for the RL fra
 | --- | --- | --- | --- |
 | CI-1 | **Ruff Linter & Formatter** | `ruff check .` and `ruff format --check .` | Returns 0 errors, no unformatted files. |
 | CI-2 | **Mypy Static Typing** | `mypy` | Returns "Success: no issues found". |
-| CI-3 | **Pytest Test Suite** | `pytest -v` | All unit tests pass with coverage summary. |
+| CI-3 | **Pytest Test Suite** | `pytest -v`, or on four workers `pytest -q -n 4` | All unit tests pass with coverage summary. CI runs `-n auto --durations=25`: its log shows `created: 4/4 workers` and a `slowest 25 durations` block. |
 | CI-4 | **Bandit Security** | `bandit -r packages/ benchmark.py -ll` | No high or medium severity security issues detected. |
 | CI-5 | **Doc Sync Script** | `python scripts/sync_workflow_docs.py --check` | Confirms "README.md already up to date." (exit 0); CI's `Checks` job runs the same. |
 | CI-6 | **CI Policy** | `pytest tests/test_ci_policy.py --no-cov` | All pass: every workflow is SHA-pinned, read-only, time-limited and cancels superseded PR runs. |

@@ -44,7 +44,10 @@ def pytest_collection_modifyitems(items):
     GL context (``mujoco_gl``; a GL driver may start one), then those that need onnxruntime
     (importing it starts one). A test that forks afterwards (an async vector environment) could
     deadlock in the child (Python warns "This process ... is multi-threaded, use of fork() may lead
-    to deadlocks")."""
+    to deadlocks"). Under pytest-xdist each worker runs its share in this order (``--dist load``,
+    the default; ``loadfile`` and ``loadscope`` send a file's tests together and would break it), but
+    execnet's receiver thread is already running in every worker, so there the order only keeps out
+    the further native threads: a fork in a worker is always a fork of a threaded process."""
     items.sort(key=lambda item: (uses_onnx(item), bool(NATIVE_THREADS & set(item.fixturenames))))
 
 
