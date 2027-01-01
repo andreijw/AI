@@ -45,6 +45,18 @@ Acrobot-v1) and
   dispatched before them (median of all six 268.5 s); the test step took 184 to 257 s (median 235.5 s), against 445 s
   before.
 
+- **SLAM's mapping traces a long scan's rays in three length buckets** (`feature/slam-bucketed-mapping`; a PR of
+  "Profile and speed up the code, the tests and CI"). `OccupancyGrid.update` traces rays padded to the longest of their
+  call, so a scan of at least 128 usable rays is now traced in 3 calls of rays of similar length; the occupied and free
+  masks are unions over rays, and the rule that a hit wins over a miss runs once, after every bucket, so the map is bit
+  for bit the same. A scan of fewer rays (a sonar's, the 64-beam lidar's) stays one call: there three calls cost 1.6 to
+  2.3 times one on a 5 cm grid. On `SLAM-5`'s 360-ray scans of the 2.5 cm grid the traversal ran 1.47 times as fast
+  (cProfile, seed 1); the grid update's median fell to 0.87 of develop's and the SLAM update's to 0.95, its p99 to 0.82
+  (medians of the paired ratios of five interleaved repeats on the quiet Windows PC, seeds 1 to 3; the p99's paired
+  ratios ranged from 0.64 to 1.37). Estimates, covariances and maps equal develop's bit for bit on `SLAM-5` seeds 1 to
+  3, the exact loop golden and the online-map parity tests. `test_only_a_far_ray_is_traced_a_cell_further` now joins
+  every traversal call. The Jetson's `SLAM-5`, `FMAP-2` and one-core `EXPL-2` step-time runs are not made yet.
+
 ### Fixed
 
 - **The run queue's cancel on Windows waits for the job's wrapper** (`fix/run-queue-cancel-wait`; the first PR of

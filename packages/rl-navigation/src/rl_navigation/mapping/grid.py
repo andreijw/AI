@@ -34,6 +34,16 @@ from rl_navigation.mapping.beams import endpoint_visits, sensor_rays, traverse_c
 from rl_navigation.sim.geometry import FloatArray
 from rl_navigation.sim.sensors import RangeSensor, usable_readings
 
+# A scan of at least _BUCKETED_RAYS usable rays is traced in _LENGTH_BUCKETS buckets of similar
+# length (OccupancyGrid.update). On SLAM-5's 360-ray scans of the 2.5 cm grid, 3 buckets traced
+# 1.47 times as fast as one call (2027-01-01; a prototype on the 5 cm map gave 3 buckets 1.62,
+# 2 buckets 1.48 and 4 buckets 1.43). The crossover lies between 64 and 96 rays: below it the
+# extra calls cost more than the padding they save (25 to 64 rays: 1.6 to 2.3 times slower on a
+# 5 cm grid, 1.1 to 1.7 on a 2.5 cm one), so such a scan, a sonar's or the 64-beam lidar's, stays
+# one call. 128 leaves a margin above the crossover; no sensor here lies between 64 and 360 rays.
+_LENGTH_BUCKETS = 3
+_BUCKETED_RAYS = 128
+
 
 def _logit(p: float) -> float:
     return math.log(p / (1.0 - p))
@@ -326,23 +336,32 @@ class OccupancyGrid:
             z = np.minimum(reading, hit_range)
         # Follow each ray a cell past its reading, so a hit on a border reaches the cell behind,
         # and a far ray a cell more, so the visit hit_range falls in is traced to its end.
-        visits = traverse_cells(
-            origins[usable],
-            angles[usable],
-            z + self._resolution * (1.0 + far),
-            self._resolution,
-            self._shape,
-            self._origin,
-        )
-        occupied_visits, free_visits = endpoint_visits(visits, z)
-        # A far ray's edge visit (where hit_range falls) is free once it is left a cell short.
-        edge = occupied_visits & far[:, None]
-        free_visits |= edge & (visits.t_out <= reading[:, None] - self._resolution)
-        occupied_visits[far] = False
+        lengths = z + self._resolution * (1.0 + far)
+        origins, angles = origins[usable], angles[usable]
         occupied = np.zeros(self._shape, dtype=bool)
-        occupied[visits.rows[occupied_visits], visits.cols[occupied_visits]] = True
         free = np.zeros(self._shape, dtype=bool)
-        free[visits.rows[free_visits], visits.cols[free_visits]] = True
+        # The traversal pads each ray to the longest of its call, so a long scan's rays of similar
+        # length are traced together; the two masks are unions over rays, so this changes nothing.
+        buckets: list[NDArray[np.intp] | slice] = [slice(None)]
+        if len(lengths) >= _BUCKETED_RAYS:
+            buckets = list(np.array_split(np.argsort(lengths, kind="stable"), _LENGTH_BUCKETS))
+        for bucket in buckets:
+            visits = traverse_cells(
+                origins[bucket],
+                angles[bucket],
+                lengths[bucket],
+                self._resolution,
+                self._shape,
+                self._origin,
+            )
+            occupied_visits, free_visits = endpoint_visits(visits, z[bucket])
+            # A far ray's edge visit (where hit_range falls) is free once it is left a cell short.
+            edge = occupied_visits & far[bucket, None]
+            free_visits |= edge & (visits.t_out <= reading[bucket, None] - self._resolution)
+            occupied_visits[far[bucket]] = False
+            occupied[visits.rows[occupied_visits], visits.cols[occupied_visits]] = True
+            free[visits.rows[free_visits], visits.cols[free_visits]] = True
+        # Occupied wins over free across all rays, so only once every bucket is in.
         free &= ~occupied
         self._log_odds += self._model.l_occ * occupied + self._model.l_free * free
         np.clip(self._log_odds, self._model.l_min, self._model.l_max, out=self._log_odds)

@@ -18,6 +18,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `OccupancyGrid.update` traces a scan of at least 128 usable rays in 3 calls of rays of similar length, about 1.5 times
+  as fast on a 360-ray scan; the map is bit for bit the same, and a shorter scan stays one call.
 - The exploration comparison, `score_scan_slam` and the coverage region score maps on the 5 cm grid
   (`SCORE_RESOLUTION`) whatever the map's resolution; no figure changes for a 5 cm map.
 - `exploration_comparison.map_scores` refuses a region that is not on the arena's own frame, naming both shapes,
