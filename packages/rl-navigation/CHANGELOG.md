@@ -8,6 +8,9 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Added
 
+- `mapping.fields`: `DistanceField.updated(before, after)`, the field of a changed mask, recomputed only in the tiles
+  near a changed cell and bit for bit `from_occupied`'s; `PATCH_MAX_FLIPS` (256) and `PATCH_MAX_SHARE` (0.3), above
+  which it rebuilds the whole field.
 - `mapping.evaluation`: `SCORE_RESOLUTION` (0.05 m), `subdivision` and `refine`; `score_cells` scores a map a whole
   number of times finer than the true map by area, and `dilate` takes `cells`. `planning`: `PLANNING_RESOLUTION` and
   `OccupancyMap.grid_window_state`, the SLAM grid's own window.
@@ -18,6 +21,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ### Changed
 
+- `ScanMatchingSlam` patches its distance field after the first (`DistanceField.updated`) instead of rebuilding it after
+  every mapped scan; estimates, covariances and maps are unchanged.
 - `OccupancyGrid.update` traces a scan of at least 128 usable rays in 3 calls of rays of similar length, about 1.5 times
   as fast on a 360-ray scan; the map is bit for bit the same, and a shorter scan stays one call.
 - The exploration comparison, `score_scan_slam` and the coverage region score maps on the 5 cm grid

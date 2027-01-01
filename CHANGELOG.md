@@ -57,6 +57,23 @@ Acrobot-v1) and
   3, the exact loop golden and the online-map parity tests. `test_only_a_far_ray_is_traced_a_cell_further` now joins
   every traversal call. The Jetson's `SLAM-5`, `FMAP-2` and one-core `EXPL-2` step-time runs are not made yet.
 
+- **Scan matching patches its distance field instead of rebuilding it** (`feature/slam-incremental-field`; a PR of
+  "Profile and speed up the code, the tests and CI"). `DistanceField.updated(before, after)`
+  (`rl_navigation.mapping.fields`) recomputes only the cells within the field's reach of a changed cell, in tiles of 2R
+  by 2R cells each read R cells beyond it, and copies the rest; the result is a new read-only field, bit for bit
+  `DistanceField.from_occupied` of the new mask, and the old field is never written. `ScanMatchingSlam` uses it after
+  its first field. Above 256 changed cells (`PATCH_MAX_FLIPS`), or tiles covering more than 30 % of the grid
+  (`PATCH_MAX_SHARE`), it rebuilds the whole field. On `SLAM-5`'s 2.5 cm matching grid (280 by 280 cells, reach 8; seeds
+  1 to 3, 1,792 field updates) a scan changed a median of 9 cells (p90 18, at most 201) and the tiles covered a median
+  8.5 % of the grid; the field took 0.6 to 0.7 ms patched against 1.5 to 1.6 ms rebuilt (medians of two runs), and the
+  whole SLAM update fell against develop's in six interleaved repeats on the Windows PC: the median of the six paired
+  median ratios 0.78 (0.70 to 0.96), the ratio of the medians 0.88, the ratio of the p99s 0.69, on a noisy machine
+  (develop's medians 4.5 to 7.1 ms). Estimates, covariances and maps are bit for bit develop's on six runs (the two
+  golden cases, 3a, `SLAM-5` seeds 1 and 2, a 5 cm map). The Jetson's `SLAM-5` and `FMAP-2` runs are not made yet (the
+  plan's test of the saving); `test_scan_slam_golden.py` fails its exact mode (`SCAN_SLAM_GOLDEN_EXACT=1`) on the
+  Windows PC on develop as on this branch, by at most 9e-16, since it was recorded on the Jetson, so it is judged exact
+  there.
+
 ### Fixed
 
 - **The run queue's cancel on Windows waits for the job's wrapper** (`fix/run-queue-cancel-wait`; the first PR of

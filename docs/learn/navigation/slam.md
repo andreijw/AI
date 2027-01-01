@@ -162,17 +162,19 @@ slam.pose, slam.covariance, slam.grid  # the grid is a mapping.OccupancyGrid
 
 The grid becomes a field first: `rl_navigation.mapping.fields.distance_field` gives each cell the distance from its
 centre to the nearest occupied cell's, and `DistanceField.sample` interpolates it between cell centres with its
-gradient. This is the likelihood field of Thrun, Burgard and Fox's *Probabilistic Robotics*. `match_points` then
-minimises, as Hector SLAM does (Kohlbrecher and colleagues), the squared distance of every end point from the map,
-capped at `max_distance`, plus the distance of the pose from the odometry prediction in the prediction's own covariance.
-A beam farther than the cap from every occupied cell is an outlier with a fixed cost, so a chair the map does not hold
-cannot pull the pose. Each Gauss-Newton step uses the field's gradient, and a step that would raise the cost is halved.
-The covariance of the result is the inverse of the cost's curvature there. A match is accepted when enough of its beams
-fit the map closely and it did not move further from the prediction than a chi-square gate allows; then the scan is
-mapped at the matched pose. A rejected scan keeps the prediction and, by default, is mapped there (`map_rejected`,
-below). The gate is tested at every update, so even a rare refusal adds up: at the chi-square 0.999 point a 1,200-step
-run on a 10 m layout refused a right match in about one run in six, and 12 of 500 such runs were lost. The default is
-the 0.999999 point, which lost none (CHANGELOG.md, 2026-12-20).
+gradient. The field usually follows the map without being rebuilt: after a mapped scan, `DistanceField.updated`
+recomputes only the tiles near the cells that changed, and gives the same field bit for bit (CHANGELOG.md, 2027-01-01).
+This is the likelihood field of Thrun, Burgard and Fox's *Probabilistic Robotics*. `match_points` then minimises, as
+Hector SLAM does (Kohlbrecher and colleagues), the squared distance of every end point from the map, capped at
+`max_distance`, plus the distance of the pose from the odometry prediction in the prediction's own covariance. A beam
+farther than the cap from every occupied cell is an outlier with a fixed cost, so a chair the map does not hold cannot
+pull the pose. Each Gauss-Newton step uses the field's gradient, and a step that would raise the cost is halved. The
+covariance of the result is the inverse of the cost's curvature there. A match is accepted when enough of its beams fit
+the map closely and it did not move further from the prediction than a chi-square gate allows; then the scan is mapped
+at the matched pose. A rejected scan keeps the prediction and, by default, is mapped there (`map_rejected`, below). The
+gate is tested at every update, so even a rare refusal adds up: at the chi-square 0.999 point a 1,200-step run on a 10 m
+layout refused a right match in about one run in six, and 12 of 500 such runs were lost. The default is the 0.999999
+point, which lost none (CHANGELOG.md, 2026-12-20).
 
 A 5 cm map holds each wall at the centre of its cell, up to 2.5 cm from where the wall is, and the match follows the
 map. So the front end first kept a second, finer grid for matching only: `ScanMatchSettings.match_subdivision` (k)
