@@ -24,8 +24,9 @@ Acrobot-v1) and
   robot's virtual time, so pacing is read from the transcript, and at its timeout it stops the whole process tree
   (on Windows a venv's `python.exe` is a launcher). Left to a person: how a run looks, MuJoCo's own panel buttons and
   real hardware. Run this way on Windows: the viewer steps of `VR-7` (41.10 s of the robot's time in 41.10 s of wall
-  time), `VR-12` and `VR-15`, each as expected; the maintainer ran `VR-7`'s and `VR-18`'s. A new roadmap item,
-  "Profile and speed up the code, the tests and CI", holds the first timings.
+  time), `VR-12`, `VR-13` and `VR-15`, each as expected; the maintainer ran `VR-7`'s and `VR-18`'s. Two new roadmap
+  items: "Profile and speed up the code, the tests and CI", which holds the first timings, and "A live microphone
+  for the virtual robot, on Windows too".
 - **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
   cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
   of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest

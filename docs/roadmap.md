@@ -77,6 +77,25 @@ proposed, and its items wait for the maintainer to order and pick them.
     - Windows and Linux differ (no fork on Windows), and the Jetson has one core for the robot.
   - **Out of scope**: changing what a test checks; hyperparameters and configs; the walls item's own step-time gate.
 
+- [ ] **A live microphone for the virtual robot, on Windows too** (added 2026-12-31 at the maintainer's request; not
+  yet planned)
+  - **Description**: the virtual robot hears voice only from a script (`--voice <file>`, through its virtual
+    microphone; docs/usage.md, Voice on the virtual robot's command line). The live path, `rl_hardware.audio`'s
+    `arecord` microphone with Vosk, runs only on Linux (ALSA), so on the Windows PC nobody can speak to the virtual
+    robot. The maintainer wants to: `VR-12`'s commands said into the PC's microphone instead of a script.
+  - **Approach, to be planned**: a microphone backend behind the existing `Microphone` seam that records on Windows,
+    and on macOS and Linux too (PortAudio through `sounddevice` is the likely one: a new dependency, the maintainer's);
+    Vosk on Windows (wheels and a model through `RL_VOSK_MODEL`, to be checked); an option on
+    `python -m rl_hardware.virtual` that listens live, with the device chosen as the ALSA names are today.
+  - **Acceptance criteria**: on the Windows PC, "robot forward" said into the microphone drives the virtual robot,
+    and "stop" halts it, through the same listener, arbiter and echo gate as a script (the virtual `FakeSpeaker`'s
+    sounds are still ignored); the backend is tested through the seam with a fake device, and CI installs neither
+    the backend nor Vosk (their tests skip there, as `needs_vosk` does); a new `TESTING.md` row, run by the
+    maintainer with their voice.
+  - **Edge cases**: no microphone, or a busy one, refuses to start with the device's message; a sample rate other
+    than 16 kHz is resampled (`rl_hardware.audio.resample`); the keys still take the drive from voice.
+  - **Out of scope**: new phrases or a wake word; the real robot's microphone, which `arecord` already serves.
+
 - [ ] **Library follow-ups** (deferred from the importable-libraries item, 2026-11-11; not picked). Each waits for a
   consumer that needs it:
   - **The CLIs as `rl-core` console scripts** (`rl-train`, `rl-record`, `rl-benchmark`, ...): a game project then
