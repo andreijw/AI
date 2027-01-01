@@ -22,6 +22,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   (`SCORE_RESOLUTION`) whatever the map's resolution; no figure changes for a 5 cm map.
 - `exploration_comparison.map_scores` refuses a region that is not on the arena's own frame, naming both shapes,
   where it failed with a broadcast error.
+- `ScanMatchSettings` defaults to `resolution=0.025` and `match_subdivision=1` (were 0.05 and 2): SLAM's map is the
+  2.5 cm grid it matched on, planned on at 5 cm; maps saved from it have four times the cells.
 
 ## [0.3.2] - 2026-12-25
 

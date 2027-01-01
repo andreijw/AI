@@ -400,16 +400,16 @@ def test_follow_headless_runs_and_closes_with_the_band():
 @needs_mujoco
 def test_exploring_then_following_finds_the_person_who_waited_for_the_follow():
     """``--explore --follow``: the follow is the task after the exploration, over the SLAM session.
-    Seed 2's exploration ends at 30.7 s with the person's first waypoint 0.9 m ahead: the person
-    stands there until 2 s after the follow starts, so the follow finds it, and keeps behind it to
-    the second waypoint, which a robot that stood would lose from view (the person is lost by
-    36.8 s), the distance changing as the person walks (a person who never walked stays 0.91 m
-    off). On the clock from 2 s, the walk had ended out of view: no target seen at 33.8 s."""
+    Seed 6's exploration ends at 28.2 s at (2.79, 4.67) heading -3.05 rad, with the person's first
+    waypoint 0.9 m ahead: the person stands there until 2 s after the follow starts, so the follow
+    finds it, and keeps behind it to the second waypoint, 0.66 rad off the robot's end heading,
+    outside the 31 degrees either side a robot that stood would see; the distance changes as the
+    person walks (mean 1.01 m, closest 0.87 m; a person who never walked stays 0.87 m off)."""
     out = io.StringIO()
     with redirect_stdout(out):
         status = cli.main(
-            ["--headless", "--explore", "--follow", "--seed", "2", "--seconds", "60"]
-            + ["--person", "2.6,0.8", "--person", "2.4,2.6"]
+            ["--headless", "--explore", "--follow", "--seed", "6", "--seconds", "60"]
+            + ["--person", "1.9,4.55", "--person", "0.9,2.9"]
         )
     assert status == 0
     text = out.getvalue()
@@ -423,7 +423,7 @@ def test_exploring_then_following_finds_the_person_who_waited_for_the_follow():
     )
     assert found, text[-2000:]
     share, ticks, mean, closest = int(found[1]), int(found[2]), float(found[3]), float(found[4])
-    assert ticks > 250, "found at once: the 29 s from the follow's start are 292 ticks"
+    assert ticks > 250, "found at once: the 31.8 s from the follow's start are 317 ticks"
     assert share >= 80
     assert mean - closest >= 0.05, "the person walked, and the robot trailed it"
 

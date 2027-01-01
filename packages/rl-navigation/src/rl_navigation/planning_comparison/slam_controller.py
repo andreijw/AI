@@ -54,7 +54,12 @@ import numpy as np
 
 from rl_navigation.autonomy import START_COVARIANCE, SlamNavigator, SlamNavigatorParams
 from rl_navigation.gym_env import DISCRETE_ACTIONS, GOAL_AND_COMMAND, NavigationGymEnv
-from rl_navigation.planning import Command, continuous_action, safe_discrete_action
+from rl_navigation.planning import (
+    Command,
+    continuous_action,
+    planning_resolution_for,
+    safe_discrete_action,
+)
 from rl_navigation.planning_comparison.controllers import (
     SENSOR_PRESETS,
     MarginLadder,
@@ -235,7 +240,8 @@ class SlamController:
             given[2] = wrap_angle(given[2])
             self._frame = StartFrame(start, given)
             start, goal = given, self._frame.to_given(goal)[0]
-            box = self._frame.box(width, height, self.settings.resolution)
+            # On the planner's cell lines: a 2.5 cm grid's box must be whole 5 cm cells.
+            box = self._frame.box(width, height, planning_resolution_for(self.settings.resolution))
         self._loop = SlamNavigator.build(
             self._model,
             self.odometry,
@@ -248,7 +254,7 @@ class SlamController:
             params=self.params,
             planning_box=box,
         )
-        self._ladder = MarginLadder(params, self.settings.resolution)
+        self._ladder = MarginLadder(params, self._loop.world_map.resolution)
         self._rng = np.random.default_rng(np.random.SeedSequence([seed, ENCODER_STREAM]))
         self._kinematics = (env.v_max, env.omega_max, env.dt)
         self._continuous = env.continuous

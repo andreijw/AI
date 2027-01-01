@@ -21,10 +21,12 @@ import gymnasium as gym
 import numpy as np
 import pytest
 
-# The scan matcher as recorded and tuned in 2026-11 (3a): one map cell per matching cell, and the
-# point noise, inlier band and gate it was judged with. Tests that pin a recording or a seeded
-# lockout name these values, so a change of the defaults does not silently change what they pin.
+# The scan matcher as recorded and tuned in 2026-11 (3a): a 5 cm map, one map cell per matching
+# cell, and the point noise, inlier band and gate it was judged with. Tests that pin a recording or
+# a seeded lockout name these values, so a change of the defaults does not silently change what
+# they pin.
 SCAN_MATCH_3A = {
+    "resolution": 0.05,
     "match_subdivision": 1,
     "point_std": 0.033,
     "max_distance": 0.15,

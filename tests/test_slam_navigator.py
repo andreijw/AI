@@ -380,32 +380,25 @@ def test_build_makes_a_scan_matching_front_end_on_the_arena_grown_by_the_slam_ma
     assert isinstance(loop.slam, ScanMatchingSlam)
     margin = BOUNDS_MARGIN
     assert loop.slam.grid.origin == (-margin, -margin)
-    assert loop.slam.grid.shape == (140, 140)
+    assert loop.slam.grid.shape == (280, 280), "7 m at 2.5 cm"
     assert loop.slam.bounds == (-margin, -margin, 5.0 + margin, 5.0 + margin)
     np.testing.assert_array_equal(loop.pose, START)
     np.testing.assert_allclose(np.diag(loop.covariance), [0.05**2] * 3)
     assert loop.world_map.grid(0.15).shape == (100, 100)
 
 
-def test_build_subdivides_the_matching_grid_of_a_ten_metre_arena():
-    """The largest arena the evaluations build (E-big): its matching grid at k = 2 nests in the
-    map, which stays the 5 cm grid the planner and the explorer read."""
-    settings = ScanMatchSettings(match_subdivision=2)
+def test_build_maps_a_ten_metre_arena_on_one_2_5cm_grid_planned_on_5cm_cells():
+    """The largest arena the evaluations build (E-big): one 2.5 cm grid, matched and mapped, and
+    the planner and the explorer on its 5 cm view."""
     loop = SlamNavigator.build(
-        lidar(num_beams=360),
-        WheelOdometry(),
-        START,
-        GOAL,
-        PARAMS,
-        FOLLOWER,
-        (10.0, 10.0),
-        settings=settings,
+        lidar(num_beams=360), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (10.0, 10.0)
     )
     assert isinstance(loop.slam, ScanMatchingSlam)
-    assert loop.slam.grid.shape == (240, 240)
-    assert loop.slam.grid.resolution == pytest.approx(0.05)
-    assert loop.slam.matching_grid.shape == (480, 480)
-    assert loop.slam.matching_grid.origin == loop.slam.grid.origin
+    assert loop.slam.grid.shape == (480, 480)
+    assert loop.slam.grid.resolution == pytest.approx(0.025)
+    assert loop.slam.matching_grid is loop.slam.grid
+    assert loop.world_map.resolution == pytest.approx(0.05)
+    assert loop.world_map.grid(0.125).shape == (200, 200)
 
 
 def test_the_loop_drives_a_simulated_robot_round_a_box_on_its_own_estimate():
@@ -437,11 +430,27 @@ def test_the_loop_drives_a_simulated_robot_round_a_box_on_its_own_estimate():
     )
 
 
-def test_build_refuses_an_arena_that_is_not_whole_cells():
-    """The planner's walls are its window's edges, which lie on the grid's cell lines."""
-    with pytest.raises(ValueError, match="box"):
+@pytest.mark.parametrize(
+    ("resolution", "subdivision", "says"),
+    [(0.025, 1, "whole planning cells"), (0.05, 2, "box")],
+    ids=["2.5 cm grid", "5 cm grid"],
+)
+def test_build_refuses_an_arena_that_is_not_whole_cells(resolution, subdivision, says):
+    """The planner's walls are its window's edges, which lie on the grid's cell lines and the
+    planner's."""
+    settings = dataclasses.replace(
+        ScanMatchSettings(), resolution=resolution, match_subdivision=subdivision
+    )
+    with pytest.raises(ValueError, match=says):
         SlamNavigator.build(
-            lidar(num_beams=360), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.02, 5.0)
+            lidar(num_beams=360),
+            WheelOdometry(),
+            START,
+            GOAL,
+            PARAMS,
+            FOLLOWER,
+            (5.02, 5.0),
+            settings=settings,
         )
 
 
@@ -483,9 +492,19 @@ def test_a_finer_slam_grid_is_planned_on_5cm_cells():
     assert loop.world_map.grid_window_state()[0].shape == (200, 200)
 
 
-def test_the_default_slam_grid_is_planned_on_its_own_cells():
+def test_the_default_slam_grid_is_2_5cm_planned_on_5cm_cells():
+    """Test 16 with the defaults: SLAM's map is 2.5 cm and the planner keeps its 5 cm cells."""
     loop = SlamNavigator.build(
         lidar(36), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0)
+    )
+    assert loop.slam.grid.resolution == 0.025
+    assert loop.world_map.resolution == 0.05
+
+
+def test_a_5cm_slam_grid_is_planned_on_its_own_cells():
+    coarse = dataclasses.replace(ScanMatchSettings(), resolution=0.05, match_subdivision=2)
+    loop = SlamNavigator.build(
+        lidar(36), WheelOdometry(), START, GOAL, PARAMS, FOLLOWER, (5.0, 5.0), settings=coarse
     )
     assert loop.slam.grid.resolution == loop.world_map.resolution == 0.05
     log_odds, _ = loop.world_map.window_state()

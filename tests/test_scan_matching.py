@@ -431,15 +431,16 @@ def test_the_matching_resolution_divides_the_map_cell(subdivision):
     )
 
 
-def test_the_default_front_end_is_the_tuned_2_5_cm_matcher():
-    """The defaults tuned on 2026-12-17 (CHANGELOG.md): k = 2 and a point noise that keeps SCAN-1's
-    NEES in its band on that grid, with the inlier cap unchanged."""
+def test_the_default_front_end_maps_and_matches_on_one_2_5_cm_grid():
+    """Test 14: the 2.5 cm matching grid tuned on 2026-12-17 (CHANGELOG.md) is the map itself:
+    one grid, matched and mapped, with the point noise and inlier cap tuned for it."""
     settings = ScanMatchSettings()
-    assert (settings.match_subdivision, settings.point_std, settings.max_distance) == (
-        2,
-        0.021,
-        0.15,
-    ), "the default front end should be the tuned 2.5 cm matcher"
+    assert (
+        settings.resolution,
+        settings.match_subdivision,
+        settings.point_std,
+        settings.max_distance,
+    ) == (0.025, 1, 0.021, 0.15), "the default front end should map on its 2.5 cm matching grid"
     assert settings.matching_resolution == pytest.approx(0.025)
 
 
@@ -452,8 +453,12 @@ def test_rejected_scans_are_mapped_by_default_and_a_numpy_bool_is_accepted():
 
 
 def _slam(settings=SLAM_SETTINGS, start=TRUE_POSE, covariance=None, sensor=SENSOR):
+    """A front end on the room's 7 m frame (:data:`SHAPE` cells of 5 cm from :data:`ORIGIN`), in
+    cells of ``settings.resolution``."""
     covariance = np.diag([0.02, 0.02, 0.02]) ** 2 if covariance is None else covariance
-    return ScanMatchingSlam(sensor, ODOMETRY, start, covariance, SHAPE, ORIGIN, settings)
+    scale = round(SETTINGS.resolution / settings.resolution)
+    shape = (SHAPE[0] * scale, SHAPE[1] * scale)
+    return ScanMatchingSlam(sensor, ODOMETRY, start, covariance, shape, ORIGIN, settings)
 
 
 def test_predict_is_the_shared_pose_predict_plus_the_noise_floor():
@@ -658,6 +663,27 @@ def test_a_rejected_scan_is_mapped_on_both_grids_only_with_the_switch(map_reject
     )
 
 
+def test_a_2_5cm_map_matched_on_itself_is_the_5cm_maps_matching_grid():
+    """Test 15: SLAM on one 2.5 cm grid (k = 1) matches every scan exactly as SLAM on a 5 cm map
+    matched at k = 2 does, and its map is that front end's matching grid, bit for bit."""
+    coarse = _slam(_subdivided(2))
+    fine = _slam(dataclasses.replace(SLAM_SETTINGS, resolution=0.025, match_subdivision=1))
+    assert fine.grid.shape == (280, 280)
+    truth = TRUE_POSE
+    for step in range(6):
+        travel = ODOMETRY.wheel_travel(0.3, 0.4, 0.1)
+        truth = predict_pose(truth, travel, ODOMETRY).pose
+        for slam in (coarse, fine):
+            if step:
+                slam.predict(travel + np.array([0.003, -0.002]))  # the encoders slip a little
+            slam.update(_scan(truth))
+        np.testing.assert_array_equal(fine.pose, coarse.pose, err_msg=f"pose at step {step}")
+        np.testing.assert_array_equal(fine.covariance, coarse.covariance)
+    assert fine.matching_grid is fine.grid
+    np.testing.assert_array_equal(fine.grid.log_odds, coarse.matching_grid.log_odds)
+    np.testing.assert_array_equal(fine.grid.observed, coarse.matching_grid.observed)
+
+
 # A 2 m room seen from a grid whose cells start 12.5 mm before each wall: every wall lies a
 # quarter of a map cell into its cell, so the map's occupied centres sit 12.5 mm on the +x and +y
 # side of every wall, and a match on that map lands 12.5 mm off on both axes. Half that cell
@@ -710,11 +736,13 @@ def test_a_finer_matching_grid_moves_the_match_onto_walls_at_its_cell_centres(
 
 @pytest.mark.parametrize("motion", [(0.3, 0.2), (-0.2, -0.3)])
 def test_the_default_front_end_matches_on_the_walls_not_the_map_cell_centres(motion):
-    """The default settings match on the finer grid: the quarter room's walls, 12.5 mm into their
-    5 cm cells, pull the match onto themselves rather than onto the map's cell centres."""
+    """The default settings map and match on 2.5 cm cells: the quarter room's walls, 12.5 mm into
+    the 5 cm cells of the same frame, are centred in their 2.5 cm cells and pull the match onto
+    themselves rather than onto 5 cm cell centres."""
     readings = QUARTER_SENSOR.true_ranges(QUARTER_ROOM, QUARTER_POSE[None])[0]
+    shape = (2 * QUARTER_SHAPE[0], 2 * QUARTER_SHAPE[1])  # the quarter room's frame at 2.5 cm
     slam = ScanMatchingSlam(
-        QUARTER_SENSOR, ODOMETRY, QUARTER_POSE, 0.05**2 * np.eye(3), QUARTER_SHAPE, QUARTER_ORIGIN
+        QUARTER_SENSOR, ODOMETRY, QUARTER_POSE, 0.05**2 * np.eye(3), shape, QUARTER_ORIGIN
     )
     slam.update(readings)
     slam.predict(ODOMETRY.wheel_travel(*motion, 0.1))

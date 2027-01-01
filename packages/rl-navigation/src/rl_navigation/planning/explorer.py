@@ -39,8 +39,10 @@ command, so that a new target is driven to on the step it is chosen. Each :meth:
    target, or with one just blacklisted, it counts (the target is dropped), since
    :func:`find_frontiers` already searched from the escape bubble.
 5. **Last resort** (``last_resort_area``; None leaves it out). The robot's own map may close the
-   only way on: it draws a wall a cell thick and the inflation adds half a cell, so a gap of 0.30 m
-   is shut to a robot 0.2 m wide. Before completing, once, and from then on for the episode:
+   only way on: on a 5 cm map it draws a wall a cell thick and the inflation adds half a cell, so
+   a gap of 0.30 m is shut to a robot 0.2 m wide; SLAM's 2.5 cm map draws thinner walls, but the
+   planner's 5 cm cells still shut some gaps. Before completing, once, and from then on for the
+   episode:
 
    - The cells blacklisted for not closing after arrival (``settle_steps``) alone are free again:
      beams that find no echo clear nothing, so such a target may be an exit that could not close

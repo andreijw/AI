@@ -17,7 +17,7 @@ from rl_navigation.mapping.saved_map import SavedMap
 from tests.helpers import needs_mujoco
 
 MS = 1_000_000
-SEED = 1  # VR-5's room: exploring completes at 41.4 s (412 steps)
+SEED = 1  # VR-5's room: exploring completes at 54.6 s (544 steps)
 TASK = r" *([\d.]+) s  explore task {index} of {count} \(room\) {end}"
 
 
@@ -55,19 +55,19 @@ def last_sonar_time(out):
 @needs_mujoco
 def test_a_reset_after_exploring_explores_again_on_the_map_so_far(tmp_path, capsys):
     """The second exploration starts at the start pose with the room already mapped, so it
-    completes at once; the headless run waits for the script's last key (End at 50 s), then ends
+    completes at once; the headless run waits for the script's last key (End at 65 s), then ends
     with the list, and gives the latest exploration's end, not the run's. SLAM's estimate is the
-    start pose (a place saved there); without the news it stays where exploring ended, at (2.14,
-    3.37), where no path reaches from the start."""
+    start pose (a place saved there); without the news it stays where exploring ended, at (1.23,
+    2.07), 3.2 m from the start."""
     saved = tmp_path / "room.npz"
     more = ("--save-map", str(saved), "--place", "dock=here")
-    status, out = explored(tmp_path, capsys, "45 reset\n50 blink\n", *more)
+    status, out = explored(tmp_path, capsys, "60 reset\n65 blink\n", *more)
     assert status == 0, out
-    first = re.search(TASK.format(index=1, count=1, end=r"succeeded: complete \(412 steps\)"), out)
+    first = re.search(TASK.format(index=1, count=1, end=r"succeeded: complete \(544 steps\)"), out)
     second = re.search(TASK.format(index=2, count=2, end=r"succeeded: complete"), out)
     assert first is not None and second is not None, out
-    assert 45.0 <= float(second.group(1)) < 60.0, out
-    assert 50.0 <= last_sonar_time(out) < 51.0, (
+    assert 60.0 <= float(second.group(1)) < 75.0, out
+    assert 65.0 <= last_sonar_time(out) < 66.0, (
         "ended after the script's last key, not at --seconds"
     )
     ended = float(second.group(1))
@@ -79,16 +79,17 @@ def test_a_reset_after_exploring_explores_again_on_the_map_so_far(tmp_path, caps
 
 @needs_mujoco
 def test_insert_after_exploring_explores_again(tmp_path, capsys):
-    status, out = explored(tmp_path, capsys, "45 explore\n")
+    status, out = explored(tmp_path, capsys, "60 explore\n")
     assert status == 0, out
     second = re.search(TASK.format(index=2, count=2, end=r"succeeded: complete"), out)
-    assert second is not None and float(second.group(1)) >= 45.0, out
+    assert second is not None and float(second.group(1)) >= 60.0, out
 
 
 @needs_mujoco
 def test_a_reset_while_exploring_carries_the_exploration_on_to_its_end(tmp_path, capsys):
     """Carried back at 20 s, the robot explores on from the start with SLAM told, and ends at
-    44.4 s; without the news SLAM's map goes wrong and exploring ends at 22.2 s."""
+    55.4 s (44.4 s on the 5 cm map); without the news SLAM's map went wrong and exploring ended
+    at 22.2 s (on the 5 cm map)."""
     status, out = explored(tmp_path, capsys, "20 reset\n")
     assert status == 0, out
     only = re.search(TASK.format(index=1, count=1, end=r"succeeded: complete"), out)
@@ -98,10 +99,10 @@ def test_a_reset_while_exploring_carries_the_exploration_on_to_its_end(tmp_path,
 
 @needs_mujoco
 def test_a_reset_during_a_leg_re_anchors_and_the_route_goes_on(tmp_path, capsys):
-    """Room 10008's first leg runs from 51.7 s to 60.4 s: carried back at 56 s, the robot reaches
+    """Room 10008's first leg runs from 47.1 s to 56.7 s: carried back at 52 s, the robot reaches
     the centre from the start and returns; a Reset while the list runs adds nothing."""
     path = tmp_path / "reset.keys"
-    path.write_text("56 reset\n", encoding="utf-8")
+    path.write_text("52 reset\n", encoding="utf-8")
     argv = ["--explore", "--headless", "--seed", "10008", "--keys", str(path), "--seconds", "200"]
     status = cli.main([*argv, "--go-to", "2.75,2.75", "--go-to", "start"])
     out = capsys.readouterr().out

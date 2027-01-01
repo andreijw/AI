@@ -265,9 +265,33 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     noise with the map's own uncertainty, judged on fresh `FMAP-1` seeds.
 
 - [~] **The map draws walls a cell too thick** (added 2026-12-25; from "The explorer leaves small pockets never seen",
-  CHANGELOG.md, 2026-12-25; picked 2026-12-31; in progress: PR 1 of 3, scoring on the 5 cm grid, CHANGELOG.md,
-  2026-12-31; PR 2 of 3, the planner's 5 cm view of a finer grid, CHANGELOG.md, 2026-12-31; PR 3 SLAM's map at
-  2.5 cm)
+  CHANGELOG.md, 2026-12-25; picked 2026-12-31; in progress: PR 1 of 3, scoring on the 5 cm grid, #408, and PR 2 of 3,
+  the planner's 5 cm view of a finer grid, #409, merged; PR 3 of 3, SLAM's map at 2.5 cm, built and tuned; all three
+  CHANGELOG.md, 2026-12-31)
+  - **Progress**: SLAM's map is the 2.5 cm grid (`ScanMatchSettings` `resolution=0.025`, `match_subdivision=1`),
+    planned on at 5 cm and scored on the 5 cm grid by area. On tuning only (CHANGELOG.md, 2026-12-31) `E-slam` reaches
+    0.99 on 191 of 200 layouts against 176 and `seen_not_free` halves, the virtual robot's tuning rooms reach it in 47
+    of 48 against 44, and `FMAP-1`'s RMSE falls on the 7 m rows; on the 10 m rows its excess over the true pose rises
+    (+2.5 to +2.8 mm at 360 beams, +3.7 to +6.2 mm and a NEES ratio of 2.08 to 2.57 at 64 beams), inside the
+    registered bounds (+11.4 mm and 3.68). The least clearance on `E-slam` falls from 0.164 to 0.123 m and `E-edge`
+    drops cases 6 and 7 below 0.99. The step is slower on a contended Windows machine: mean 9.79 to 10.89 ms on
+    `E-slam` (pooled 10-step p99 23.1 to 31.3 ms, worst step 156 to 361 ms), 4.12 to 7.32 ms on `E-truepose` and
+    26.9 to 31.7 ms on `E-big`, since the planner's 5 cm view costs more than mapping one grid saves. The judged runs
+    of 2027-01-01, with the gates the maintainer registered that day (TESTING.md `EXPL-2`, `VR-6`, `FMAP-1`;
+    `docs/benchmarks/exploration_results.md` and `virtual_exploration_results.md`): `EXPL-2` passes 10 of 12 on
+    layouts 86000 to 86499 (486 layouts at coverage 0.99 against develop's 454, `seen_not_free` 0.0023 against
+    0.0049), failing the time ratio as written down and the distance ratio, 1.5025 against 1.461, which was not
+    expected (develop 1.4214 on the same layouts); `VR-6` passes 4 of 4 (coverage in 95 of 100, at the bound);
+    `FMAP-1` passes every row but `big64`'s ratio gate, as written down. Left:
+    - on the Jetson: the paired step-time gate under `taskset` on one core (registered 2027-01-01: p99 at most 1.05
+      times develop's, worst step at most develop's plus 10 ms), `FMAP-2`, `SLAM-5`, `PLAN-1b`, and for ROS
+      the published map's size (four times the cells) and its republish rate (`map_version`);
+    - a follow-up for step time (the maintainer, 2027-01-01): refresh only the blocks of the planner's view whose
+      fine cells changed, in place of `block_view` and `subcell_gaps` over the whole window (about 0.86 ms a step on
+      Windows);
+    - the virtual robot's "no path reaches from the start" refusal of `--place` lost its example room (seed 10020 now
+      saves, and so does every tuning room 10000 to 10047 with `dock=here`): `VR-10` needs a fixed unreachable place,
+      and the command line a test of the refusal.
   - **Description**: the occupancy grid marks every cell a lidar return falls in as wholly occupied, and the planner
     inflates from the cell's square, so on the 5 cm grid a wall reads up to a cell thicker on each side than it is. Two
     misses come from it. Necks with 0.126 to 0.175 m of true clearance at their centre close in the map's configuration
@@ -278,25 +302,23 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     rooms 10000 to 10047, and on 4 of `E-slam`'s 100 tuning layouts over 1 % of the region (84 to 181 cells, against 17
     to 45 on the true pose), which caps it at 96 of 100 at coverage 0.99. The necks are the quantisation alone; the
     mapped-occupied misses are the quantisation plus SLAM's pose error, which draws a wall where several scans
-    disagree. Candidates: wall positions kept below the cell (a sub-cell offset or an end-point count per cell, used
-    by the inflation and the planner), or a finer mapping grid (2.5 cm, as the scan matcher's grid already is),
-    weighed against memory and step time on one Jetson core; the grazing-ray mapping fix (the "Frontier exploration
-    follow-ups") would also sharpen walls. The reports' `seen_not_free` column measures the
-    second miss directly (CHANGELOG.md, 2026-12-25).
+    disagree. Chosen: the finer mapping grid (2.5 cm, the scan matcher's grid), weighed against memory and step time
+    on one Jetson core; wall positions kept below the cell (a sub-cell offset or an end-point count per cell) were not
+    built, and the grazing-ray mapping fix (the "Frontier exploration follow-ups") would also sharpen walls. The
+    reports' `seen_not_free` column measures the second miss directly (CHANGELOG.md, 2026-12-25).
   - **Acceptance criteria**: on tuning first (layouts 12000 to 12199, rooms 10000 to 10047), `seen_not_free` falls on
     `E-slam` and on the virtual robot and more layouts reach 0.99 on `E-truepose` and `E-slam`, with no collision, lost
     run or timeout added; then judged on seeds never read, with gates registered before the run: `FMAP-1`, `EXPL-2`'s
     gates and `VR-6`'s, with `VR-6` rerun on the robot runtime. This item takes over `VR-6`'s coverage miss (94 of 100
     against 95 on rooms 91000 to 91099; CHANGELOG.md, 2026-12-17), which is wall blur on the tuning rooms, not pockets;
-    the judged rooms were not diagnosed (CHANGELOG.md, 2026-12-25). Rooms 90000 to 90099 and 91000 to 91099 and
-    layouts 83000 to 83499 and 85000 to 85499 are not run again. Step time stays within today's one-core figures plus
-    a margin the maintainer sets.
-  - **Edge cases**: 2-cell walls and thin boxes, where an offset must not move a wall through its own cell; a gap
-    narrower than the robot stays closed (`E-edge`'s 0.15 m gap); the coverage region and every map figure are computed
-    at the map's resolution, so comparing resolutions needs the region on one common grid; saved maps (`SavedMap`,
-    format 1) carry the resolution; the true-pose rows show the quantisation alone, the SLAM rows add pose error on
-    top; virtual room 10008 misses on 66 cells never seen and 91 mapped occupied, and seeing all 66 still leaves
-    0.989.
+    the judged rooms were not diagnosed (CHANGELOG.md, 2026-12-25). Rooms 90000 to 90099, 91000 to 91099 and 92000 to
+    92099 and layouts 83000 to 83499, 85000 to 85499 and 86000 to 86499 are not run again. Step time stays within
+    today's one-core figures plus a margin the maintainer sets.
+  - **Edge cases**: a gap narrower than the robot stays closed (`E-edge`'s 0.15 m gap); the true-pose rows show the
+    quantisation alone, the SLAM rows add pose error on top; virtual room 10008 misses on 66 cells never seen and 91
+    mapped occupied, and seeing all 66 still leaves 0.989 (on the 5 cm map; it is the one tuning room still below 0.99
+    on the 2.5 cm map). Settled: the region and every map figure are on one 5 cm grid whatever the map's resolution
+    (PR 1), and saved maps (`SavedMap`, format 1) already carry the resolution.
   - **Out of scope**: how coverage is measured; the frontier explorer's rules (radius-only pockets stay a known limit
     unless the map opens their necks); reducing SLAM's pose error, though its share of the thick walls is measured
     here (the true-pose rows against the SLAM rows); the explorer's tour time (the next item).
@@ -310,7 +332,10 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     hypotheses from the judged run of 2026-12-09: choosing on a map still being built, or `E-oracle` ordering its
     targets with the whole arena known; `E-truepose` is over the time bound too (1.486 on layouts 81000 to 81499,
     CHANGELOG.md, 2026-12-12). First define a pursuit (from choice to switch, arrival or blacklist) and measure what
-    ends the futile ones, then design.
+    ends the futile ones, then design. SLAM's 2.5 cm map lengthens the tour a little more: on layouts 86000 to 86499
+    `E-slam`'s median distance ratio to `E-oracle` went from develop's 1.4214 to 1.5025, past the 1.461 bound, with
+    its per-layout distance ratio to develop's at a median of 1.012 (longer on 279 of 500), as much on the layouts
+    whose coverage rose as on the others (TESTING.md `EXPL-2`).
   - **Acceptance criteria**: any change to the frontier code also changes `E-oracle`, which runs the same code, so
     `E-oracle` is rerun with each variant; judged on layouts 87000 to 87499 (reserved, never read) by paired effect
     sizes (the median paired time ratio with an interval) and non-inferiority on coverage, not by a count of layouts.
@@ -365,7 +390,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
   - **SLAM's step time with the 2.5 cm grid** (same rerun): gate S4 fails, the loop step's 10-step sliding p99 on one
     core 35.36 ms (`S-slam-c`) and 36.33 ms (`S-slam-d`) against 22 ms, from 18.85 and 20.22 ms with the 5 cm grid; the
     worst step, 72.8 ms, is within 100 ms. The likely cause is the finer grid, `match_subdivision` 2 (CHANGELOG.md,
-    2026-12-17), since the gate adds no work per step; no run has changed the grid alone, so time that first. Find
+    2026-12-17), since the gate adds no work per step; no run has changed the grid alone, so time that first. Since
+    2026-12-31 the 2.5 cm grid is the map itself (k = 1), which maps one grid instead of two but plans on a 5 cm view
+    of it; S4 has not been timed on it (the Jetson checks of "The map draws walls a cell too thick"). Find
     where the matcher spends the time (the subdivided grid's lookups, more iterations to converge) and make it cheaper,
     or have the maintainer re-register S4 for the finer grid.
   - **Layouts 70087, 70240 and 70487**: with the 5 cm grid both SLAM rows timed out on 70087 while both true-pose rows

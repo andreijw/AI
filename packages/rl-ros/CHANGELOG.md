@@ -6,6 +6,11 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Changed
+
+- With `rl-navigation`'s SLAM map now 2.5 cm by default, the navigator publishes a `/map` of four times the cells
+  for the same area, and its `map_version` may change more often; the republish rate is not yet measured on the robot.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
