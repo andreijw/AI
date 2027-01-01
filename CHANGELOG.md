@@ -48,9 +48,9 @@ Acrobot-v1) and
   (pooled 10-step p99 31.3 against 23.1 ms, worst step 361 against 156 ms), the paired 10-step p99 ratio 1.067;
   `E-truepose` 7.32 against 4.12 ms and `E-big` 31.7 against 26.9 ms. The planner's view (`subcell_gaps` and
   `block_view`) adds about 0.86 ms a step and mapping one grid instead of two saves about 1.0 ms, yet the step is
-  about 1.1 ms slower in all. Seed 1's virtual exploration (`VR-5`) ends at 54.6 s against 41.4 s. The judged runs
-  (`EXPL-2`, `VR-6`, `FMAP-1`) wait for the maintainer to register the new gates, and the Jetson timings are not run.
-  Tests 10352 passed, 332 skipped.
+  about 1.1 ms slower in all. Seed 1's virtual exploration (`VR-5`) ends at 54.6 s against 41.4 s. The maintainer
+  registered the judged runs' gates on 2027-01-01 (TESTING.md `EXPL-2`, `VR-6`, `FMAP-1`); the Jetson timings are
+  not run. Tests 10352 passed, 332 skipped.
 - **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
   cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
   of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest

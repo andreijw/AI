@@ -277,13 +277,15 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     drops cases 6 and 7 below 0.99. The step is slower on a contended Windows machine: mean 9.79 to 10.89 ms on
     `E-slam` (pooled 10-step p99 23.1 to 31.3 ms, worst step 156 to 361 ms), 4.12 to 7.32 ms on `E-truepose` and
     26.9 to 31.7 ms on `E-big`, since the planner's 5 cm view costs more than mapping one grid saves. Left:
-    - the maintainer registers `EXPL-2`'s new gates (the count of layouts at 0.99, the least clearance) and `VR-6`'s
-      and `FMAP-1`'s, then the judged runs on seeds never read, and the reports in `docs/benchmarks/`, which still show
-      the 5 cm map, are rerun with them;
-    - on the Jetson: the paired step-time gate under `taskset` on one core, `FMAP-2`, `SLAM-5`, `PLAN-1b`, and for ROS
+    - the judged runs on seeds never read, with the gates the maintainer registered on 2027-01-01 (TESTING.md
+      `EXPL-2`, `VR-6`, `FMAP-1`), and the reports in `docs/benchmarks/`, which still show the 5 cm map, rerun with
+      them;
+    - on the Jetson: the paired step-time gate under `taskset` on one core (registered 2027-01-01: p99 at most 1.05
+      times develop's, worst step at most develop's plus 10 ms), `FMAP-2`, `SLAM-5`, `PLAN-1b`, and for ROS
       the published map's size (four times the cells) and its republish rate (`map_version`);
-    - a possible follow-up for step time: refresh only the blocks of the planner's view whose fine cells changed, in
-      place of `block_view` and `subcell_gaps` over the whole window (about 0.86 ms a step on Windows);
+    - a follow-up for step time (the maintainer, 2027-01-01): refresh only the blocks of the planner's view whose
+      fine cells changed, in place of `block_view` and `subcell_gaps` over the whole window (about 0.86 ms a step on
+      Windows);
     - the virtual robot's "no path reaches from the start" refusal of `--place` lost its example room (seed 10020 now
       saves, and so does every tuning room 10000 to 10047 with `dock=here`): `VR-10` needs a fixed unreachable place,
       and the command line a test of the refusal.
