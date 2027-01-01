@@ -80,7 +80,9 @@ destructive, which includes the git-ignored training outputs in `checkpoints/`, 
   elsewhere), the mutation runner in `.claude/skills/test-crafter/scripts/`, a Markdown line-length check in
   `.claude/skills/doc-sync/scripts/`, and the run queue in `.claude/skills/experiment-runner/scripts/run_queue.py`
   (submit, status, wait, cancel and prune long runs; it holds the 3-run cap across agents, on Linux, macOS and
-  Windows, where a cancel is a hard stop and the queue serves one logon session).
+  Windows, where a cancel is a hard stop and the queue serves one logon session), and a wall-clock stamp for the
+  manual `TESTING.md` rows you run yourself, viewer steps included, in
+  `.claude/skills/dev-loop/scripts/timed_run.py` (`dev-loop`, "Manual rows you run yourself").
 - When a review or a bug teaches a lesson worth keeping, put it where it will be applied: a rule in
   `.brooks-lint.yaml`, or a line in the relevant skill.
 

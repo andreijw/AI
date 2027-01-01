@@ -16,6 +16,16 @@ Acrobot-v1) and
 
 ### Changed
 
+- **Assistants run the manual viewer steps themselves** (`chore/assistant-viewer-steps`). The `dev-loop` skill's
+  new "Manual rows you run yourself" says which parts of a `TESTING.md` row an assistant runs before handing it
+  over. Headless steps are always theirs. The virtual robot's viewer steps run on a machine with a display, with the
+  key presses and voice as scripts (`--keys`, `--voice`) and `--seconds`, through
+  `.claude/skills/dev-loop/scripts/timed_run.py`. That script stamps each output line with the wall time beside the
+  robot's virtual time, so pacing is read from the transcript, and at its timeout it stops the whole process tree
+  (on Windows a venv's `python.exe` is a launcher). Left to a person: how a run looks, MuJoCo's own panel buttons and
+  real hardware. Run this way on Windows: the viewer steps of `VR-7` (41.10 s of the robot's time in 41.10 s of wall
+  time), `VR-12` and `VR-15`, each as expected; the maintainer ran `VR-7`'s and `VR-18`'s. A new roadmap item,
+  "Profile and speed up the code, the tests and CI", holds the first timings.
 - **The planner's 5 cm view of a finer map** (`feature/map-wall-planning-view`; PR 2 of 3 of "The map draws walls a
   cell too thick"). `OccupancyMap` takes a `planning_resolution`: on a grid k times finer the planner plans on blocks
   of k by k cells (`rl_navigation.planning.block_view`: a block is observed if any cell is, with its largest

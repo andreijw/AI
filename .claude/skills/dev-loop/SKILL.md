@@ -341,6 +341,39 @@ a log: replace lines, do not append.
 - <decision, with the item it blocks>
 ```
 
+## Manual rows you run yourself
+
+A `TESTING.md` row is not the maintainer's just because it says "on a machine with a display". Before handing
+one over, run every part a program can drive, and hand over only what needs a person (the maintainer's
+decision, 2026-12-31: on that day the viewer steps of `VR-7`, `VR-12` and `VR-15` had waited a week for a person
+when an assistant could run them in minutes).
+
+- **Headless steps**: always yours. Compare each printed line with the row's expected column.
+- **Virtual-robot viewer steps**, on a machine with a display (this Windows PC; not a Jetson without one):
+  - Script the key presses with `--keys <file>` (the same file format as headless; `reset` does what the
+    viewer's Reset does, `explore` is Insert).
+  - Script voice with `--voice <file>`.
+  - Give `--seconds` so the run ends on its own.
+  - Run it through `.claude/skills/dev-loop/scripts/timed_run.py --timeout <s> -- <absolute interpreter> -u -m
+    rl_hardware.virtual ...`. It stamps each line with the wall time beside the robot's virtual time, so pacing
+    (`VR-7`: 41.10 s virtual in 41.10 s wall) is read from the transcript, not a stopwatch. At the timeout it
+    stops the whole process tree: on Windows a venv's `python.exe` is a launcher, and stopping it alone leaves the
+    window open.
+  - Run viewer steps one at a time, with no training run beside them, since a loaded machine slows the pacing.
+  - The maintainer sees the windows open; say so before starting.
+  - Worked example, `VR-15`'s Reset after the end and then Insert: a key file of `45 reset` and `46 explore`, run
+    as `timed_run.py --timeout 110 -- <python> -u -m rl_hardware.virtual --explore --seed 1 --keys <file> --seconds
+    60`, prints the row's `explore task 2 of 2` and `explore task 3 of 3` lines.
+- **Still a person's**:
+  - how a run looks: the render, the colours, a window that opens at all on a new machine;
+  - a click on MuJoCo's own panel buttons, which a key script reaches only through the same handler;
+  - real hardware: motors, speaker, microphone, live voice, the camera.
+
+  Hand these over with the exact command, as today.
+- **Record it honestly**: "run by an assistant on `<date>` on `<platform>`, in the viewer with key scripts", never "by
+  the maintainer". A part nobody ran stays "not run yet"; on a machine without a display, say "not run (no
+  display)".
+
 ## Honesty in the hand-off
 
 The maintainer acts on your report without re-checking it, so it has to be exact. Say "not verified" for

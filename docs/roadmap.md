@@ -42,6 +42,41 @@ proposed, and its items wait for the maintainer to order and pick them.
 
 ### Workflow Tooling
 
+- [ ] **Profile and speed up the code, the tests and CI** (added 2026-12-31 at the maintainer's request; not yet
+  planned)
+  - **Description**: nothing has been profiled. The test suite takes 8 to 10 minutes on the Windows PC (10227 passed
+    in 524 s on 2026-12-31; 616 s for develop `c1f9c45` with three tuning runs beside
+    it), and CI's Unit Tests job takes 6.5 to 9.7 minutes, the long pole of the four jobs (Checks 1.1 to 1.8, Packages
+    1.3 to 2.0, Virtual Robot 2.5 to 4.2; five runs of 2026-12-25 to 2026-12-31). In that 616 s run the slowest 60
+    tests took 266 s, half of it in virtual-robot episodes (`test_runtime_sim` 19.6 s, `test_frozen_map_evaluation`
+    18.6 s, the `test_make_doc_media` figures and the `test_virtual_explore_again`, `_voice_tasks` and `_person`
+    tests at 4 to 8 s each), several replaying a whole exploration to check one line; the other 10,600 tests took
+    the rest. On the robot, the hot paths (the SLAM step, MCL on a frozen map, the planner's inflation and A*) are
+    gated by their step time on the Jetson (`SLAM-5`, `FMAP-2`, `EXPL-2`'s step time) but were never profiled for
+    where the time goes.
+  - **Approach, to be planned**:
+    - profile first: `cProfile` and `pytest --durations` (no new dependency) for the suite, the CI jobs' own
+      step timings, and the robot's step on this PC and on one Jetson core;
+    - then the cheapest wins, each measured: episodes shared between tests by module- or session-scoped fixtures;
+      vectorised NumPy where the profile shows a Python loop in a hot path.
+    - The maintainer decides the rest: `pytest-xdist` for local and CI runs (a new dependency, which the fork
+      ordering in `tests/conftest.py` must allow), and CI changes such as caching or splitting the Unit Tests job
+      (`.github/`).
+  - **Acceptance criteria**:
+    - A profile report comes first: where the suite's, CI's and the robot step's time goes.
+    - Then the suite's wall time and CI's Unit Tests time fall by a target the maintainer sets from that report,
+      with no test dropped and coverage not falling.
+    - The robot's step time (p99, one Jetson core) falls or holds.
+    - No figure changes: the golden tests, and the benchmark and exploration figures, are bit for bit the same, or a
+      change is measured and explained.
+  - **Edge cases**:
+    - `tests/conftest.py` orders the tests that start native threads (ONNX, SDL, a MuJoCo GL context) last, because a
+      fork after one may deadlock; a parallel runner must keep that.
+    - The run queue's timing tests are sensitive to load: `test_cancel_right_after_the_job_starts_stops_it` failed
+      once on 2026-12-31 while the suite itself ran inside the queue, and passed alone. Make it robust here.
+    - Windows and Linux differ (no fork on Windows), and the Jetson has one core for the robot.
+  - **Out of scope**: changing what a test checks; hyperparameters and configs; the walls item's own step-time gate.
+
 - [ ] **Library follow-ups** (deferred from the importable-libraries item, 2026-11-11; not picked). Each waits for a
   consumer that needs it:
   - **The CLIs as `rl-core` console scripts** (`rl-train`, `rl-record`, `rl-benchmark`, ...): a game project then
