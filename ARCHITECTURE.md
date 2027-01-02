@@ -642,12 +642,12 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      optional fields or names (`lidar` a `ScanReader`, which may say there is no new scan; `encoders` a `Reader`,
      moved here from `virtual/explore.py`; `range_finders`, `lights` (`led.LightsLike`), `actuators` (`Actuator`) and
      `detectors` (`perception.DetectionReader`) by name; `speaker`, `microphone`, which voice's listener reads and not
-     the runner, and `sound_log`, when the speaker sounded), and `Ticked`, a part that advances each tick. The
-     bundle's owner closes its parts. `sound.SoundPlayer` plays a step's clips on the speaker, polling it each tick:
-     every way a sound stops closes its window in the `audio.speaker.SoundLog`, a `SpeakerError` (and a clip still
-     playing 1 s past its length) is counted and not raised, and nothing blocks. `lights.PatternPlayer` plays a
-     `led.Pattern` one tick at a time through `Pattern.step_at`, writing only on a change, so a pattern never blocks
-     or needs a thread.
+     the runner, and `sound_log`, when the speaker sounded), and two protocols an actuator may also meet: `Ticked`,
+     advanced each tick, and `Stoppable`, stopped when the run ends. The bundle's owner closes its parts.
+     `sound.SoundPlayer` plays a step's clips on the speaker, polling it each tick: every way a sound stops closes its
+     window in the `audio.speaker.SoundLog`, a `SpeakerError` (and a clip still playing 1 s past its length) is counted
+     and not raised, and nothing blocks. `lights.PatternPlayer` plays a `led.Pattern` one tick at a time through
+     `Pattern.step_at`, writing only on a change, so a pattern never blocks or needs a thread.
      `arbiter` puts several command sources on one drive: `ArbiterStep({name: (Priority, step)})` steps each source,
      itself a `RobotStep` whose `Outputs` are its request, and its `Arbiter` decides, with the priority stop >
      `REFLEX` > `USER` > `AUTONOMY`. A stop wins on its tick in any order and holds under its source's name until that
@@ -675,7 +675,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Named --> Tick["PatternPlayer.tick, Ticked.tick, SoundPlayer.tick: Speaker.poll, SoundLog"]
          Tick --> Wait["next_deadline: wait, or skip missed deadlines and report an Overrun"]
          Wait --> Now
-         Wait -- "until(), max_ns, an exception or a signal" --> End["drive.halt(), sound cut, every light dark"]
+         Wait -- "until(), max_ns, an exception or a signal" --> End["drive.halt(), Stoppable.stop, sound cut, every light dark"]
      ```
 
      Halt is applied before resume, and a resume in the same tick as a halt is skipped, so a stop wins; a command
@@ -683,11 +683,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      (`RunParams`, 100 ms by default): `next_deadline` gives the first deadline at or after a tick's end, so a tick that
      overran skips the deadlines it passed (counted in `RunReport.overruns` and passed to `on_overrun` as an
      `Overrun`), none runs twice and the phase is kept, as `PacedClock` and `Led.play` keep theirs. A run ends as the
-     tick that met `until()` or `max_ns` ends, before any wait. However it ends, the drive is halted, the sound is
-     cut and every light is written dark; the latch stays set, so the next run starts halted. A Ctrl-C or exit raised
-     while stopping is raised in place of the run's error, and every other failure is added as a note to the one raised.
-     `runtime` imports NumPy and other `rl_hardware` modules only, never SLAM, a planner or `virtual`
-     (`tests/test_import_footprint.py`).
+     tick that met `until()` or `max_ns` ends, before any wait. However it ends, the drive is halted, then the actuators
+     that can stop are stopped, the sound is cut and every light is written dark; the latch stays set, so the next run
+     starts halted. A Ctrl-C or exit raised while stopping is raised in place of the run's error, and every other
+     failure is added as a note to the one raised. `runtime` imports NumPy and other `rl_hardware` modules only, never
+     SLAM, a planner or `virtual` (`tests/test_import_footprint.py`).
 
      Three modules put a robot on the runtime. `runtime/steering.py`'s `SteeringStep` is the clock both navigation
      steps share: it steps a steering loop (anything with `step(travel, scan)`, `status` and `ended`) on a grid of its

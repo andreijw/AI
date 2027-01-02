@@ -38,6 +38,13 @@ remembers who stopped it, and so who may lift it. A halt made behind the arbiter
 the sound is cut and the lights are darkened, and the latch stays set, so the next run starts halted until its step
 asks to resume. The order is in [ARCHITECTURE.md](../../../ARCHITECTURE.md#design-principles).
 
+The wheels are not the only thing that can be left moving. A pan head driven by speed keeps turning at the last speed it
+was given, so an extra actuator can say how it stops: one with a `stop()` method
+(`rl_hardware.runtime.hardware.Stoppable`) is stopped right after the drive's halt. One without it is left where it is,
+which is right for a servo that holds an angle. Two cases stay the robot's own. While only the drive is halted, the step
+decides what the actuator does. And a killed program stops nothing itself: the motor guardian (below) covers the drive's
+board, not this actuator, so its motor needs a timeout in hardware that outlives the program.
+
 ## When the program is told to stop
 
 A signal's default action would end or suspend the program without running the code that stops the motors.

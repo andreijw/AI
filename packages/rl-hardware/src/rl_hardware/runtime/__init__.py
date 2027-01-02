@@ -7,10 +7,10 @@ A runner (:mod:`~rl_hardware.runtime.runner`) reads the robot's
 :class:`~rl_hardware.runtime.hardware.HardwareBundle`, calls the step once a period and applies what
 it returns: :func:`~rl_hardware.runtime.runner.run_virtual` on a virtual clock, single-threaded, and
 :func:`~rl_hardware.runtime.runner.run_robot` on the wall clock, with the motor signals turned into an
-exit. Both leave the drive halted, the speaker silent and the lights dark however the run ends. LED
-patterns and sounds advance each tick without blocking (:mod:`~rl_hardware.runtime.lights`,
-:mod:`~rl_hardware.runtime.sound`), and other threads reach the loop through an
-:class:`~rl_hardware.runtime.contract.Inbox`. Several command sources share one drive through the
+exit. Both leave the drive halted, the actuators that can stop stopped, the speaker silent and the
+lights dark however the run ends. LED patterns and sounds advance each tick without blocking
+(:mod:`~rl_hardware.runtime.lights`, :mod:`~rl_hardware.runtime.sound`), and other threads reach the
+loop through an :class:`~rl_hardware.runtime.contract.Inbox`. Several command sources share one drive through the
 command arbiter (:mod:`~rl_hardware.runtime.arbiter`): a stop wins, then the safety reflex, the user
 and autonomy. The task executive (:mod:`~rl_hardware.runtime.executive`) runs a list of tasks over one
 step, each timed and reported, with a safe state after a failure, and tasks added as the run goes, by events
@@ -41,6 +41,7 @@ from rl_hardware.runtime.hardware import (
     HardwareBundle,
     Reader,
     ScanReader,
+    Stoppable,
     Ticked,
 )
 from rl_hardware.runtime.lights import PatternPlayer
@@ -90,6 +91,7 @@ __all__ = [
     "Silence",
     "SoundPlayer",
     "SteeringStep",
+    "Stoppable",
     "Task",
     "TaskEnd",
     "TaskReport",
