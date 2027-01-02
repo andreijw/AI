@@ -9,7 +9,8 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 ### Changed
 
 - With `rl-navigation`'s SLAM map now 2.5 cm by default, the navigator publishes a `/map` of four times the cells
-  for the same area, and its `map_version` may change more often; the republish rate is not yet measured on the robot.
+  for the same area (280 by 280 cells, 78.5 KB a message, for the simulated layout 12000). `map_period` (1.0 s) still
+  holds its republish rate to at most once a second: 0.96 to 0.98 Hz while exploring on the Jetson (TESTING.md `ROS-2`).
 
 ## [0.1.0] - 2026-12-14
 
