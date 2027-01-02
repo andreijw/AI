@@ -6,8 +6,21 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `rl_hardware.virtual.launch.launch_robot(assemble, params, *, seed, robot_xml, show, keys)` runs a robot's own step
+  and parts on the virtual robot, in the viewer, headless or recorded, as `python -m rl_hardware.virtual` shows its own
+  modes. `assemble(hardware, layout)` returns an `Assembly`: the bundle with the robot's extra actuators, its step, and
+  whether it has ended. `Show` says how to show the run. The keys and resets reach the step as events; the arbiter is
+  the robot's.
+
 ### Changed
 
+- What the command line shares with `launch_robot` moved out of `rl_hardware.virtual.cli`: the viewer, the sessions, the
+  room, the sonar lines and the posters of keys and resets to `rl_hardware.virtual.launch` (`room`, `SonarLines`,
+  `key_poster`, `reset_poster`, `paced`, `viewer_session`, `Viewer`, `FRAME_NS`, `NO_RENDERER`, `VIEWER_JOIN_S`), and
+  the following camera to `rl_hardware.virtual.recording` (`follow`, `FOLLOW_DISTANCE`, `FOLLOW_ELEVATION`,
+  `MIN_FRAME_SIDE`). Import them from there. The command line behaves as before.
 - The exploration recording's map inset reads the SLAM grid itself (`OccupancyMap.grid_window_state`), not the
   planner's view of it; the same cells while the grid is 5 cm.
 - With `rl-navigation`'s SLAM map now 2.5 cm by default, the virtual robot's `--save-map` writes maps of 280 x 280

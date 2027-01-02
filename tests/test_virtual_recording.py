@@ -117,6 +117,8 @@ def test_a_scripted_reset_resets_the_robot_at_its_time_and_explore_is_insert():
     assert inbox.drain() == (key_script.EXPLORE_KEY,) and key_script.EXPLORE_KEY == 260
     assert last == 2500 * MS, "when the script's last event is due, on the robot's clock"
     assert key_script.play_keys(bot, [], into(inbox)) is None
+    later_first = parse_key_script("1 halt\n2 halt\n")[::-1]  # events made by hand, not from a file
+    assert key_script.play_keys(bot, later_first, into(inbox)) == clock.now_ns() + 2000 * MS
 
 
 def test_the_packaged_demo_script_parses():

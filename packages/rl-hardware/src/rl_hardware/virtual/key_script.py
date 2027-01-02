@@ -159,7 +159,7 @@ def play_keys(
                 on_caption(event.caption)
 
         robot.clock.schedule(start + event.time_ns, press)
-    return start + events[-1].time_ns if events else None
+    return max((start + event.time_ns for event in events), default=None)
 
 
 def demo_script() -> str:

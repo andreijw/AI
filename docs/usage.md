@@ -553,7 +553,7 @@ gear and any number of sonars and LEDs. The names it must have and the rules it 
 contract, in the docstring of `rl_hardware.virtual.world` (`python -c "import rl_hardware.virtual.world as w;
 help(w)"`). `build_world` refuses a model that breaks it with one `RobotModelError` naming every problem, and a file
 that does not load naming the file; the command line prints them and exits with 3. Without `params`, `VirtualRobot`
-takes the model's wheel base for the drive. With `--robot-xml`, the command line draws the room (`cli.room`) so that
+takes the model's wheel base for the drive. With `--robot-xml`, the command line draws the room (`launch.room`) so that
 its start keeps the model's footprint clear, and refuses a model too big for the 5 x 5 m room; without `--robot-xml`
 the packaged robot gets the default room, so each seed draws the room it always did (passing the packaged file's path
 sizes the room to its footprint, 0.136 m). `--check-model` loads the model and prints its wheel radius, wheel base,
@@ -1177,6 +1177,9 @@ command line posts from `VirtualRobot.on_reset` and the Insert key), and with `-
 (`rl_hardware.virtual.voice.voice_tasks`, from voice's `Heard` events; Tasks by voice, below).
 `rl_hardware.virtual.cli.explore` runs the exploration the same way from Python, without voice or legs. Without a
 task the keys and voice are its only sources.
+A robot with a step of its own, and parts beyond the virtual robot's, runs them in the same viewer, headless or recorded
+with `rl_hardware.virtual.launch.launch_robot(assemble, params, ...)`:
+[Running your robot's own step](external-robot-model.md#6-running-your-robots-own-step) has a complete example.
 `exploring_session(sim, start, arena)` in `rl_hardware.virtual.explore` builds the session from a room's start pose
 and size.
 `rl_hardware.runtime.check_watchdog(watchdog_ns, params)` refuses a drive watchdog under two of the

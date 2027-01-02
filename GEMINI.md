@@ -243,8 +243,10 @@ To optimize token usage and context window limits:
     `--map --go-to` runs a route, the runtime's `MapSession` and one `GoToTask` per place under the task executive, on
     `SimHardware` on a noise stream of its own), `voice.py` (`parse_voice_script`, `speaking`, `VoiceLines`,
     `ends_on_a_stop`, `voice_tasks`: a voice script's phrases through a scripted recogniser, the listener in the
-    runner's wait and `VoiceSource` behind the arbiter, for `--voice`, and voice's tasks handed to the executive) and
-    `cli.py` with `__main__.py` (`python -m rl_hardware.virtual`:
+    runner's wait and `VoiceSource` behind the arbiter, for `--voice`, and voice's tasks handed to the executive),
+    `launch.py` (`launch_robot`, `Assembly`, `Show`: a robot's own step and parts, put together in its own repository,
+    in the viewer, headless or recorded; `room`, `run_session`, `run_timed`, `SonarLines` and the posters of keys and
+    resets, which it shares with `cli.py`) and `cli.py` with `__main__.py` (`python -m rl_hardware.virtual`:
     keyboard driving in MuJoCo's viewer, every mode on the runtime with the keys as the arbiter's user through
     `run_arbitrated`, `--headless --seconds S`, `--keys FILE`, `--demo`, or `--record OUT.mp4 --seconds S` to an MP4
     with no display; `--robot-xml FILE` for another robot model, `--drive-config FILE` for a robot's drive settings,

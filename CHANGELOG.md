@@ -14,6 +14,18 @@ Acrobot-v1) and
 
 ## 2027-01-01
 
+### Added
+
+- **The virtual robot's launcher runs a robot's own step and parts** (`feature/virtual-launch`; asked for by a
+  downstream robot). `rl_hardware.virtual.launch.launch_robot` takes a function from the virtual robot's hardware and
+  its room to an `Assembly` (the bundle with the robot's extra actuators, its own step, whether it has ended) and runs
+  it in MuJoCo's viewer, headless or recorded, with key scripts, Reset and Insert posted as events. Before, a robot with
+  an actuator or an arbiter of its own had to write that viewer, recording and exit handling again. The command line
+  uses the same module, so there is one of each: eleven of its command lines print what they printed before.
+  `docs/external-robot-model.md`, section 6, has a complete example, which `tests/test_virtual_launch.py` runs from the
+  page. The launcher adds no arbiter and no stop of its own: a robot without a `KeySource` ignores the keys.
+  `TESTING.md` `VR-19`.
+
 ### Changed
 
 - **Profile and speed up the code, the tests and CI** (`docs/jetson-timings-2027-01-01` closes the item). A profile

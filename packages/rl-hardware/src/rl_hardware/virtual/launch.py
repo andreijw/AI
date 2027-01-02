@@ -1,6 +1,16 @@
 """Showing a virtual robot's run: in MuJoCo's viewer, headless, or recorded to an MP4.
 
-What the command line (:mod:`rl_hardware.virtual.cli`) and a robot's own program share, whatever
+A robot built in its own repository runs its own step and parts here with :func:`launch_robot`,
+given a function that puts them together (:class:`Assembly`)::
+
+    def assemble(hardware, layout):
+        bundle = replace(hardware.bundle, actuators={"pan": PanHead(hardware.robot)})
+        step = MyRobot(start=layout.start)  # its arbiter holds a KeySource for the viewer's keys
+        return Assembly(bundle, step, ended=lambda: step.ended)
+
+    sys.exit(launch_robot(assemble, drive_params, seed=1, robot_xml="my_robot.xml"))
+
+What the command line (:mod:`rl_hardware.virtual.cli`) and that share is here too, whatever
 drives the robot: the room a seed draws (:func:`room`), the viewer held to the wall clock
 (:func:`paced`, :func:`viewer_session`), the keys, key scripts and resets posted to the run's inbox
 (:func:`key_poster`, :func:`reset_poster`), the sonar lines (:class:`SonarLines`), the run to a set
@@ -36,6 +46,7 @@ from rl_hardware.runtime import (
     RunReport,
     Sensors,
     VirtualWorld,
+    check_watchdog,
     run_virtual,
 )
 from rl_hardware.runtime.events import AtStart, ExploreAgain
@@ -45,9 +56,10 @@ from rl_hardware.virtual.key_script import EXPLORE_KEY, KeyEvent, play_keys
 from rl_hardware.virtual.world import RobotModelError, build_world, robot_geometry
 from rl_navigation.sim.geometry import Arena
 from rl_navigation.sim.layouts import Layout, LayoutParams, generate_layout
-from rl_navigation.video import VideoWriter, taken
+from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
 
 if TYPE_CHECKING:
+    from rl_hardware.drive import DriveParams
     from rl_hardware.fake_gpio import VirtualClock
     from rl_hardware.runtime.hardware import HardwareBundle
     from rl_hardware.virtual.hardware import SimHardware
@@ -90,8 +102,7 @@ def room(seed: int, robot_xml: str | Path | None) -> tuple[Layout, np.random.See
 
 
 class Lines(Protocol):
-    """Where :func:`run_arbitrated` prints its lines: a text stream, or anything ``print`` can write
-    to."""
+    """Where a run's lines go (:class:`SonarLines`): a text stream, or anything ``print`` can write to."""
 
     def write(self, text: str, /) -> int: ...
 
@@ -262,7 +273,7 @@ class Show:
 
     seconds: float | None = None
     headless: bool = False
-    record: Path | None = None
+    record: str | Path | None = None
     fps: float = 30.0
     size: tuple[int, int] = (1280, 720)
 
@@ -371,7 +382,7 @@ def run_session[Parts](
     """
     try:
         if show.record is not None:
-            return _record(session, show, show.record, keys, drive, prepare)
+            return _record(session, show, Path(show.record), keys, drive, prepare)
         with exit_on_signals(), session() as (hardware, parts):
             robot = hardware.robot
             inbox = _inbox(robot)
@@ -396,7 +407,7 @@ def run_session[Parts](
                 return drive(stage, parts)
     except KeyboardInterrupt:
         print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)
-        if show.record is not None and taken(show.record):
+        if show.record is not None and taken(Path(show.record)):
             print(f"the recording so far is in {show.record}.", file=sys.stderr)
         return INTERRUPTED
 
@@ -448,3 +459,139 @@ def model_refused_or(action: Callable[[], int | None]) -> int:
     except RobotModelError as error:
         print(f"the robot model was refused:\n{error}", file=sys.stderr)
         return MODEL_REFUSED_EXIT
+
+
+@dataclass(frozen=True)
+class Assembly:
+    """A robot's own step and parts on the virtual robot, for :func:`launch_robot`.
+
+    Attributes:
+        bundle: The robot's parts: the virtual robot's own
+            (:attr:`SimHardware.bundle <rl_hardware.virtual.hardware.SimHardware.bundle>`), with the
+            robot's extra ones added (``dataclasses.replace(hardware.bundle, actuators=...)``).
+        step: The robot's step. The launcher puts no arbiter around it: the viewer's keys and a key
+            script's reach it as ``Sensors.events``, for a
+            :class:`~rl_hardware.virtual.keys.KeySource` in the robot's own arbiter, with Insert as
+            :class:`~rl_hardware.runtime.events.ExploreAgain` and the viewer's Reset as
+            :class:`~rl_hardware.runtime.events.AtStart`.
+        ended: Whether the robot has done its work and stands still, which ends a run without a
+            window; None for a robot that goes on for the run's ``seconds``. Asked before and after
+            every tick, so it changes nothing (:func:`~rl_hardware.virtual.explore.finished` is one
+            for an executive's list).
+    """
+
+    bundle: HardwareBundle
+    step: RobotStep
+    ended: Callable[[], bool] | None = None
+
+
+def launch_robot(
+    assemble: Callable[[SimHardware, Layout], Assembly],
+    params: DriveParams,
+    *,
+    seed: int = 0,
+    robot_xml: str | Path | None = None,
+    show: Show | None = None,
+    keys: Sequence[KeyEvent] = (),
+) -> int:
+    """Run a robot's own step and parts on the virtual robot, in the room ``seed`` draws: in MuJoCo's
+    viewer, headless or recorded, as ``python -m rl_hardware.virtual`` shows its own modes.
+
+    Without a window the run ends once the robot has (:attr:`Assembly.ended`), but not before the
+    tick after the key script's last event; the viewer stays open on the ended robot until it is
+    closed. Either ends at ``show.seconds``, the world run on to it with the drive halted. The sonars'
+    ranges are shown in a recording's overlay only: what else is printed is the robot's to print. The
+    virtual robot's clock, pose and speeds can still be read after the run, for a closing line.
+
+    The launcher takes the virtual robot's ``on_reset`` for itself, whatever ``assemble`` set there: a
+    reset reaches the step as :class:`~rl_hardware.runtime.events.AtStart`.
+
+    Call it from the main thread, where Python delivers signals. A recording chooses MuJoCo's GL
+    backend (``MUJOCO_GL``) on Linux, so import MuJoCo after calling it, in ``assemble``, not before.
+
+    Args:
+        assemble: Given the robot's hardware and its room (the walls and the start pose), returns
+            what to run. It may keep both.
+        params: The robot's own drive settings.
+        seed: Draws the room and the sensors' noise, as the command line's ``--seed`` does.
+        robot_xml: The robot's MJCF model; None for the packaged base.
+        show: How to show the run; None for the viewer until it is closed.
+        keys: A key script's events (:func:`~rl_hardware.virtual.key_script.parse_key_script`).
+
+    Returns:
+        The exit status: 0 for a run that ended, or the reason there was none, said on stderr:
+        :data:`NO_DISPLAY_EXIT` (no display, or nothing to render a recording with),
+        :data:`MODEL_REFUSED_EXIT`, or :data:`~rl_hardware.cli_args.INTERRUPTED` after a Ctrl-C.
+
+    Raises:
+        ValueError: A recording that exists already or whose folder does not, a key after ``show.seconds``, a headless run
+            with keys but no ``seconds`` (they can leave the robot driving), or a drive watchdog
+            under two of the runner's periods, each before the robot is built; or a headless run with
+            neither ``seconds`` nor an ``ended``.
+        ImportError: A recording without imageio-ffmpeg.
+        SystemExit: Another signal that ends a program, the motors stopped first.
+        Exception: What ``assemble`` or the robot's step raised, the motors stopped and the robot and
+            the recording closed first.
+    """
+    show = Show() if show is None else show
+    _check_run(params, show, keys)
+    if show.windowed and not has_display():
+        print(NO_DISPLAY, file=sys.stderr)
+        return NO_DISPLAY_EXIT
+
+    @contextlib.contextmanager
+    def session() -> Iterator[tuple[SimHardware, Assembly]]:
+        from rl_hardware.virtual.hardware import SimHardware
+
+        layout, robot_seed = room(seed, robot_xml)
+        with SimHardware.build(
+            layout.arena, layout.start, params, robot_xml=robot_xml, seed=robot_seed
+        ) as hardware:
+            robot = assemble(hardware, layout)
+            if show.headless and show.seconds is None and robot.ended is None:
+                raise ValueError("A headless run needs seconds, or an Assembly that has an ended.")
+            yield hardware, robot
+
+    def drive(stage: Stage, robot: Assembly) -> int:
+        step = robot.step
+        if show.record is not None:
+            step = SonarLines(step, stage.out, list(robot.bundle.range_finders))
+        clock = stage.hardware.robot.clock
+        keys_end_ns = stage.keys_end_ns
+        not_before_ns = 0 if keys_end_ns is None else keys_end_ns + RUN_PARAMS.period_ns
+
+        def ended() -> bool:
+            if robot.ended is None or not stage.until_ended or clock.now_ns() < not_before_ns:
+                return False
+            return robot.ended()
+
+        run_timed(
+            step,
+            robot.bundle,
+            stage.hardware.robot,
+            show.seconds,
+            params=RUN_PARAMS,
+            inbox=stage.inbox,
+            running=stage.running,
+            until=ended,
+        )
+        return 0
+
+    return model_refused_or(lambda: run_session(session, show, keys, drive))
+
+
+def _check_run(params: DriveParams, show: Show, keys: Sequence[KeyEvent]) -> None:
+    """Refuse, before anything is built, a run :func:`launch_robot` could not carry out."""
+    check_watchdog(params.watchdog_ns, RUN_PARAMS)
+    last_ns = max((event.time_ns for event in keys), default=0)
+    if show.seconds is not None and last_ns > round(show.seconds * 1e9):
+        raise ValueError(f"a key at {last_ns / 1e9:g} s, after the {show.seconds:g} s run.")
+    if keys and show.seconds is None and not show.windowed:
+        raise ValueError("keys without a window needs seconds: they can leave the robot driving.")
+    if show.record is not None:
+        path = Path(show.record)
+        if taken(path):
+            raise ValueError(f"{path} already exists; choose a new file.")
+        if not path.parent.is_dir():
+            raise ValueError(f"no folder {path.parent} to record {path.name} in.")
+        require_imageio_ffmpeg(VIRTUAL_EXTRA)

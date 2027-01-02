@@ -4,7 +4,9 @@ A downstream project, in its own repository with the `rl-navigation` and `rl-har
 can run the real drivers against its own robot's MuJoCo model, without any edit here: the same emulated motor board,
 LEDs and HC-SR04 sonars, on the same virtual clock as the packaged two-wheeled base (docs/usage.md,
 [The virtual robot](usage.md#the-virtual-robot)). This page writes a minimal model, says how to export one from CAD,
-checks it with `--check-model` and drives it. The model and the commands below were run as written on 2026-12-11.
+checks it with `--check-model`, drives it, and then runs a robot's own step and parts on it. The model and the commands
+below were run as written on 2026-12-11, and section 6's example on 2027-01-01 (`tests/test_virtual_launch.py` runs it
+from this page).
 
 ## 1. What the model must contain
 
@@ -163,3 +165,119 @@ with VirtualRobot(Arena(3.0, 3.0), np.array([1.0, 1.5, 0.0]), robot_xml="my_robo
 
 A model inside your own Python package is given as a real path, so MuJoCo finds its meshes:
 `with importlib.resources.as_file(files("my_robot") / "robot.xml") as path: VirtualRobot(..., robot_xml=path)`.
+
+## 6. Running your robot's own step
+
+The commands above drive your model with the command line's own modes. A robot with a step of its own, and parts the
+virtual robot does not have, runs them with `launch_robot` (`rl_hardware.virtual.launch`), which opens the same viewer,
+plays the same key scripts and records the same way. Give it a function that puts your robot together from the virtual
+robot's hardware and the room: your step, a bundle with your extra parts, and how to tell that your robot has finished.
+
+This robot has a head that pans. Add the head to `my_robot.xml`, inside the body `base`, and its motor to `<actuator>`:
+
+```xml
+<body name="head" pos="0 0 0.06">
+  <joint name="pan" type="hinge" axis="0 0 1" damping="0.01"/>
+  <geom name="head" type="box" size="0.02 0.03 0.015" mass="0.02" contype="0" conaffinity="0"/>
+</body>
+```
+
+```xml
+<position name="pan" joint="pan" kp="0.05"/>
+```
+
+Save this beside it as `my_robot.py`. The robot drives ahead for 2 s while its head looks from side to side, and the
+arrows can take the drive from it, because its own arbiter holds the keys as one of its sources:
+
+```python
+import math
+import sys
+from dataclasses import replace
+
+from rl_hardware.drive import DriveParams
+from rl_hardware.led import Pattern
+from rl_hardware.runtime import ArbiterStep, Outputs, Priority
+from rl_hardware.virtual.key_script import parse_key_script
+from rl_hardware.virtual.keys import KeySource, KeyTarget
+from rl_hardware.virtual.launch import Assembly, Show, launch_robot
+from rl_navigation.sim.odometry import WheelOdometry
+
+DRIVE = DriveParams(
+    max_wheel_speed=0.5,
+    max_accel=1.0,
+    watchdog_ns=500_000_000,
+    period_ns=20_000_000,
+    odometry=WheelOdometry(wheel_base=0.15),
+)
+AHEAD_NS = 2_000_000_000
+
+
+class PanHead:
+    """The head's motor in the simulation; on the robot, a driver with the same method."""
+
+    def __init__(self, robot):
+        self._motor = robot.data.actuator("pan")
+
+    def command(self, angle):
+        self._motor.ctrl[0] = angle
+
+
+class Ahead:
+    """Drives ahead for 2 s from its first tick: on the robot, a run's clock does not start at 0."""
+
+    def __init__(self):
+        self._start_ns = None
+        self.elapsed_ns = 0
+
+    def step(self, now_ns, sensors):
+        if self._start_ns is None:
+            self._start_ns = now_ns
+        self.elapsed_ns = now_ns - self._start_ns
+        return Outputs(command=(0.2, 0.0)) if self.elapsed_ns < AHEAD_NS else Outputs()
+
+
+class MyRobot:
+    """The robot's step: the keys and its own driving behind one arbiter, its head looking around."""
+
+    def __init__(self):
+        self.ahead = Ahead()
+        keys = KeySource(KeyTarget(), Pattern.blink(5.0, repeat=2), "status")
+        self._arbiter = ArbiterStep(
+            {"keys": (Priority.USER, keys), "ahead": (Priority.AUTONOMY, self.ahead)}
+        )
+
+    def step(self, now_ns, sensors):
+        outputs = self._arbiter.step(now_ns, sensors)
+        look = 0.8 * math.sin(self.ahead.elapsed_ns / 1e9 * math.pi)
+        return replace(outputs, actuators={"pan": look})
+
+
+def assemble(hardware, layout):
+    step = MyRobot()
+
+    def ended():
+        return step.ahead.elapsed_ns >= AHEAD_NS and hardware.bundle.drive.speeds == (0.0, 0.0)
+
+    bundle = replace(hardware.bundle, actuators={"pan": PanHead(hardware.robot)})
+    return Assembly(bundle, step, ended)
+
+
+show = Show(headless=True) if "--headless" in sys.argv else None  # None: MuJoCo's viewer
+keys = parse_key_script("1 blink") if show is None else []
+status = launch_robot(assemble, DRIVE, seed=1, robot_xml="my_robot.xml", show=show, keys=keys)
+print("exit status", status)
+sys.exit(status)
+```
+
+`python my_robot.py --headless` runs it until `ended()` says so, in a second or so, and `python my_robot.py` in the
+viewer until you close it. `Show(seconds=3, record=Path("my_robot.mp4"))` records it. What to know:
+
+- **The launcher puts no arbiter around your step.** Key codes, Insert (`ExploreAgain`) and the viewer's Reset
+  (`AtStart`) arrive in `Sensors.events`; without a `KeySource` in your step, the keys do nothing.
+- **`ended` ends a run without a window**, and not before the tick after a key script's last event. The viewer stays
+  open on the stopped robot. A headless run without `ended` needs `seconds`, and so does one with keys.
+- **`DRIVE` has no default**: give the settings your robot uses, or the simulation ramps as no robot of yours does.
+- **The same step runs on the robot**: `run_robot(MyRobot(), bundle)` with a bundle of your real drivers
+  (its clock is the machine's, so a step counts from its first tick;
+  [the robot runtime](usage.md#the-robot-runtime-one-step-on-the-virtual-robot-and-the-robot)).
+  Only `assemble` and `PanHead` are the simulation's.

@@ -63,6 +63,12 @@ from a CAD export included, and refuses one that breaks the rules with a `rl_har
 that lists the problems. The rules are written once, in that module's docstring, and
 [Driving your robot's model](../../external-robot-model.md) walks through writing, checking and driving a model.
 
+A robot is more than its model: it has a step of its own, which decides what it does, and parts the stand-in lacks, such
+as a head that pans. `rl_hardware.virtual.launch.launch_robot` runs those in the same viewer, headless or recorded. It
+is given one function that puts the robot together from the simulated hardware, so that function is the only code that
+knows about the simulation, and the step that ran here is the one that runs on the robot
+([Running your robot's own step](../../external-robot-model.md#6-running-your-robots-own-step)).
+
 ## Driving it, and keeping a record
 
 The viewer's keys drive the robot. A key script presses them at set virtual times, so a drive can be repeated exactly
