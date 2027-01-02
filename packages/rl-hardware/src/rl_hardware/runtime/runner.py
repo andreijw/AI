@@ -35,12 +35,13 @@ thus a whole number of periods; on the wall clock ``now_ns`` is when the tick ac
 more after its start, or on an exception, a signal included. ``until()`` is checked before every
 tick and both limits after every tick, before the wait, so the run ends as the tick that met them
 ends: the last command does not stand for one more period. However it ends, the drive is halted,
-then the speaker's sound is cut, then every light is written dark, its pattern ended (whatever the
-player last wrote: something else may have lit it). The halt's latch stays set, so the next run starts halted and its step sees
-``drive_halted``. A halt, a speaker or a light that fails (a hung motor write, a Ctrl-C) neither
-stops the rest nor hides the error that ended the run. One exception is raised, the others added to it as
-notes: an interrupt or exit (not an :class:`Exception`) first, then the run's own error, then the
-first failure to stop.
+then every actuator that is :class:`~rl_hardware.runtime.hardware.Stoppable` is stopped (another is
+left as last commanded), then the speaker's sound is cut, then every light is written dark, its
+pattern ended (whatever the player last wrote: something else may have lit it). The halt's latch
+stays set, so the next run starts halted and its step sees ``drive_halted``. A halt, an actuator, a
+speaker or a light that fails (a hung motor write, a Ctrl-C) neither stops the rest nor hides the
+error that ended the run. One exception is raised, the others added to it as notes: an interrupt or
+exit (not an :class:`Exception`) first, then the run's own error, then the first failure to stop.
 
 :func:`run_virtual` is single-threaded: it waits by advancing a :class:`VirtualWorld` (the virtual
 robot), which runs the physics and the drive's ticks on the way. :func:`run_robot` waits on a
@@ -62,7 +63,7 @@ from rl_hardware.gpio import Clock
 from rl_hardware.led import Pattern
 from rl_hardware.linux_gpio import MOTOR_SIGNALS, MonotonicClock, exit_on_signals
 from rl_hardware.runtime.contract import Inbox, Outputs, RobotStep, Sensors, Silence
-from rl_hardware.runtime.hardware import HardwareBundle, Ticked
+from rl_hardware.runtime.hardware import HardwareBundle, Stoppable, Ticked
 from rl_hardware.runtime.lights import PatternPlayer
 from rl_hardware.runtime.sound import SoundPlayer
 from rl_hardware.values import check_positive_int
@@ -194,6 +195,13 @@ class _Loop:
         self._bundle = bundle
         self._period_ns = period_ns
         self._players = {name: PatternPlayer(light) for name, light in bundle.lights.items()}
+        # Taken once, as the lights are: what is commanded in this run is what is stopped.
+        self._actuators = dict(bundle.actuators)
+        self._stops = [
+            actuator.stop
+            for actuator in self._actuators.values()
+            if isinstance(actuator, Stoppable)
+        ]
         self._finders = list(bundle.range_finders.items())
         self._turn = 0
         self._warned: set[str] = set()
@@ -204,7 +212,7 @@ class _Loop:
         self._apply(self._step.step(now_ns, self._read(inbox)), now_ns)
         for player in self._players.values():
             player.tick(now_ns)
-        for actuator in self._bundle.actuators.values():
+        for actuator in self._actuators.values():
             if isinstance(actuator, Ticked):
                 actuator.tick(now_ns)
         if self._sound is not None:
@@ -213,9 +221,11 @@ class _Loop:
         self.report.ticks += 1
 
     def stop(self) -> list[BaseException]:
-        """Halt the drive, cut the sound, then darken every light (ending its pattern), each
-        whatever the others did, a Ctrl-C included; returns what failed, in that order."""
+        """Halt the drive, stop every actuator that can stop, cut the sound, then darken every light
+        (ending its pattern), each whatever the others did, a Ctrl-C included; returns what failed,
+        in that order."""
         actions: list[Callable[[], object]] = [self._bundle.drive.halt]
+        actions += self._stops
         sound = self._sound
         if sound is not None:
             actions.append(lambda: sound.stop(self._clock.now_ns()))
@@ -275,7 +285,7 @@ class _Loop:
             else:
                 player.set(request)
         for name, value in outputs.actuators.items():
-            actuator = self._bundle.actuators.get(name)
+            actuator = self._actuators.get(name)
             if actuator is None:
                 self._drop("actuator", name)
             else:
@@ -418,8 +428,8 @@ def run_virtual(
         How the run went.
 
     Raises:
-        Exception: What the step, a sensor or an actuator raised, the drive and the lights stopped
-            first; or, after a clean end, what halting the drive or darkening a light raised.
+        Exception: What the step, a sensor or an actuator raised, the robot stopped first; or,
+            after a clean end, what stopping it raised.
     """
     return _run(step, bundle, world.clock, world.advance, params, inbox, until, max_ns, on_overrun)
 
@@ -469,11 +479,10 @@ def run_robot(
 
     Raises:
         GpioError: Not called from the main thread, where Python delivers signals.
-        KeyboardInterrupt: Ctrl-C, even while the robot is being stopped; the drive is halted
-            and the lights darkened first.
-        SystemExit: Another of ``signals``; the drive is halted and the lights darkened first.
-        Exception: What the step, a sensor or an actuator raised, the drive and the lights stopped
-            first; or, after a clean end, what halting the drive or darkening a light raised.
+        KeyboardInterrupt: Ctrl-C, even while the robot is being stopped; the robot is stopped first.
+        SystemExit: Another of ``signals``; the robot is stopped first.
+        Exception: What the step, a sensor or an actuator raised, the robot stopped first; or,
+            after a clean end, what stopping it raised.
     """
     clock = MonotonicClock() if clock is None else clock
     with exit_on_signals(signals):

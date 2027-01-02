@@ -161,6 +161,26 @@ class TickedActuator(RecordingActuator):
         self.ticks.append(now_ns)
 
 
+class StoppableActuator(TickedActuator):
+    """An actuator that can stop, as a pan head driven by speed would: it writes each value, tick and
+    stop to ``log`` under ``name``, a log it may share with the robot's other parts."""
+
+    def __init__(self, log, name="pan"):
+        super().__init__()
+        self._log, self._name = log, name
+
+    def command(self, value):
+        super().command(value)
+        self._log.append((self._name, "command", value))
+
+    def tick(self, now_ns):
+        super().tick(now_ns)
+        self._log.append((self._name, "tick"))
+
+    def stop(self):
+        self._log.append((self._name, "stop"))
+
+
 class RecordingStep:
     """A step that records each ``(now_ns, sensors)`` it is given and answers with ``respond``.
 

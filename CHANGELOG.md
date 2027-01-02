@@ -14,6 +14,15 @@ Acrobot-v1) and
 
 ## 2027-01-01
 
+### Added
+
+- **The runners stop a robot's extra actuators** (`feature/stop-extra-actuators`; asked for by R2D2). However a run
+  ended, the runners halted the drive, cut the sound and darkened the lights, and left `HardwareBundle.actuators` as
+  last commanded: a pan head driven by speed kept turning. An actuator may now meet `Stoppable` (`stop()`), as it may
+  meet `Ticked`: it is stopped once, after the last tick and the halt, whether the run ended by `until`, `max_ns`, an
+  exception or a signal, and a stop that fails is noted on the run's error. Without `stop()` nothing changes. Out of
+  scope: what an actuator does while only the drive is halted (the step's decision), and a watchdog.
+
 ### Changed
 
 - **Profile and speed up the code, the tests and CI** (`docs/jetson-timings-2027-01-01` closes the item). A profile

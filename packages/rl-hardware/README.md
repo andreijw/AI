@@ -77,7 +77,8 @@ resume, light patterns and actuator values by name, a sound), reading no clock a
 clock, on one thread; `run_robot` runs it on the wall clock, where Ctrl-C, SIGTERM and Ctrl-Z (Ctrl-Break on Windows)
 all end the run. Both tick on a grid anchored at the run's start (100 ms by default), skip and report the deadlines a
 slow tick missed, advance LED patterns and sounds each tick without blocking (`PatternPlayer`, `SoundPlayer`), and leave
-the drive halted, the speaker silent and the lights dark however the run ends (the repository's `docs/usage.md`).
+the drive halted, the actuators that can stop (`Stoppable`) stopped, the speaker silent and the lights dark however the
+run ends (the repository's `docs/usage.md`).
 Importing it loads no SLAM, planner or virtual robot. `rl_hardware.runtime.explore.SlamSession` is one SLAM for a whole
 run from a configured start pose and room size, which explores a room and then goes to poses on its map, and
 `rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own drive settings,

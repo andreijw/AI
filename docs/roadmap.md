@@ -663,6 +663,19 @@ them:
     2026-12-25); an explicit opt-in is the maintainer's decision, if a robot needs one.
   - **A cross-platform speaker backend** (sounddevice, a new dependency): the maintainer's decision, not taken.
 
+- [ ] **A signal as a run ends cannot skip the halt (proposed; not picked)** (found in the review of the runners'
+  actuator stops, 2027-01-01)
+  - **Description**: a run that ends cleanly stops the robot outside the runner's `try`
+    (`rl_hardware.runtime.runner._run`), so a first Ctrl-C or SIGTERM that lands between the last tick and
+    `drive.halt()` leaves the drive as last commanded, and one between two stops skips the rest. Shown by injecting
+    `KeyboardInterrupt` line by line, not seen in a run: the window is microseconds wide, and the drive's own close and
+    watchdog still follow it.
+  - **Acceptance criteria**: with `KeyboardInterrupt` injected at every line from the last tick on, under both
+    runners, the drive is halted, every actuator, sound and light is stopped, and the interrupt is raised after.
+  - **Edge cases**: a second signal while the first is held; a stop that hangs with signals held back; `run_virtual`,
+    which has no signal handlers of its own; platforms without `pthread_sigmask`.
+  - **Out of scope**: a killed process (the motor guardian's).
+
 - [ ] **Step times on the Orin, and C++ only where measured (proposed)**
   - **Description**: each module's step time on the Jetson Orin Nano, pinned to one core: SLAM and exploring, voice
     recognition, audio in and out, later the camera; reported per module as the exploration report's "Step time on one

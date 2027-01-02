@@ -6,6 +6,13 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Added
+
+- `rl_hardware.runtime.Stoppable`: an extra actuator with a `stop()` method (a pan head driven by speed) is stopped when
+  a run ends, under both runners and however it ends, after the drive is halted and before the sound is cut and the
+  lights go dark. One whose stop raises neither keeps the rest from stopping nor hides the run's own error. An actuator
+  without `stop()` is left as last commanded, as before; one that already had a `stop()` is now stopped.
+
 ### Changed
 
 - The exploration recording's map inset reads the SLAM grid itself (`OccupancyMap.grid_window_state`), not the

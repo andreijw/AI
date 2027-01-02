@@ -20,12 +20,14 @@ from ``rl_hardware.virtual``. Each part is an interface the drivers already meet
 - the microphone is a :class:`~rl_hardware.audio.microphone.Microphone`, which the runner does not
   read: voice's listener does;
 - an extra actuator (a pan head, a turret) is an :class:`Actuator`, and one that is also
-  :class:`Ticked` (a turret that sweeps) is advanced each tick;
+  :class:`Ticked` (a turret that sweeps) is advanced each tick, one that is also :class:`Stoppable`
+  (a pan head driven by speed) is stopped when the run ends;
 - a detector (a camera's person detector) is a
   :class:`~rl_hardware.perception.detection.DetectionReader`, read each tick, which may say there is
   no new frame.
 
-The bundle's owner closes its parts: the runner only stops the drive, the speaker and the lights.
+The bundle's owner closes its parts: the runner only stops the drive, the actuators that can stop,
+the speaker and the lights.
 
 Imports NumPy and :mod:`rl_hardware`'s interfaces, :mod:`rl_hardware.perception`'s among them.
 """
@@ -70,6 +72,18 @@ class Ticked(Protocol):
     """A part that advances each tick, without blocking: a turret that sweeps."""
 
     def tick(self, now_ns: int) -> None: ...
+
+
+@runtime_checkable
+class Stoppable(Protocol):
+    """An actuator that stops when the run ends: a pan head driven by speed, which would keep
+    turning. A wrapper around one is another only if it defines ``stop`` itself."""
+
+    def stop(self) -> None:
+        """Stop now, without blocking, even if never commanded. Called after the last tick and the
+        drive's halt; while only the drive is halted, what the actuator does is the step's to
+        decide."""
+        ...
 
 
 @dataclass(frozen=True)
