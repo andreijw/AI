@@ -41,6 +41,11 @@ Acrobot-v1) and
   against 45.72 ms before (1.019 times; bound 1.05), and its worst step 102.7 against 124.7 ms (bound 134.7 ms).
   `PLAN-1b` passes G4 on develop `19413ca` (the worst sliding 10-step p99 is 11.1 ms, the slowest step 62.5 ms), and
   `SLAM-5` and `FMAP-2` pass at 2.5 cm (above). The item's ROS checks are still to run.
+- **The virtual robot's exploring clip shows the 2.5 cm map's run** (`docs/virtual-explore-gif`; "The map draws walls a
+  cell too thick"). `docs/images/virtual_explore.gif` is remade on the Jetson from seed 1's `--record` run, which now
+  ends at 54.6 s (41.4 s on the 5 cm map), so it records 60 s instead of 45 s and the clip has 82 frames instead of 63.
+  Its 64 colours are one palette shared by every frame, with Pillow's `optimize`, so it is 467 KB, inside the 600 KiB
+  budget (753 KB with a palette a frame, as before). `scripts/doc_media.json` gives the new chain.
 - **Lessons in the skills** (`feature/skill-lessons`). `dev-loop`: measure a speed target's share of the workload before
   building it, test a result-preserving speedup against an oracle, and quote paired timings with both statistics; a
   stale `.venv` after a requirements change; dispatch a branch's CI runs one at a time (one runs, one waits, and a newer
