@@ -55,6 +55,15 @@ Acrobot-v1) and
   message, at 0.96 to 0.98 Hz while the map changes: `map_period` (1.0 s) caps it, so the finer map does not raise the
   rate. Exploring completes in 11.7 to 12.3 s (15.4 to 15.6 s on 2026-12-10); the navigator's step time over the first
   100 scans is 30.3 to 32.6 ms median (16.2 to 23.6 ms then), no scan dropped. The walls item's Jetson checks are done.
+- **`ROS-2`'s navigate and `ROS-3` at 2.5 cm** (`docs/ros3-2-5cm`). Run twice on the Jetson: navigate reaches the goal
+  (the true pose 0.178 m from it); the watchdog's zero comes 0.27 s after the bridge's kill; the bag's replay explores
+  and goes `stale` 0.05 s after it ends; a navigator killed with `kill -9` sends nothing and the bridge stops 0.45 s
+  after its last command. **Not as expected:** after the bridge's restart the navigator went `exploring` and sent four
+  turn commands over 0.29 s before `lost`, since the odometry jump check allows `v_max` times the 6.2 s gap (about
+  3.2 m), more than the 2.2 m the reset moved the pose; and on `SIGINT` to the launch's group with the launch handling
+  it, as Ctrl-C does, Jazzy's `static_transform_publisher` exits with -2. The note of `ROS-2`'s explore runs above had
+  a launch that ignored `SIGINT` (its nodes finished cleanly on the group's signal), so it was not a Ctrl-C; it now
+  says so.
 - **The virtual robot's exploring clip shows the 2.5 cm map's run** (`docs/virtual-explore-gif`; "The map draws walls a
   cell too thick"). `docs/images/virtual_explore.gif` is remade on the Jetson from seed 1's `--record` run, which now
   ends at 54.6 s (41.4 s on the 5 cm map), so it records 60 s instead of 45 s and the clip has 82 frames instead of 63.
