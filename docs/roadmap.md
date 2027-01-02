@@ -357,7 +357,7 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     worst step, 72.8 ms, is within 100 ms. The likely cause is the finer grid, `match_subdivision` 2 (CHANGELOG.md,
     2026-12-17), since the gate adds no work per step; no run has changed the grid alone, so time that first. Since
     2026-12-31 the 2.5 cm grid is the map itself (k = 1), which maps one grid instead of two but plans on a 5 cm view
-    of it; S4 has not been timed on it (the Jetson checks of "The map draws walls a cell too thick"). Find
+    of it; S4 has not been timed on it. Find
     where the matcher spends the time (the subdivided grid's lookups, more iterations to converge) and make it cheaper,
     or have the maintainer re-register S4 for the finer grid.
   - **Layouts 70087, 70240 and 70487**: with the 5 cm grid both SLAM rows timed out on 70087 while both true-pose rows

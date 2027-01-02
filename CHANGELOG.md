@@ -20,8 +20,12 @@ Acrobot-v1) and
   report, then the maintainer's targets, then the PRs below: the run queue's cancel flake, the faster test fixtures,
   `pytest-xdist` in CI and locally, and two SLAM speed-ups (bucketed ray traversal in the mapping, an incremental
   distance field for scan matching). No test checks anything different, and the golden figures are bit for bit the
-  same. This PR adds the Jetson's runs, by an assistant on one core (`taskset -c 3`) with nothing else running
-  (TESTING.md, 2027-01-01):
+  same. Against the targets: CI's Unit Tests median of at most 260 s was met (254 s); the local suite's targets were
+  measured per PR on the Windows PC (the fixtures 5.8 % against 7 %), and no combined local figure was taken. Dropped:
+  one world pass shared by the frozen-map filters, built and measured on 2027-01-01. Simulating the world is 0.13 s of
+  a 17 to 30 s `frozen_map_trial` (the four filters take the rest), so it saved nothing; the patch is kept in
+  `~/rl-experiments/frozen-shared/` on the development PC. This PR adds the Jetson's runs by an assistant, with nothing
+  else running (the timings on one core, `taskset -c 3`; TESTING.md, 2027-01-01):
   - `SLAM-5` at 2.5 cm: median 20.45 and 20.10 ms on develop before the SLAM PRs, 17.50 and 17.46 ms with the
     bucketed mapping, and 13.20 and 13.18 ms with both (p99 25.7, 21.2 to 21.4 and 18.7 ms). The bar for both, a
     median of at most 23 ms and a p99 of at most 32.9 ms, holds, and so does each PR's own. `FMAP-2` holds at 9.1 to
@@ -30,8 +34,8 @@ Acrobot-v1) and
     sliding 10-step p99 on layouts 85000 to 85099 falls from 46.52 to 43.11 and 39.67 ms (worst step 103.9, 101.0 and
     96.6 ms), with completion, collisions and coverage unchanged.
   - 20 runs of `test_frame_stack`'s async vector environment and `test_line_process` under `-n 4` on Linux pass with
-    no hang, so a fork in an xdist worker needs no change. The whole suite takes 673 s with `-n 4` against 1890.5 s
-    serial (10664 passed, 98 skipped).
+    no hang, so a fork in an xdist worker needs no change. The whole suite, with coverage, takes 673 s with `-n 4`
+    against 1890.5 s serial (`setup.sh`'s run of the same tree; 10664 passed, 98 skipped either way).
 - **The walls item's Jetson timings** (`docs/jetson-timings-2027-01-01`; "The map draws walls a cell too thick"). Walls
   PR 3's paired step-time gate passes: `E-slam`'s sliding 10-step p99 on layouts 12000 to 12099 is 46.59 ms after it
   against 45.72 ms before (1.019 times; bound 1.05), and its worst step 102.7 against 124.7 ms (bound 134.7 ms).
