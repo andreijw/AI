@@ -466,6 +466,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
       not a source's stop.
     - A bound on the runtime's `Inbox` (`rl_hardware.runtime.contract`) once events have priorities, so a flood of
       events cannot grow it without limit (left open by the "Behaviour layer", CHANGELOG.md, 2026-12-24).
+    - The real base's stopping distance from `v_max` after a zero, and `jump_margin` set or confirmed from it: after
+      an odometry gap over `scan_timeout + control_period` the navigator's jump check allows only `jump_margin` for
+      it (0.05 m today; `fix/odometry-jump-after-gap`, 2027-01-02), so a base that coasts farther reads as `lost`.
     - Camera work stays the "Camera perception" item.
 
 - [ ] **GPU-parallel navigation simulation (proposed)**

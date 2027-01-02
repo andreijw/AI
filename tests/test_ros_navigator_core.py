@@ -327,11 +327,47 @@ def test_an_odometry_jump_means_lost_for_good():
     assert core.on_scan(_scan(200), now_ns=200 * MS).command == STOP and core.status == "lost"
 
 
-def test_a_move_within_the_speed_and_margin_is_no_jump():
+@pytest.mark.parametrize("gap_ms", [100, 300])
+def test_a_move_within_the_speed_and_margin_is_no_jump(gap_ms):
+    """Under the cap (0.4 s with the defaults) the allowance is ``v_max`` for the gap, plus
+    ``jump_margin``: a move 1 cm short of it is no jump."""
+    params = _params()
+    move = params.v_max * gap_ms / 1000 + params.jump_margin - 0.01
     core, _ = _core()
     core.on_odometry(_odom(0), now_ns=0)
-    core.on_odometry(_odom(100, x=0.099), now_ns=100 * MS)
-    assert core.on_scan(_scan(100), now_ns=100 * MS).command == DRIVE
+    core.on_odometry(_odom(gap_ms, x=move), now_ns=gap_ms * MS)
+    assert core.on_scan(_scan(gap_ms), now_ns=gap_ms * MS).command == DRIVE
+
+
+@pytest.mark.parametrize("scan_first", [False, True], ids=["odometry_first", "scan_first"])
+def test_a_restarted_base_after_a_long_gap_is_lost_before_any_command(scan_first):
+    """TESTING.md ROS-3, 2027-01-01: the bridge down 6.2 s, its odometry back at its origin 2.2 m
+    away. Uncapped, 0.5 m/s for 6.2 s allowed 3.15 m, and the restarted bridge got commands. The
+    restarted scan may come before its odometry (it waits) or after it."""
+    core, made = _core()
+    core.on_odometry(_odom(0, x=2.2), now_ns=0)
+    core.on_scan(_scan(0), now_ns=0)
+    if scan_first:
+        assert core.on_scan(_scan(6200), now_ns=6200 * MS) is None, "it waits for its odometry"
+        output = core.on_odometry(_odom(6200), now_ns=6200 * MS)
+    else:
+        assert core.on_odometry(_odom(6200), now_ns=6200 * MS) is None
+        output = core.on_scan(_scan(6200), now_ns=6200 * MS)
+    assert output.command == STOP and core.status == "lost"
+    assert len(made[0].steps) == 1, "the loop is stepped no more"
+
+
+@pytest.mark.parametrize(("excess", "lost"), [(0.01, True), (-0.01, False)])
+def test_after_any_gap_the_allowance_is_capped_at_the_timeout_and_one_period(excess, lost):
+    """Without odometry no scan steps, and the watchdog zeroes ``scan_timeout`` after the last
+    stepped scan: after a 5 s gap a move may span ``v_max`` for ``scan_timeout`` plus one
+    ``control_period`` of slack, plus ``jump_margin`` (0.25 m with the defaults)."""
+    params = _params()
+    allowance = params.v_max * (params.scan_timeout + params.control_period) + params.jump_margin
+    core, _ = _core()
+    core.on_odometry(_odom(0), now_ns=0)
+    core.on_odometry(_odom(5000, x=allowance + excess), now_ns=5000 * MS)
+    assert (core.status == "lost") is lost
 
 
 # ---------------------------------------------------------------------------

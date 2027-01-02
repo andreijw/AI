@@ -6,6 +6,14 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
 
 ## [Unreleased]
 
+### Fixed
+
+- A restarted base is caught as an odometry jump after a long gap too. The time in the jump allowance (`v_max` times
+  the time since the last odometry, plus `jump_margin`) is capped at `scan_timeout + control_period`, the longest the
+  navigator keeps a command in force without odometry: 0.25 m after any gap with the defaults. Before, a 6.2 s outage
+  allowed 3.2 m, and a simulated bridge restarted 2.2 m from where it stopped got four turn commands before `lost`
+  (TESTING.md `ROS-3`). After a long gap `jump_margin` must also cover the base's stopping distance.
+
 ### Changed
 
 - With `rl-navigation`'s SLAM map now 2.5 cm by default, the navigator publishes a `/map` of four times the cells
