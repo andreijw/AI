@@ -6,12 +6,14 @@ Both runners share one loop: :func:`run_virtual` waits by advancing a world on a
 thread, without waiting.
 """
 
+import contextlib
 import signal
 import threading
 
 import numpy as np
 import pytest
 
+from rl_hardware.audio.fake_speaker import FakeSpeaker
 from rl_hardware.fake_range_finder import FakeRangeFinder
 from rl_hardware.gpio import GpioError
 from rl_hardware.led import Pattern
@@ -41,7 +43,9 @@ from tests.runtime_helpers import (
     RecordingStep,
     ScriptedReader,
     SpyDrive,
+    StoppableActuator,
     TickedActuator,
+    clip,
     ticking_drive,
     travel,
 )
@@ -774,12 +778,152 @@ def test_the_lights_go_dark_after_the_run_even_if_something_else_lit_them(runner
     assert light.writes[-2:] == [(ticks(1), True), (ticks(1), False)], "it is dark after the run"
 
 
+class HaltLoggingDrive(SpyDrive):
+    """A drive that writes its halts to ``log``, shared with the robot's other parts."""
+
+    def __init__(self, log):
+        super().__init__()
+        self._log = log
+
+    def halt(self):
+        self._log.append(("drive", "halt"))
+        return super().halt()
+
+
+class BrokenActuator(StoppableActuator):
+    """An actuator whose stop fails with ``error``, once it has been asked to."""
+
+    def __init__(self, log, name, error):
+        super().__init__(log, name)
+        self._error = error
+
+    def stop(self):
+        super().stop()
+        raise self._error
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+@pytest.mark.parametrize("ending", [*ENDINGS, "max_ns"])
+def test_an_actuator_that_can_stop_is_stopped_once_after_the_halt_however_the_run_ends(
+    runner, ending
+):
+    error, expected = ENDINGS.get(ending, (None, None))
+    log = []
+
+    def respond(index, now_ns, sensors):
+        if index == 2 and error is not None:
+            raise error
+        return Outputs(actuators={"pan": 0.5})
+
+    step = RecordingStep(respond)
+    bundle = HardwareBundle(drive=HaltLoggingDrive(log), actuators={"pan": StoppableActuator(log)})
+    limits = {"max_ns": ticks(3)}
+    if ending == "until":
+        limits = {"until": lambda: len(step.seen) == 3}
+    with contextlib.nullcontext() if expected is None else pytest.raises(expected):
+        run(runner, step, bundle, ClockWorld(), **limits)
+    ran = 3 if expected is None else 2  # the step that raises commands nothing
+    assert log == [
+        *[("pan", "command", 0.5), ("pan", "tick")] * ran,
+        ("drive", "halt"),
+        ("pan", "stop"),
+    ], f"a run ended by {ending} should halt the drive, then stop the actuator, and leave it there"
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_an_actuator_that_cannot_stop_is_left_as_last_commanded(runner):
+    log = []
+    plain, ticked = RecordingActuator(), TickedActuator()
+    actuators = {"plain": plain, "pan": StoppableActuator(log), "ticked": ticked}
+    step = RecordingStep(lambda *_: Outputs(actuators={"plain": 1.0, "ticked": 2.0}))
+    run(
+        runner,
+        step,
+        HardwareBundle(drive=SpyDrive(), actuators=actuators),
+        ClockWorld(),
+        max_ns=ticks(1),
+    )
+    assert (plain.values, ticked.values, ticked.ticks) == ([1.0], [2.0], [0]), "nothing more"
+    assert log[-1] == ("pan", "stop"), "the one beside them that can stop is stopped"
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+@pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
+def test_an_actuator_that_fails_to_stop_keeps_neither_the_rest_from_stopping_nor_the_error_hidden(
+    runner, failure
+):
+    world = ClockWorld()
+    log = []
+
+    class LoggingLight(RecordingLight):
+        def off(self):
+            super().off()
+            log.append(("light", "dark"))
+
+    class LoggingSpeaker(FakeSpeaker):
+        def stop(self):
+            super().stop()
+            log.append(("speaker", "cut"))
+
+    def respond(index, now_ns, sensors):
+        if index == 1:
+            raise StepError("the step's own error")
+        return Outputs(lights={"led": True}, sound=clip())
+
+    broken = BrokenActuator(log, "pan", failure("the pan head's line is gone"))
+    bundle = HardwareBundle(
+        drive=HaltLoggingDrive(log),
+        actuators={"pan": broken, "tilt": StoppableActuator(log, "tilt")},
+        lights={"led": LoggingLight(world.clock)},
+        speaker=LoggingSpeaker(world.clock),
+    )
+    interrupted = failure is KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt if interrupted else StepError) as raised:
+        run(runner, RecordingStep(respond), bundle, world, max_ns=ticks(10))
+    stops = log[log.index(("drive", "halt")) :]
+    assert stops == [
+        ("drive", "halt"),
+        ("pan", "stop"),
+        ("tilt", "stop"),
+        ("speaker", "cut"),
+        ("light", "dark"),
+    ], "what moves stops first, and each stops whatever the one before it did"
+    notes = "\n".join(getattr(raised.value, "__notes__", []))
+    other = "the step's own error" if interrupted else "line is gone"
+    assert other in notes, "the other failure is noted on the one raised"
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_the_actuators_commanded_in_a_run_are_the_ones_stopped(runner):
+    # A part swapped in behind a running bundle would be one the run could not promise to stop.
+    log = []
+    actuators = {"pan": StoppableActuator(log)}
+
+    def respond(index, now_ns, sensors):
+        actuators["pan"] = StoppableActuator(log, "swapped in")
+        return Outputs(actuators={"pan": 0.5})
+
+    bundle = HardwareBundle(drive=SpyDrive(), actuators=actuators)
+    run(runner, RecordingStep(respond), bundle, ClockWorld(), max_ns=ticks(1))
+    assert log == [("pan", "command", 0.5), ("pan", "tick"), ("pan", "stop")]
+
+
+@pytest.mark.parametrize("runner", RUNNERS)
+def test_an_actuator_that_fails_to_stop_after_a_clean_run_is_raised(runner):
+    log = []
+    broken = BrokenActuator(log, "pan", OSError("the pan head's line is gone"))
+    bundle = HardwareBundle(drive=HaltLoggingDrive(log), actuators={"pan": broken})
+    with pytest.raises(OSError, match="line is gone"):
+        run(runner, RecordingStep(), bundle, ClockWorld(), max_ns=ticks(1))
+
+
 def _signal_run(name, expected):
-    """Run until ``name`` arrives during the second tick; check the drive halted and the light dark
-    and return what was raised."""
+    """Run until ``name`` arrives during the second tick; check the drive halted, the actuator
+    stopped and the light dark and return what was raised."""
     world = ClockWorld()
     number = signal.Signals[name]
     drive, light = SpyDrive(), RecordingLight(world.clock)
+    log = []
 
     def respond(index, now_ns, sensors):
         if index == 1:
@@ -789,12 +933,15 @@ def _signal_run(name, expected):
     with heeded([number]), pytest.raises(expected) as raised:
         run_robot(
             RecordingStep(respond),
-            HardwareBundle(drive=drive, lights={"led": light}),
+            HardwareBundle(
+                drive=drive, lights={"led": light}, actuators={"pan": StoppableActuator(log)}
+            ),
             PARAMS,
             clock=world.clock,
             max_ns=ticks(10),  # a guard: the signal ends the run long before
         )
     assert drive.calls[-1] == ("halt",), f"{name} should leave the drive halted"
+    assert log[-1] == ("pan", "stop"), "the actuator stopped"
     assert light.writes[-1][1] is False, "and the light dark"
     return raised.value
 

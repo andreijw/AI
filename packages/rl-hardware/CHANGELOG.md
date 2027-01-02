@@ -13,6 +13,10 @@ section here. The repository's day-by-day log is the root CHANGELOG.md.
   modes. `assemble(hardware, layout)` returns an `Assembly`: the bundle with the robot's extra actuators, its step, and
   whether it has ended. `Show` says how to show the run. The keys and resets reach the step as events; the arbiter is
   the robot's.
+- `rl_hardware.runtime.Stoppable`: an extra actuator with a `stop()` method (a pan head driven by speed) is stopped when
+  a run ends, under both runners and however it ends, after the drive is halted and before the sound is cut and the
+  lights go dark. One whose stop raises neither keeps the rest from stopping nor hides the run's own error. An actuator
+  without `stop()` is left as last commanded, as before; one that already had a `stop()` is now stopped.
 
 ### Changed
 

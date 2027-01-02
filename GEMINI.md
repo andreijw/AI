@@ -191,12 +191,13 @@ To optimize token usage and context window limits:
     robot and the robot (NumPy and `rl_hardware` only, never SLAM, a planner or `virtual/`): `contract.py`
     (`Sensors`, `Outputs`, the `RobotStep` protocol and `Inbox`, events from other threads), `hardware.py`
     (`HardwareBundle`, a robot's parts with only `drive` required, detectors by name among them; `Reader`,
-    `ScanReader`, `Actuator`, `Ticked`),
+    `ScanReader`, `Actuator`, `Ticked`, `Stoppable`),
     `lights.py` (`PatternPlayer`: a light's pattern advanced each tick, without blocking), `sound.py`
     (`SoundPlayer`: a speaker's clips advanced each tick, when it sounded logged, its failures counted) and `runner.py`
     (`run_virtual` on a virtual world, `run_robot` on the wall clock with `MOTOR_SIGNALS` turned into an exit;
-    `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted, the speaker
-    silent and the lights dark on every exit; `check_watchdog`, a drive watchdog of at least two periods); `arbiter.py`
+    `RunParams`, `next_deadline`, `Overrun`, `RunReport`: missed deadlines skipped, the drive halted, the actuators that
+    can stop stopped, the speaker silent and the lights dark on every exit; `check_watchdog`, a drive watchdog of at
+    least two periods); `arbiter.py`
     (`ArbiterStep`, `Arbiter`, `Priority`, `Decision`, `Outcome`, `decision_line`: several step sources on one drive,
     stop > reflex > user > autonomy, every refusal recorded with its reason); `events.py` (`AtStart`, `ExploreAgain`:
     the robot back at its start, explore again, standard library only); `executive.py` (`Executive`, `Task`, `TaskEnd`,

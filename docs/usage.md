@@ -1022,11 +1022,12 @@ skipped, never run late or twice, so the grid's phase is kept, and the overrun g
 (`run_robot` prints it to stderr by default). A run ends when `until()` returns True, when the next tick would be due
 `max_ns` or more after its start, or on an exception. Both are checked as each tick ends, before the wait (and
 `until()` again before the next tick), so the run ends as the tick that met them ends and its last command does not
-stand for another period. However it ends, the drive is halted, the sound playing is cut and every light is written
-dark, even one its player last wrote dark; the halt latch stays set, so a later run starts halted until its step
-returns `resume=True`. A halt, a speaker or a light that fails, a Ctrl-C during the halt included, neither stops the
-rest nor hides the error that ended the run: one exception is raised (an interrupt or exit first, then the run's own
-error) and the others are added to it as notes.
+stand for another period. However it ends, the drive is halted, every actuator with a `stop` method (`Stoppable`, such
+as a pan head driven by speed) is stopped, the sound playing is cut and every light is written dark, even one its player
+last wrote dark; an actuator without `stop` is left as last commanded. The halt latch stays set, so a later run starts
+halted until its step returns `resume=True`. A halt, an actuator, a speaker or a light that fails, a Ctrl-C during the
+halt included, neither stops the rest nor hides the error that ended the run: one exception is raised (an interrupt or
+exit first, then the run's own error) and the others are added to it as notes.
 
 On the virtual robot (the `virtual` extra), a step that drives ahead for 2 s while the LED on top blinks, then halts:
 
