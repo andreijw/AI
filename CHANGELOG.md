@@ -40,7 +40,12 @@ Acrobot-v1) and
   PR 3's paired step-time gate passes: `E-slam`'s sliding 10-step p99 on layouts 12000 to 12099 is 46.59 ms after it
   against 45.72 ms before (1.019 times; bound 1.05), and its worst step 102.7 against 124.7 ms (bound 134.7 ms).
   `PLAN-1b` passes G4 on develop `19413ca` (the worst sliding 10-step p99 is 11.1 ms, the slowest step 62.5 ms), and
-  `SLAM-5` and `FMAP-2` pass at 2.5 cm (above). The item's ROS checks are still to run.
+  `SLAM-5` and `FMAP-2` pass at 2.5 cm (above).
+- **The ROS navigator's map at 2.5 cm** (`docs/ros-map-2-5cm`; "The map draws walls a cell too thick"). On the Jetson,
+  `ROS-2`'s explore run on layout 12000 publishes a `/map` of 280 by 280 cells (four times the 5 cm map's), 78.5 KB a
+  message, at 0.96 to 0.98 Hz while the map changes: `map_period` (1.0 s) caps it, so the finer map does not raise the
+  rate. Exploring completes in 11.7 to 12.3 s (15.4 to 15.6 s on 2026-12-10); the navigator's step time over the first
+  100 scans is 30.3 to 32.6 ms median (16.2 to 23.6 ms then), no scan dropped. The walls item's Jetson checks are done.
 - **The virtual robot's exploring clip shows the 2.5 cm map's run** (`docs/virtual-explore-gif`; "The map draws walls a
   cell too thick"). `docs/images/virtual_explore.gif` is remade on the Jetson from seed 1's `--record` run, which now
   ends at 54.6 s (41.4 s on the 5 cm map), so it records 60 s instead of 45 s and the clip has 82 frames instead of 63.

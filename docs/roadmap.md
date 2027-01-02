@@ -247,10 +247,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     layouts 86000 to 86499 (486 layouts at coverage 0.99 against develop's 454, `seen_not_free` 0.0023 against
     0.0049), failing the time ratio as written down and the distance ratio, 1.5025 against 1.461, which was not
     expected (develop 1.4214 on the same layouts); `VR-6` passes 4 of 4 (coverage in 95 of 100, at the bound);
-    `FMAP-1` passes every row but `big64`'s ratio gate, as written down. Left:
-    - on the Jetson, for ROS: the published map's size (four times the cells) and its republish rate
-      (`map_version`). The Jetson's paired step-time gate passes, and `FMAP-2`, `SLAM-5` and `PLAN-1b` pass at
-      2.5 cm (TESTING.md, 2027-01-01);
+    `FMAP-1` passes every row but `big64`'s ratio gate, as written down. The Jetson checks pass (2027-01-01: the
+    paired step-time gate, `FMAP-2`, `SLAM-5` and `PLAN-1b` at 2.5 cm; `ROS-2`'s map of four times the cells,
+    republished at most once a second by `map_period`). Left:
     - a follow-up for step time (the maintainer, 2027-01-01): refresh only the blocks of the planner's view whose
       fine cells changed, in place of `block_view` and `subcell_gaps` over the whole window (about 0.86 ms a step on
       Windows);
