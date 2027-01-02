@@ -82,7 +82,9 @@ run ends (the repository's `docs/usage.md`).
 Importing it loads no SLAM, planner or virtual robot. `rl_hardware.runtime.explore.SlamSession` is one SLAM for a whole
 run from a configured start pose and room size, which explores a room and then goes to poses on its map, and
 `rl_hardware.virtual.hardware.SimHardware` builds the virtual robot and its bundle from the robot's own drive settings,
-so the session that explores the virtual room runs unchanged on the robot.
+so the session that explores the virtual room runs unchanged on the robot. `rl_hardware.virtual.launch.launch_robot`
+runs a step and parts of your own on it, in the viewer, headless or recorded (the repository's
+`docs/external-robot-model.md` has an example).
 
 For audio out, a step returns `Outputs(sound=clip)` and the runner plays it on the bundle's `speaker`
 (`rl_hardware.audio.speaker`: the `Speaker` protocol, `Clip` and `SoundLog`, the record of when the robot sounded).

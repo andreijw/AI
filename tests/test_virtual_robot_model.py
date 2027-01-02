@@ -29,7 +29,7 @@ from rl_hardware.virtual.world import (
     wheel_scale,
 )
 from rl_navigation.sim.geometry import clearance
-from rl_navigation.sim.layouts import LayoutParams
+from rl_navigation.sim.layouts import LayoutParams, generate_layout
 from tests.helpers import needs_mujoco, needs_video
 from tests.virtual_helpers import (
     MODELS,
@@ -603,7 +603,7 @@ def test_the_room_keeps_a_bigger_robots_footprint_clear_at_the_start():
 @needs_mujoco
 def test_the_packaged_robots_room_is_the_one_drawn_by_default():
     layout_seed, _ = np.random.SeedSequence(3).spawn(2)
-    expected = cli.generate_layout(np.random.default_rng(layout_seed))
+    expected = generate_layout(np.random.default_rng(layout_seed))
     layout, _ = cli.room(3, None)
     np.testing.assert_array_equal(layout.start, expected.start, err_msg="the demo's room moved")
     np.testing.assert_array_equal(layout.arena.circle_centers, expected.arena.circle_centers)

@@ -16,7 +16,7 @@ from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import Inbox, Outputs, Sensors, run_virtual
 from rl_hardware.runtime.explore import ExploreStep, ExploreStepParams
 from rl_hardware.runtime.navigation import EXPLORE_PERIOD_NS, speed_limits
-from rl_hardware.virtual import DEFAULT_PARAMS, cli
+from rl_hardware.virtual import DEFAULT_PARAMS, cli, launch
 from rl_hardware.virtual import explore as explore_module
 from rl_hardware.virtual.explore import exploring_params, exploring_session, finished
 from rl_hardware.virtual.hardware import SimHardware
@@ -422,13 +422,34 @@ def test_the_viewers_keys_reach_the_exploring_step(scripted_explorers, monkeypat
     viewer = FakeViewer(cli.KEYS["halt"], polls=10)
     monkeypatch.setattr(mujoco.viewer, "launch_passive", viewer.launch)
     monkeypatch.setenv("DISPLAY", ":99")  # a display, on Linux; Windows always has one
-    monkeypatch.setattr(cli, "paced", lambda viewer, robot: lambda: None)  # no wall-clock wait
+    monkeypatch.setattr(launch, "paced", lambda viewer, robot: lambda: None)  # no wall-clock wait
     scripted_explorers.steering = {"steps": 100}
     assert cli.main(["--explore", "--seed", "2"]) == 0
     step, _ = scripted_explorers.built[0]
     assert len(step.steering.calls) == 1, (
         "Enter, pressed before the first tick, should halt the robot after its first step"
     )
+
+
+@needs_mujoco
+def test_the_viewers_closing_line_gives_the_runs_end_whatever_keys_were_scripted(
+    scripted_explorers, monkeypatch, capsys, tmp_path
+):
+    # Headless, a key script's run gives the exploration's own end, for the run may outlast it; the
+    # viewer stays open on the stopped robot until it is closed, here after about 15 ticks.
+    import mujoco.viewer
+
+    viewer = FakeViewer(None, polls=31)
+    monkeypatch.setattr(mujoco.viewer, "launch_passive", viewer.launch)
+    monkeypatch.setenv("DISPLAY", ":99")  # a display, on Linux; Windows always has one
+    monkeypatch.setattr(launch, "paced", lambda viewer, robot: lambda: None)  # no wall-clock wait
+    keys = tmp_path / "blink.keys"
+    keys.write_text("0.5 blink\n", encoding="utf-8")
+    assert cli.main(["--explore", "--seed", "2", "--keys", str(keys)]) == 0
+    _, hardware = scripted_explorers.built[0]
+    closed_s = hardware.robot.clock.now_ns() / 1e9
+    assert closed_s > 1.3, "the run went on after the exploration's end, at 0.9 s"
+    assert f"exploration complete at {closed_s:.1f} s (10 steps)" in capsys.readouterr().out
 
 
 @needs_mujoco

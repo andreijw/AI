@@ -16,6 +16,15 @@ Acrobot-v1) and
 
 ### Added
 
+- **The virtual robot's launcher runs a robot's own step and parts** (`feature/virtual-launch`; asked for by a
+  downstream robot). `rl_hardware.virtual.launch.launch_robot` takes a function from the virtual robot's hardware and
+  its room to an `Assembly` (the bundle with the robot's extra actuators, its own step, whether it has ended) and runs
+  it in MuJoCo's viewer, headless or recorded, with key scripts, Reset and Insert posted as events. Before, a robot with
+  an actuator or an arbiter of its own had to write that viewer, recording and exit handling again. The command line
+  uses the same module, so there is one of each: eleven of its command lines print what they printed before.
+  `docs/external-robot-model.md`, section 6, has a complete example, which `tests/test_virtual_launch.py` runs from the
+  page. The launcher adds no arbiter and no stop of its own: a robot without a `KeySource` ignores the keys.
+  `TESTING.md` `VR-19`.
 - **The runners stop a robot's extra actuators** (`feature/stop-extra-actuators`; asked for by R2D2). However a run
   ended, the runners halted the drive, cut the sound and darkened the lights, and left `HardwareBundle.actuators` as
   last commanded: a pan head driven by speed kept turning. An actuator may now meet `Stoppable` (`stop()`), as it may

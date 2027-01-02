@@ -507,7 +507,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      the wheel base, radius, each wheel's control scale and the footprint radius from the model's kinematics in the
      base's frame, and `robot.VirtualRobot` wires the emulated hardware to it. Its wheels are two `WheelTruth`, by
      default `robot.believed_wheels`: the ones its `DriveParams` describe, wiring included, so the robot's settings file
-     (`--drive-config`) drives it as commanded. `cli.room` sizes the room's start
+     (`--drive-config`) drives it as commanded. `launch.room` sizes the room's start
      clearance to a given model's footprint (`LayoutParams.robot_radius`) and refuses one too big for it, and
      `cli.check_model` prints what the drivers will find in a model (`--check-model`). One `VirtualClock` is the
      master: it steps the physics every timestep, ticks the drive every period (the drive never `start()`s its
@@ -554,6 +554,26 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Recorder -- "RGB frames" --> Writer["rl_navigation.video.VideoWriter: H.264 MP4"]
      ```
 
+     `launch` is how a run is shown, whatever drives the robot: `launch.run_session` opens a robot, posts the keys, key
+     script and resets to the run's inbox and hands it to a `drive` function, in the viewer (held to the wall clock by
+     `paced`), headless or under a `Recorder` (`Show`); `launch.run_timed` is the run to a set time. It has two callers:
+     `cli`, for its modes, and `launch.launch_robot`, for a robot built in its own repository. That one takes a function
+     from the virtual robot's `SimHardware` and the room's `Layout` to an `Assembly` (the robot's bundle with its extra
+     actuators, its own step, and whether it has ended) and puts nothing around the step but a recording's sonar lines:
+     the arbiter, with a `KeySource` for the keys, is the robot's. `cli` imports `launch`, which imports
+     `recording`, never the other way:
+
+     ```mermaid
+     flowchart LR
+         Modes["cli._run: --explore, --map, --follow, the keys"] -- "session, drive" --> Session["launch.run_session"]
+         Own["launch_robot: a robot's own assemble(hardware, layout)"] -- "session, drive" --> Session
+         Session --> Viewer["the viewer, paced"]
+         Session --> Headless["headless"]
+         Session --> Record["recording.Recorder, VideoWriter"]
+         Modes -. "cli.run_arbitrated: the launcher's arbiter" .-> Timed["launch.run_timed: run_virtual, then on to --seconds"]
+         Own -. "Assembly.step, the robot's own arbiter" .-> Timed
+     ```
+
      `run_arbitrated` runs `run_virtual` with the viewer's keys behind `runtime.arbiter.ArbiterStep` (below) as its
      user, and any other sources after them; the command line's one run (`_drive`) is its one caller there. With
      `--voice FILE`, `virtual/voice.py` parses the voice script and `speaking` builds voice's parts as the run starts: a
@@ -569,8 +589,8 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      without voice and legs, the session told the room's start pose and size by `virtual/explore.py`'s
      `exploring_params`, never the robot's true pose, and the viewer's Reset (`VirtualRobot.on_reset`, which a physics
      step calls when the physics' time has gone back; `reset_to_start` for a key script's `reset`) and Insert posted
-     as `runtime/events.py`'s `AtStart` and `ExploreAgain` (`cli.reset_poster`, `cli.key_poster`); with `--map FILE
-     --go-to NAME [--go-to NAME ...]`, the CLI adds
+     as `runtime/events.py`'s `AtStart` and `ExploreAgain` (`launch.reset_poster`, `launch.key_poster`); with
+     `--map FILE --go-to NAME [--go-to NAME ...]`, the CLI adds
      the executive over `runtime/localize.py`'s
      `MapSession` with one `GoToTask` per place (below), built by `virtual/localize.py`'s `going_to` from the room's
      start pose (moved by `--start-error`), the saved map and the places, with the robot's noise on a stream of its own
@@ -594,10 +614,11 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
      priority, turns the arrows into a speed and turn rate it asks for while either is not zero, Enter and Home into a
      stop and a resume, and End into a blink of the first LED, which the runner's `PatternPlayer` plays while the robot
      drives on; the executive, at autonomy priority, asks every tick for its body's command, or for its safe state's.
-     `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the recording's caption) and `cli.SonarLines`
-     a sonar line once every sonar has been read. The run ends once `explore.finished` (the executive's list or route
-     has ended and the wheels have stopped), at `--seconds`, or when the window closes, with the drive halted; a run cut
-     by `--seconds` has its world advanced to `--seconds`, halted, so a recording has `--seconds` times `--fps` frames.
+     `cli.ArbiterLines` prints the arbiter's decisions (to stdout, beside the recording's caption) and
+     `launch.SonarLines` a sonar line once every sonar has been read. The run ends once `explore.finished` (the
+     executive's list or route has ended and the wheels have stopped), at `--seconds`, or when the window closes, with
+     the drive halted; a run cut by `--seconds` has its world advanced to `--seconds`, halted, so a recording has
+     `--seconds` times `--fps` frames.
      `runtime.check_watchdog` refuses a `--drive-config` whose watchdog is under two ticks, in every mode:
 
      ```mermaid
@@ -606,7 +627,7 @@ Releases and the order of tags are in [docs/releasing.md](docs/releasing.md).
          Robot["VirtualRobot: wheel angles, true pose"] --> Sensors["sensors.VirtualEncoders, VirtualLidar, a sonar"]
          Inbox -- "events" --> Runner["runtime.run_virtual, every 100 ms"]
          Sensors -- "travel, scan, range" --> Runner
-         Runner -- "Sensors" --> Arbiter["cli.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
+         Runner -- "Sensors" --> Arbiter["launch.SonarLines, cli.ArbiterLines, runtime.arbiter.ArbiterStep"]
          Arbiter -- "Sensors" --> Keys["keys.KeySource (user)"]
          Arbiter -. "Sensors, with --explore" .-> Step["runtime.executive.Executive over runtime.explore.SlamSession (autonomy)"]
          Step -- "travel, scan" --> Slam["rl_navigation.autonomy.SlamExplorer, then SlamNavigator.go_to"]
