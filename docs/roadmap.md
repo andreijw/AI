@@ -42,53 +42,6 @@ proposed, and its items wait for the maintainer to order and pick them.
 
 ### Workflow Tooling
 
-- [~] **Profile and speed up the code, the tests and CI** (added 2026-12-31 at the maintainer's request; plan
-  approved 2027-01-01)
-  - **Progress**: the profile report and the plan are done and approved (2027-01-01). The maintainer's decisions:
-    `pytest-xdist` yes (a new dev dependency, last, after an audit of the forking and wall-clock tests);
-    `test_import_footprint` in one subprocess, yes; `--durations=25` in CI's Unit Tests, yes; the checkpoint generators'
-    target and the voice-task map stay as they are (both would change what a test checks). Targets: CI's Unit Tests job
-    at least 20 s faster from the fixture work, at least 40 s with the import-footprint change, and a median of at most
-    260 s with `pytest-xdist`; the local suite 7 %, 15 % and 45 % below a quiet develop run; `SLAM-5` median at most 23
-    ms on the Jetson once both SLAM changes are in, p99 not above 32.9 ms. Done: the run queue's cancel flake, the
-    faster test fixtures (5.8 % off the local suite), `pytest-xdist` with `--durations=25` in CI (CI's Unit Tests job at
-    a median of 254 s over five runs; a Linux fork check is pending) bucketed ray traversal in SLAM's mapping, 5 % off
-    the SLAM update's median and 18 % off its p99 on the Windows PC, and the incremental distance field for scan
-    matching, 12 to 22 % off the median (CHANGELOG.md, 2027-01-01). Left: the Jetson's `SLAM-5`, `FMAP-2` and one-core
-    `EXPL-2` step-time runs, which close the item. Dropped: one world pass shared by the frozen-map filters, built and
-    measured on 2027-01-01. Simulating the world is 0.13 s of a 17 to 30 s `frozen_map_trial` (the four filters take the
-    rest), so it saved nothing; the patch is kept in `~/rl-experiments/frozen-shared/` on the development PC.
-  - **Description**: nothing has been profiled. The test suite takes 8 to 10 minutes on the Windows PC (10227 passed
-    in 524 s on 2026-12-31; 616 s for develop `c1f9c45` with three tuning runs beside
-    it), and CI's Unit Tests job takes 6.5 to 9.7 minutes, the long pole of the four jobs (Checks 1.1 to 1.8, Packages
-    1.3 to 2.0, Virtual Robot 2.5 to 4.2; five runs of 2026-12-25 to 2026-12-31). In that 616 s run the slowest 60
-    tests took 266 s, half of it in virtual-robot episodes (`test_runtime_sim` 19.6 s, `test_frozen_map_evaluation`
-    18.6 s, the `test_make_doc_media` figures and the `test_virtual_explore_again`, `_voice_tasks` and `_person`
-    tests at 4 to 8 s each), several replaying a whole exploration to check one line; the other 10,600 tests took
-    the rest. On the robot, the hot paths (the SLAM step, MCL on a frozen map, the planner's inflation and A*) are
-    gated by their step time on the Jetson (`SLAM-5`, `FMAP-2`, `EXPL-2`'s step time) but were never profiled for
-    where the time goes.
-  - **Approach, to be planned**:
-    - profile first: `cProfile` and `pytest --durations` (no new dependency) for the suite, the CI jobs' own
-      step timings, and the robot's step on this PC and on one Jetson core;
-    - then the cheapest wins, each measured: episodes shared between tests by module- or session-scoped fixtures;
-      vectorised NumPy where the profile shows a Python loop in a hot path.
-    - The maintainer decides the rest: `pytest-xdist` for local and CI runs (a new dependency, which the fork
-      ordering in `tests/conftest.py` must allow), and CI changes such as caching or splitting the Unit Tests job
-      (`.github/`).
-  - **Acceptance criteria**:
-    - A profile report comes first: where the suite's, CI's and the robot step's time goes.
-    - Then the suite's wall time and CI's Unit Tests time fall by a target the maintainer sets from that report,
-      with no test dropped and coverage not falling.
-    - The robot's step time (p99, one Jetson core) falls or holds.
-    - No figure changes: the golden tests, and the benchmark and exploration figures, are bit for bit the same, or a
-      change is measured and explained.
-  - **Edge cases**:
-    - `tests/conftest.py` orders the tests that start native threads (ONNX, SDL, a MuJoCo GL context) last, because a
-      fork after one may deadlock; a parallel runner must keep that.
-    - Windows and Linux differ (no fork on Windows), and the Jetson has one core for the robot.
-  - **Out of scope**: changing what a test checks; hyperparameters and configs; the walls item's own step-time gate.
-
 - [ ] **A live microphone for the virtual robot, on Windows too** (added 2026-12-31 at the maintainer's request; not
   yet planned)
   - **Description**: the virtual robot hears voice only from a script (`--voice <file>`, through its virtual
@@ -295,9 +248,9 @@ navigation environment, is done (CHANGELOG.md, 2026-11-04 to 2026-11-07), and so
     0.0049), failing the time ratio as written down and the distance ratio, 1.5025 against 1.461, which was not
     expected (develop 1.4214 on the same layouts); `VR-6` passes 4 of 4 (coverage in 95 of 100, at the bound);
     `FMAP-1` passes every row but `big64`'s ratio gate, as written down. Left:
-    - on the Jetson: the paired step-time gate under `taskset` on one core (registered 2027-01-01: p99 at most 1.05
-      times develop's, worst step at most develop's plus 10 ms), `FMAP-2`, `SLAM-5`, `PLAN-1b`, and for ROS
-      the published map's size (four times the cells) and its republish rate (`map_version`);
+    - on the Jetson, for ROS: the published map's size (four times the cells) and its republish rate
+      (`map_version`). The Jetson's paired step-time gate passes, and `FMAP-2`, `SLAM-5` and `PLAN-1b` pass at
+      2.5 cm (TESTING.md, 2027-01-01);
     - a follow-up for step time (the maintainer, 2027-01-01): refresh only the blocks of the planner's view whose
       fine cells changed, in place of `block_view` and `subcell_gaps` over the whole window (about 0.86 ms a step on
       Windows);
