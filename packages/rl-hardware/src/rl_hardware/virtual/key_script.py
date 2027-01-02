@@ -19,7 +19,7 @@ so a scripted key takes the path of a pressed one. Standard library only.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from importlib import resources
 from typing import TYPE_CHECKING, NamedTuple, Protocol
@@ -138,7 +138,7 @@ class KeyQueue(Protocol):
 
 def play_keys(
     robot: VirtualRobot,
-    events: list[KeyEvent],
+    events: Sequence[KeyEvent],
     keys: KeyQueue,
     on_caption: Callable[[str], None] | None = None,
 ) -> int | None:

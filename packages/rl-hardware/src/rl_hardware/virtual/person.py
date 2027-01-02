@@ -188,7 +188,7 @@ def route_problem(person: WalkingPerson, arena: Arena) -> str | None:
 
 def person_stream(seed: int) -> np.random.SeedSequence:
     """The seed of the person's camera noise in room ``seed``: the room's fourth stream, beside the
-    layout's, the exploring robot's (:func:`rl_hardware.virtual.cli.room`) and a saved map
+    layout's, the exploring robot's (:func:`rl_hardware.virtual.launch.room`) and a saved map
     session's (:func:`~rl_hardware.virtual.localize.localize_stream`), which are left as they
     were (a :class:`~numpy.random.SeedSequence`'s children are keyed by index)."""
     return np.random.SeedSequence(seed).spawn(4)[3]

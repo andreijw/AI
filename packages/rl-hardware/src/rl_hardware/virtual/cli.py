@@ -23,7 +23,7 @@ time, as fast as it can. A run ends with the drive halted; one that ends at ``--
 world on, halted, to ``--seconds``.
 
 ``--keys FILE`` presses keys from a key script (:mod:`rl_hardware.virtual.key_script`) at their
-times, into the same inbox as the viewer's (:func:`key_poster`); its ``reset`` does what the viewer's
+times, into the same inbox as the viewer's (:func:`~rl_hardware.virtual.launch.key_poster`); its ``reset`` does what the viewer's
 Reset does. ``--record OUT.mp4`` renders the run offscreen to an MP4
 instead of opening the viewer (no display needed; :mod:`rl_hardware.virtual.recording`), and
 ``--demo`` plays the packaged demo script in its room.
@@ -73,7 +73,7 @@ end before the tick after the script's last key); the demo script
 200 ms (:data:`~rl_hardware.runtime.navigation.MIN_WATCHDOG_NS`).
 
 **Reset and Insert.** With ``--explore`` the viewer's Reset (or a key script's ``reset``) is posted
-to the run as :class:`~rl_hardware.runtime.events.AtStart` (:func:`reset_poster`, from
+to the run as :class:`~rl_hardware.runtime.events.AtStart` (:func:`~rl_hardware.virtual.launch.reset_poster`, from
 :attr:`VirtualRobot.on_reset <rl_hardware.virtual.robot.VirtualRobot.on_reset>`): the SLAM session
 re-anchors at the start pose and the exploration or leg running goes on from there, and once the
 list has ended an exploration is added (:func:`~rl_hardware.runtime.explore.exploring_events`).
@@ -143,22 +143,17 @@ from __future__ import annotations
 import argparse
 import contextlib
 import math
-import os
 import sys
-import threading
-import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from rl_hardware.cli_args import INTERRUPTED
+from rl_hardware.cli_args import INTERRUPTED  # noqa: F401  (a run's exit status after Ctrl-C)
 from rl_hardware.drive_config import load_drive_config
 from rl_hardware.led import Pattern
-from rl_hardware.linux_gpio import exit_on_signals
-from rl_hardware.range_finder import Reading, Status
 from rl_hardware.runtime import (
     Inbox,
     Outputs,
@@ -168,35 +163,46 @@ from rl_hardware.runtime import (
     Sensors,
     VirtualWorld,
     check_watchdog,
-    run_virtual,
 )
 from rl_hardware.runtime.arbiter import Arbiter, ArbiterStep, Priority, decision_line
-from rl_hardware.runtime.events import AtStart, ExploreAgain
 from rl_hardware.runtime.executive import Executive, Refusal, refusal_line, task_line
 from rl_hardware.runtime.follow import FollowParams
+from rl_hardware.virtual import recording
 from rl_hardware.virtual.hardware import SimHardware
 from rl_hardware.virtual.key_script import (
     DEMO_SECONDS,
     DEMO_SEED,
-    EXPLORE_KEY,
     KEYS,  # noqa: F401  (the viewer's key codes, as cli.KEYS)
     KeyEvent,
     demo_script,
     parse_key_script,
-    play_keys,
 )
 from rl_hardware.virtual.keys import KeySource, KeyTarget
+from rl_hardware.virtual.launch import (
+    CHECK_ROOM,
+    MODEL_REFUSED_EXIT,  # noqa: F401  (the command line's exit status too)
+    NO_DISPLAY,
+    NO_DISPLAY_EXIT,
+    RUN_PARAMS,
+    VIRTUAL_EXTRA,
+    Lines,
+    Show,
+    SonarLines,
+    Stage,
+    has_display,
+    model_refused_or,
+    room,
+    run_session,
+    run_timed,
+)
+from rl_hardware.virtual.recording import check_frame_size
 from rl_hardware.virtual.robot import VirtualRobot, default_params
-from rl_hardware.virtual.world import WHEELS, RobotModelError, build_world, robot_geometry
-from rl_navigation.sim.geometry import Arena
-from rl_navigation.sim.layouts import Layout, LayoutParams, generate_layout
-from rl_navigation.video import VideoWriter, require_imageio_ffmpeg, taken
+from rl_hardware.virtual.world import WHEELS, build_world, robot_geometry
+from rl_navigation.video import require_imageio_ffmpeg, taken
 
 if TYPE_CHECKING:
-    import mujoco
     from numpy.typing import ArrayLike
 
-    from rl_hardware.fake_gpio import VirtualClock
     from rl_hardware.runtime.executive import EventTask, Order, Task, TaskReport
     from rl_hardware.runtime.explore import Exploration
     from rl_hardware.runtime.follow import FollowingStep
@@ -209,61 +215,12 @@ if TYPE_CHECKING:
     from rl_hardware.virtual.voice import Phrase, Speaking  # loads voice: only with --voice
     from rl_hardware.voice.settings import VoiceSettings
 
-FRAME_NS = 16_666_667  # 60 frames a second
-MODEL_REFUSED_EXIT = 3  # not 2: argparse exits with 2 on a usage error
 MAP_NOT_SAVED_EXIT = 4  # --save-map: the run ended but its map was not saved
 TASK_FAILED_EXIT = 5  # --go-to: a place refused, a leg lost, without a path, timed out or cut short
 #: Why voice's "robot explore" is refused on a saved map.
 NO_SLAM = "no SLAM session: explore needs --explore"
 SAVE_MAP_SOURCE = "python -m rl_hardware.virtual --explore"
 BLINK = Pattern.blink(5.0, repeat=2)
-#: The runner's settings for every run of the command line: its 100 ms tick, which the drive's
-#: watchdog is checked against too.
-RUN_PARAMS = RunParams()
-
-
-class Lines(Protocol):
-    """Where :func:`run_arbitrated` prints its lines: a text stream, or anything ``print`` can write
-    to."""
-
-    def write(self, text: str, /) -> int: ...
-
-
-def _shown(name: str, reading: Reading) -> str:
-    lost = "" if reading.status is Status.OK else f" ({reading.status.value})"
-    return f"{name} {reading.range_m:.2f} m{lost}"
-
-
-def _line(now_ns: int, readings: Sequence[tuple[str, Reading]]) -> str:
-    return f"{now_ns / 1e9:7.2f} s  " + ", ".join(_shown(name, value) for name, value in readings)
-
-
-class SonarLines:
-    """A robot step that writes the sonars' ranges to ``out`` around ``step``: the runner reads one
-    range finder a tick, in turn, so a line is written at the tick that completes a round, once every
-    one of ``names`` has been read since the last line, each with its latest reading.
-
-    Args:
-        step: The step that drives.
-        out: Where the lines go.
-        names: The sonars, in the order a line shows them.
-    """
-
-    def __init__(self, step: RobotStep, out: Lines, names: Sequence[str]) -> None:
-        self._step = step
-        self._out = out
-        self._names = tuple(names)
-        self._latest: dict[str, Reading] = {}
-
-    def step(self, now_ns: int, sensors: Sensors) -> Outputs:
-        """``step``'s outputs, after writing a line if this tick completes a round."""
-        self._latest.update(sensors.ranges)
-        if self._names and all(name in self._latest for name in self._names):
-            print(
-                _line(now_ns, [(name, self._latest[name]) for name in self._names]), file=self._out
-            )
-            self._latest.clear()
-        return self._step.step(now_ns, sensors)
 
 
 class ArbiterLines:
@@ -325,43 +282,6 @@ class ExecutiveLines:
                 print(task_line(self._source, record), file=self._out)
 
 
-def key_poster(inbox: Inbox, clock: VirtualClock) -> Callable[[int], None]:
-    """How a key reaches the run, from the viewer or a key script: posted to ``inbox`` as its code,
-    Insert as :class:`~rl_hardware.runtime.events.ExploreAgain` at ``clock``'s time."""
-
-    def post(key: int) -> None:
-        # Called on the viewer's thread: reading the clock's time there is a plain read, and no
-        # task reads an ExploreAgain's time.
-        inbox.post(ExploreAgain(clock.now_ns()) if key == EXPLORE_KEY else key)
-
-    return post
-
-
-def reset_poster(inbox: Inbox, clock: VirtualClock) -> Callable[[], None]:
-    """What a reset of the robot tells the run (:attr:`VirtualRobot.on_reset
-    <rl_hardware.virtual.robot.VirtualRobot.on_reset>`): :class:`~rl_hardware.runtime.events.AtStart`
-    at ``clock``'s time, posted to ``inbox``."""
-
-    def post() -> None:
-        inbox.post(AtStart(clock.now_ns()))
-
-    return post
-
-
-class _Posted:
-    """A key script's way into the run's inbox: :func:`play_keys` puts, :func:`key_poster` posts."""
-
-    def __init__(self, inbox: Inbox, clock: VirtualClock) -> None:
-        self.put = key_poster(inbox, clock)
-
-
-def _inbox(robot: VirtualRobot) -> Inbox:
-    """The run's inbox, which the robot's resets are posted to (:func:`reset_poster`)."""
-    inbox = Inbox()
-    robot.on_reset = reset_poster(inbox, robot.clock)
-    return inbox
-
-
 Sources = Mapping[str, tuple[Priority, RobotStep]]
 
 
@@ -417,9 +337,8 @@ def run_arbitrated(
     (:class:`~rl_hardware.virtual.voice.VoiceLines`), then the arbiter's decisions
     (:class:`ArbiterLines`), to ``decisions``, or to ``out`` when it is None.
 
-    The run ends with the drive halted. One that ends at ``seconds`` (not by ``running()`` or
-    ``until()``) runs the world on, halted, to ``seconds``: the runner's last tick is due before it,
-    and a recording's frames must reach it.
+    The run ends with the drive halted, and one that ends at ``seconds`` runs the world on to it
+    (:func:`~rl_hardware.virtual.launch.run_timed`).
 
     Raises:
         ValueError: A source named ``"keys"`` or ``"voice"``, or an ``inbox`` other than
@@ -449,21 +368,17 @@ def run_arbitrated(
     if out is not None:
         step = SonarLines(step, out, list(bundle.range_finders))
 
-    ended_early = False
-
-    def over() -> bool:
-        nonlocal ended_early
-        ended_early = not running() or (until is not None and until())
-        return ended_early
-
-    start = robot.clock.now_ns()
-    max_ns = None if seconds is None else round(seconds * 1e9)
-    report = run_virtual(step, bundle, world, params, inbox=inbox, until=over, max_ns=max_ns)
-    if max_ns is not None and not ended_early:  # ended at the time limit, as the runner saw it
-        rest = start + max_ns - robot.clock.now_ns()
-        if rest > 0:
-            robot.advance(rest)
-    return report
+    return run_timed(
+        step,
+        bundle,
+        robot,
+        seconds,
+        params=params,
+        inbox=inbox,
+        running=running,
+        until=until,
+        world=world,
+    )
 
 
 def explore(
@@ -710,22 +625,19 @@ def _waypoint(text: str) -> tuple[float, float]:
     return x, y
 
 
-MIN_FRAME_SIDE = 64  # pixels: room for the map inset (a third of the shorter side) and its margins
-
-
 def _size(text: str) -> tuple[int, int]:
     """``--size``: even sides (H.264 in yuv420p needs them; an odd one would be padded), each at
-    least :data:`MIN_FRAME_SIDE`."""
+    least :data:`~rl_hardware.virtual.recording.MIN_FRAME_SIDE`."""
     width, _, height = text.lower().partition("x")
     if not (width.isdigit() and height.isdigit()):
         raise argparse.ArgumentTypeError(
             f"expected WIDTHxHEIGHT in pixels, such as 1280x720, not {text!r}"
         )
     sides = int(width), int(height)
-    if min(sides) < MIN_FRAME_SIDE or any(side % 2 for side in sides):
-        raise argparse.ArgumentTypeError(
-            f"{text!r}: both sides must be even and at least {MIN_FRAME_SIDE} pixels"
-        )
+    try:
+        check_frame_size(sides)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{text!r}: {error}") from error
     return sides
 
 
@@ -738,94 +650,6 @@ def _positive(text: str) -> float:
     if not (math.isfinite(value) and value > 0):
         raise argparse.ArgumentTypeError(f"expected a positive finite number, not {text!r}")
     return value
-
-
-FOLLOW_DISTANCE = 1.2  # metres from the robot
-FOLLOW_ELEVATION = -35.0  # degrees: looking down at it
-
-
-def follow(camera: mujoco.MjvCamera, model: mujoco.MjModel) -> None:
-    """Point the viewer's ``camera`` at the robot's base and keep it there as it drives (the mouse
-    still orbits and zooms)."""
-    import mujoco
-
-    camera.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-    camera.trackbodyid = model.body("base").id
-    camera.distance = FOLLOW_DISTANCE
-    camera.elevation = FOLLOW_ELEVATION
-
-
-class Viewer(Protocol):
-    """What :func:`paced` needs of MuJoCo's passive viewer."""
-
-    def sync(self) -> None: ...
-
-
-def paced(
-    viewer: Viewer,
-    robot: VirtualRobot,
-    monotonic: Callable[[], float] = time.monotonic,
-    sleep: Callable[[float], None] = time.sleep,
-) -> Callable[[], None]:
-    """A frame action: hand the state to the viewer, then sleep until the wall clock catches up with
-    the virtual one (never to catch up a wall clock that is ahead)."""
-    wall_start = monotonic()
-    virtual_start = robot.clock.now_ns()
-
-    def show() -> None:
-        viewer.sync()
-        ahead = (robot.clock.now_ns() - virtual_start) / 1e9 - (monotonic() - wall_start)
-        if ahead > 0:
-            sleep(ahead)
-
-    return show
-
-
-VIEWER_JOIN_S = 5.0  # how long to wait for the viewer's thread to finish after closing it
-
-
-@contextlib.contextmanager
-def viewer_session[Session: contextlib.AbstractContextManager[Any]](
-    launch: Callable[[], Session],
-) -> Iterator[Session]:
-    """Open the viewer with ``launch`` and, after closing it, wait for the threads the launch started.
-
-    MuJoCo's passive viewer renders on a thread of its own, and closing its handle only asks that
-    thread to stop. Returning before it has stopped lets the interpreter's exit (``glfw.terminate``)
-    race the render loop, which hangs or crashes the process.
-    """
-    before = set(threading.enumerate())
-    handle = launch()
-    started = set(threading.enumerate()) - before
-    try:
-        with handle:
-            yield handle
-    finally:
-        for thread in started:
-            thread.join(VIEWER_JOIN_S)
-
-
-NO_DISPLAY_EXIT = 2
-NO_DISPLAY = (
-    "no display: the viewer needs a desktop session (DISPLAY or WAYLAND_DISPLAY is not set, as over SSH). "
-    "Run it from a terminal on the desktop, use --headless --seconds N, or start a virtual screen "
-    "(Xvfb :99 -screen 0 1280x800x24 +extension GLX &) and run with DISPLAY=:99."
-)
-
-
-def _has_display() -> bool:
-    """Whether a window can open: always on Windows and macOS; on Linux, an X or Wayland display.
-    Without one MuJoCo's viewer ends the process from C, with no exception to catch."""
-    if not sys.platform.startswith("linux"):
-        return True
-    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-
-
-VIRTUAL_EXTRA = 'rl-hardware\'s virtual extra (pip install -e "./packages/rl-hardware[virtual]")'
-NO_RENDERER = (
-    "cannot render offscreen ({error}). With no GPU driver for EGL, install OSMesa and run with "
-    "MUJOCO_GL=osmesa."
-)
 
 
 def _events(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[KeyEvent]:
@@ -901,35 +725,6 @@ def _stop_note(phrases: Sequence[Phrase], settings: VoiceSettings | None = None)
         f"note: the voice script ends on a stop at {held_ns / 1e9:g} s; only voice's resume lifts "
         "it, so the keys cannot."
     )
-
-
-CHECK_ROOM = Arena(1.0, 1.0)  # an empty room: a model is checked at the corner, facing along x
-
-
-def room(seed: int, robot_xml: str | Path | None) -> tuple[Layout, np.random.SeedSequence]:
-    """The room drawn by ``seed`` for a robot model, and the seed of the robot's own noise.
-
-    With ``robot_xml`` the start keeps the model's footprint clear (``LayoutParams.robot_radius``);
-    without it (the packaged robot) the room is the default one, so a seed draws the room it always
-    did. Giving the packaged file's path sizes the room to its footprint like any other model's.
-
-    Raises:
-        RobotModelError: ``robot_xml`` does not load, breaks the contract, or is too big for the room.
-    """
-    layout_seed, robot_seed = np.random.SeedSequence(seed).spawn(2)
-    if robot_xml is None:
-        return generate_layout(np.random.default_rng(layout_seed)), robot_seed
-    footprint = robot_geometry(build_world(CHECK_ROOM, robot_xml)).footprint_radius
-    try:
-        params = LayoutParams(robot_radius=footprint)
-        return generate_layout(np.random.default_rng(layout_seed), params), robot_seed
-    except (ValueError, RuntimeError) as error:
-        size = LayoutParams()
-        raise RobotModelError(
-            f"The robot's footprint, {footprint:.2f} m, does not fit the {size.width:g} x "
-            f"{size.height:g} m room: check the model's units (metres) and that only the robot "
-            f"collides ({error})"
-        ) from error
 
 
 def _fixed(value: float, digits: int) -> str:
@@ -1450,57 +1245,6 @@ def _save_map(
     return 0
 
 
-def _record(
-    args: argparse.Namespace, events: list[KeyEvent], voice: list[Phrase] | None = None
-) -> int:
-    """Run ``--seconds`` with the scripted keys and voice, rendering every frame to ``--record``;
-    each phrase is a caption from its time, as each key script's line is."""
-    from rl_hardware.virtual import recording  # it imports this module's follow
-
-    backend = recording.gl_backend(os.environ, sys.platform)
-    if backend is not None:
-        os.environ["MUJOCO_GL"] = backend  # before MuJoCo is imported
-    with (
-        exit_on_signals(),
-        _session(args) as (hardware, exploring),
-        VideoWriter(args.record, fps=args.fps, extra=VIRTUAL_EXTRA) as writer,
-    ):
-        robot = hardware.robot
-        try:
-            recorder = recording.Recorder(
-                robot, robot.arena, writer.append, size=args.size, fps=args.fps
-            )
-        except recording.RenderError as error:
-            print(NO_RENDERER.format(error=error), file=sys.stderr)
-            return NO_DISPLAY_EXIT
-        with recorder:
-            inbox = _inbox(robot)
-            caption = partial(setattr, recorder, "caption")
-            keys_end = play_keys(robot, events, _Posted(inbox, robot.clock), caption)
-            scripts_end = _scripts_end(robot.clock.now_ns(), keys_end, voice)
-            if voice:
-                from rl_hardware.virtual.voice import play_captions
-
-                play_captions(robot.clock, voice, partial(setattr, recorder, "caption"))
-            if isinstance(exploring, _Exploring):
-                from rl_hardware.runtime.explore import slam_map
-
-                recorder.slam_map = slam_map(exploring.exploration)
-            recorder.start(args.seconds)
-            status = _drive(
-                hardware,
-                exploring,
-                args.seconds,
-                inbox,
-                recorder.out,
-                voice=voice,
-                voice_settings=args.voice_settings,
-                scripts_end_ns=scripts_end,
-            )
-    print(f"wrote {writer.count} frames to {args.record}")
-    return status
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run the virtual robot; returns the exit code."""
     parser = _parser()
@@ -1605,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
             require_imageio_ffmpeg(VIRTUAL_EXTRA)
         except ImportError as error:
             parser.error(str(error))
-    elif not args.headless and not _has_display():
+    elif not args.headless and not has_display():
         print(NO_DISPLAY, file=sys.stderr)
         return NO_DISPLAY_EXIT
     note = None if voice is None else _stop_note(voice, args.voice_settings)
@@ -1754,13 +1498,10 @@ def _scripts_end(
 
 def _refused_or(action: Callable[[], int | None]) -> int:
     """Run ``action`` and return its exit status (0 for None), or print why the robot model was
-    refused and return :data:`MODEL_REFUSED_EXIT`, or why its task could not start and return
-    :data:`TASK_FAILED_EXIT`."""
+    refused and return :data:`~rl_hardware.virtual.launch.MODEL_REFUSED_EXIT`, or why its task could
+    not start and return :data:`TASK_FAILED_EXIT`."""
     try:
-        return action() or 0
-    except RobotModelError as error:
-        print(f"the robot model was refused:\n{error}", file=sys.stderr)
-        return MODEL_REFUSED_EXIT
+        return model_refused_or(action)
     except CannotStartError as error:
         print(error, file=sys.stderr)
         return TASK_FAILED_EXIT
@@ -1769,51 +1510,38 @@ def _refused_or(action: Callable[[], int | None]) -> int:
 def _run(
     args: argparse.Namespace, events: list[KeyEvent], voice: list[Phrase] | None = None
 ) -> int:
-    """Record, run headless or open the viewer, as the arguments ask."""
-    try:
-        if args.record is not None:
-            return _record(args, events, voice)
-        with exit_on_signals(), _session(args) as (hardware, exploring):
-            robot = hardware.robot
-            inbox = _inbox(robot)
-            keys_end = play_keys(robot, events, _Posted(inbox, robot.clock))
-            if args.headless:
-                scripts_end = _scripts_end(robot.clock.now_ns(), keys_end, voice)
-                return _drive(
-                    hardware,
-                    exploring,
-                    args.seconds,
-                    inbox,
-                    sys.stdout,
-                    voice=voice,
-                    voice_settings=args.voice_settings,
-                    scripts_end_ns=scripts_end,
-                )
-            import mujoco.viewer
+    """Record, run headless or open the viewer, as the arguments ask
+    (:func:`~rl_hardware.virtual.launch.run_session`), with the scripted keys and voice; a
+    recording's caption is each phrase from its time, as it is each key script's line."""
 
-            launch = partial(
-                mujoco.viewer.launch_passive,
-                robot.model,
-                robot.data,
-                key_callback=key_poster(inbox, robot.clock),
-            )
-            with viewer_session(launch) as viewer:
-                with viewer.lock():
-                    follow(viewer.cam, robot.model)
-                robot.every(FRAME_NS, paced(viewer, robot))
-                return _drive(
-                    hardware,
-                    exploring,
-                    args.seconds,
-                    inbox,
-                    sys.stdout,
-                    running=viewer.is_running,
-                    until_done=False,  # the window stays open on the stopped robot
-                    voice=voice,
-                    voice_settings=args.voice_settings,
-                )
-    except KeyboardInterrupt:
-        print("interrupted: the motors are stopped and the robot closed.", file=sys.stderr)
-        if args.record is not None and taken(args.record):
-            print(f"the recording so far is in {args.record}.", file=sys.stderr)
-        return INTERRUPTED
+    def prepare(
+        recorder: recording.Recorder, exploring: _Exploring | _GoingTo | _Following | None
+    ) -> None:
+        if voice:
+            from rl_hardware.virtual.voice import play_captions
+
+            play_captions(recorder.robot.clock, voice, partial(setattr, recorder, "caption"))
+        if isinstance(exploring, _Exploring):
+            from rl_hardware.runtime.explore import slam_map
+
+            recorder.slam_map = slam_map(exploring.exploration)
+
+    def drive(stage: Stage, exploring: _Exploring | _GoingTo | _Following | None) -> int:
+        start_ns = stage.hardware.robot.clock.now_ns()
+        return _drive(
+            stage.hardware,
+            exploring,
+            args.seconds,
+            stage.inbox,
+            stage.out,
+            running=stage.running,
+            until_done=stage.until_ended,
+            voice=voice,
+            voice_settings=args.voice_settings,
+            scripts_end_ns=(
+                _scripts_end(start_ns, stage.keys_end_ns, voice) if stage.until_ended else None
+            ),
+        )
+
+    show = Show(args.seconds, args.headless, args.record, args.fps, args.size)
+    return run_session(partial(_session, args), show, events, drive, prepare)

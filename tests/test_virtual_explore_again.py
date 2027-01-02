@@ -11,7 +11,7 @@ import numpy as np
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.runtime import Inbox
 from rl_hardware.runtime.events import AtStart, ExploreAgain
-from rl_hardware.virtual import cli
+from rl_hardware.virtual import cli, launch
 from rl_hardware.virtual.key_script import EXPLORE_KEY, KEYS
 from rl_navigation.mapping.saved_map import SavedMap
 from tests.helpers import needs_mujoco
@@ -23,7 +23,7 @@ TASK = r" *([\d.]+) s  explore task {index} of {count} \(room\) {end}"
 
 def test_insert_is_posted_as_explore_again_at_its_time_and_other_keys_as_their_codes():
     clock, inbox = VirtualClock(), Inbox()
-    post = cli.key_poster(inbox, clock)
+    post = launch.key_poster(inbox, clock)
     clock.sleep_ns(5 * MS)
     post(EXPLORE_KEY)
     post(KEYS["forward"])
@@ -32,7 +32,7 @@ def test_insert_is_posted_as_explore_again_at_its_time_and_other_keys_as_their_c
 
 def test_a_reset_is_posted_as_at_start_at_its_time():
     clock, inbox = VirtualClock(), Inbox()
-    told = cli.reset_poster(inbox, clock)
+    told = launch.reset_poster(inbox, clock)
     clock.sleep_ns(7 * MS)
     told()
     assert inbox.drain() == (AtStart(7 * MS),)

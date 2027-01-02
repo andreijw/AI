@@ -49,7 +49,7 @@ __all__ = ["going_params", "going_to", "localize_stream", "outcome", "route_refu
 
 def localize_stream(seed: int) -> np.random.SeedSequence:
     """The seed of the robot's noise in a session on a saved map in room ``seed``: the room's third
-    stream, beside the layout's and the exploring robot's (:func:`rl_hardware.virtual.cli.room`),
+    stream, beside the layout's and the exploring robot's (:func:`rl_hardware.virtual.launch.room`),
     which are left as they were."""
     return np.random.SeedSequence(seed).spawn(3)[2]
 

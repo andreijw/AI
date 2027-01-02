@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from rl_hardware.virtual import cli
+from rl_hardware.virtual import cli, launch
 from rl_hardware.virtual.robot import VirtualRobot
 from tests.helpers import needs_mujoco, needs_video
 from tests.virtual_helpers import MS, mujoco
@@ -228,7 +228,7 @@ def viewer(built, monkeypatch):
     import mujoco.viewer
 
     monkeypatch.setenv("DISPLAY", ":99")  # a display, on Linux; Windows always has one
-    monkeypatch.setattr(cli, "paced", lambda viewer, robot: viewer.sync)  # no wall-clock wait
+    monkeypatch.setattr(launch, "paced", lambda viewer, robot: viewer.sync)  # no wall-clock wait
 
     def make(**kwargs):
         fake = FakeViewer(built, **kwargs)

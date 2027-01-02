@@ -124,7 +124,7 @@ class PacedClock(VirtualClock):
     the wall clock, since it was made, has caught up with that much virtual time. It never sleeps to
     catch up a wall clock that is ahead, and it is anchored to its start, so slow work between
     sleeps does not add up to drift (the rule of the virtual robot's viewer,
-    ``rl_hardware.virtual.cli.paced``). Ctrl-C during its sleep raises as on the robot.
+    ``rl_hardware.virtual.launch.paced``). Ctrl-C during its sleep raises as on the robot.
 
     Args:
         start_ns: The virtual time it starts at.

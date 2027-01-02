@@ -27,6 +27,8 @@ from rl_hardware.virtual import (
     believed_wheels,
     build_world,
     cli,
+    launch,
+    recording,
     robot_geometry,
 )
 from rl_hardware.virtual.sensors import VirtualEncoders
@@ -355,10 +357,12 @@ def test_the_viewers_reset_inside_sync_returns_the_robot_to_its_start():
     with robot() as bot:
         encoders = VirtualEncoders(bot, EXACT_ENCODERS)
         viewer = ResettingViewer(bot, at_frame=60)  # one second in, at 60 frames a second
-        bot.every(cli.FRAME_NS, cli.paced(viewer, bot, monotonic=lambda: 0.0, sleep=lambda _: None))
+        bot.every(
+            launch.FRAME_NS, launch.paced(viewer, bot, monotonic=lambda: 0.0, sleep=lambda _: None)
+        )
         drive_for(bot, 0.3, 0.0, 900 * MS)
         encoders.read()  # the count so far, so the next read spans the reset
-        drive_for(bot, 0.3, 0.0, 100 * MS + cli.FRAME_NS // 2)
+        drive_for(bot, 0.3, 0.0, 100 * MS + launch.FRAME_NS // 2)
         assert bot.true_pose()[0] == pytest.approx(START[0], abs=0.01), "The reset should have run."
         readings = [encoders.read()]
         for _ in range(5):
@@ -903,12 +907,14 @@ def test_the_viewer_is_synced_every_frame_and_paced_to_the_wall_clock():
         wall[0] += seconds
 
     with robot() as bot:
-        bot.every(cli.FRAME_NS, cli.paced(Viewer(), bot, monotonic=lambda: wall[0], sleep=sleep))
-        bot.advance(3 * cli.FRAME_NS)
+        bot.every(
+            launch.FRAME_NS, launch.paced(Viewer(), bot, monotonic=lambda: wall[0], sleep=sleep)
+        )
+        bot.advance(3 * launch.FRAME_NS)
         assert Viewer.syncs == 3
-        assert wall[0] == pytest.approx(3 * cli.FRAME_NS / 1e9), "the wall clock caught up"
+        assert wall[0] == pytest.approx(3 * launch.FRAME_NS / 1e9), "the wall clock caught up"
         wall[0] += 1.0  # a slow frame: the wall clock is ahead
-        bot.advance(cli.FRAME_NS)
+        bot.advance(launch.FRAME_NS)
         assert len(slept) == 3, "no sleep while the wall clock is ahead"
 
 
@@ -961,7 +967,7 @@ def test_the_viewer_camera_follows_the_robot():
     mj = mujoco()
     with robot() as bot:
         camera = mj.MjvCamera()
-        cli.follow(camera, bot.model)
+        recording.follow(camera, bot.model)
         assert camera.type == mj.mjtCamera.mjCAMERA_TRACKING
         assert camera.trackbodyid == bot.model.body("base").id
         assert 0.5 <= camera.distance <= 3.0, "close enough to see the robot and the LED"
@@ -984,7 +990,7 @@ def test_the_viewer_session_waits_for_the_viewers_thread_before_returning():
         def __exit__(self, *exc_info):
             stop.set()  # asks, does not wait
 
-    def launch():
+    def open_viewer():
         def render():
             stop.wait()
             time.sleep(0.2)  # the render loop's last frame and teardown
@@ -993,7 +999,7 @@ def test_the_viewer_session_waits_for_the_viewers_thread_before_returning():
         threading.Thread(target=render, daemon=True).start()
         return Handle()
 
-    with cli.viewer_session(launch) as handle:
+    with launch.viewer_session(open_viewer) as handle:
         assert isinstance(handle, Handle)
     assert finished.is_set(), "the session returned while the viewer was still tearing down"
 

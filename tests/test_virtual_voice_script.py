@@ -14,7 +14,7 @@ from rl_hardware.audio.speaker import Clip
 from rl_hardware.fake_gpio import VirtualClock
 from rl_hardware.runtime import HardwareBundle, Inbox, Outputs, RunParams, Sensors, run_virtual
 from rl_hardware.runtime.arbiter import ArbiterStep, Priority, decision_line
-from rl_hardware.virtual import cli
+from rl_hardware.virtual import cli, launch
 from rl_hardware.virtual.cli import ArbiterLines, arbitrated_sources
 from rl_hardware.virtual.voice import (
     DEFAULT_CONFIDENCE,
@@ -250,7 +250,7 @@ def test_a_source_may_not_take_the_keys_or_voices_name(name):
 
 
 def test_a_voice_run_refuses_an_inbox_other_than_voices(monkeypatch):
-    monkeypatch.setattr(cli, "run_virtual", must_not_run)
+    monkeypatch.setattr(launch, "run_virtual", must_not_run)
     robot = SimpleNamespace(params=SimpleNamespace(max_wheel_speed=0.4), clock=VirtualClock())
     hardware = SimpleNamespace(bundle=SimpleNamespace(lights={}), robot=robot)
     voice = Speaking(VoiceSource(), None, ScriptedRecognizer([]), Inbox())  # no world: never run

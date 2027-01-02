@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from rl_hardware.virtual.cli import follow
 from rl_navigation.sim.render import (
     FREE_COLOUR,
     HEADING_COLOUR,
@@ -36,6 +35,8 @@ from rl_navigation.sim.render import (
 )
 
 if TYPE_CHECKING:
+    import mujoco
+
     from rl_hardware.virtual.robot import VirtualRobot
     from rl_navigation.sim.geometry import Arena
 
@@ -45,6 +46,9 @@ UNKNOWN_COLOUR = (170, 170, 170)  # a map's never seen cells
 INSET_MARGIN = 10  # pixels between the map and the frame's edges
 INSET_FRACTION = 3  # the map's longer side is the frame's shorter side over this
 MAX_GEOMS = 10_000
+MIN_FRAME_SIDE = 64  # pixels: room for the map inset (a third of the shorter side) and its margins
+FOLLOW_DISTANCE = 1.2  # metres from the robot
+FOLLOW_ELEVATION = -35.0  # degrees: looking down at it
 
 
 class RenderError(RuntimeError):
@@ -60,6 +64,28 @@ def gl_backend(environ: Mapping[str, str], platform: str) -> str | None:
     if platform.startswith("linux") and "MUJOCO_GL" not in environ:
         return "egl"
     return None
+
+
+def follow(camera: mujoco.MjvCamera, model: mujoco.MjModel) -> None:
+    """Point the viewer's ``camera`` at the robot's base and keep it there as it drives (the mouse
+    still orbits and zooms)."""
+    import mujoco
+
+    camera.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    camera.trackbodyid = model.body("base").id
+    camera.distance = FOLLOW_DISTANCE
+    camera.elevation = FOLLOW_ELEVATION
+
+
+def check_frame_size(size: tuple[int, int]) -> None:
+    """Refuse a frame ``(width, height)`` that H.264 in yuv420p would pad (an odd side) or that has no
+    room for the map inset.
+
+    Raises:
+        ValueError: A side that is odd or under :data:`MIN_FRAME_SIDE`.
+    """
+    if min(size) < MIN_FRAME_SIDE or any(side % 2 for side in size):
+        raise ValueError(f"both sides must be even and at least {MIN_FRAME_SIDE} pixels")
 
 
 class LastLine:
@@ -144,7 +170,7 @@ class Recorder:
         self.caption = ""
         #: None for the room in the inset, or a function giving the map to draw instead.
         self.slam_map: Callable[[], MapState] | None = None
-        self.out = LastLine()  # give it to cli.run_arbitrated's out: the latest sonar line is shown
+        self.out = LastLine()  # give it to the run's out: the latest sonar line is shown
         width, height = size
         model = robot.model
         model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
