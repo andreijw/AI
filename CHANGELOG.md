@@ -12,6 +12,20 @@ from 2026-10-16; earlier results use the 10-episode rule.
 Acrobot-v1) and
 "holds" is the final 100-episode average still at or above it.
 
+## 2027-01-02
+
+### Fixed
+
+- **A restarted base after a long odometry gap is caught as a jump** (`fix/odometry-jump-after-gap`; found in
+  `ROS-3` on the Jetson, 2027-01-01). `NavigatorCore`'s jump allowance, `v_max` times the time since the last
+  odometry plus `jump_margin`, now caps that time at `scan_timeout + control_period`, the longest the navigator keeps
+  a command in force without odometry: 0.25 m after any gap with the defaults, unchanged for gaps under 0.4 s. Before,
+  a 6.2 s outage allowed 3.2 m, and the simulated bridge restarted 2.2 m from where it stopped got `exploring` and
+  four turn commands before `lost`. `ROS-3` rerun on the Jetson once (2027-01-02): `stale` went straight to `lost`
+  2.18 s after the restart, with no command but zero from the watchdog's zero to the end of the run. The docstrings
+  say the cap assumes this navigator alone drives the base, so after a long gap `jump_margin` must also cover a real
+  base's stopping distance (a new line under "Hardware and ROS 2"'s follow-ups).
+
 ## 2027-01-01
 
 ### Added

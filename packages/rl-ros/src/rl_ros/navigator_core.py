@@ -25,6 +25,13 @@ clock, so every rule here is tested with hand-made times.
   passed since the last stepped scan was *received* (stamps only order the scans and find their
   odometry), status ``stale`` until a scan steps again. An odometry move faster than ``v_max``
   allows, plus ``jump_margin`` (a restarted base), is lost for good, as the loop's own lost rule is.
+  The time in that allowance is capped at ``scan_timeout + control_period``: the longest a command
+  of this navigator stays in force after the last odometry (no scan steps without its odometry,
+  and the watchdog's zero comes ``scan_timeout`` after the last stepped scan's receipt, with one
+  period of slack for transport). Without the cap a 6.2 s outage allowed 3.2 m, and a restarted
+  bridge 2.2 m away got commands (TESTING.md ``ROS-3``, 2027-01-01). The cap assumes this
+  navigator alone drives the base: after a long gap ``jump_margin`` must also cover the base's
+  stopping distance after a zero, and a base driven by something else reads as lost.
 
 Imports NumPy, ``rl_navigation``'s robot side (``autonomy``, ``planning``, ``sim``) and
 :mod:`rl_ros.convert`.
@@ -86,8 +93,10 @@ class NavigatorCoreParams:
         scan_timeout: Seconds after the last stepped scan was received at which the watchdog
             commands zero (0.3 s, three periods; the maintainer's choice, 2026-12-09).
         odom_buffer: Seconds of odometry kept for pairing with scans.
-        jump_margin: Metres beyond ``v_max`` times the elapsed time that an odometry move may
-            span before it counts as a jump (0.05 m; the maintainer's choice, 2026-12-09).
+        jump_margin: Metres beyond ``v_max`` times the elapsed time (at most ``scan_timeout +
+            control_period``; see the module docstring) that an odometry move may span before it
+            counts as a jump (0.05 m; the maintainer's choice, 2026-12-09). After a long gap it
+            must also cover the base's stopping distance after a zero.
         goal_radius: The arrival radius in metres in navigate mode (0.2 m, the simulator's
             ``World`` goal radius; the maintainer's choice, 2026-12-09).
         last_resort: Whether an exploring robot may, before it reports ``complete``, squeeze
@@ -336,6 +345,9 @@ class NavigatorCore:
         self._odometry = OdometryBuffer(nanoseconds(params.odom_buffer))
         self._period_ns = nanoseconds(params.control_period)
         self._timeout_ns = nanoseconds(params.scan_timeout)
+        # The longest this navigator's command stays in force after the last odometry: the jump
+        # allowance's time is capped there (module docstring, "Stop wins").
+        self._max_drive_s = params.scan_timeout + params.control_period
         self._pending: tuple[Scan, int] | None = None  # a scan waiting for its odometry
         self._goal: FloatArray | None = None  # a goal given before the mode was built
         self._last_stamp: int | None = None
@@ -390,7 +402,8 @@ class NavigatorCore:
         if latest is not None:
             elapsed = (odom.stamp_ns - latest.stamp_ns) / NS_PER_SECOND
             moved = math.hypot(*(np.asarray(odom.pose)[:2] - np.asarray(latest.pose)[:2]))
-            if moved > self.params.v_max * elapsed + self.params.jump_margin:
+            allowed = self.params.v_max * min(elapsed, self._max_drive_s)
+            if moved > allowed + self.params.jump_margin:
                 self._jumped = True
         return self._try_step(now_ns)
 
